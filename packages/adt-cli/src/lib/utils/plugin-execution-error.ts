@@ -7,6 +7,8 @@ const DIAGNOSTIC_DETAIL_KEYS = [
   'path',
   'diagnostic',
   'changeKind',
+  'stage',
+  'status',
 ] as const;
 // eslint-disable-next-line no-control-regex
 const ANSI_CSI = /\u001b\[[0-9;:]*[ -/]*[@-~]/gu;

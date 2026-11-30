@@ -10,6 +10,11 @@
 
 import type { CliCommandPlugin, CliContext } from '@abapify/adt-plugin';
 import {
+  classifyCommandFailure,
+  CliCommandFailure,
+  type CliCommandStage,
+} from '@abapify/adt-plugin';
+import {
   buildCoverageQuery,
   buildStatementsBulkRequest,
   extractCoverageMeasurementId,
@@ -720,35 +725,46 @@ export const aunitCommand: CliCommandPlugin = {
 
     const client = (await ctx.getAdtClient()) as AdtClient;
 
-    // Determine targets
-    const { targetUris, targetName } = await resolveTargets(options);
+    // ADT and output failures are rethrown as bounded, allowlisted command
+    // failures: the CLI host renders only the stage, the low-level error
+    // category and the HTTP status — never server text, URLs or bodies.
+    let stage: CliCommandStage = 'aunit.testrun';
+    try {
+      // Determine targets
+      const { targetUris, targetName } = await resolveTargets(options);
 
-    if (options.fromFile && targetUris.length === 0) {
-      ctx.logger.error(`❌ No objects found in ${options.fromFile}`);
-      process.exit(1);
-    }
+      if (options.fromFile && targetUris.length === 0) {
+        ctx.logger.error(`❌ No objects found in ${options.fromFile}`);
+        process.exit(1);
+      }
 
-    ctx.logger.info(`🧪 Running ABAP Unit tests on ${targetName}...`);
+      ctx.logger.info(`🧪 Running ABAP Unit tests on ${targetName}...`);
 
-    // Execute test run
-    const body = buildRunConfiguration(targetUris, options.coverage === true);
-    const response = await client.adt.aunit.testruns.post(body);
+      // Execute test run
+      const body = buildRunConfiguration(targetUris, options.coverage === true);
+      const response = await client.adt.aunit.testruns.post(body);
 
-    // Convert to normalized result
-    const result = convertResponse(response);
+      // Convert to normalized result
+      const result = convertResponse(response);
 
-    // Output
-    await outputResults(result, options, ctx);
+      // Output
+      stage = 'aunit.output';
+      await outputResults(result, options, ctx);
 
-    // Coverage reporting – only if the user explicitly asked for it.
-    if (options.coverage) {
-      await reportCoverage(response, client, targetUris, options, ctx);
-    }
+      // Coverage reporting – only if the user explicitly asked for it.
+      if (options.coverage) {
+        stage = 'aunit.coverage';
+        await reportCoverage(response, client, targetUris, options, ctx);
+      }
 
-    // Exit with non-zero code equal to number of failures+errors (sapcli convention)
-    const failures = result.failCount + result.errorCount;
-    if (failures > 0) {
-      process.exit(Math.min(failures, 125));
+      // Exit with non-zero code equal to number of failures+errors (sapcli convention)
+      const failures = result.failCount + result.errorCount;
+      if (failures > 0) {
+        process.exit(Math.min(failures, 125));
+      }
+    } catch (err) {
+      if (err instanceof CliCommandFailure) throw err;
+      throw classifyCommandFailure(stage, err);
     }
   },
 };
