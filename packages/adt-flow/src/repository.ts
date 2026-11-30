@@ -678,6 +678,46 @@ async function restoreSnapshots(
   }
 }
 
+// Publishes the plan's absent destination paths with create-only semantics
+// (hard link fails on EEXIST) so an external file appearing between planning
+// and application fails the apply instead of being overwritten.
+// Adds every successfully published path to `linked`; callers must roll those
+// back, while absent paths NOT in the set hold external bytes that survive.
+async function publishAbsentWrites(
+  root: string,
+  plan: RepositoryPlan,
+  createdDirs: Set<string>,
+  linked: Set<string>,
+): Promise<void> {
+  const absentWrites = plan.absentWrites ?? [];
+  for (const path of absentWrites) {
+    try {
+      await atomicWrite(
+        root,
+        path,
+        // absentWrites is derived from writes.keys(), so the entry exists.
+        plan.writes.get(path) as string,
+        createdDirs,
+        true,
+      );
+    } catch (publishError) {
+      if (
+        publishError instanceof Error &&
+        'code' in publishError &&
+        publishError.code === 'EEXIST'
+      ) {
+        throw new AdtFlowError(
+          'working_tree_diverged',
+          'A file appeared at an unowned desired path after planning.',
+          { path },
+        );
+      }
+      throw publishError;
+    }
+    linked.add(path);
+  }
+}
+
 export async function applyRepositoryPlan(
   root: string,
   plan: RepositoryPlan,
@@ -687,41 +727,11 @@ export async function applyRepositoryPlan(
     ...plan.removes,
   ]);
   const createdDirs = new Set<string>();
-  // Paths that were absent at plan time are published with a create-only
-  // link so an external file appearing between plan and apply fails the
-  // apply instead of being overwritten. Linked paths belong to the plan's
-  // rollback; paths whose link failed hold external bytes and must survive
-  // the rollback untouched.
   const absentWrites = plan.absentWrites ?? [];
   const linked = new Set<string>();
 
   try {
-    for (const path of absentWrites) {
-      try {
-        await atomicWrite(
-          root,
-          path,
-          // absentWrites is derived from writes.keys(), so the entry exists.
-          plan.writes.get(path) as string,
-          createdDirs,
-          true,
-        );
-      } catch (publishError) {
-        if (
-          publishError instanceof Error &&
-          'code' in publishError &&
-          publishError.code === 'EEXIST'
-        ) {
-          throw new AdtFlowError(
-            'working_tree_diverged',
-            'A file appeared at an unowned desired path after planning.',
-            { path },
-          );
-        }
-        throw publishError;
-      }
-      linked.add(path);
-    }
+    await publishAbsentWrites(root, plan, createdDirs, linked);
     for (const [path, content] of plan.writes) {
       if (linked.has(path)) continue;
       await atomicWrite(root, path, content, createdDirs);
