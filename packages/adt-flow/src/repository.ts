@@ -247,6 +247,19 @@ export async function readText(
   );
 }
 
+/** Read raw file bytes without decoding, for byte-exact content comparison. */
+async function readBytes(root: string, path: string): Promise<Buffer> {
+  // ENOENT between the existence probe and this read must never adopt:
+  // the empty buffer cannot equal non-empty desired content, so the call
+  // site rejects with the unowned-collision guard.
+  return withValidatedPath(
+    root,
+    path,
+    (absolute) => readFile(absolute),
+    Buffer.alloc(0),
+  );
+}
+
 /** Read preserved source bytes without following a repository-relative symlink. */
 export async function readRegularText(
   root: string,
@@ -426,6 +439,7 @@ function classifyDesiredFile(
   portableCollision: string | undefined,
   ownedPaths: ReadonlySet<string>,
   isSymlink: boolean,
+  currentBytes: Buffer | undefined,
 ): 'write' | 'unchanged' {
   if (portableCollision && portableCollision !== file.path) {
     throw new AdtFlowError(
@@ -436,11 +450,25 @@ function classifyDesiredFile(
   }
   if (current === undefined) return 'write';
   if (!ownedPaths.has(file.path)) {
-    throw new AdtFlowError(
-      'path_collision',
-      'A desired path is occupied by an unowned file.',
-      { path: file.path },
-    );
+    // Content-equality adoption: when the on-disk bytes already equal the
+    // desired bytes, materializing cannot lose unowned work and the fresh
+    // descriptor records ownership going forward (issue #373). The match
+    // must be byte-exact (decoded text can mask malformed UTF-8), and an
+    // unowned symlink is never adopted — a later cleanup could remove the
+    // user's link. Diverged content stays unowned and is rejected below
+    // (issue #376).
+    if (
+      isSymlink ||
+      !currentBytes ||
+      !currentBytes.equals(Buffer.from(file.content, 'utf8'))
+    ) {
+      throw new AdtFlowError(
+        'path_collision',
+        'A desired path is occupied by an unowned file.',
+        { path: file.path },
+      );
+    }
+    return 'unchanged';
   }
   if (isSymlink) {
     throw new AdtFlowError(
@@ -477,14 +505,27 @@ export async function planRepositoryChanges(
   const symlinkByPath = new Map<string, boolean>(
     await Promise.all(
       desired
-        .filter(
-          (file) =>
-            currentByPath.get(file.path) !== undefined &&
-            ownedPaths.has(file.path),
-        )
+        .filter((file) => currentByPath.get(file.path) !== undefined)
         .map(
           async (file) =>
             [file.path, await isOwnedSymlink(root, file.path)] as const,
+        ),
+    ),
+  );
+  // Byte-exact contents of existing desired paths, used by the unowned
+  // content-equality adoption branch: decoded text can mask malformed
+  // UTF-8, so adoption must compare the raw bytes.
+  const currentBytesByPath = new Map<string, Buffer>(
+    await Promise.all(
+      desired
+        .filter(
+          (file) =>
+            currentByPath.get(file.path) !== undefined &&
+            !ownedPaths.has(file.path),
+        )
+        .map(
+          async (file) =>
+            [file.path, await readBytes(root, file.path)] as const,
         ),
     ),
   );
@@ -496,6 +537,7 @@ export async function planRepositoryChanges(
       existingByFoldedPath.get(file.path.toLowerCase()),
       ownedPaths,
       symlinkByPath.get(file.path) ?? false,
+      currentBytesByPath.get(file.path),
     );
     if (action === 'write') {
       writes.set(file.path, file.content);

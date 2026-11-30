@@ -1,4 +1,12 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1359,6 +1367,124 @@ describe('transport checkout', () => {
       ),
     ) as { state: string };
     expect(stillOmitted.state).toBe('omitted');
+  });
+
+  it('materializes an omitted object on retry when the leftover file matches the desired content', async () => {
+    const workspace = await root();
+    // The file already exists from an earlier flow-managed import and its
+    // bytes equal what the retry wants to materialize: adopting it cannot
+    // lose unowned work, so the retry must materialize (issue #373).
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(
+      join(workspace, 'src/feature/zcl_sample.clas.abap'),
+      'source after\n',
+    );
+    let current = manifest('modified', version('before'), version('after'));
+    current.entries[0] = {
+      ...current.entries[0],
+      exact: false,
+      diagnostic: {
+        code: 'SOURCE_HISTORY_INTERVENING_VERSION',
+        message: 'A version from another transport occurs inside this scope.',
+      },
+    };
+    const ports = dependencies(() => current);
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    const omitted = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/CLAS/zcl_sample.clas.adt.json'),
+        'utf8',
+      ),
+    ) as { state: string; ownedFiles: { path: string }[] };
+    expect(omitted.state).toBe('omitted');
+    expect(omitted.ownedFiles).toEqual([]);
+
+    current = manifest('modified', version('before'), version('after'));
+    const retry = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+    // The matching file is adopted as unchanged, not rewritten; the only
+    // other desired source file (the XML metadata) is written fresh and
+    // only the descriptor metadata is recorded separately.
+    expect(retry.unchanged).toContain('src/feature/zcl_sample.clas.abap');
+    expect(retry.changed).toEqual(['src/feature/zcl_sample.clas.xml']);
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcl_sample.clas.abap'),
+        'utf8',
+      ),
+    ).toBe('source after\n');
+    const present = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/CLAS/zcl_sample.clas.adt.json'),
+        'utf8',
+      ),
+    ) as { state: string; ownedFiles: { path: string }[] };
+    expect(present.state).toBe('present');
+    expect(present.ownedFiles.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        'src/feature/zcl_sample.clas.abap',
+        'src/feature/zcl_sample.clas.xml',
+      ]),
+    );
+  });
+
+  it('rejects an unowned symlink at a desired path even when its target matches', async () => {
+    const workspace = await root();
+    // The desired path holds a symlink whose target file carries exactly
+    // the desired bytes: content-equality adoption must not claim the
+    // link, because a later cleanup or deletion could remove it.
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(join(workspace, 'target.txt'), 'source after\n');
+    await symlink(
+      join(workspace, 'target.txt'),
+      join(workspace, 'src/feature/zcl_sample.clas.abap'),
+    );
+    let current = manifest('modified', version('before'), version('after'));
+    current.entries[0] = {
+      ...current.entries[0],
+      exact: false,
+      diagnostic: {
+        code: 'SOURCE_HISTORY_INTERVENING_VERSION',
+        message: 'A version from another transport occurs inside this scope.',
+      },
+    };
+    const ports = dependencies(() => current);
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    current = manifest('modified', version('before'), version('after'));
+    await expect(
+      createAdtFlowService(ports).checkout({
+        root: workspace,
+        transports: ['DEVK900001'],
+        config,
+      }),
+    ).rejects.toThrow(/unowned/);
+    // The link and its target survive untouched.
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcl_sample.clas.abap'),
+        'utf8',
+      ),
+    ).toBe('source after\n');
+    expect(
+      (
+        await lstat(join(workspace, 'src/feature/zcl_sample.clas.abap'))
+      ).isSymbolicLink(),
+    ).toBe(true);
   });
 
   it('preserves unowned files on a deletion retry and reports the typed reason', async () => {
