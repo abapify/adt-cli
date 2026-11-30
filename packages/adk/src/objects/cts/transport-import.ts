@@ -391,10 +391,32 @@ export class AdkTransport {
     return this._objects;
   }
 
+  /**
+   * Objects of the directly requested task. The CTS response must identify
+   * the requested task; otherwise the import cannot attribute provenance.
+   */
+  private requestedTaskObjects(): AdkTransportObjectRef[] {
+    const task = this.directTaskData;
+    if (!task) {
+      throw new Error(
+        `CTS response did not identify requested task ${this.requestedNumber}`,
+      );
+    }
+    const objects: AdkTransportObjectRef[] = [];
+    const seen = new Set<string>();
+    for (const obj of asArray(task.abap_object)) {
+      const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        objects.push(new AdkTransportObjectRef(this.ctx, obj));
+      }
+    }
+    return objects;
+  }
+
   private collectObjects(): AdkTransportObjectRef[] {
     const objects: AdkTransportObjectRef[] = [];
     const seen = new Set<string>();
-
     const addObject = (obj: TransportObjectData) => {
       const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
       if (!seen.has(key)) {
@@ -404,14 +426,7 @@ export class AdkTransport {
     };
 
     if (this.objectType === 'T') {
-      const task = this.directTaskData;
-      if (!task) {
-        throw new Error(
-          `CTS response did not identify requested task ${this.requestedNumber}`,
-        );
-      }
-      for (const object of asArray(task.abap_object)) addObject(object);
-      return objects;
+      return this.requestedTaskObjects();
     }
 
     // Direct objects on request
