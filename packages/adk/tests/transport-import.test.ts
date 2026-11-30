@@ -967,8 +967,19 @@ describe('resolveTransportObjects()', () => {
         type: 'RQTQ',
         request: {
           number: 'DEVK901020',
+          abap_object: [
+            { pgmid: 'R3TR', type: 'TABL', name: 'ZTASK_TABLE' },
+            { pgmid: 'R3TR', type: 'PROG', name: 'ZPARENT_ONLY' },
+          ],
         },
         task: [
+          {
+            number: 'DEVK901022',
+            parent: 'DEVK901020',
+            abap_object: [
+              { pgmid: 'R3TR', type: 'PROG', name: 'ZSIBLING_ONLY' },
+            ],
+          },
           {
             number: 'DEVK901021',
             parent: 'DEVK901020',
@@ -984,6 +995,7 @@ describe('resolveTransportObjects()', () => {
     };
     const mockClient = createTransportClientByNumber({
       DEVK901021: response,
+      DEVK901023: response,
     });
     const { initializeAdk, AdkTransport, resolveTransportObjects } =
       await import('../src/index');
@@ -1006,6 +1018,13 @@ describe('resolveTransportObjects()', () => {
       'DEVK901021',
     );
     expect(result.scopeTransportNumbers).toEqual(['DEVK901021', 'DEVK901020']);
+    const selected = await resolveTransportObjects(['DEVK901021'], {
+      type: 'PROG',
+    });
+    expect(selected.objects).toEqual([]);
+    await expect(resolveTransportObjects(['DEVK901023'], {})).rejects.toThrow(
+      'CTS response did not identify requested task DEVK901023',
+    );
   });
 
   it('preserves ordered first-win provenance across multiple roots', async () => {

@@ -305,22 +305,28 @@ export class AdkTransport {
   /** Transport number */
   get number(): string {
     if (this.data.object_type === 'T') {
-      const task = asArray(this.data.task).find(
-        (candidate) => candidate.number?.toUpperCase() === this.requestedNumber,
-      );
-      return task?.number ?? this.requestedNumber;
+      return this.directTaskData?.number ?? this.requestedNumber;
     }
     return this.data.request?.number ?? this.data.name ?? this.requestedNumber;
   }
 
+  private get directTaskData(): TransportTaskData | undefined {
+    return this.requestedTaskData()[0];
+  }
+
+  /** Every task entry whose number matches the requested task number. */
+  private requestedTaskData(): TransportTaskData[] {
+    return [
+      ...asArray(this.data.task),
+      ...asArray(this.data.request?.task),
+    ].filter((task) => task.number?.toUpperCase() === this.requestedNumber);
+  }
+
   private get itemData(): TransportTaskData {
     if (this.data.object_type === 'T') {
-      const directTasks = asArray(this.data.task);
       return (
-        directTasks.find(
-          (task) => task.number?.toUpperCase() === this.requestedNumber,
-        ) ??
-        directTasks[0] ??
+        this.directTaskData ??
+        asArray(this.data.task)[0] ??
         this.data.request ??
         {}
       );
@@ -378,9 +384,12 @@ export class AdkTransport {
   // ===========================================================================
 
   /**
-   * All objects in this transport
+   * Objects for the selected task or the aggregated parent request.
    *
-   * Collects objects from:
+   * For a directly requested task (`objectType === 'T'`) this returns only
+   * the objects of the task entry matching the requested number and throws
+   * when the response does not identify it. For a request it aggregates:
+   *
    * - Direct objects on request
    * - Objects from all tasks
    * - all_objects container (if present)
@@ -390,10 +399,34 @@ export class AdkTransport {
     return this._objects;
   }
 
+  /**
+   * Objects of the directly requested task. The CTS response must identify
+   * the requested task; otherwise the import cannot attribute provenance.
+   */
+  private requestedTaskObjects(): AdkTransportObjectRef[] {
+    const tasks = this.requestedTaskData();
+    if (tasks.length === 0) {
+      throw new Error(
+        `CTS response did not identify requested task ${this.requestedNumber}`,
+      );
+    }
+    const objects: AdkTransportObjectRef[] = [];
+    const seen = new Set<string>();
+    for (const task of tasks) {
+      for (const obj of asArray(task.abap_object)) {
+        const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          objects.push(new AdkTransportObjectRef(this.ctx, obj));
+        }
+      }
+    }
+    return objects;
+  }
+
   private collectObjects(): AdkTransportObjectRef[] {
     const objects: AdkTransportObjectRef[] = [];
     const seen = new Set<string>();
-
     const addObject = (obj: TransportObjectData) => {
       const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
       if (!seen.has(key)) {
@@ -401,6 +434,10 @@ export class AdkTransport {
         objects.push(new AdkTransportObjectRef(this.ctx, obj));
       }
     };
+
+    if (this.objectType === 'T') {
+      return this.requestedTaskObjects();
+    }
 
     // Direct objects on request
     for (const obj of asArray(this.data.request?.abap_object)) {
@@ -667,24 +704,26 @@ export async function resolveTransportObjects(
       scopeTransportNumbers,
       seenScopeTransportNumbers,
     );
-    for (const task of transport.tasks) {
-      addScopeTransportNumber(
-        task.number,
-        scopeTransportNumbers,
-        seenScopeTransportNumbers,
-      );
+    const directTask = transport.objectType === 'T';
+    if (!directTask) {
+      for (const task of transport.tasks) {
+        addScopeTransportNumber(
+          task.number,
+          scopeTransportNumbers,
+          seenScopeTransportNumbers,
+        );
+      }
     }
 
-    const concreteSources = getConcreteSourceTransportMap(
-      transport,
-      requestedNumber,
-    );
+    const concreteSources = directTask
+      ? undefined
+      : getConcreteSourceTransportMap(transport, requestedNumber);
     const filteredObjects = hasSelector
       ? transport.getObjectsBySelector(selector)
       : transport.objects;
     for (const object of filteredObjects) {
       const sourceTransport =
-        concreteSources.get(object.key) ?? transportNumber;
+        concreteSources?.get(object.key) ?? transportNumber;
       addResolvedObject(
         object,
         sourceTransport,
