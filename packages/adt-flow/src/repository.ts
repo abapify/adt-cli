@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 
 import {
+  link,
   lstat,
   mkdir,
   open,
@@ -29,6 +30,12 @@ export interface RepositoryPlan {
   removes: string[];
   unchanged: string[];
   moved: Array<{ from: string; to: string }>;
+  /**
+   * Desired write paths that did not exist when the plan was computed.
+   * applyRepositoryPlan re-verifies their absence right before writing so a
+   * file created in between cannot be overwritten silently.
+   */
+  absentWrites?: string[];
 }
 
 // NUL or backslash anywhere in the path make it unsafe as input.
@@ -535,7 +542,10 @@ export async function planRepositoryChanges(
   }
 
   unchanged.sort(compareStrings);
-  return { writes, removes, unchanged, moved };
+  const absentWrites = [...writes.keys()].filter(
+    (path) => currentByPath.get(path) === undefined,
+  );
+  return { writes, removes, unchanged, moved, absentWrites };
 }
 
 async function ensureParentDirectories(
@@ -589,6 +599,7 @@ async function atomicWrite(
   path: string,
   content: string | Buffer,
   createdDirs?: Set<string>,
+  createOnly?: boolean,
 ): Promise<void> {
   const absolute = absolutePath(root, path);
   await validatePhysicalRoot(root, absolute);
@@ -601,7 +612,18 @@ async function atomicWrite(
   try {
     await handle.writeFile(content);
     await handle.close();
-    await rename(temporary, absolute);
+    if (createOnly) {
+      // A hard link fails with EEXIST when an external file appeared at the
+      // destination after planning; the collision surfaces to the caller.
+      await link(temporary, absolute);
+      // The destination is published the moment link succeeds. Temp cleanup
+      // must not fail the publish: a rejection here would leave the rollback
+      // treating this apply's file as unowned external bytes. A leftover
+      // temp file is inert; the collision path removes it below.
+      await rm(temporary, { force: true }).catch(() => undefined);
+    } else {
+      await rename(temporary, absolute);
+    }
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
@@ -640,9 +662,15 @@ async function captureSnapshots(
 async function restoreSnapshots(
   root: string,
   snapshots: ReadonlyMap<string, Snapshot>,
+  keepMissing?: ReadonlySet<string>,
 ): Promise<void> {
   for (const [path, snapshot] of snapshots) {
     const absolute = absolutePath(root, path);
+    // A path whose publication collided with external bytes is never
+    // restored, whatever its snapshot kind: `missing` snapshots must not
+    // delete the externally created file, and `file`/`symlink` snapshots
+    // must not overwrite it with the bytes captured before apply.
+    if (keepMissing?.has(path)) continue;
     if (snapshot.kind === 'missing') {
       await rm(absolute, { force: true });
     } else if (snapshot.kind === 'symlink') {
@@ -651,6 +679,46 @@ async function restoreSnapshots(
     } else {
       await atomicWrite(root, path, snapshot.content);
     }
+  }
+}
+
+// Publishes the plan's absent destination paths with create-only semantics
+// (hard link fails on EEXIST) so an external file appearing between planning
+// and application fails the apply instead of being overwritten.
+// Adds every successfully published path to `linked`; callers must roll those
+// back, while absent paths NOT in the set hold external bytes that survive.
+async function publishAbsentWrites(
+  root: string,
+  plan: RepositoryPlan,
+  createdDirs: Set<string>,
+  linked: Set<string>,
+): Promise<void> {
+  const absentWrites = plan.absentWrites ?? [];
+  for (const path of absentWrites) {
+    try {
+      await atomicWrite(
+        root,
+        path,
+        // absentWrites is derived from writes.keys(), so the entry exists.
+        plan.writes.get(path) as string,
+        createdDirs,
+        true,
+      );
+    } catch (publishError) {
+      if (
+        publishError instanceof Error &&
+        'code' in publishError &&
+        publishError.code === 'EEXIST'
+      ) {
+        throw new AdtFlowError(
+          'working_tree_diverged',
+          'A file appeared at an unowned desired path after planning.',
+          { path },
+        );
+      }
+      throw publishError;
+    }
+    linked.add(path);
   }
 }
 
@@ -663,10 +731,15 @@ export async function applyRepositoryPlan(
     ...plan.removes,
   ]);
   const createdDirs = new Set<string>();
+  const absentWrites = plan.absentWrites ?? [];
+  const linked = new Set<string>();
 
   try {
-    for (const [path, content] of plan.writes)
+    await publishAbsentWrites(root, plan, createdDirs, linked);
+    for (const [path, content] of plan.writes) {
+      if (linked.has(path)) continue;
       await atomicWrite(root, path, content, createdDirs);
+    }
     for (const path of plan.removes) {
       const absolute = absolutePath(root, path);
       await validatePhysicalRoot(root, absolute);
@@ -674,7 +747,11 @@ export async function applyRepositoryPlan(
     }
   } catch (error) {
     try {
-      await restoreSnapshots(root, snapshots);
+      await restoreSnapshots(
+        root,
+        snapshots,
+        new Set(absentWrites.filter((path) => !linked.has(path))),
+      );
       await removeEmptyDirectories(root, createdDirs);
     } catch (rollbackError) {
       throw new AdtFlowError(
@@ -685,6 +762,15 @@ export async function applyRepositoryPlan(
           rollback: String(rollbackError),
         },
       );
+    }
+    // A create-only collision is a diagnosable divergence, not a generic
+    // apply failure: callers match on working_tree_diverged, so it is
+    // rethrown unwrapped after the rollback completes.
+    if (
+      error instanceof AdtFlowError &&
+      error.code === 'working_tree_diverged'
+    ) {
+      throw error;
     }
     throw new AdtFlowError(
       'apply_failed',
