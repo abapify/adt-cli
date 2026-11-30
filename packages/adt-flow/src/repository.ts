@@ -614,10 +614,13 @@ async function atomicWrite(
     await handle.close();
     if (createOnly) {
       // A hard link fails with EEXIST when an external file appeared at the
-      // destination after planning; the temporary file is removed and the
-      // collision surfaces to the caller.
+      // destination after planning; the collision surfaces to the caller.
       await link(temporary, absolute);
-      await rm(temporary, { force: true });
+      // The destination is published the moment link succeeds. Temp cleanup
+      // must not fail the publish: a rejection here would leave the rollback
+      // treating this apply's file as unowned external bytes. A leftover
+      // temp file is inert; the collision path removes it below.
+      await rm(temporary, { force: true }).catch(() => undefined);
     } else {
       await rename(temporary, absolute);
     }
@@ -663,11 +666,12 @@ async function restoreSnapshots(
 ): Promise<void> {
   for (const [path, snapshot] of snapshots) {
     const absolute = absolutePath(root, path);
+    // A path whose publication collided with external bytes is never
+    // restored, whatever its snapshot kind: `missing` snapshots must not
+    // delete the externally created file, and `file`/`symlink` snapshots
+    // must not overwrite it with the bytes captured before apply.
+    if (keepMissing?.has(path)) continue;
     if (snapshot.kind === 'missing') {
-      // A path captured as missing may hold externally created bytes when
-      // the apply never wrote it (a create-only collision); restoring must
-      // not delete those.
-      if (keepMissing?.has(path)) continue;
       await rm(absolute, { force: true });
     } else if (snapshot.kind === 'symlink') {
       await rm(absolute, { force: true });
