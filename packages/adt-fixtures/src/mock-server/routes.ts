@@ -617,6 +617,16 @@ function matchCoverageStatements(
   ) {
     return;
   }
+  // The measurement fixture advertises a result ID distinct from the measurement ID.
+  if (
+    pathname !== '/sap/bc/adt/runtime/traces/coverage/results/FOOBAR/statements'
+  ) {
+    return {
+      status: 404,
+      body: 'Unknown coverage result',
+      contentType: 'text/plain',
+    };
+  }
   if (
     !requestBody.includes('<cov:statementsBulkRequest') ||
     !/<statementsRequest\b[^>]*\bget=(["'])[^"']+\1/.test(requestBody)

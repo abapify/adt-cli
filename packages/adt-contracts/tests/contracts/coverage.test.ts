@@ -18,6 +18,7 @@ import {
   buildStatementsBulkRequest,
   coverageContract,
   coverageXmlBody,
+  extractCoverageResultId,
   extractCoverageStatementUris,
   measurements,
   statements,
@@ -162,6 +163,56 @@ describe('ABAP Coverage request bodies', () => {
 </objectSet>
 </adtcore:objectSets>
 </cov:query>`);
+  });
+
+  it('uses the advertised result ID from the measurement fixture', async () => {
+    const xml = await fixtures.aunit.coverageMeasurements.load();
+    expect(extractCoverageResultId(acoverageResult.parse(xml))).toBe('FOOBAR');
+  });
+
+  it('parses each advertised href and accepts absolute URLs', () => {
+    const rel =
+      'http://www.sap.com/adt/relations/runtime/traces/coverage/results/bulkstatements';
+    const route = (id: string, href?: string) => ({
+      rel,
+      href:
+        href ?? `/sap/bc/adt/runtime/traces/coverage/results/${id}/statements`,
+    });
+    // A distinct advertised ID must be parsed from its href, not assumed.
+    expect(
+      extractCoverageResultId({ result: { link: [route('OTHER')] } }),
+    ).toBe('OTHER');
+    // Absolute advertised URLs resolve through the pathname.
+    expect(
+      extractCoverageResultId({
+        result: {
+          link: [
+            route(
+              'ABSOLUTE',
+              'https://adt.example.com/sap/bc/adt/runtime/traces/coverage/results/ABSOLUTE/statements',
+            ),
+          ],
+        },
+      }),
+    ).toBe('ABSOLUTE');
+  });
+
+  it('rejects missing or ambiguous bulk statements routes', () => {
+    const rel =
+      'http://www.sap.com/adt/relations/runtime/traces/coverage/results/bulkstatements';
+    const route = (id: string) => ({
+      rel,
+      href: `/sap/bc/adt/runtime/traces/coverage/results/${id}/statements`,
+    });
+    expect(extractCoverageResultId({ result: {} })).toBeUndefined();
+    expect(
+      extractCoverageResultId({ result: { link: [route('..')] } }),
+    ).toBeUndefined();
+    expect(
+      extractCoverageResultId({
+        result: { link: [route('ONE'), route('TWO')] },
+      }),
+    ).toBeUndefined();
   });
 
   it('extracts per-object statement links and builds the bulk request', async () => {

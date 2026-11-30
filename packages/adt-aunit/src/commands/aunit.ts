@@ -13,6 +13,7 @@ import {
   buildCoverageQuery,
   buildStatementsBulkRequest,
   extractCoverageMeasurementId,
+  extractCoverageResultId,
   extractCoverageStatementUris,
 } from '@abapify/adt-contracts';
 import {
@@ -92,8 +93,14 @@ async function fetchCoverageData(
   const statementUris = extractCoverageStatementUris(measurements);
   if (statementUris.length === 0)
     return { measurements, statements: undefined };
+  const resultId = extractCoverageResultId(measurements);
+  if (!resultId) {
+    throw new Error(
+      'ADT returned no unambiguous bulk statement coverage result link',
+    );
+  }
   const statements = await coverage.statements.post(
-    measurementId,
+    resultId,
     buildStatementsBulkRequest(statementUris),
   );
   return { measurements, statements };
