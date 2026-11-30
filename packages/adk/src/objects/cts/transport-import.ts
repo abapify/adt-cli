@@ -311,10 +311,15 @@ export class AdkTransport {
   }
 
   private get directTaskData(): TransportTaskData | undefined {
+    return this.requestedTaskData()[0];
+  }
+
+  /** Every task entry whose number matches the requested task number. */
+  private requestedTaskData(): TransportTaskData[] {
     return [
       ...asArray(this.data.task),
       ...asArray(this.data.request?.task),
-    ].find((task) => task.number?.toUpperCase() === this.requestedNumber);
+    ].filter((task) => task.number?.toUpperCase() === this.requestedNumber);
   }
 
   private get itemData(): TransportTaskData {
@@ -381,7 +386,10 @@ export class AdkTransport {
   /**
    * Objects for the selected task or the aggregated parent request.
    *
-   * Collects objects from:
+   * For a directly requested task (`objectType === 'T'`) this returns only
+   * the objects of the task entry matching the requested number and throws
+   * when the response does not identify it. For a request it aggregates:
+   *
    * - Direct objects on request
    * - Objects from all tasks
    * - all_objects container (if present)
@@ -396,19 +404,21 @@ export class AdkTransport {
    * the requested task; otherwise the import cannot attribute provenance.
    */
   private requestedTaskObjects(): AdkTransportObjectRef[] {
-    const task = this.directTaskData;
-    if (!task) {
+    const tasks = this.requestedTaskData();
+    if (tasks.length === 0) {
       throw new Error(
         `CTS response did not identify requested task ${this.requestedNumber}`,
       );
     }
     const objects: AdkTransportObjectRef[] = [];
     const seen = new Set<string>();
-    for (const obj of asArray(task.abap_object)) {
-      const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        objects.push(new AdkTransportObjectRef(this.ctx, obj));
+    for (const task of tasks) {
+      for (const obj of asArray(task.abap_object)) {
+        const key = `${obj.pgmid}/${obj.type}/${obj.name}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          objects.push(new AdkTransportObjectRef(this.ctx, obj));
+        }
       }
     }
     return objects;
