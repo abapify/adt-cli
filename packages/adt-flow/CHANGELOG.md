@@ -1,3 +1,13 @@
+## 0.4.62 (2026-11-30)
+
+### 🩹 Fixes
+
+- **flow:** adopt unowned files whose bytes match the desired content ([#378](https://github.com/abapify/adt-cli/pull/378))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.61 (2026-11-30)
 
 ### 🩹 Fixes
