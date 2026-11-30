@@ -305,22 +305,23 @@ export class AdkTransport {
   /** Transport number */
   get number(): string {
     if (this.data.object_type === 'T') {
-      const task = asArray(this.data.task).find(
-        (candidate) => candidate.number?.toUpperCase() === this.requestedNumber,
-      );
-      return task?.number ?? this.requestedNumber;
+      return this.directTaskData?.number ?? this.requestedNumber;
     }
     return this.data.request?.number ?? this.data.name ?? this.requestedNumber;
   }
 
+  private get directTaskData(): TransportTaskData | undefined {
+    return [
+      ...asArray(this.data.task),
+      ...asArray(this.data.request?.task),
+    ].find((task) => task.number?.toUpperCase() === this.requestedNumber);
+  }
+
   private get itemData(): TransportTaskData {
     if (this.data.object_type === 'T') {
-      const directTasks = asArray(this.data.task);
       return (
-        directTasks.find(
-          (task) => task.number?.toUpperCase() === this.requestedNumber,
-        ) ??
-        directTasks[0] ??
+        this.directTaskData ??
+        asArray(this.data.task)[0] ??
         this.data.request ??
         {}
       );
@@ -378,7 +379,7 @@ export class AdkTransport {
   // ===========================================================================
 
   /**
-   * All objects in this transport
+   * Objects for the selected task or the aggregated parent request.
    *
    * Collects objects from:
    * - Direct objects on request
@@ -401,6 +402,17 @@ export class AdkTransport {
         objects.push(new AdkTransportObjectRef(this.ctx, obj));
       }
     };
+
+    if (this.objectType === 'T') {
+      const task = this.directTaskData;
+      if (!task) {
+        throw new Error(
+          `CTS response did not identify requested task ${this.requestedNumber}`,
+        );
+      }
+      for (const object of asArray(task.abap_object)) addObject(object);
+      return objects;
+    }
 
     // Direct objects on request
     for (const obj of asArray(this.data.request?.abap_object)) {
@@ -667,24 +679,26 @@ export async function resolveTransportObjects(
       scopeTransportNumbers,
       seenScopeTransportNumbers,
     );
-    for (const task of transport.tasks) {
-      addScopeTransportNumber(
-        task.number,
-        scopeTransportNumbers,
-        seenScopeTransportNumbers,
-      );
+    const directTask = transport.objectType === 'T';
+    if (!directTask) {
+      for (const task of transport.tasks) {
+        addScopeTransportNumber(
+          task.number,
+          scopeTransportNumbers,
+          seenScopeTransportNumbers,
+        );
+      }
     }
 
-    const concreteSources = getConcreteSourceTransportMap(
-      transport,
-      requestedNumber,
-    );
+    const concreteSources = directTask
+      ? undefined
+      : getConcreteSourceTransportMap(transport, requestedNumber);
     const filteredObjects = hasSelector
       ? transport.getObjectsBySelector(selector)
       : transport.objects;
     for (const object of filteredObjects) {
       const sourceTransport =
-        concreteSources.get(object.key) ?? transportNumber;
+        concreteSources?.get(object.key) ?? transportNumber;
       addResolvedObject(
         object,
         sourceTransport,
