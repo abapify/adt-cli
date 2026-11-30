@@ -436,11 +436,18 @@ function classifyDesiredFile(
   }
   if (current === undefined) return 'write';
   if (!ownedPaths.has(file.path)) {
-    throw new AdtFlowError(
-      'path_collision',
-      'A desired path is occupied by an unowned file.',
-      { path: file.path },
-    );
+    // Content-equality adoption: when the on-disk bytes already equal the
+    // desired bytes, materializing cannot lose unowned work and the fresh
+    // descriptor records ownership going forward (issue #373). Diverged
+    // content stays unowned and is rejected below (issue #376).
+    if (current !== file.content) {
+      throw new AdtFlowError(
+        'path_collision',
+        'A desired path is occupied by an unowned file.',
+        { path: file.path },
+      );
+    }
+    return 'unchanged';
   }
   if (isSymlink) {
     throw new AdtFlowError(

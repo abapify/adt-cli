@@ -1361,6 +1361,66 @@ describe('transport checkout', () => {
     expect(stillOmitted.state).toBe('omitted');
   });
 
+  it('materializes an omitted object on retry when the leftover file matches the desired content', async () => {
+    const workspace = await root();
+    // The file already exists from an earlier flow-managed import and its
+    // bytes equal what the retry wants to materialize: adopting it cannot
+    // lose unowned work, so the retry must materialize (issue #373).
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(
+      join(workspace, 'src/feature/zcl_sample.clas.abap'),
+      'source after\n',
+    );
+    let current = manifest('modified', version('before'), version('after'));
+    current.entries[0] = {
+      ...current.entries[0],
+      exact: false,
+      diagnostic: {
+        code: 'SOURCE_HISTORY_INTERVENING_VERSION',
+        message: 'A version from another transport occurs inside this scope.',
+      },
+    };
+    const ports = dependencies(() => current);
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    const omitted = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/CLAS/zcl_sample.clas.adt.json'),
+        'utf8',
+      ),
+    ) as { state: string; ownedFiles: { path: string }[] };
+    expect(omitted.state).toBe('omitted');
+    expect(omitted.ownedFiles).toEqual([]);
+
+    current = manifest('modified', version('before'), version('after'));
+    await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcl_sample.clas.abap'),
+        'utf8',
+      ),
+    ).toBe('source after\n');
+    const present = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/CLAS/zcl_sample.clas.adt.json'),
+        'utf8',
+      ),
+    ) as { state: string; ownedFiles: { path: string }[] };
+    expect(present.state).toBe('present');
+    expect(present.ownedFiles.map((file) => file.path)).toContain(
+      'src/feature/zcl_sample.clas.abap',
+    );
+  });
+
   it('preserves unowned files on a deletion retry and reports the typed reason', async () => {
     const workspace = await root();
     const ports = dependencies(() =>
