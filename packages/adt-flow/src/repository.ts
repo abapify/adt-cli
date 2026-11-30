@@ -523,7 +523,10 @@ export async function planRepositoryChanges(
             currentByPath.get(file.path) !== undefined &&
             !ownedPaths.has(file.path),
         )
-        .map(async (file) => [file.path, await readBytes(root, file.path)]),
+        .map(
+          async (file) =>
+            [file.path, await readBytes(root, file.path)] as const,
+        ),
     ),
   );
 
