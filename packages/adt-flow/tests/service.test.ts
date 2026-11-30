@@ -1461,7 +1461,7 @@ describe('transport checkout', () => {
       ],
       new Set(),
     );
-    expect([...plan.absentWrites]).toEqual([
+    expect(plan.absentWrites).toEqual([
       'src/feature/zcl_first.clas.abap',
       'src/feature/zcl_second.clas.abap',
     ]);
