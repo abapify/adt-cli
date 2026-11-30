@@ -1438,6 +1438,53 @@ describe('transport checkout', () => {
     ).toBe('planted between plan and apply\n');
   });
 
+  it('rolls back a linked absent write and preserves the colliding external file', async () => {
+    const workspace = await root();
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    const plan = await planRepositoryChanges(
+      workspace,
+      [
+        {
+          path: 'src/feature/zcl_first.clas.abap',
+          content: 'first materialized\n',
+          role: 'source',
+          sourceComponent: 'main',
+          owner: 'R3TR/CLAS/ZCL_FIRST',
+        },
+        {
+          path: 'src/feature/zcl_second.clas.abap',
+          content: 'second materialized\n',
+          role: 'source',
+          sourceComponent: 'main',
+          owner: 'R3TR/CLAS/ZCL_SECOND',
+        },
+      ],
+      new Set(),
+    );
+    expect([...plan.absentWrites]).toEqual([
+      'src/feature/zcl_first.clas.abap',
+      'src/feature/zcl_second.clas.abap',
+    ]);
+    await writeFile(
+      join(workspace, 'src/feature/zcl_second.clas.abap'),
+      'planted between plan and apply\n',
+    );
+    await expect(applyRepositoryPlan(workspace, plan)).rejects.toMatchObject({
+      code: 'working_tree_diverged',
+    });
+    // The first publish was created by this apply: the rollback removes it.
+    await expect(
+      readFile(join(workspace, 'src/feature/zcl_first.clas.abap'), 'utf8'),
+    ).rejects.toThrow();
+    // The second destination held external bytes: the rollback keeps them.
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcl_second.clas.abap'),
+        'utf8',
+      ),
+    ).toBe('planted between plan and apply\n');
+  });
+
   it('rejects a partial omission when its preserved indexed source was edited', async () => {
     const workspace = await root();
     let current = manifest('modified', version('before'), version('after'));

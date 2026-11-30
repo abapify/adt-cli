@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 
 import {
+  link,
   lstat,
   mkdir,
   open,
@@ -598,6 +599,7 @@ async function atomicWrite(
   path: string,
   content: string | Buffer,
   createdDirs?: Set<string>,
+  createOnly?: boolean,
 ): Promise<void> {
   const absolute = absolutePath(root, path);
   await validatePhysicalRoot(root, absolute);
@@ -610,7 +612,15 @@ async function atomicWrite(
   try {
     await handle.writeFile(content);
     await handle.close();
-    await rename(temporary, absolute);
+    if (createOnly) {
+      // A hard link fails with EEXIST when an external file appeared at the
+      // destination after planning; the temporary file is removed and the
+      // collision surfaces to the caller.
+      await link(temporary, absolute);
+      await rm(temporary, { force: true });
+    } else {
+      await rename(temporary, absolute);
+    }
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
@@ -649,10 +659,15 @@ async function captureSnapshots(
 async function restoreSnapshots(
   root: string,
   snapshots: ReadonlyMap<string, Snapshot>,
+  keepMissing?: ReadonlySet<string>,
 ): Promise<void> {
   for (const [path, snapshot] of snapshots) {
     const absolute = absolutePath(root, path);
     if (snapshot.kind === 'missing') {
+      // A path captured as missing may hold externally created bytes when
+      // the apply never wrote it (a create-only collision); restoring must
+      // not delete those.
+      if (keepMissing?.has(path)) continue;
       await rm(absolute, { force: true });
     } else if (snapshot.kind === 'symlink') {
       await rm(absolute, { force: true });
@@ -672,20 +687,45 @@ export async function applyRepositoryPlan(
     ...plan.removes,
   ]);
   const createdDirs = new Set<string>();
-
-  for (const path of plan.absentWrites ?? []) {
-    if (await fileExists(root, path)) {
-      throw new AdtFlowError(
-        'working_tree_diverged',
-        'A file appeared at an unowned desired path after planning.',
-        { path },
-      );
-    }
-  }
+  // Paths that were absent at plan time are published with a create-only
+  // link so an external file appearing between plan and apply fails the
+  // apply instead of being overwritten. Linked paths belong to the plan's
+  // rollback; paths whose link failed hold external bytes and must survive
+  // the rollback untouched.
+  const absentWrites = plan.absentWrites ?? [];
+  const linked = new Set<string>();
 
   try {
-    for (const [path, content] of plan.writes)
+    for (const path of absentWrites) {
+      try {
+        await atomicWrite(
+          root,
+          path,
+          // absentWrites is derived from writes.keys(), so the entry exists.
+          plan.writes.get(path) as string,
+          createdDirs,
+          true,
+        );
+      } catch (publishError) {
+        if (
+          publishError instanceof Error &&
+          'code' in publishError &&
+          publishError.code === 'EEXIST'
+        ) {
+          throw new AdtFlowError(
+            'working_tree_diverged',
+            'A file appeared at an unowned desired path after planning.',
+            { path },
+          );
+        }
+        throw publishError;
+      }
+      linked.add(path);
+    }
+    for (const [path, content] of plan.writes) {
+      if (linked.has(path)) continue;
       await atomicWrite(root, path, content, createdDirs);
+    }
     for (const path of plan.removes) {
       const absolute = absolutePath(root, path);
       await validatePhysicalRoot(root, absolute);
@@ -693,7 +733,11 @@ export async function applyRepositoryPlan(
     }
   } catch (error) {
     try {
-      await restoreSnapshots(root, snapshots);
+      await restoreSnapshots(
+        root,
+        snapshots,
+        new Set(absentWrites.filter((path) => !linked.has(path))),
+      );
       await removeEmptyDirectories(root, createdDirs);
     } catch (rollbackError) {
       throw new AdtFlowError(
@@ -704,6 +748,15 @@ export async function applyRepositoryPlan(
           rollback: String(rollbackError),
         },
       );
+    }
+    // A create-only collision is a diagnosable divergence, not a generic
+    // apply failure: callers match on working_tree_diverged, so it is
+    // rethrown unwrapped after the rollback completes.
+    if (
+      error instanceof AdtFlowError &&
+      error.code === 'working_tree_diverged'
+    ) {
+      throw error;
     }
     throw new AdtFlowError(
       'apply_failed',
