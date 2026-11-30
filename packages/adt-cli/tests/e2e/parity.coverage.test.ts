@@ -50,7 +50,7 @@ describe('CLI + MCP parity (aunit coverage)', () => {
       },
     );
     const statements = await fetch(
-      `${baseUrl}/sap/bc/adt/runtime/traces/coverage/results/ABC/statements`,
+      `${baseUrl}/sap/bc/adt/runtime/traces/coverage/results/FOOBAR/statements`,
       {
         method: 'POST',
         body: '<cov:statementsBulkRequest xmlns:cov="http://www.sap.com/adt/cov"/>',
@@ -61,7 +61,7 @@ describe('CLI + MCP parity (aunit coverage)', () => {
     expect(statements.status).toBe(400);
   });
 
-  it('CLI aunit --coverage --coverage-format jacoco emits JaCoCo XML', async () => {
+  it('CLI aunit uses the advertised result ID and emits JaCoCo XML', async () => {
     const lines: string[] = [];
     const ctx: CliContext = {
       cwd: process.cwd(),
@@ -112,7 +112,7 @@ describe('CLI + MCP parity (aunit coverage)', () => {
     expect(stdout).toMatch(/sourcefilename="cl_example_class\.clas\.abap"/);
   });
 
-  it('MCP run_unit_tests with coverage returns a JaCoCo report', async () => {
+  it('MCP run_unit_tests uses the advertised result ID and returns JaCoCo', async () => {
     const res = await callMcpTool<{
       testResults: { totalTests: number };
       coverage: { format: string; xml: string; warning?: string };

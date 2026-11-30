@@ -2,6 +2,10 @@ import type { Serializable } from '@abapify/speci/rest';
 
 const COVERAGE_NAMESPACE = 'http://www.sap.com/adt/cov';
 const ADT_CORE_NAMESPACE = 'http://www.sap.com/adt/core';
+const BULK_STATEMENTS_RELATION =
+  'http://www.sap.com/adt/relations/runtime/traces/coverage/results/bulkstatements';
+const BULK_STATEMENTS_PATH =
+  /^\/sap\/bc\/adt\/runtime\/traces\/coverage\/results\/([A-Za-z0-9_-]+)\/statements$/;
 const STATEMENTS_RELATION =
   'http://www.sap.com/adt/relations/runtime/traces/coverage/results/statements';
 
@@ -37,6 +41,22 @@ ${objectReferences}
 </objectSet>
 </adtcore:objectSets>
 </cov:query>`;
+}
+
+export function extractCoverageResultId(measurements: {
+  result?: { link?: ReadonlyArray<{ rel?: unknown; href?: unknown }> };
+}): string | undefined {
+  const ids = new Set<string>();
+  for (const link of measurements.result?.link ?? []) {
+    if (link.rel !== BULK_STATEMENTS_RELATION) continue;
+    const id =
+      typeof link.href === 'string'
+        ? BULK_STATEMENTS_PATH.exec(link.href)?.[1]
+        : undefined;
+    if (!id) return;
+    ids.add(id);
+  }
+  return ids.size === 1 ? ids.values().next().value : undefined;
 }
 
 function takeUnseenRecord(

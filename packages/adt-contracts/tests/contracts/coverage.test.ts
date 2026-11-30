@@ -18,6 +18,7 @@ import {
   buildStatementsBulkRequest,
   coverageContract,
   coverageXmlBody,
+  extractCoverageResultId,
   extractCoverageStatementUris,
   measurements,
   statements,
@@ -162,6 +163,29 @@ describe('ABAP Coverage request bodies', () => {
 </objectSet>
 </adtcore:objectSets>
 </cov:query>`);
+  });
+
+  it('uses the advertised result ID from the measurement fixture', async () => {
+    const xml = await fixtures.aunit.coverageMeasurements.load();
+    expect(extractCoverageResultId(acoverageResult.parse(xml))).toBe('FOOBAR');
+  });
+
+  it('rejects missing or ambiguous bulk statements routes', () => {
+    const rel =
+      'http://www.sap.com/adt/relations/runtime/traces/coverage/results/bulkstatements';
+    const route = (id: string) => ({
+      rel,
+      href: `/sap/bc/adt/runtime/traces/coverage/results/${id}/statements`,
+    });
+    expect(extractCoverageResultId({ result: {} })).toBeUndefined();
+    expect(
+      extractCoverageResultId({ result: { link: [route('..')] } }),
+    ).toBeUndefined();
+    expect(
+      extractCoverageResultId({
+        result: { link: [route('ONE'), route('TWO')] },
+      }),
+    ).toBeUndefined();
   });
 
   it('extracts per-object statement links and builds the bulk request', async () => {

@@ -15,6 +15,7 @@ export {
   buildCoverageQuery,
   buildStatementsBulkRequest,
   coverageXmlBody,
+  extractCoverageResultId,
   extractCoverageStatementUris,
 } from './request';
 export type { MeasurementsContract } from './measurements';
