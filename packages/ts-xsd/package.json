@@ -1,6 +1,6 @@
 {
   "name": "@abapify/ts-xsd",
-  "version": "0.4.62",
+  "version": "0.4.63",
   "description": "W3C XSD 1.1 parser, builder, and TypeScript type inference",
   "license": "MIT",
   "publishConfig": {

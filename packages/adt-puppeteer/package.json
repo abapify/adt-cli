@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-puppeteer",
-  "version": "0.4.62",
+  "version": "0.4.63",
   "description": "Puppeteer-based authentication for SAP ADT (SSO/IDP)",
   "license": "MIT",
   "publishConfig": {
@@ -17,9 +17,9 @@
     "README.md"
   ],
   "dependencies": {
-    "@abapify/adt-auth": "0.4.62",
-    "@abapify/adt-config": "0.4.62",
-    "@abapify/browser-auth": "0.4.62",
+    "@abapify/adt-auth": "0.4.63",
+    "@abapify/adt-config": "0.4.63",
+    "@abapify/browser-auth": "0.4.63",
     "puppeteer": "^25.15.0"
   },
   "peerDependencies": {

@@ -1,3 +1,13 @@
+## 0.4.63 (2026-11-30)
+
+### 🩹 Fixes
+
+- **cts:** preserve directly requested task provenance ([#379](https://github.com/abapify/adt-cli/pull/379))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.62 (2026-11-30)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.

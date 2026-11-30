@@ -1,3 +1,13 @@
+## 0.4.63 (2026-11-30)
+
+### 🩹 Fixes
+
+- **aunit:** use the advertised statement coverage result ([#380](https://github.com/abapify/adt-cli/pull/380))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.62 (2026-11-30)
 
 This was a version bump only for adt-contracts to align it with other projects, there were no code changes.

@@ -1,3 +1,14 @@
+## 0.4.63 (2026-11-30)
+
+### 🩹 Fixes
+
+- **aunit:** use the advertised statement coverage result ([#380](https://github.com/abapify/adt-cli/pull/380))
+- **cts:** preserve directly requested task provenance ([#379](https://github.com/abapify/adt-cli/pull/379))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.62 (2026-11-30)
 
 ### 🩹 Fixes
