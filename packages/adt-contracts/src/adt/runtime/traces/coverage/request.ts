@@ -61,6 +61,7 @@ function resultIdFromHref(href: string): string | undefined {
   // ADT advertises the link root-relative, but absolute URLs are valid
   // Atom hrefs; match on the pathname so both forms resolve.
   const candidate = /^https?:\/\//i.test(href) ? extractPathname(href) : href;
+  if (candidate === undefined) return undefined;
   return BULK_STATEMENTS_PATH.exec(candidate)?.[1];
 }
 
