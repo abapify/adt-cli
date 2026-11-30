@@ -110,6 +110,11 @@ describe('CLI + MCP parity (aunit coverage)', () => {
     // falls back to the conventional abapGit source root.
     expect(stdout).toContain('<package name="src">');
     expect(stdout).toMatch(/sourcefilename="cl_example_class\.clas\.abap"/);
+    // Statement counters are derived only from the bulk-statements payload:
+    // a skipped statements fetch would leave them at zero or absent.
+    expect(stdout).toMatch(
+      /<counter type="STATEMENT" missed="\d+" covered="[1-9]\d*"\/>/,
+    );
   });
 
   it('MCP run_unit_tests uses the advertised result ID and returns JaCoCo', async () => {
@@ -132,6 +137,11 @@ describe('CLI + MCP parity (aunit coverage)', () => {
     );
     expect(res.json.coverage.xml).toMatch(
       /sourcefilename="cl_example_class\.clas\.abap"/,
+    );
+    // Statement counters are derived only from the bulk-statements payload:
+    // a skipped statements fetch would leave them at zero or absent.
+    expect(res.json.coverage.xml).toMatch(
+      /<counter type="STATEMENT" missed="\d+" covered="[1-9]\d*"\/>/,
     );
   });
 

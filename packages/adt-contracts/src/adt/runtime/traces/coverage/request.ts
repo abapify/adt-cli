@@ -49,14 +49,27 @@ export function extractCoverageResultId(measurements: {
   const ids = new Set<string>();
   for (const link of measurements.result?.link ?? []) {
     if (link.rel !== BULK_STATEMENTS_RELATION) continue;
-    const id =
-      typeof link.href === 'string'
-        ? BULK_STATEMENTS_PATH.exec(link.href)?.[1]
-        : undefined;
+    if (typeof link.href !== 'string') return;
+    const id = resultIdFromHref(link.href);
     if (!id) return;
     ids.add(id);
   }
   return ids.size === 1 ? ids.values().next().value : undefined;
+}
+
+function resultIdFromHref(href: string): string | undefined {
+  // ADT advertises the link root-relative, but absolute URLs are valid
+  // Atom hrefs; match on the pathname so both forms resolve.
+  const candidate = /^https?:\/\//i.test(href) ? extractPathname(href) : href;
+  return BULK_STATEMENTS_PATH.exec(candidate)?.[1];
+}
+
+function extractPathname(href: string): string | undefined {
+  try {
+    return new URL(href).pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 function takeUnseenRecord(
