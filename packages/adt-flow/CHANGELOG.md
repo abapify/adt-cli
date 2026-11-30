@@ -1,3 +1,13 @@
+## 0.4.61 (2026-11-30)
+
+### 🩹 Fixes
+
+- **flow:** never adopt or remove files without recorded ownership ([#377](https://github.com/abapify/adt-cli/pull/377), [#376](https://github.com/abapify/adt-cli/issues/376))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.60 (2026-11-24)
 
 ### 🩹 Fixes
