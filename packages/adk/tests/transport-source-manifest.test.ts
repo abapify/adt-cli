@@ -1746,6 +1746,22 @@ describe('metadata load failure classification', () => {
       'OBJECT_METADATA_LOAD_FAILED',
       'untyped failure',
     ],
+    [
+      'a fetch-wrapped transport code is found through the cause chain',
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect refused'), {
+          code: 'ECONNREFUSED',
+        }),
+      }),
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+      'ECONNREFUSED',
+    ],
+    [
+      'an unknown uppercase code is not misread as a transport failure',
+      Object.assign(new Error('custom gate'), { code: 'CUSTOM_GATE_CLOSED' }),
+      'OBJECT_METADATA_LOAD_FAILED',
+      'untyped failure',
+    ],
   ])('%s', async (_label, thrown, expectedCode, expectedDetail) => {
     transportObject({
       name: 'ZREPORT',
@@ -1771,5 +1787,63 @@ describe('metadata load failure classification', () => {
       expect(error.message).not.toContain(String(thrown));
       return true;
     });
+  });
+});
+
+describe('function group metadata failure attribution', () => {
+  beforeEach(() => {
+    resolveTransportObjectsMock.mockReset();
+    createAdkFactoryMock.mockReset();
+    factoryGet.mockReset();
+    factoryObjects.clear();
+    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    createAdkFactoryMock.mockReturnValue({
+      get: factoryGet,
+    });
+    functionModuleObjects.clear();
+    functionModuleGetMock.mockReset();
+  });
+
+  it('attributes a group lookup failure to the group, not the module', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_MISSING_GROUP',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '',
+      factoryName: 'ZFG_MISSING',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([functionModule], ['S0DK955760'], ['S0DK955760']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'ZFM_MISSING_GROUP',
+            uri: '/sap/bc/adt/functions/groups/zfg_missing/fmodules/zfm_missing_group',
+          },
+        ],
+      },
+    });
+    functionModuleGetMock.mockRejectedValue(
+      Object.assign(new Error('secret group payload'), { status: 404 }),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['S0DK955760'],
+      {},
+      ctx,
+    );
+
+    // The group's 404 must not become the module's OBJECT_METADATA_NOT_FOUND.
+    expect(manifest.entries[0]).toMatchObject({
+      diagnostic: { code: 'FUNCTION_GROUP_METADATA_LOAD_FAILED' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain(
+      'owning function group',
+    );
+    expect(manifest.entries[0]?.diagnostic?.message).toContain('(HTTP 404)');
+    expect(manifest.entries[0]?.diagnostic?.message).not.toContain('secret');
   });
 });

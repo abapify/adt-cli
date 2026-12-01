@@ -79,16 +79,26 @@ describe('aunit command failure diagnostics', () => {
       },
     });
 
+    // A resolving command must fail the test, not satisfy the leak checks
+    // with an undefined error.
     const failure = await aunitCommand.execute!(
       { package: 'ZFOO', format: 'console' },
       ctx as never,
-    ).catch((error: Error) => error);
+    ).then(
+      () => {
+        throw new Error('expected the command to reject');
+      },
+      (error: Error) => error,
+    );
 
-    const message =
-      failure instanceof Error ? failure.message : String(failure);
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure.message;
     expect(message).not.toContain('/sap/bc/adt');
     expect(message).not.toContain('ZCL_SECRET_IDENTIFIER');
     expect(message).not.toContain('ZFOO_PACKAGE');
+    expect(message).not.toContain('ZFOO');
+    // The preserved cause must not be rendered into the diagnostic either.
+    expect(message).not.toContain(String(failure.cause ?? '').slice(0, 40));
   });
 
   it('reports transport failures without a status', async () => {

@@ -19,6 +19,7 @@ import {
   type FlowCheckoutDependencies,
 } from '../src';
 import { applyRepositoryPlan, planRepositoryChanges } from '../src/repository';
+import { filterSkippedByApplicationComponent } from '../src/service';
 
 const roots: string[] = [];
 
@@ -2143,5 +2144,43 @@ describe('transport checkout', () => {
       },
     ]);
     expect(ports.loadObject).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('metadata load failure skip-fast', () => {
+  it('skips every identity whose manifest diagnostic already reports a failed metadata load', async () => {
+    const codes = [
+      'OBJECT_METADATA_HTTP_ERROR',
+      'OBJECT_METADATA_LOAD_FAILED',
+      'OBJECT_METADATA_NOT_FOUND',
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+      'FUNCTION_GROUP_METADATA_LOAD_FAILED',
+    ];
+    const entries = codes.map((code, index) => ({
+      object: { pgmid: 'R3TR', type: 'PROG', name: `ZOBJ${index}` },
+      sourceTransport: 'DEVK900002',
+      changeKind: 'modified',
+      exact: false,
+      diagnostic: { code, message: 'bounded' },
+    })) as unknown as TransportSourceManifest['entries'];
+    const toSkipped = vi.fn(
+      (entry: TransportSourceManifest['entries'][number]) => ({
+        object: `${entry.object.type}/${entry.object.name}`,
+        component: 'object' as const,
+        diagnostic: entry.diagnostic?.code,
+      }),
+    );
+    const limiter = { run: vi.fn() };
+
+    const skipped = await filterSkippedByApplicationComponent(
+      entries,
+      {} as never,
+      limiter as never,
+      toSkipped,
+    );
+
+    expect(skipped).toHaveLength(codes.length);
+    expect(limiter.run).not.toHaveBeenCalled();
+    expect(skipped.map((row) => row.diagnostic)).toEqual(codes);
   });
 });
