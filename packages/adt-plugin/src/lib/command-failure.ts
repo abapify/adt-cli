@@ -62,8 +62,14 @@ function errorChain(error: unknown): Record<string, unknown>[] {
 
 /** Validate an HTTP status value. */
 function asHttpStatus(value: unknown): number | undefined {
-  if (typeof value !== 'number' || value < 100 || value > 599) return undefined;
+  if (typeof value !== 'number') return undefined;
+  if (!isHttpStatusCode(value)) return undefined;
   return value;
+}
+
+/** HTTP status codes occupy the fixed 100–599 range. */
+function isHttpStatusCode(value: number): boolean {
+  return value >= 100 && value <= 599;
 }
 
 /** Validate a transport system code against the known failure codes. */
