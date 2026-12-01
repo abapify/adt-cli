@@ -25,14 +25,15 @@ class MessageClassScenario extends Scenario<typeof messageClass> {
     expect(classData.language).toBe('DE');
     expect(classData.masterLanguage).toBe('EN');
     expect(classData.packageRef?.name).toBe('ZTEST_PACKAGE');
-    expect(classData.messages).toHaveLength(2);
-    expect(classData.messages[0]).toMatchObject({
+    const messages = classData.messages ?? [];
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatchObject({
       msgno: '001',
       msgtext: 'Test message',
       selfexplainatory: true,
       documented: false,
     });
-    expect(classData.messages[1].msgtext).toBe('');
+    expect(messages[1].msgtext).toBe('');
   }
 
   override validateBuilt(xml: string): void {
