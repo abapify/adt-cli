@@ -485,18 +485,19 @@ export const atcCommand: CliCommandPlugin = {
       process.exit(1);
     }
 
-    const client = (await ctx.getAdtClient()) as AdtClient;
-
-    ctx.logger.info('🔍 Running ABAP Test Cockpit checks...');
-
-    // Determine target(s)
-    const { targetUris, targetName } = await resolveTargets(options, ctx);
-
     // ADT and output failures are rethrown as bounded, allowlisted command
     // failures: the CLI host renders only the stage, the low-level error
     // category and the HTTP status — never server text, URLs or bodies.
-    let stage: CliCommandStage = 'atc.customizing';
+    let stage: CliCommandStage = 'atc.setup';
     try {
+      const client = (await ctx.getAdtClient()) as AdtClient;
+
+      ctx.logger.info('🔍 Running ABAP Test Cockpit checks...');
+
+      // Determine target(s)
+      const { targetUris, targetName } = await resolveTargets(options, ctx);
+
+      stage = 'atc.customizing';
       // Determine the check variant
       const checkVariant = await resolveCheckVariant(client, options, ctx);
       ctx.logger.info(`🎯 Check variant: ${checkVariant}`);

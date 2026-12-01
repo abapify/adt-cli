@@ -623,8 +623,9 @@ async function reportCoverage(
       console.log(xml);
     }
   } catch (err) {
+    const failure = classifyCommandFailure('aunit.coverage', err);
     ctx.logger.error(
-      `❌ Coverage collection failed: ${err instanceof Error ? err.message : String(err)}`,
+      `❌ Coverage collection failed [${failure.code}]: ${failure.message}`,
     );
   }
 }
@@ -723,13 +724,13 @@ export const aunitCommand: CliCommandPlugin = {
       process.exit(1);
     }
 
-    const client = (await ctx.getAdtClient()) as AdtClient;
-
     // ADT and output failures are rethrown as bounded, allowlisted command
     // failures: the CLI host renders only the stage, the low-level error
     // category and the HTTP status — never server text, URLs or bodies.
-    let stage: CliCommandStage = 'aunit.testrun';
+    let stage: CliCommandStage = 'aunit.setup';
     try {
+      const client = (await ctx.getAdtClient()) as AdtClient;
+
       // Determine targets
       const { targetUris, targetName } = await resolveTargets(options);
 
@@ -741,6 +742,7 @@ export const aunitCommand: CliCommandPlugin = {
       ctx.logger.info(`🧪 Running ABAP Unit tests on ${targetName}...`);
 
       // Execute test run
+      stage = 'aunit.testrun';
       const body = buildRunConfiguration(targetUris, options.coverage === true);
       const response = await client.adt.aunit.testruns.post(body);
 

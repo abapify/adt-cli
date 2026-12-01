@@ -10,11 +10,13 @@
 
 /** Allowlisted stages a command may attribute an ADT failure to. */
 export type CliCommandStage =
+  | 'atc.setup'
   | 'atc.customizing'
   | 'atc.worklist_create'
   | 'atc.run'
   | 'atc.worklist_get'
   | 'atc.output'
+  | 'aunit.setup'
   | 'aunit.testrun'
   | 'aunit.coverage'
   | 'aunit.output';
@@ -39,6 +41,7 @@ const TRANSPORT_CODES = new Set([
   'ENETUNREACH',
   'ENOTFOUND',
   'ETIMEDOUT',
+  'EPIPE',
   'UND_ERR_BODY_TIMEOUT',
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT',
@@ -67,8 +70,13 @@ function asHttpStatus(value: unknown): number | undefined {
   return value;
 }
 
-/** HTTP status codes occupy the fixed 100–599 range. */
+/** HTTP status codes are integers in the fixed 100–599 range. */
 function isHttpStatusCode(value: number): boolean {
+  return Number.isInteger(value) && isInHttpCodeRange(value);
+}
+
+/** HTTP status codes occupy the numeric 100–599 range. */
+function isInHttpCodeRange(value: number): boolean {
   return value >= 100 && value <= 599;
 }
 

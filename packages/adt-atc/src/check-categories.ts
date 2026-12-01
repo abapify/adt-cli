@@ -18,6 +18,8 @@
  * succeeds.
  */
 
+import { classifyCommandFailure } from '@abapify/adt-plugin';
+
 /**
  * Structural shape of the parsed check variant form template document
  * (GET /sap/bc/adt/atc/checkvariants/formtemplate).
@@ -140,10 +142,9 @@ export async function fetchCheckCategoryIndex(
     });
     return parseCheckCategoryIndex(doc);
   } catch (error) {
+    const failure = classifyCommandFailure('atc.customizing', error);
     logger?.warn?.(
-      `⚠️ Check category enrichment unavailable: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `⚠️ Check category enrichment unavailable [${failure.code}]: ${failure.message}`,
     );
     return new Map();
   }

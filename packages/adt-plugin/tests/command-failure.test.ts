@@ -108,4 +108,21 @@ describe('classifyCommandFailure', () => {
     assert.equal(failure.code, 'client_error');
     assert.equal(failure.status, undefined);
   });
+
+  it('rejects non-integer status values', () => {
+    const failure = classifyCommandFailure(
+      'aunit.testrun',
+      Object.assign(new Error('fractional'), { status: 500.5 }),
+    );
+    assert.equal(failure.code, 'client_error');
+    assert.equal(failure.status, undefined);
+  });
+
+  it('classifies broken pipes as transport failures', () => {
+    const failure = classifyCommandFailure(
+      'atc.run',
+      Object.assign(new Error('write failed'), { code: 'EPIPE' }),
+    );
+    assert.equal(failure.code, 'transport_error');
+  });
 });
