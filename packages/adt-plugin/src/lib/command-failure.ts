@@ -60,6 +60,19 @@ function errorChain(error: unknown): Record<string, unknown>[] {
   return chain;
 }
 
+/** Validate an HTTP status value. */
+function asHttpStatus(value: unknown): number | undefined {
+  if (typeof value !== 'number' || value < 100 || value > 599) return undefined;
+  return value;
+}
+
+/** Validate a transport system code against the known failure codes. */
+function asTransportCode(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.toUpperCase();
+  return TRANSPORT_CODES.has(normalized) ? normalized : undefined;
+}
+
 interface FailureSignals {
   /** Numeric HTTP status found on the error or its cause chain. */
   status?: number;
@@ -71,22 +84,13 @@ interface FailureSignals {
 function readFailureSignals(error: unknown): FailureSignals {
   const signals: FailureSignals = {};
   for (const candidate of errorChain(error)) {
-    const status = candidate.status;
-    if (
-      signals.status === undefined &&
-      typeof status === 'number' &&
-      status >= 100 &&
-      status <= 599
-    ) {
+    const status = asHttpStatus(candidate.status);
+    if (status !== undefined && signals.status === undefined) {
       signals.status = status;
     }
-    const code = candidate.code;
-    if (
-      signals.transportCode === undefined &&
-      typeof code === 'string' &&
-      TRANSPORT_CODES.has(code.toUpperCase())
-    ) {
-      signals.transportCode = code.toUpperCase();
+    const transportCode = asTransportCode(candidate.code);
+    if (transportCode !== undefined && signals.transportCode === undefined) {
+      signals.transportCode = transportCode;
     }
   }
   return signals;
