@@ -118,7 +118,7 @@ function errorChain(error: unknown): Record<string, unknown>[] {
   const chain: Record<string, unknown>[] = [];
   let current: unknown = error;
   while (typeof current === 'object' && current !== null && chain.length < 3) {
-    chain.push(current);
+    chain.push(current as Record<string, unknown>);
     current = (current as { cause?: unknown }).cause;
   }
   return chain;

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
+import type { FlowSkippedObject } from '../src';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import {
@@ -2164,10 +2165,12 @@ describe('metadata load failure skip-fast', () => {
       diagnostic: { code, message: 'bounded' },
     })) as unknown as TransportSourceManifest['entries'];
     const toSkipped = vi.fn(
-      (entry: TransportSourceManifest['entries'][number]) => ({
+      (
+        entry: TransportSourceManifest['entries'][number],
+      ): FlowSkippedObject => ({
         object: `${entry.object.type}/${entry.object.name}`,
-        component: 'object' as const,
-        diagnostic: entry.diagnostic?.code,
+        component: 'object',
+        diagnostic: entry.diagnostic?.code ?? 'UNSPECIFIED',
       }),
     );
     const limiter = { run: vi.fn() };
