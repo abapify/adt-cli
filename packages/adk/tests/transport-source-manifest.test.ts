@@ -1702,3 +1702,74 @@ describe('buildTransportSourceManifest', () => {
     expect(maximumActive).toBe(2);
   });
 });
+
+describe('metadata load failure classification', () => {
+  beforeEach(() => {
+    createAdkFactoryMock.mockReset();
+    factoryGet.mockReset();
+    factoryObjects.clear();
+    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    createAdkFactoryMock.mockReturnValue({
+      get: factoryGet,
+    });
+  });
+
+  type LoadErrorCase = [
+    label: string,
+    thrown: unknown,
+    expectedCode: string,
+    expectedDetail: string,
+  ];
+
+  it.each<LoadErrorCase>([
+    [
+      'a 404 becomes OBJECT_METADATA_NOT_FOUND',
+      Object.assign(new Error('not found'), { status: 404 }),
+      'OBJECT_METADATA_NOT_FOUND',
+      'HTTP 404',
+    ],
+    [
+      'another HTTP status becomes OBJECT_METADATA_HTTP_ERROR',
+      Object.assign(new Error('server error'), { status: 503 }),
+      'OBJECT_METADATA_HTTP_ERROR',
+      'HTTP 503',
+    ],
+    [
+      'a transport system code becomes OBJECT_METADATA_TRANSPORT_ERROR',
+      Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' }),
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+      'ECONNREFUSED',
+    ],
+    [
+      'an untyped error stays OBJECT_METADATA_LOAD_FAILED',
+      new Error('parser exploded'),
+      'OBJECT_METADATA_LOAD_FAILED',
+      'untyped failure',
+    ],
+  ])('%s', async (_label, thrown, expectedCode, expectedDetail) => {
+    transportObject({
+      name: 'ZREPORT',
+      metadata: rootSourceMetadata(),
+      load: vi.fn().mockRejectedValue(thrown),
+    });
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([]));
+
+    await expect(
+      listObjectSourceVersions('zreport', 'prog', {}, ctx),
+    ).rejects.toMatchObject({
+      name: 'ObjectSourceHistoryError',
+      code: expectedCode,
+      message: `SAP ADT rejected repository object metadata retrieval (${expectedDetail}).`,
+    });
+
+    await expect(
+      listObjectSourceVersions('zreport', 'prog', {}, ctx),
+    ).rejects.toSatisfy((error: Error) => {
+      // The cause is preserved for programmatic consumers, but its text is
+      // never rendered into the message.
+      expect(error.cause).toBe(thrown);
+      expect(error.message).not.toContain(String(thrown));
+      return true;
+    });
+  });
+});

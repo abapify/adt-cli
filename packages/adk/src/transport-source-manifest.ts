@@ -16,7 +16,10 @@ export type TransportSourceChangeKind =
 
 export type SourceHistoryDiagnosticCode =
   | 'DELETED_SOURCE_BASE_UNAVAILABLE'
+  | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
+  | 'OBJECT_METADATA_NOT_FOUND'
+  | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
@@ -64,7 +67,10 @@ export interface ObjectSourceVersionsResult {
 }
 
 export type ObjectSourceHistoryErrorCode =
+  | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
+  | 'OBJECT_METADATA_NOT_FOUND'
+  | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'SOURCE_COMPONENT_NOT_FOUND'
@@ -78,9 +84,33 @@ export class ObjectSourceHistoryError extends Error {
     readonly code: ObjectSourceHistoryErrorCode,
     message: string,
     readonly object: ObjectSourceHistoryIdentity,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
   }
+}
+
+/**
+ * Classify an unknown ADT metadata load failure into a bounded, causal
+ * diagnostic code. The rendered detail is only `HTTP <status>` — server
+ * text, URLs and bodies never reach manifest diagnostics.
+ */
+export function classifyMetadataLoadFailure(error: unknown): {
+  code: ObjectSourceHistoryErrorCode;
+  detail: string;
+} {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') {
+    if (status === 404) {
+      return { code: 'OBJECT_METADATA_NOT_FOUND', detail: 'HTTP 404' };
+    }
+    return { code: 'OBJECT_METADATA_HTTP_ERROR', detail: `HTTP ${status}` };
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,24}$/.test(code)) {
+    return { code: 'OBJECT_METADATA_TRANSPORT_ERROR', detail: code };
+  }
+  return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
 }
 
 export interface TransportSourceVersionSelection {
@@ -379,11 +409,13 @@ async function loadObjectModel(
 ): Promise<void> {
   try {
     await load.call(model);
-  } catch {
+  } catch (error) {
+    const { code, detail } = classifyMetadataLoadFailure(error);
     throw new ObjectSourceHistoryError(
-      'OBJECT_METADATA_LOAD_FAILED',
-      'SAP ADT rejected repository object metadata retrieval.',
+      code,
+      `SAP ADT rejected repository object metadata retrieval (${detail}).`,
       object,
+      { cause: error },
     );
   }
 }
@@ -433,11 +465,13 @@ async function discoverObjectSourceHistory(
   if (object.type === 'FUGR/FF' && functionGroupName) {
     try {
       model = await AdkFunctionModule.get(functionGroupName, object.name, ctx);
-    } catch {
+    } catch (error) {
+      const { code, detail } = classifyMetadataLoadFailure(error);
       throw new ObjectSourceHistoryError(
-        'OBJECT_METADATA_LOAD_FAILED',
-        'SAP ADT rejected repository object metadata retrieval.',
+        code,
+        `SAP ADT rejected repository object metadata retrieval (${detail}).`,
         object,
+        { cause: error },
       );
     }
   } else {
