@@ -1804,7 +1804,7 @@ describe('function group metadata failure attribution', () => {
     functionModuleGetMock.mockReset();
   });
 
-  it('attributes a group lookup failure to the group, not the module', async () => {
+  it('classifies a 404 from the function-module endpoint as OBJECT_METADATA_NOT_FOUND', async () => {
     const functionModule = transportObject({
       name: 'ZFM_MISSING_GROUP',
       pgmid: 'LIMU',
@@ -1836,13 +1836,11 @@ describe('function group metadata failure attribution', () => {
       ctx,
     );
 
-    // The group's 404 must not become the module's OBJECT_METADATA_NOT_FOUND.
+    // The GET targets the function module under its group, so the module's
+    // own metadata status is what the diagnostic reports.
     expect(manifest.entries[0]).toMatchObject({
-      diagnostic: { code: 'FUNCTION_GROUP_METADATA_LOAD_FAILED' },
+      diagnostic: { code: 'OBJECT_METADATA_NOT_FOUND' },
     });
-    expect(manifest.entries[0]?.diagnostic?.message).toContain(
-      'owning function group',
-    );
     expect(manifest.entries[0]?.diagnostic?.message).toContain('(HTTP 404)');
     expect(manifest.entries[0]?.diagnostic?.message).not.toContain('secret');
   });

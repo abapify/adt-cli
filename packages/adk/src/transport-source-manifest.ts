@@ -16,7 +16,6 @@ export type TransportSourceChangeKind =
 
 export type SourceHistoryDiagnosticCode =
   | 'DELETED_SOURCE_BASE_UNAVAILABLE'
-  | 'FUNCTION_GROUP_METADATA_LOAD_FAILED'
   | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
   | 'OBJECT_METADATA_NOT_FOUND'
@@ -68,7 +67,6 @@ export interface ObjectSourceVersionsResult {
 }
 
 export type ObjectSourceHistoryErrorCode =
-  | 'FUNCTION_GROUP_METADATA_LOAD_FAILED'
   | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
   | 'OBJECT_METADATA_NOT_FOUND'
@@ -507,14 +505,14 @@ async function discoverObjectSourceHistory(
     try {
       model = await AdkFunctionModule.get(functionGroupName, object.name, ctx);
     } catch (error) {
-      // The failure belongs to the owning function group, not to the
-      // module: attributing a group 404 to the module would misreport the
-      // module as absent even though the group is what could not be read.
-      // The causal detail stays bounded (HTTP status or system code).
-      const { detail } = classifyMetadataLoadFailure(error);
+      // The GET targets the function module under its group
+      // (`functions/groups/<group>/fmodules/<module>`), so a 404 means the
+      // module itself is missing from the group — classify it as the
+      // module's own metadata failure, not a group-level one.
+      const { code, detail } = classifyMetadataLoadFailure(error);
       throw new ObjectSourceHistoryError(
-        'FUNCTION_GROUP_METADATA_LOAD_FAILED',
-        `The owning function group rejected metadata retrieval (${detail}).`,
+        code,
+        `SAP ADT rejected repository object metadata retrieval (${detail}).`,
         object,
         { cause: error },
       );

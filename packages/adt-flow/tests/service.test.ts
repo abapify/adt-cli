@@ -2155,15 +2155,25 @@ describe('metadata load failure skip-fast', () => {
       'OBJECT_METADATA_LOAD_FAILED',
       'OBJECT_METADATA_NOT_FOUND',
       'OBJECT_METADATA_TRANSPORT_ERROR',
-      'FUNCTION_GROUP_METADATA_LOAD_FAILED',
     ];
-    const entries = codes.map((code, index) => ({
-      object: { pgmid: 'R3TR', type: 'PROG', name: `ZOBJ${index}` },
-      sourceTransport: 'DEVK900002',
-      changeKind: 'modified',
-      exact: false,
-      diagnostic: { code, message: 'bounded' },
-    })) as unknown as TransportSourceManifest['entries'];
+    const entries = [
+      ...codes.map((code, index) => ({
+        object: { pgmid: 'R3TR', type: 'PROG', name: `ZOBJ${index}` },
+        sourceTransport: 'DEVK900002',
+        changeKind: 'modified',
+        exact: false,
+        diagnostic: { code, message: 'bounded' },
+      })),
+      // OBJECT_METADATA_UNAVAILABLE is not a load failure: the identity must
+      // still go through the load path.
+      {
+        object: { pgmid: 'R3TR', type: 'PROG', name: 'ZOBJ_LOAD' },
+        sourceTransport: 'DEVK900002',
+        changeKind: 'modified',
+        exact: false,
+        diagnostic: { code: 'OBJECT_METADATA_UNAVAILABLE', message: 'bounded' },
+      },
+    ] as unknown as TransportSourceManifest['entries'];
     const toSkipped = vi.fn(
       (
         entry: TransportSourceManifest['entries'][number],
@@ -2173,17 +2183,34 @@ describe('metadata load failure skip-fast', () => {
         diagnostic: entry.diagnostic?.code ?? 'UNSPECIFIED',
       }),
     );
-    const limiter = { run: vi.fn() };
+    const limiter = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
 
+    const ctx = {
+      calls: { metadata: 0 },
+      config: {},
+      dependencies: {
+        loadObject: vi.fn(async () => ({ metadataCalls: 1 })),
+      },
+    };
     const skipped = await filterSkippedByApplicationComponent(
       entries,
-      {} as never,
-      limiter as never,
+      ctx as unknown as Parameters<
+        typeof filterSkippedByApplicationComponent
+      >[1],
+      limiter as unknown as Parameters<
+        typeof filterSkippedByApplicationComponent
+      >[2],
       toSkipped,
     );
+    expect(ctx.dependencies.loadObject).toHaveBeenCalledTimes(1);
 
-    expect(skipped).toHaveLength(codes.length);
-    expect(limiter.run).not.toHaveBeenCalled();
-    expect(skipped.map((row) => row.diagnostic)).toEqual(codes);
+    // All identities end up skipped; exactly one (the non-load-failure one)
+    // went through the load path to get there.
+    expect(skipped).toHaveLength(codes.length + 1);
+    expect(limiter.run).toHaveBeenCalledTimes(1);
+    expect(skipped.map((row) => row.diagnostic)).toEqual([
+      ...codes,
+      'OBJECT_METADATA_UNAVAILABLE',
+    ]);
   });
 });
