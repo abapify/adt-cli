@@ -12,6 +12,8 @@
  * cannot be fetched or parsed.
  */
 
+import { classifyCommandFailure } from '@abapify/adt-plugin';
+
 /** Structural surface for a bounded documentation read. The real ADT client
  * provides readTextBounded; mocks without it simply skip the bridge. */
 export interface DocumentationReadingClient {
@@ -101,10 +103,9 @@ async function resolveCheckClassForUri(
       parseCheckClassFromDocumentation(html),
     );
   } catch (error) {
+    const failure = classifyCommandFailure('atc.worklist_get', error);
     context.logger?.warn?.(
-      `⚠️ ATC documentation read failed for ${documentationUri}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `⚠️ ATC documentation read failed [${failure.code}]: ${failure.message}`,
     );
     context.classByDocumentationUri.set(documentationUri, undefined);
   }

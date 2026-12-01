@@ -68,3 +68,13 @@ export {
   unregisterFormatPlugin,
   clearFormatRegistry,
 } from './lib/format';
+
+// Bounded CLI command failure classification
+export type {
+  CliCommandStage,
+  CliCommandFailureCategory,
+} from './lib/command-failure';
+export {
+  CliCommandFailure,
+  classifyCommandFailure,
+} from './lib/command-failure';

@@ -6,6 +6,11 @@
  */
 
 import type { CliCommandPlugin, CliContext } from '@abapify/adt-plugin';
+import {
+  CliCommandFailure,
+  classifyCommandFailure,
+  type CliCommandStage,
+} from '@abapify/adt-plugin';
 import chalk from 'chalk';
 import { outputSarifReport, outputGitLabCodeQuality } from '../formatters';
 import {
@@ -480,102 +485,116 @@ export const atcCommand: CliCommandPlugin = {
       process.exit(1);
     }
 
-    const client = (await ctx.getAdtClient()) as AdtClient;
+    // ADT and output failures are rethrown as bounded, allowlisted command
+    // failures: the CLI host renders only the stage, the low-level error
+    // category and the HTTP status — never server text, URLs or bodies.
+    let stage: CliCommandStage = 'atc.setup';
+    try {
+      const client = (await ctx.getAdtClient()) as AdtClient;
 
-    ctx.logger.info('🔍 Running ABAP Test Cockpit checks...');
+      ctx.logger.info('🔍 Running ABAP Test Cockpit checks...');
 
-    // Determine target(s)
-    const { targetUris, targetName } = await resolveTargets(options, ctx);
+      // Determine target(s)
+      const { targetUris, targetName } = await resolveTargets(options, ctx);
 
-    // Determine the check variant
-    const checkVariant = await resolveCheckVariant(client, options, ctx);
-    ctx.logger.info(`🎯 Check variant: ${checkVariant}`);
+      stage = 'atc.customizing';
+      // Determine the check variant
+      const checkVariant = await resolveCheckVariant(client, options, ctx);
+      ctx.logger.info(`🎯 Check variant: ${checkVariant}`);
 
-    // Step 2: Create worklist (just with checkVariant, no objects)
-    ctx.logger.info('📋 Creating ATC worklist...');
-    const worklistCreateResponse = await client.adt.atc.worklists.create({
-      checkVariant,
-    });
+      // Step 2: Create worklist (just with checkVariant, no objects)
+      ctx.logger.info('📋 Creating ATC worklist...');
+      stage = 'atc.worklist_create';
+      const worklistCreateResponse = await client.adt.atc.worklists.create({
+        checkVariant,
+      });
 
-    // Extract worklist ID - SAP can return plain string or object
-    const worklistId = extractWorklistId(worklistCreateResponse, ctx);
-    ctx.logger.info(`📋 Worklist created: ${worklistId}`);
+      // Extract worklist ID - SAP can return plain string or object
+      const worklistId = extractWorklistId(worklistCreateResponse, ctx);
+      ctx.logger.info(`📋 Worklist created: ${worklistId}`);
 
-    // Step 3: Run ATC checks with objects
-    ctx.logger.info('⏳ Running ATC analysis...');
-    const maxResults = Number.parseInt(options.maxResults || '100', 10);
-    const runData = {
-      run: {
-        maximumVerdicts: maxResults,
-        objectSets: {
-          objectSet: [
-            {
-              kind: 'inclusive',
-              objectReferences: {
-                objectReference: targetUris.map((uri) => ({ uri })),
+      // Step 3: Run ATC checks with objects
+      ctx.logger.info('⏳ Running ATC analysis...');
+      stage = 'atc.run';
+      const maxResults = Number.parseInt(options.maxResults || '100', 10);
+      const runData = {
+        run: {
+          maximumVerdicts: maxResults,
+          objectSets: {
+            objectSet: [
+              {
+                kind: 'inclusive',
+                objectReferences: {
+                  objectReference: targetUris.map((uri) => ({ uri })),
+                },
               },
-            },
-          ],
+            ],
+          },
         },
-      },
-    };
-    await client.adt.atc.runs.post({ worklistId }, runData);
+      };
+      await client.adt.atc.runs.post({ worklistId }, runData);
 
-    // Step 4: Get results
-    ctx.logger.info('📊 Fetching results...');
-    const worklistResult = await client.adt.atc.worklists.get(worklistId, {
-      includeExemptedFindings: 'false',
-    });
+      // Step 4: Get results
+      ctx.logger.info('📊 Fetching results...');
+      stage = 'atc.worklist_get';
+      const worklistResult = await client.adt.atc.worklists.get(worklistId, {
+        includeExemptedFindings: 'false',
+      });
 
-    // Convert to AtcResult
-    const result = convertWorklistToResult(
-      worklistResult as WorklistResponse,
-      checkVariant,
-    );
-
-    // Enrich findings with check categories from the run's check variant
-    // form template (best-effort: never fails the run itself). The catalog is
-    // fetched after the run, so categories reflect the variant configuration
-    // in effect at that time.
-    const categoryIndex = await fetchCheckCategoryIndex(
-      client,
-      checkVariant,
-      ctx.logger,
-    );
-    const enriched = enrichResultWithCategories(result, categoryIndex);
-    if (enriched > 0) {
-      ctx.logger.info(
-        `🏷️ Enriched ${enriched}/${result.totalFindings} finding(s) with check categories`,
+      // Convert to AtcResult
+      const result = convertWorklistToResult(
+        worklistResult as WorklistResponse,
+        checkVariant,
       );
-    }
 
-    // Bridge remaining findings through their ATC documentation page: the
-    // worklist checkId is a check-instance GUID, not the implementing class
-    // the form-template catalog lists (live evidence, 2026-10-22), so
-    // the direct index match cannot resolve them. The documentation page
-    // names the check class, which resolves through the same index.
-    // Best-effort: never fails the run.
-    const bridged = await resolveCategoriesViaDocumentation(
-      client,
-      result.findings,
-      categoryIndex,
-      { logger: ctx.logger },
-    );
-    if (bridged > 0) {
-      ctx.logger.info(
-        `🏷 Bridged ${bridged} finding(s) to check categories via ATC documentation`,
+      // Enrich findings with check categories from the run's check variant
+      // form template (best-effort: never fails the run itself). The catalog is
+      // fetched after the run, so categories reflect the variant configuration
+      // in effect at that time.
+      const categoryIndex = await fetchCheckCategoryIndex(
+        client,
+        checkVariant,
+        ctx.logger,
       );
-    }
+      const enriched = enrichResultWithCategories(result, categoryIndex);
+      if (enriched > 0) {
+        ctx.logger.info(
+          `🏷️ Enriched ${enriched}/${result.totalFindings} finding(s) with check categories`,
+        );
+      }
 
-    // Load finding resolver if requested
-    const resolver = await loadFindingResolver(options, ctx);
+      // Bridge remaining findings through their ATC documentation page: the
+      // worklist checkId is a check-instance GUID, not the implementing class
+      // the form-template catalog lists (live evidence, 2026-10-22), so
+      // the direct index match cannot resolve them. The documentation page
+      // names the check class, which resolves through the same index.
+      // Best-effort: never fails the run.
+      const bridged = await resolveCategoriesViaDocumentation(
+        client,
+        result.findings,
+        categoryIndex,
+        { logger: ctx.logger },
+      );
+      if (bridged > 0) {
+        ctx.logger.info(
+          `🏷 Bridged ${bridged} finding(s) to check categories via ATC documentation`,
+        );
+      }
 
-    // Output based on format
-    await outputAtcResults(result, options, targetName, resolver, ctx);
+      // Load finding resolver if requested
+      const resolver = await loadFindingResolver(options, ctx);
 
-    // Exit with error code if there are errors
-    if (result.errorCount > 0) {
-      process.exit(1);
+      // Output based on format
+      stage = 'atc.output';
+      await outputAtcResults(result, options, targetName, resolver, ctx);
+
+      // Exit with error code if there are errors
+      if (result.errorCount > 0) {
+        process.exit(1);
+      }
+    } catch (err) {
+      if (err instanceof CliCommandFailure) throw err;
+      throw classifyCommandFailure(stage, err);
     }
   },
 };
