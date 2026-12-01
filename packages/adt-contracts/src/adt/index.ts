@@ -8,6 +8,7 @@ export * from './aunit';
 export * from './oo';
 export * from './discovery';
 export * from './packages';
+export * from './messageclass';
 export * from './core';
 export * from './repository';
 export * from './programs';
@@ -35,6 +36,10 @@ import { aunitContract, type AunitContract } from './aunit';
 import { ooContract, type OoContract } from './oo';
 import { discoveryContract, type DiscoveryContract } from './discovery';
 import { packagesContract, type PackagesContract } from './packages';
+import {
+  messageclassContract,
+  type MessageclassContract,
+} from './messageclass';
 import { coreContract, type CoreContract } from './core';
 import { repositoryContract, type RepositoryContract } from './repository';
 import {
@@ -75,6 +80,7 @@ export interface AdtContract {
   oo: OoContract;
   discovery: DiscoveryContract;
   packages: PackagesContract;
+  messageclass: MessageclassContract;
   core: CoreContract;
   repository: RepositoryContract;
   programs: ProgramsModuleContract;
@@ -101,6 +107,7 @@ export const adtContract: AdtContract = {
   oo: ooContract,
   discovery: discoveryContract,
   packages: packagesContract,
+  messageclass: messageclassContract,
   core: coreContract,
   repository: repositoryContract,
   programs: programsModuleContract,

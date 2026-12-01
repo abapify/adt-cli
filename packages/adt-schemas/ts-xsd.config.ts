@@ -95,6 +95,7 @@ const targetSchemas = [
   'custom/acoverageStatements',
   'custom/badi', // BAdI / Enhancement Implementation (ENHO) wrapper
   'custom/chkvFormTemplate', // ATC check variant form template (check catalog: implementing class -> category)
+  'custom/messageClass', // MSAG message class read response
 ];
 
 export default defineConfig({

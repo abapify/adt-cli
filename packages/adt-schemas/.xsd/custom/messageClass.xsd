@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Message Class (MSAG) read schema.
+
+  Derived from the public abap-adt-py SAP response fixture for
+  GET /sap/bc/adt/messageclass/{name}. SAP returns the object metadata as
+  qualified adtcore attributes on mc:messageClass, with adtcore:packageRef
+  inherited from AdtMainObject and message rows as mc:messages children.
+-->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:mc="http://www.sap.com/adt/MessageClass"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  targetNamespace="http://www.sap.com/adt/MessageClass"
+  elementFormDefault="qualified"
+  attributeFormDefault="qualified">
+
+  <xsd:import namespace="http://www.sap.com/adt/core" schemaLocation="../sap/adtcore.xsd" />
+
+  <xsd:element name="messageClass" type="mc:MessageClass" />
+
+  <xsd:complexType name="MessageClass">
+    <xsd:complexContent>
+      <xsd:extension base="adtcore:AdtMainObject">
+        <xsd:sequence>
+          <xsd:element name="messages" type="mc:Message" minOccurs="0" maxOccurs="unbounded" />
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="Message">
+    <xsd:attribute name="msgno" type="xsd:string" use="required" />
+    <xsd:attribute name="msgtext" type="xsd:string" use="optional" />
+    <xsd:attribute name="selfexplainatory" type="xsd:boolean" use="optional" />
+    <xsd:attribute name="documented" type="xsd:boolean" use="optional" />
+  </xsd:complexType>
+
+</xsd:schema>

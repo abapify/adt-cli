@@ -43,6 +43,10 @@ export const registry = {
   packages: {
     tmp: 'packages/tmp.xml',
   },
+  messageclass: {
+    // Shape evidence: public abap-adt-py MSAG response fixture; sanitized.
+    single: 'messageclass/single.xml',
+  },
   oo: {
     class: 'oo/class.xml',
     interface: 'oo/interface.xml',

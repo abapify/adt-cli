@@ -1,54 +1,7 @@
-import { parseXml } from '@abapify/adt-schemas';
+import type { MessageClassResponse } from '@abapify/adt-contracts';
 import { MessageClass } from '../../../base/kinds';
 import { AdkMainObject } from '../../../base/model';
 import { registerObjectType } from '../../../base/registry';
-
-// The message-class resource is advertised by ADT discovery. This schema
-// describes the read response fields used by the abapGit MSAG handler.
-const stringAttribute = <Name extends string>(name: Name) => ({
-  name,
-  type: 'xs:string' as const,
-});
-const messageType = {
-  name: 'Message',
-  attribute: [
-    stringAttribute('msgno'),
-    stringAttribute('msgtext'),
-    stringAttribute('language'),
-  ],
-} as const;
-const messageClassSchema = {
-  element: [{ name: 'messageClass', type: 'MessageClass' }],
-  complexType: [
-    {
-      name: 'MessageClass',
-      attribute: [
-        stringAttribute('name'),
-        stringAttribute('type'),
-        stringAttribute('description'),
-        stringAttribute('language'),
-        stringAttribute('masterLanguage'),
-      ],
-      sequence: {
-        element: [
-          { name: 'packageRef', type: 'PackageReference', minOccurs: '0' },
-          {
-            name: 'messages',
-            type: 'Message',
-            minOccurs: '0',
-            maxOccurs: 'unbounded',
-          },
-        ],
-      },
-    },
-    { name: 'PackageReference', attribute: [stringAttribute('name')] },
-    messageType,
-  ],
-} as const;
-const messageDetailSchema = {
-  element: [{ name: 'message', type: 'Message' }],
-  complexType: [messageType],
-} as const;
 
 interface MessageClassData {
   name: string;
@@ -60,9 +13,64 @@ interface MessageClassData {
   messages: Array<{ number: string; text: string; language: string }>;
 }
 
+type MessageClassPayload = MessageClassResponse['messageClass'];
+
 const endpoint = 'messageclass';
-const maxMessageClassBytes = 2 * 1024 * 1024;
-const maxMessageDetailBytes = 32 * 1024;
+
+function isPresent(value: string | undefined): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function hasValidClassMetadata(
+  messageClass: MessageClassPayload,
+  expectedName: string,
+): boolean {
+  const validations = [
+    () => messageClass.name?.toUpperCase() === expectedName.toUpperCase(),
+    () => messageClass.type?.split('/')[0] === 'MSAG',
+    () => isPresent(messageClass.packageRef?.name),
+    () => isPresent(messageClass.language),
+    () => isPresent(messageClass.masterLanguage),
+  ];
+  return validations.every((isValid) => isValid());
+}
+
+function toMessageRows(
+  messageClass: MessageClassPayload,
+): MessageClassData['messages'] {
+  const language = messageClass.language ?? '';
+  return (messageClass.messages ?? []).map((row) => {
+    if (!row.msgno || !/^\d{3}$/.test(row.msgno)) {
+      throw new Error('ADT message class returned an incomplete message');
+    }
+    return {
+      number: row.msgno,
+      text: row.msgtext ?? '',
+      language,
+    };
+  });
+}
+
+function toMessageClassData(
+  messageClass: MessageClassPayload,
+  expectedName: string,
+): MessageClassData {
+  if (!hasValidClassMetadata(messageClass, expectedName)) {
+    throw new Error(
+      'ADT message class returned incomplete or mismatched metadata',
+    );
+  }
+
+  return {
+    name: messageClass.name,
+    type: messageClass.type,
+    description: messageClass.description,
+    language: messageClass.language ?? '',
+    masterLanguage: messageClass.masterLanguage ?? '',
+    packageRef: { name: messageClass.packageRef?.name ?? '' },
+    messages: toMessageRows(messageClass),
+  };
+}
 
 export class AdkMessageClass extends AdkMainObject<
   typeof MessageClass,
@@ -75,69 +83,9 @@ export class AdkMessageClass extends AdkMainObject<
   }
 
   override async load(): Promise<this> {
-    const xml = await this.ctx.client.readTextBounded(
-      this.objectUri,
-      maxMessageClassBytes,
-    );
-    const { messageClass } = parseXml(messageClassSchema, xml);
-    const { name, type, description, language, masterLanguage, packageRef } =
-      messageClass;
-    if (
-      !name ||
-      name.toUpperCase() !== this.name.toUpperCase() ||
-      !type ||
-      type.split('/')[0] !== 'MSAG' ||
-      !packageRef?.name?.trim() ||
-      !language?.trim() ||
-      !masterLanguage?.trim()
-    ) {
-      throw new Error(
-        'ADT message class returned incomplete or mismatched metadata',
-      );
-    }
-
-    const messages: MessageClassData['messages'] = [];
-    for (const row of messageClass.messages ?? []) {
-      if (!row.msgno || !/^\d{3}$/.test(row.msgno)) {
-        throw new Error('ADT message class returned an incomplete message');
-      }
-      messages.push({
-        number: row.msgno,
-        text: row.msgtext ?? (await this.loadMessageText(row.msgno)),
-        language: row.language || language,
-      });
-    }
-    this.setData({
-      name,
-      type,
-      description,
-      language,
-      masterLanguage,
-      packageRef: { name: packageRef.name },
-      messages,
-    });
+    const response = await this.ctx.client.adt.messageclass.get(this.name);
+    this.setData(toMessageClassData(response.messageClass, this.name));
     return this;
-  }
-
-  private async loadMessageText(number: string): Promise<string> {
-    try {
-      const xml = await this.ctx.client.readTextBounded(
-        `${this.objectUri}/messages/${number}`,
-        maxMessageDetailBytes,
-      );
-      const { message } = parseXml(messageDetailSchema, xml);
-      if (message?.msgno !== number || typeof message.msgtext !== 'string') {
-        throw new Error(
-          'ADT message detail returned incomplete or mismatched metadata',
-        );
-      }
-      return message.msgtext;
-    } catch (cause) {
-      // The class was found. A missing detail cannot establish class deletion.
-      throw new Error('ADT message class returned an incomplete message', {
-        cause,
-      });
-    }
   }
 }
 

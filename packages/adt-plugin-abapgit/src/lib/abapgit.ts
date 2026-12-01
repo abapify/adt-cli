@@ -3,9 +3,10 @@ import {
   type AdtPlugin,
   type ImportContext,
   type ImportFileDigest,
+  type ImportResult,
   type DeleteResult,
 } from '@abapify/adt-plugin';
-import type { AdtClient } from '@abapify/adk';
+import type { AdtClient, AdkObject } from '@abapify/adk';
 import { AbapGitSerializer } from './serializer';
 import { getSupportedTypes, isSupported } from './handlers';
 import { deserialize } from './deserializer';
@@ -196,6 +197,85 @@ function resolveFolderLogic(
   return 'prefix';
 }
 
+function getImportPackageName(object: AdkObject): string {
+  if (object.type?.startsWith('DEVC')) return object.name;
+  return (object as { package?: string }).package || object.name || 'ROOT';
+}
+
+async function resolveImportPackageDir(
+  object: AdkObject,
+  targetPath: string,
+  context: ImportContext,
+): Promise<string> {
+  const packagePath = await context.resolvePackagePath(
+    getImportPackageName(object),
+  );
+  const folderLogic = resolveFolderLogic(context, targetPath);
+  folderLogicByTarget.set(resolve(targetPath), folderLogic);
+  return calculatePackageDir(packagePath, folderLogic);
+}
+
+async function serializeImportObject(
+  object: AdkObject,
+  targetPath: string,
+  packageDir: string,
+  captureFileDigests: boolean | undefined,
+): Promise<{ files: string[]; fileDigests?: ImportFileDigest[] }> {
+  const fileDigests: ImportFileDigest[] | undefined = captureFileDigests
+    ? []
+    : undefined;
+  const files = await serializer.serializeObjectPublic(
+    object,
+    targetPath,
+    packageDir,
+    fileDigests,
+  );
+  addFilesToBuiltSrcIndex(resolve(targetPath, 'src'), files);
+  return { files, ...(fileDigests ? { fileDigests } : {}) };
+}
+
+function importErrorResult(error: unknown): ImportResult {
+  return {
+    success: false,
+    filesCreated: [],
+    errors: [error instanceof Error ? error.message : String(error)],
+  };
+}
+
+async function importObjectToAbapGit(
+  object: AdkObject,
+  targetPath: string,
+  context: ImportContext,
+): Promise<ImportResult> {
+  let serializationCompleted = false;
+  try {
+    const packageDir = await resolveImportPackageDir(
+      object,
+      targetPath,
+      context,
+    );
+    const { files, fileDigests } = await serializeImportObject(
+      object,
+      targetPath,
+      packageDir,
+      context.captureFileDigests,
+    );
+    serializationCompleted = true;
+    return {
+      success: true,
+      filesCreated: files,
+      ...(fileDigests ? { fileDigests } : {}),
+    };
+  } catch (error) {
+    return importErrorResult(error);
+  } finally {
+    if (!serializationCompleted) {
+      // Serialization can write some files before reporting an error.
+      srcDirIndexCache.delete(resolve(targetPath, 'src'));
+    }
+  }
+}
+
 /**
  * abapGit Plugin
  *
@@ -214,63 +294,7 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
 
   // Format service
   format: {
-    async import(object, targetPath, context) {
-      let serializationCompleted = false;
-      try {
-        // Get the object's package - for DEVC objects, use name; for others, use package property
-        // Note: object.type might be 'DEVC/K' not just 'DEVC'
-        const isPackage = object.type?.startsWith('DEVC');
-        const objPackage = isPackage
-          ? object.name
-          : (object as any).package || object.name || 'ROOT';
-
-        // Resolve full package path from SAP (root → ... → current)
-        // This uses ADK to load package hierarchy via super package references
-        const packagePath = await context.resolvePackagePath(objPackage);
-
-        // Resolve folder logic with precedence:
-        // 1) CLI format options
-        // 2) Existing .abapgit.xml in target repository
-        // 3) adt.config.ts format options
-        // 4) Plugin default
-        const folderLogic = resolveFolderLogic(context, targetPath);
-
-        // Store for afterImport hook
-        folderLogicByTarget.set(resolve(targetPath), folderLogic);
-
-        // Calculate package directory based on folder logic
-        const packageDir = calculatePackageDir(packagePath, folderLogic);
-
-        // Delegate to serializer which handles lazy loading
-        const fileDigests: ImportFileDigest[] | undefined =
-          context.captureFileDigests ? [] : undefined;
-        const files = await serializer.serializeObjectPublic(
-          object,
-          targetPath,
-          packageDir,
-          fileDigests,
-        );
-        addFilesToBuiltSrcIndex(resolve(targetPath, 'src'), files);
-        serializationCompleted = true;
-
-        return {
-          success: true,
-          filesCreated: files,
-          ...(fileDigests ? { fileDigests } : {}),
-        };
-      } catch (error) {
-        return {
-          success: false,
-          filesCreated: [],
-          errors: [error instanceof Error ? error.message : String(error)],
-        };
-      } finally {
-        if (!serializationCompleted) {
-          // Serialization can write some files before reporting an error.
-          srcDirIndexCache.delete(resolve(targetPath, 'src'));
-        }
-      }
-    },
+    import: importObjectToAbapGit,
 
     /**
      * Export abapGit files to SAP

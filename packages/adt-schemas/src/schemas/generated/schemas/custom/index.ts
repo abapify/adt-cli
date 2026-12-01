@@ -27,6 +27,7 @@ export { default as acoverageResult } from './acoverageResult';
 export { default as acoverageStatements } from './acoverageStatements';
 export { default as badi } from './badi';
 export { default as chkvFormTemplate } from './chkvFormTemplate';
+export { default as messageClass } from './messageClass';
 export { default as adtcoreObjectSets } from './adtcoreObjectSets';
 export { default as chkc } from './chkc';
 export { default as chko } from './chko';

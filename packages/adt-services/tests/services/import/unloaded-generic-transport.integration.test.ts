@@ -17,6 +17,7 @@ import {
   AdkTransportObjectRef,
 } from '@abapify/adk';
 import { abapGitPlugin } from '@abapify/adt-plugin-abapgit';
+import { messageClass } from '@abapify/adt-schemas';
 
 const { mockTransportGet, mockPackageGet, mockPlugin } = vi.hoisted(() => ({
   mockTransportGet: vi.fn(),
@@ -425,24 +426,31 @@ describe('legacy ImportService generic transport acquisition', () => {
   it('materializes message class numbers and source text from a CTS transport', async () => {
     const number = 'DEVK900001';
     const xml = `<?xml version="1.0"?>
-      <mc:messageClass xmlns:mc="http://www.sap.com/adt/mc" xmlns:adtcore="http://www.sap.com/adt/core"
+      <mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass" xmlns:adtcore="http://www.sap.com/adt/core"
         adtcore:name="ZTEST_MESSAGES" adtcore:type="MSAG/N" adtcore:language="EN"
         adtcore:masterLanguage="EN" adtcore:description="Transport fixture">
         <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
-        <mc:messages msgno="001" msgtext="Value &amp;1 &lt; &amp;2"/>
-        <mc:messages msgno="010" msgtext="Second message"/>
+        <mc:messages mc:msgno="001" mc:msgtext="Value &amp;1 &lt; &amp;2"/>
+        <mc:messages mc:msgno="010" mc:msgtext="Second message"/>
       </mc:messageClass>`;
-    const readTextBounded = vi.fn(async (_uri: string) => xml);
+    const messageClassGet = vi.fn(async (_name: string) =>
+      messageClass.parse(xml),
+    );
     mockTransportGet.mockResolvedValue({
       number,
       tasks: [],
       objects: [
-        new AdkTransportObjectRef({ client: { readTextBounded } } as never, {
-          pgmid: 'R3TR',
-          type: 'MSAG',
-          name: 'ZTEST_MESSAGES',
-          obj_func: '',
-        }),
+        new AdkTransportObjectRef(
+          {
+            client: { adt: { messageclass: { get: messageClassGet } } },
+          } as never,
+          {
+            pgmid: 'R3TR',
+            type: 'MSAG',
+            name: 'ZTEST_MESSAGES',
+            obj_func: '',
+          },
+        ),
       ],
     });
     const { ImportService } =
@@ -455,9 +463,8 @@ describe('legacy ImportService generic transport acquisition', () => {
     });
     expect(result.results).toMatchObject({ success: 1, failed: 0 });
     expect(mockPackageGet).toHaveBeenCalledWith('ZTEST_PACKAGE');
-    expect(readTextBounded.mock.calls[0]?.[0]).toBe(
-      '/sap/bc/adt/messageclass/ztest_messages',
-    );
+    expect(messageClassGet).toHaveBeenCalledTimes(1);
+    expect(messageClassGet).toHaveBeenCalledWith('ZTEST_MESSAGES');
     const files = await readdir(outputPath, { recursive: true });
     const msagFiles = files.filter((file) => file.endsWith('.msag.xml'));
     expect(msagFiles).toHaveLength(1);

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GET /sap/bc/adt/messageclass/ztest_messages
+  Shape matches the public abap-adt-py SAP response evidence: MessageClass
+  namespace, qualified adtcore object attributes, and qualified mc message
+  attributes. Object/user/system values are sanitized test data.
+-->
+<mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZTEST_MESSAGES"
+  adtcore:type="MSAG/N"
+  adtcore:description="Test messages"
+  adtcore:language="DE"
+  adtcore:masterLanguage="EN"
+  adtcore:responsible="TESTUSER"
+  adtcore:version="active">
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/ztest_package"
+    adtcore:type="DEVC/K"
+    adtcore:name="ZTEST_PACKAGE"/>
+  <mc:messages mc:msgno="001"
+    mc:msgtext="Test message"
+    mc:selfexplainatory="true"
+    mc:documented="false"/>
+  <mc:messages mc:msgno="010"
+    mc:msgtext=""
+    mc:selfexplainatory="false"
+    mc:documented="false"/>
+</mc:messageClass>
