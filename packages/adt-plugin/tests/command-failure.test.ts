@@ -125,4 +125,16 @@ describe('classifyCommandFailure', () => {
     );
     assert.equal(failure.code, 'transport_error');
   });
+
+  it('classifies local file permission failures as client errors', () => {
+    // EACCES from an unreadable --from-file is a filesystem failure, not a
+    // transport one; the diagnostic stays bounded either way.
+    const failure = classifyCommandFailure(
+      'aunit.setup',
+      Object.assign(new Error('read ENOENT: missing.aunit'), {
+        code: 'EACCES',
+      }),
+    );
+    assert.equal(failure.code, 'client_error');
+  });
 });

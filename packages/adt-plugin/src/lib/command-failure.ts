@@ -29,10 +29,11 @@ const HTTP_ERROR_CODE = 'http_error';
 const TRANSPORT_ERROR_CODE = 'transport_error';
 const CLIENT_ERROR_CODE = 'client_error';
 
-/** Node.js / undici system codes that identify transport-level failures. */
+/** Node.js / undici system codes that identify transport-level failures.
+ * Filesystem permission codes (e.g. EACCES on an unreadable --from-file)
+ * are deliberately absent: no network operation failed for those. */
 const TRANSPORT_CODES = new Set([
   'ABORT_ERR',
-  'EACCES',
   'EAI_AGAIN',
   'ECONNABORTED',
   'ECONNREFUSED',
