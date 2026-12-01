@@ -2,6 +2,7 @@ import {
   createPlugin,
   type AdtPlugin,
   type ImportContext,
+  type ImportFileDigest,
   type DeleteResult,
 } from '@abapify/adt-plugin';
 import type { AdtClient } from '@abapify/adk';
@@ -241,10 +242,13 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
         const packageDir = calculatePackageDir(packagePath, folderLogic);
 
         // Delegate to serializer which handles lazy loading
+        const fileDigests: ImportFileDigest[] | undefined =
+          context.captureFileDigests ? [] : undefined;
         const files = await serializer.serializeObjectPublic(
           object,
           targetPath,
           packageDir,
+          fileDigests,
         );
         addFilesToBuiltSrcIndex(resolve(targetPath, 'src'), files);
         serializationCompleted = true;
@@ -252,6 +256,7 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
         return {
           success: true,
           filesCreated: files,
+          ...(fileDigests ? { fileDigests } : {}),
         };
       } catch (error) {
         return {

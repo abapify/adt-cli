@@ -103,3 +103,10 @@ adt import transport [options] <transports> [targetFolder]
 | `--debug`                     | Enable debug output                                                                                                    | `false`   |
 
 Global options (`--sid`, `--config`, `--verbose`, …) are accepted by every command — see the [command reference index](./index.md#global-options).
+
+With `--save-tr-metadata`, the `import.materialization` section can record
+completed object groups. Version 1 binds each group of CTS object keys to
+relative paths and SHA-256 digests of the serialized bytes. Failed or
+ambiguous writes have no entry. Consumers must hash the current file bytes
+before using an entry. Transport counts may still report failures or skips,
+and this section provides no deletion evidence.

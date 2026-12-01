@@ -4,6 +4,7 @@ import { parseTransportNumbers } from '../../utils/transport-numbers';
 import type {
   DeleteResult,
   ImportContext,
+  ImportFileDigest,
   FormatOptionValue,
 } from '@abapify/adt-plugin';
 import {
@@ -315,6 +316,42 @@ export interface ImportAcquisitionDiagnostics {
   }>;
 }
 
+interface TransportMaterialization {
+  schemaVersion: 1;
+  objects: { objectKeys: string[]; files: ImportFileDigest[] }[];
+}
+
+function uniqueMaterializations(objects: TransportMaterialization['objects']) {
+  const pathCounts = new Map<string, number>();
+  for (const { files } of objects) {
+    for (const { path } of files) {
+      const key = path.toLowerCase();
+      pathCounts.set(key, (pathCounts.get(key) ?? 0) + 1);
+    }
+  }
+  return objects
+    .filter(({ files }) =>
+      files.every(
+        ({ path, sha256 }) =>
+          /^[a-f0-9]{64}$/.test(sha256) &&
+          !/[\\:\p{Cc}]/u.test(path) &&
+          !path
+            .split('/')
+            .some(
+              (part) =>
+                !part ||
+                part === '.' ||
+                part === '..' ||
+                part.toLowerCase() === '.git',
+            ) &&
+          pathCounts.get(path.toLowerCase()) === 1,
+      ),
+    )
+    .sort((left, right) =>
+      left.objectKeys[0].localeCompare(right.objectKeys[0]),
+    );
+}
+
 function recordUnloadedGenericOmissions(
   omissions: ImportAcquisitionDiagnostics['omissions'],
   objects: AdkTransportObjectRef[],
@@ -456,6 +493,7 @@ async function writeTransportMetadata(
   loadedTransports: AdkTransport[],
   results: ImportResult['results'],
   acquisitionDiagnostics: ImportAcquisitionDiagnostics | undefined,
+  materialization: TransportMaterialization,
 ): Promise<string[]> {
   const metadataDir = join(options.outputPath, '.adt', 'tr');
   await mkdir(metadataDir, { recursive: true });
@@ -489,6 +527,7 @@ async function writeTransportMetadata(
         skipped: results.skipped,
         failed: results.failed,
         deleted: results.deleted,
+        materialization,
         ...(acquisitionDiagnostics ? { acquisitionDiagnostics } : {}),
       },
     };
@@ -641,6 +680,7 @@ export class ImportService {
     // Track results
     const results = { success: 0, skipped: 0, failed: 0, deleted: 0 };
     const acquisitionOmissions: ImportAcquisitionDiagnostics['omissions'] = [];
+    const materialized: TransportMaterialization['objects'] = [];
     const objectsByType: Record<string, number> = {};
     const filesRemoved: string[] = [];
     const total = objectsToImport.length;
@@ -654,6 +694,7 @@ export class ImportService {
       resolvePackagePath,
       formatOptions: options.formatOptions,
       configFormatOptions,
+      captureFileDigests: options.saveTrMetadata,
     };
 
     const skipUnsupportedBatch = (
@@ -713,6 +754,14 @@ export class ImportService {
       );
 
       if (result.success) {
+        if (result.fileDigests?.length) {
+          materialized.push({
+            objectKeys: batchObjects.map(({ key }) => key).sort(),
+            files: [...result.fileDigests].sort((a, b) =>
+              a.path.localeCompare(b.path),
+            ),
+          });
+        }
         for (const object of batchObjects) {
           objectsByType[object.type] = (objectsByType[object.type] || 0) + 1;
         }
@@ -870,6 +919,7 @@ export class ImportService {
           loadedTransports,
           results,
           acquisitionDiagnostics,
+          { schemaVersion: 1, objects: uniqueMaterializations(materialized) },
         )
       : [];
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   mkdtemp,
   mkdir,
@@ -240,6 +241,7 @@ describe('legacy ImportService generic transport acquisition', () => {
         skipped: number;
         failed: number;
         deleted: number;
+        materialization?: unknown;
       };
     };
     expect(metadata.import).toMatchObject({
@@ -249,6 +251,24 @@ describe('legacy ImportService generic transport acquisition', () => {
       skipped: 0,
       failed: 2,
       deleted: 0,
+    });
+    const writtenClass = files.filter((file) => file.includes('.clas.')).sort();
+    expect(writtenClass.length).toBeGreaterThan(0);
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [
+        {
+          objectKeys: [objects[3].key, `R3TR/CLAS/${className}`],
+          files: await Promise.all(
+            writtenClass.map(async (path) => ({
+              path,
+              sha256: createHash('sha256')
+                .update(await readFile(join(outputPath, path)))
+                .digest('hex'),
+            })),
+          ),
+        },
+      ],
     });
     const diagnostics = {
       schemaVersion: 1,
@@ -401,4 +421,126 @@ describe('legacy ImportService generic transport acquisition', () => {
     );
     return files.flat();
   }
+
+  it('materializes message class numbers and source text from a CTS transport', async () => {
+    const number = 'DEVK900001';
+    const xml = `<?xml version="1.0"?>
+      <mc:messageClass xmlns:mc="http://www.sap.com/adt/mc" xmlns:adtcore="http://www.sap.com/adt/core"
+        adtcore:name="ZTEST_MESSAGES" adtcore:type="MSAG/N" adtcore:language="EN"
+        adtcore:masterLanguage="EN" adtcore:description="Transport fixture">
+        <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
+        <mc:messages msgno="001" msgtext="Value &amp;1 &lt; &amp;2"/>
+        <mc:messages msgno="010" msgtext="Second message"/>
+      </mc:messageClass>`;
+    const readTextBounded = vi.fn(async (_uri: string) => xml);
+    mockTransportGet.mockResolvedValue({
+      number,
+      tasks: [],
+      objects: [
+        new AdkTransportObjectRef({ client: { readTextBounded } } as never, {
+          pgmid: 'R3TR',
+          type: 'MSAG',
+          name: 'ZTEST_MESSAGES',
+          obj_func: '',
+        }),
+      ],
+    });
+    const { ImportService } =
+      await import('../../../src/services/import/service');
+    const result = await new ImportService().importTransport({
+      transportNumber: number,
+      outputPath,
+      format: 'abapgit',
+      saveTrMetadata: true,
+    });
+    expect(result.results).toMatchObject({ success: 1, failed: 0 });
+    expect(mockPackageGet).toHaveBeenCalledWith('ZTEST_PACKAGE');
+    expect(readTextBounded.mock.calls[0]?.[0]).toBe(
+      '/sap/bc/adt/messageclass/ztest_messages',
+    );
+    const files = await readdir(outputPath, { recursive: true });
+    const msagFiles = files.filter((file) => file.endsWith('.msag.xml'));
+    expect(msagFiles).toHaveLength(1);
+    const materialized = await readFile(join(outputPath, msagFiles[0]), 'utf8');
+    expect(materialized).toContain('<MSGNR>001</MSGNR>');
+    expect(materialized).toContain('<TEXT>Value &amp;1 &lt; &amp;2</TEXT>');
+    expect(materialized).toContain('<MSGNR>010</MSGNR>');
+    expect(materialized).toContain('<TEXT>Second message</TEXT>');
+    expect(materialized).toContain('<SPRSL>E</SPRSL>');
+  });
+
+  it('omits ambiguous, failed, unsafe and empty writes from the final sidecar', async () => {
+    const number = 'DEVK900002';
+    const names = ['ZA', 'ZB', 'ZFAILED', 'ZUNSAFE', 'ZEMPTY', 'ZGOOD'];
+    const refs = await Promise.all(
+      names.map(async (name) => {
+        const ref = new AdkTransportObjectRef(
+          { client: { adt: {} } } as never,
+          {
+            pgmid: 'R3TR',
+            type: 'TOBJ',
+            name,
+            obj_func: '',
+          },
+        );
+        const object = (await ref.load()) as AdkGenericObject;
+        object.setData({ name });
+        vi.spyOn(ref, 'load').mockResolvedValue(object);
+        return ref;
+      }),
+    );
+    mockTransportGet.mockResolvedValue({
+      number,
+      description: 'Transport fixture',
+      tasks: [],
+      objects: refs,
+    });
+    await mkdir(join(outputPath, 'src'), { recursive: true });
+    const digest = createHash('sha256').update('source fixture').digest('hex');
+    mockPlugin.instance.format.import.mockImplementation(
+      async ({ name }: { name: string }) => {
+        const file = {
+          ZA: 'src/ambiguous.tobj.xml',
+          ZB: 'src/ambiguous.tobj.xml',
+          ZFAILED: 'src/partial.tobj.xml',
+          ZUNSAFE: 'src/../outside.xml',
+          ZEMPTY: undefined,
+          ZGOOD: 'src/good.tobj.xml',
+        }[name];
+        if (name === 'ZFAILED')
+          await writeFile(join(outputPath, file!), 'partial file');
+        if (name === 'ZGOOD')
+          await writeFile(join(outputPath, file!), 'source fixture');
+        return {
+          success: name !== 'ZFAILED',
+          filesCreated: file ? [join(outputPath, file)] : [],
+          fileDigests: file ? [{ path: file, sha256: digest }] : [],
+        };
+      },
+    );
+    const { ImportService } =
+      await import('../../../src/services/import/service');
+    const result = await new ImportService().importTransport({
+      transportNumber: number,
+      outputPath,
+      format: 'abapgit',
+      saveTrMetadata: true,
+    });
+    expect(result.results).toMatchObject({ success: 5, failed: 1 });
+    const metadata = JSON.parse(
+      await readFile(join(outputPath, `.adt/tr/${number}.json`), 'utf8'),
+    );
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [
+        {
+          objectKeys: ['R3TR/TOBJ/ZGOOD'],
+          files: [{ path: 'src/good.tobj.xml', sha256: digest }],
+        },
+      ],
+    });
+    expect(
+      await readFile(join(outputPath, 'src/partial.tobj.xml'), 'utf8'),
+    ).toBe('partial file');
+  });
 });
