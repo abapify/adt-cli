@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { atcCommand } from '@abapify/adt-atc/commands/atc';
+import { atcCommand } from '../../src/commands/atc';
 
 function makeCtx(client: unknown) {
   const lines: string[] = [];
@@ -19,7 +19,7 @@ function makeCtx(client: unknown) {
       config: {},
       adtSystemName: 'MOCK',
       logger: {
-        debug: () => {},
+        debug: () => undefined,
         info: (message: string) => lines.push(message),
         warn: (message: string) => lines.push(message),
         error: (message: string) => lines.push(message),
