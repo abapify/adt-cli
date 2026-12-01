@@ -49,30 +49,47 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** Read a numeric HTTP status from an error or its cause chain. */
-function readHttpStatus(error: unknown): number | undefined {
-  const candidates = [error, isRecord(error) ? error.cause : undefined];
-  for (const candidate of candidates) {
-    if (!isRecord(candidate)) continue;
-    const status = candidate.status;
-    if (typeof status === 'number' && status >= 100 && status <= 599) {
-      return status;
-    }
+/** Walk an error and its cause chain (bounded depth). */
+function errorChain(error: unknown): Record<string, unknown>[] {
+  const chain: Record<string, unknown>[] = [];
+  let current: unknown = error;
+  while (isRecord(current) && chain.length < 3) {
+    chain.push(current);
+    current = current.cause;
   }
-  return undefined;
+  return chain;
 }
 
-/** Read a transport system code from an error or its cause chain. */
-function readTransportCode(error: unknown): string | undefined {
-  const candidates = [error, isRecord(error) ? error.cause : undefined];
-  for (const candidate of candidates) {
-    if (!isRecord(candidate)) continue;
+interface FailureSignals {
+  /** Numeric HTTP status found on the error or its cause chain. */
+  status?: number;
+  /** Transport system code found on the error or its cause chain. */
+  transportCode?: string;
+}
+
+/** Read the HTTP status and transport code from an error's cause chain. */
+function readFailureSignals(error: unknown): FailureSignals {
+  const signals: FailureSignals = {};
+  for (const candidate of errorChain(error)) {
+    const status = candidate.status;
+    if (
+      signals.status === undefined &&
+      typeof status === 'number' &&
+      status >= 100 &&
+      status <= 599
+    ) {
+      signals.status = status;
+    }
     const code = candidate.code;
-    if (typeof code === 'string' && TRANSPORT_CODES.has(code.toUpperCase())) {
-      return code.toUpperCase();
+    if (
+      signals.transportCode === undefined &&
+      typeof code === 'string' &&
+      TRANSPORT_CODES.has(code.toUpperCase())
+    ) {
+      signals.transportCode = code.toUpperCase();
     }
   }
-  return undefined;
+  return signals;
 }
 
 /**
@@ -124,14 +141,13 @@ export function classifyCommandFailure(
   stage: CliCommandStage,
   error: unknown,
 ): CliCommandFailure {
-  const status = readHttpStatus(error);
+  const { status, transportCode } = readFailureSignals(error);
   if (status !== undefined) {
     return new CliCommandFailure(HTTP_ERROR_CODE, stage, {
       status,
       cause: error,
     });
   }
-  const transportCode = readTransportCode(error);
   if (transportCode !== undefined) {
     return new CliCommandFailure(TRANSPORT_ERROR_CODE, stage, { cause: error });
   }
