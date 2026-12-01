@@ -1,3 +1,13 @@
+## 0.4.64 (2026-12-01)
+
+### 🩹 Fixes
+
+- **cli:** report bounded ATC and AUnit failure diagnostics ([#381](https://github.com/abapify/adt-cli/pull/381))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.63 (2026-11-30)
 
 This was a version bump only for adt-plugin to align it with other projects, there were no code changes.

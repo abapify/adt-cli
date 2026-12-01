@@ -1,3 +1,7 @@
+## 0.4.64 (2026-12-01)
+
+This was a version bump only for adt-rfc to align it with other projects, there were no code changes.
+
 ## 0.4.63 (2026-11-30)
 
 This was a version bump only for adt-rfc to align it with other projects, there were no code changes.
