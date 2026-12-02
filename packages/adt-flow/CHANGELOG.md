@@ -1,3 +1,13 @@
+## 0.4.65 (2026-12-02)
+
+### 🩹 Fixes
+
+- **adk:** classify metadata load failures instead of masking them ([#382](https://github.com/abapify/adt-cli/pull/382))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.64 (2026-12-01)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.

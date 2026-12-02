@@ -1,3 +1,7 @@
+## 0.4.65 (2026-12-02)
+
+This was a version bump only for adt-diff to align it with other projects, there were no code changes.
+
 ## 0.4.64 (2026-12-01)
 
 This was a version bump only for adt-diff to align it with other projects, there were no code changes.
