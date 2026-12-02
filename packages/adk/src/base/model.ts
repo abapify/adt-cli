@@ -163,9 +163,9 @@ export interface AdkMainObjectData extends AdkObjectData {
  * @typeParam K - The object kind (from AdkKind)
  * @typeParam D - The internal data type (typically schema-inferred from contract)
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export abstract class AdkObject<
   K extends AdkKind = AdkKind,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   D = any,
 > implements AdkLoadedMetadataProvider {
   /** Object kind identifier */
