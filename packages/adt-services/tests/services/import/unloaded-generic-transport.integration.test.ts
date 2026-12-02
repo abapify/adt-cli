@@ -502,7 +502,15 @@ describe('legacy ImportService generic transport acquisition', () => {
       tasks: [],
       objects: refs,
     });
-    await mkdir(join(outputPath, 'src'), { recursive: true });
+    await mkdir(join(outputPath, 'src', '.git'), { recursive: true });
+    await writeFile(
+      join(outputPath, 'src', 'ambiguous.tobj.xml'),
+      'ambiguous fixture',
+    );
+    await writeFile(
+      join(outputPath, 'src', '.git', 'unsafe.tobj.xml'),
+      'unsafe fixture',
+    );
     const digest = createHash('sha256').update('source fixture').digest('hex');
     mockPlugin.instance.format.import.mockImplementation(
       async ({ name }: { name: string }) => {
@@ -510,7 +518,7 @@ describe('legacy ImportService generic transport acquisition', () => {
           ZA: 'src/ambiguous.tobj.xml',
           ZB: 'src/ambiguous.tobj.xml',
           ZFAILED: 'src/partial.tobj.xml',
-          ZUNSAFE: 'src/../outside.xml',
+          ZUNSAFE: 'src/.git/unsafe.tobj.xml',
           ZEMPTY: undefined,
           ZGOOD: 'src/good.tobj.xml',
         }[name];
@@ -521,7 +529,6 @@ describe('legacy ImportService generic transport acquisition', () => {
         return {
           success: name !== 'ZFAILED',
           filesCreated: file ? [join(outputPath, file)] : [],
-          fileDigests: file ? [{ path: file, sha256: digest }] : [],
         };
       },
     );

@@ -46,15 +46,6 @@ export interface ImportContext {
    * Interpreted by the selected format plugin.
    */
   configFormatOptions?: Readonly<Record<string, FormatOptionValue>>;
-
-  /** Request hashes of the bytes written when the import emits transport metadata. */
-  captureFileDigests?: boolean;
-}
-
-export interface ImportFileDigest {
-  /** Slash-separated path relative to the import output directory. */
-  path: string;
-  sha256: string;
 }
 
 /**
@@ -63,7 +54,6 @@ export interface ImportFileDigest {
 export interface ImportResult {
   success: boolean;
   filesCreated: string[];
-  fileDigests?: ImportFileDigest[];
   errors?: string[];
 }
 

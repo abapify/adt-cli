@@ -82,6 +82,20 @@ Existing files for omitted objects are preserved and can be stale. Do not treat
 them as freshly acquired output or infer deletion. Compare the inventory and
 diagnostics with acquired source before reviewing retained files as current code.
 
+### Import materialization digests
+
+With `saveTrMetadata`, each sidecar also carries `import.materialization` with
+`schemaVersion: 1`. Every object entry contains sorted `objectKeys` and a sorted
+`files` array; each file has a slash-separated `path` relative to the import
+output directory and the `sha256` of the bytes read after a successful import.
+Entries are built centrally from successful plugin `filesCreated` results.
+Failed, empty, unsafe, or conflicting duplicate/ambiguous writes have no
+materialization entry; identical repeated file reports are deduplicated before
+hashing. A reported path resolving outside the output directory fails that
+object batch before any file read. An entry never proves that a deletion
+occurred. Digests describe the bytes observed during that import only:
+consumers must re-read and verify the current file bytes before relying on one.
+
 ## Source
 
 - Source: [`packages/adt-services`](https://github.com/abapify/adt-cli/blob/main/packages/adt-services)

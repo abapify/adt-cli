@@ -8,16 +8,9 @@
  * The tests mock @abapify/adk and the format-loader to avoid real SAP calls.
  */
 
-import {
-  describe,
-  it,
-  expect,
-  vi,
-  beforeEach,
-  afterEach,
-  type MockedObject,
-} from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AdkTransport } from '@abapify/adk';
@@ -124,6 +117,7 @@ vi.mock('@abapify/adk', () => {
     initializeAdk: vi.fn(),
     getGlobalContext: vi.fn(() => ({ client: {} })),
     createAdkFactory: vi.fn(),
+    AdkGenericObject: class AdkGenericObject {},
     AdkTransport: { get: adkTransportGetFn },
     AdkPackage: { get: vi.fn() },
     MergedTransportView: FakeMergedTransportView,
@@ -154,7 +148,12 @@ const mockPlugin = {
       isSupported: vi.fn(() => false), // skip all objects (treat as unsupported → skipped)
     },
     format: {
-      import: vi.fn(async () => ({ success: true })),
+      import: vi.fn(
+        async (): Promise<{ success: boolean; filesCreated: string[] }> => ({
+          success: true,
+          filesCreated: [],
+        }),
+      ),
       delete: vi.fn(async () => ({ success: true, filesRemoved: [] })),
     },
     hooks: {},
@@ -199,6 +198,39 @@ describe('ImportService.importTransport()', () => {
   afterEach(async () => {
     await rm(tmpDir, { recursive: true, force: true });
   });
+
+  function makeLoadableTransport(number: string, name: string) {
+    const object = {
+      pgmid: 'R3TR',
+      type: 'TOBJ',
+      name,
+      objFunc: '',
+      uri: undefined,
+      description: 'Loadable fixture',
+      key: `R3TR/TOBJ/${name}`,
+      isDeleted: false,
+      raw: { pgmid: 'R3TR', type: 'TOBJ', name, obj_func: '' },
+      load: vi.fn(async () => ({ name })),
+    };
+    return {
+      number,
+      description: `Description for ${number}`,
+      owner: 'DEV',
+      status: 'D',
+      statusText: 'Modifiable',
+      target: 'PRD',
+      tasks: [
+        {
+          number: `${number}T`,
+          owner: 'DEV',
+          description: 'Task 1',
+          status: 'D',
+          objects: [object],
+        },
+      ],
+      objects: [object],
+    };
+  }
 
   it('accepts a single transport number', async () => {
     const result = await runImport({
@@ -429,5 +461,114 @@ describe('ImportService.importTransport()', () => {
     expect(result.results.deleted).toBe(0);
     expect(result.results.skipped).toBeGreaterThan(0);
     expect(result.filesRemoved).toBeUndefined();
+  });
+
+  it('materializes hashes centrally from successful filesCreated for any plugin', async () => {
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(
+      makeLoadableTransport('DEVK900010', 'ZMOCK') as any,
+    );
+    mockPlugin.instance.registry.isSupported.mockReturnValueOnce(true);
+    mockPlugin.instance.format.import.mockImplementationOnce(async () => {
+      await mkdir(join(tmpDir, 'src', 'nested'), { recursive: true });
+      await writeFile(
+        join(tmpDir, 'src', 'nested', 'a.bin'),
+        Buffer.from([0, 255, 1, 2]),
+      );
+      await writeFile(join(tmpDir, 'src', 'nested', 'z.bin'), 'payload');
+      return {
+        success: true,
+        filesCreated: [
+          'src/nested/z.bin',
+          'src/nested/a.bin',
+          'src/nested/a.bin',
+        ],
+      };
+    });
+
+    const result = await runImport({
+      transportNumber: 'DEVK900010',
+      outputPath: tmpDir,
+      format: 'mock',
+      saveTrMetadata: true,
+    });
+
+    expect(result.results).toMatchObject({ success: 1, failed: 0 });
+    const metadata = JSON.parse(
+      await readFile(join(tmpDir, '.adt/tr/DEVK900010.json'), 'utf8'),
+    );
+    const expectedFiles = await Promise.all(
+      ['src/nested/a.bin', 'src/nested/z.bin'].map(async (path) => ({
+        path,
+        sha256: createHash('sha256')
+          .update(await readFile(join(tmpDir, path)))
+          .digest('hex'),
+      })),
+    );
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [
+        {
+          objectKeys: ['R3TR/TOBJ/ZMOCK'],
+          files: expectedFiles,
+        },
+      ],
+    });
+  });
+
+  it('fails the batch when a reported materialized file cannot be read', async () => {
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(
+      makeLoadableTransport('DEVK900011', 'ZMISSING_FILE') as any,
+    );
+    mockPlugin.instance.registry.isSupported.mockReturnValueOnce(true);
+    mockPlugin.instance.format.import.mockImplementationOnce(async () => ({
+      success: true,
+      filesCreated: ['src/missing.tobj.xml'],
+    }));
+
+    const result = await runImport({
+      transportNumber: 'DEVK900011',
+      outputPath: tmpDir,
+      format: 'mock',
+      saveTrMetadata: true,
+    });
+
+    expect(result.results).toMatchObject({ success: 0, failed: 1 });
+    const metadata = JSON.parse(
+      await readFile(join(tmpDir, '.adt/tr/DEVK900011.json'), 'utf8'),
+    );
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [],
+    });
+  });
+
+  it('fails before hashing a reported file outside the output tree', async () => {
+    const outputRoot = join(tmpDir, 'repo');
+    await mkdir(outputRoot, { recursive: true });
+    await writeFile(join(tmpDir, 'outside.tobj.xml'), 'outside bytes');
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(
+      makeLoadableTransport('DEVK900012', 'ZOUTSIDE') as any,
+    );
+    mockPlugin.instance.registry.isSupported.mockReturnValueOnce(true);
+    mockPlugin.instance.format.import.mockImplementationOnce(async () => ({
+      success: true,
+      filesCreated: ['../outside.tobj.xml'],
+    }));
+
+    const result = await runImport({
+      transportNumber: 'DEVK900012',
+      outputPath: outputRoot,
+      format: 'mock',
+      saveTrMetadata: true,
+    });
+
+    expect(result.results).toMatchObject({ success: 0, failed: 1 });
+    const metadata = JSON.parse(
+      await readFile(join(outputRoot, '.adt/tr/DEVK900012.json'), 'utf8'),
+    );
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [],
+    });
   });
 });

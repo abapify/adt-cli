@@ -4,7 +4,6 @@ import { parseTransportNumbers } from '../../utils/transport-numbers';
 import type {
   DeleteResult,
   ImportContext,
-  ImportFileDigest,
   FormatOptionValue,
 } from '@abapify/adt-plugin';
 import {
@@ -19,8 +18,9 @@ import {
 } from '@abapify/adk';
 import type { AdkTransportObjectRef } from '@abapify/adk';
 import { Readable } from 'node:stream';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { selectSearchObject, type SearchObject } from './object-selection';
 
 /** Default number of concurrent SAP requests during import */
@@ -318,6 +318,12 @@ export interface ImportAcquisitionDiagnostics {
 
 type MaterializationObjectKeys = readonly [string, ...string[]];
 
+interface ImportFileDigest {
+  /** Slash-separated path relative to the import output directory. */
+  path: string;
+  sha256: string;
+}
+
 interface TransportMaterializationObject {
   objectKeys: MaterializationObjectKeys;
   files: ImportFileDigest[];
@@ -354,6 +360,78 @@ function sortedBatchObjectKeys(
     throw new Error('Cannot materialize an empty transport object batch');
   }
   return [first, ...rest];
+}
+
+interface ResolvedMaterializedFile {
+  path: string;
+  absolutePath: string;
+  reportedPath: string;
+}
+
+function resolveMaterializedFile(
+  outputRoot: string,
+  reportedPath: string,
+): ResolvedMaterializedFile {
+  const absolutePath = resolve(outputRoot, reportedPath);
+  const relativePath = relative(outputRoot, absolutePath);
+  if (
+    !relativePath ||
+    isAbsolute(relativePath) ||
+    relativePath === '..' ||
+    relativePath.startsWith(`..${sep}`)
+  ) {
+    throw new Error(
+      `Plugin reported a materialized file outside the import output directory: '${reportedPath}'`,
+    );
+  }
+
+  return {
+    path: relativePath.split(sep).join('/'),
+    absolutePath,
+    reportedPath,
+  };
+}
+
+async function digestMaterializedFile(
+  file: ResolvedMaterializedFile,
+): Promise<ImportFileDigest> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(file.absolutePath);
+  } catch (error) {
+    throw new Error(
+      `Failed to read materialized import file '${file.reportedPath}': ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+
+  return {
+    path: file.path,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+async function digestMaterializedFiles(
+  filesCreated: readonly string[],
+  outputPath: string,
+): Promise<ImportFileDigest[]> {
+  const outputRoot = resolve(outputPath);
+  const uniqueFiles = new Map<string, ResolvedMaterializedFile>();
+  for (const reportedPath of filesCreated) {
+    const file = resolveMaterializedFile(outputRoot, reportedPath);
+    if (!uniqueFiles.has(file.path)) {
+      uniqueFiles.set(file.path, file);
+    }
+  }
+
+  const digests: ImportFileDigest[] = [];
+  const sortedFiles = [...uniqueFiles.values()].sort((left, right) =>
+    compareStrings(left.path, right.path),
+  );
+  for (const file of sortedFiles) {
+    digests.push(await digestMaterializedFile(file));
+  }
+  return digests;
 }
 
 function isSafeMaterializedFile(
@@ -726,7 +804,6 @@ async function prepareTransportImport(
       resolvePackagePath,
       formatOptions: options.formatOptions,
       configFormatOptions,
-      captureFileDigests: options.saveTrMetadata,
     },
     applyDeletions,
     total: objectsToImport.length,
@@ -856,15 +933,13 @@ class TransportImportProcessor {
   }
 
   private recordSuccessfulImport(
-    result: { fileDigests?: ImportFileDigest[] },
+    fileDigests: ImportFileDigest[],
     batchObjects: AdkTransportObjectRef[],
   ): void {
-    if (result.fileDigests?.length) {
+    if (fileDigests.length) {
       this.materialized.push({
         objectKeys: sortedBatchObjectKeys(batchObjects),
-        files: [...result.fileDigests].sort((a, b) =>
-          compareStrings(a.path, b.path),
-        ),
+        files: fileDigests,
       });
     }
     for (const object of batchObjects) {
@@ -886,7 +961,10 @@ class TransportImportProcessor {
     );
 
     if (result.success) {
-      this.recordSuccessfulImport(result, batchObjects);
+      const fileDigests = options.saveTrMetadata
+        ? await digestMaterializedFiles(result.filesCreated, options.outputPath)
+        : [];
+      this.recordSuccessfulImport(fileDigests, batchObjects);
       return;
     }
 

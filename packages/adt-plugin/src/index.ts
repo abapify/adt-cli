@@ -21,7 +21,6 @@
 export type {
   FormatOptionValue,
   ImportContext,
-  ImportFileDigest,
   ImportResult,
   DeleteResult,
   ExportContext,
