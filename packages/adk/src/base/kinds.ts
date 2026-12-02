@@ -95,6 +95,7 @@ import type { AdkInterface } from '../objects/repository/intf/intf.model';
 import type { AdkPackage } from '../objects/repository/devc/devc.model';
 import type { AdkProgram } from '../objects/repository/prog/prog.model';
 import type { AdkInclude } from '../objects/repository/incl/incl.model';
+import type { AdkMessageClass } from '../objects/repository/msag/msag.model';
 import type { AdkFunctionGroup } from '../objects/repository/fugr/fugr.model';
 import type { AdkFunctionModule } from '../objects/repository/fugr/func/func.model';
 import type {
@@ -189,4 +190,6 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                         ? AdkServiceDefinition
                                                         : K extends typeof ServiceBinding
                                                           ? AdkServiceBinding
-                                                          : AdkObject; // fallback
+                                                          : K extends typeof MessageClass
+                                                            ? AdkMessageClass
+                                                            : AdkObject; // fallback

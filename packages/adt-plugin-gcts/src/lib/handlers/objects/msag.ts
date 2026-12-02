@@ -18,12 +18,19 @@ type MsagLike = {
   name: string;
   description?: string;
   originalLanguage?: string;
+  masterLanguage?: string;
+  language?: string;
   messages?: Array<{ number?: string; text?: string }>;
 };
 
 export const messageClassHandler = createHandler('MSAG', {
   toMetadata(obj: MsagLike): MsagAff {
-    const lang = (obj.originalLanguage ?? '').toLowerCase();
+    const lang = (
+      obj.originalLanguage ||
+      obj.masterLanguage ||
+      obj.language ||
+      ''
+    ).toLowerCase();
     return {
       formatVersion: '1',
       header: {

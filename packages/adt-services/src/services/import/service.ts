@@ -18,8 +18,9 @@ import {
 } from '@abapify/adk';
 import type { AdkTransportObjectRef } from '@abapify/adk';
 import { Readable } from 'node:stream';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { selectSearchObject, type SearchObject } from './object-selection';
 
 /** Default number of concurrent SAP requests during import */
@@ -315,6 +316,194 @@ export interface ImportAcquisitionDiagnostics {
   }>;
 }
 
+type MaterializationObjectKeys = readonly [string, ...string[]];
+
+interface ImportFileDigest {
+  /** Slash-separated path relative to the import output directory. */
+  path: string;
+  sha256: string;
+}
+
+interface TransportMaterializationObject {
+  objectKeys: MaterializationObjectKeys;
+  files: ImportFileDigest[];
+}
+
+interface TransportMaterialization {
+  schemaVersion: 1;
+  objects: TransportMaterializationObject[];
+}
+
+function compareStrings(left: string, right: string): number {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+}
+
+function compareObjectKeys(
+  left: MaterializationObjectKeys,
+  right: MaterializationObjectKeys,
+): number {
+  const length = Math.min(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const order = compareStrings(left[index], right[index]);
+    if (order !== 0) return order;
+  }
+  return left.length - right.length;
+}
+
+function sortedBatchObjectKeys(
+  objects: readonly AdkTransportObjectRef[],
+): MaterializationObjectKeys {
+  const keys = objects.map(({ key }) => key).sort(compareStrings);
+  const [first, ...rest] = keys;
+  if (!first) {
+    throw new Error('Cannot materialize an empty transport object batch');
+  }
+  return [first, ...rest];
+}
+
+interface ResolvedMaterializedFile {
+  path: string;
+  absolutePath: string;
+  reportedPath: string;
+}
+
+interface RootedMaterializedPath {
+  outputRoot: string;
+  path: string;
+}
+
+function isInsideOutputRoot(rootedPath: RootedMaterializedPath): boolean {
+  const relativePath = relative(rootedPath.outputRoot, rootedPath.path);
+  if (!relativePath) return false;
+  if (isAbsolute(relativePath)) return false;
+  if (relativePath === '..') return false;
+  return !relativePath.startsWith(`..${sep}`);
+}
+
+// Reported filesCreated entries are filesystem paths as written by the
+// plugin: absolute paths are preferred, and relative paths carry normal
+// process-cwd semantics. They are never output-root-relative.
+//
+// Both the output root and each candidate are canonicalized with realpath
+// before containment and hashing. The output root itself may be a symlink
+// (e.g. macOS /tmp), so containment on non-canonical paths would be
+// unsound; canonicalizing also means a symlink inside the output root is
+// accepted exactly when its target stays inside the canonical root, and
+// the recorded digest path is the canonical target path.
+async function resolveMaterializedFile(
+  outputRoot: string,
+  reportedPath: string,
+): Promise<ResolvedMaterializedFile> {
+  const candidate = resolve(reportedPath);
+  let canonicalPath: string;
+  try {
+    canonicalPath = await realpath(candidate);
+  } catch (error) {
+    throw new Error(
+      `Failed to resolve materialized import file '${reportedPath}': ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (!isInsideOutputRoot({ outputRoot, path: canonicalPath })) {
+    throw new Error(
+      `Plugin reported a materialized file outside the import output directory: '${reportedPath}'`,
+    );
+  }
+
+  return {
+    path: relative(outputRoot, canonicalPath).split(sep).join('/'),
+    absolutePath: canonicalPath,
+    reportedPath,
+  };
+}
+
+async function digestMaterializedFile(
+  file: ResolvedMaterializedFile,
+): Promise<ImportFileDigest> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(file.absolutePath);
+  } catch (error) {
+    throw new Error(
+      `Failed to read materialized import file '${file.reportedPath}': ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+
+  return {
+    path: file.path,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+async function digestMaterializedFiles(
+  filesCreated: readonly string[],
+  outputPath: string,
+): Promise<ImportFileDigest[]> {
+  if (filesCreated.length === 0) return [];
+  const outputRoot = await realpath(resolve(outputPath));
+  const uniqueFiles = new Map<string, ResolvedMaterializedFile>();
+  for (const reportedPath of filesCreated) {
+    const file = await resolveMaterializedFile(outputRoot, reportedPath);
+    if (!uniqueFiles.has(file.path)) {
+      uniqueFiles.set(file.path, file);
+    }
+  }
+
+  const digests: ImportFileDigest[] = [];
+  const sortedFiles = [...uniqueFiles.values()].sort((left, right) =>
+    compareStrings(left.path, right.path),
+  );
+  for (const file of sortedFiles) {
+    digests.push(await digestMaterializedFile(file));
+  }
+  return digests;
+}
+
+function isSafeMaterializedFile(
+  { path, sha256 }: ImportFileDigest,
+  pathCounts: ReadonlyMap<string, number>,
+): boolean {
+  const hasUnsafeSegment = path
+    .split('/')
+    .some(
+      (part) =>
+        !part || part === '.' || part === '..' || part.toLowerCase() === '.git',
+    );
+  return (
+    /^[a-f0-9]{64}$/.test(sha256) &&
+    !/[\\:\p{Cc}]/u.test(path) &&
+    !hasUnsafeSegment &&
+    pathCounts.get(path.toLowerCase()) === 1
+  );
+}
+
+function countMaterializedPaths(
+  objects: readonly TransportMaterializationObject[],
+): Map<string, number> {
+  const pathCounts = new Map<string, number>();
+  for (const { files } of objects) {
+    for (const { path } of files) {
+      const key = path.toLowerCase();
+      pathCounts.set(key, (pathCounts.get(key) ?? 0) + 1);
+    }
+  }
+  return pathCounts;
+}
+
+function uniqueMaterializations(
+  objects: readonly TransportMaterializationObject[],
+): TransportMaterializationObject[] {
+  const pathCounts = countMaterializedPaths(objects);
+  return objects
+    .filter(({ files }) =>
+      files.every((file) => isSafeMaterializedFile(file, pathCounts)),
+    )
+    .sort((left, right) =>
+      compareObjectKeys(left.objectKeys, right.objectKeys),
+    );
+}
 function recordUnloadedGenericOmissions(
   omissions: ImportAcquisitionDiagnostics['omissions'],
   objects: AdkTransportObjectRef[],
@@ -456,6 +645,7 @@ async function writeTransportMetadata(
   loadedTransports: AdkTransport[],
   results: ImportResult['results'],
   acquisitionDiagnostics: ImportAcquisitionDiagnostics | undefined,
+  materialization: TransportMaterialization,
 ): Promise<string[]> {
   const metadataDir = join(options.outputPath, '.adt', 'tr');
   await mkdir(metadataDir, { recursive: true });
@@ -489,6 +679,7 @@ async function writeTransportMetadata(
         skipped: results.skipped,
         failed: results.failed,
         deleted: results.deleted,
+        materialization,
         ...(acquisitionDiagnostics ? { acquisitionDiagnostics } : {}),
       },
     };
@@ -539,6 +730,398 @@ function extractSearchObjects(searchResult: unknown): SearchObject[] {
   ) as SearchObject[];
 }
 
+type LoadedFormatPlugin = Awaited<ReturnType<typeof loadFormatPlugin>>;
+
+interface TransportImportPreparation {
+  options: TransportImportOptions;
+  plugin: LoadedFormatPlugin;
+  allTransportNumbers: string[];
+  transportDescription: string;
+  loadedTransports: AdkTransport[];
+  allObjects: AdkTransportObjectRef[];
+  deletionObjects: AdkTransportObjectRef[];
+  objectsToImport: AdkTransportObjectRef[];
+  importBatches: ImportObjectBatch[];
+  importContext: ImportContext;
+  applyDeletions: boolean;
+  total: number;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function formatPluginAliases(formatSpec: string): string[] {
+  const { package: packageName } = parseFormatSpec(formatSpec);
+  return [
+    formatSpec,
+    packageName,
+    packageName.replace('@abapify/adt-plugin-', ''),
+    packageName.replace('@abapify/', ''),
+  ];
+}
+
+function selectFormatOptions(
+  formatOptionsMap: Record<string, unknown>,
+  aliases: readonly string[],
+): Record<string, FormatOptionValue> {
+  for (const alias of aliases) {
+    const value = asRecord(formatOptionsMap[alias]);
+    if (value) return value as Record<string, FormatOptionValue>;
+  }
+  return {};
+}
+
+async function readConfigFormatOptions(
+  formatSpec: string,
+): Promise<Record<string, FormatOptionValue>> {
+  const loadedConfig = await getConfig();
+  const rawConfig = loadedConfig.raw as Record<string, unknown>;
+  const importConfig = asRecord(rawConfig.import);
+  if (!importConfig) return {};
+
+  const formatOptionsMap = asRecord(importConfig.formatOptions);
+  if (!formatOptionsMap) return {};
+
+  return selectFormatOptions(formatOptionsMap, formatPluginAliases(formatSpec));
+}
+
+async function prepareTransportImport(
+  options: TransportImportOptions,
+): Promise<TransportImportPreparation> {
+  if (options.debug) {
+    console.log(`🔍 Importing transport: ${options.transportNumber}`);
+    console.log(`📁 Output path: ${options.outputPath}`);
+    console.log(`🎯 Format: ${options.format}`);
+  }
+
+  const plugin = await loadFormatPlugin(options.format);
+  const configFormatOptions = await readConfigFormatOptions(options.format);
+  if (options.debug) {
+    console.log(`✅ Loaded plugin: ${plugin.name}`);
+  }
+
+  const allTransportNumbers = parseTransportNumbers(options.transportNumber);
+  if (options.debug) {
+    console.log(`🚛 Fetching transport(s): ${allTransportNumbers.join(', ')}`);
+  }
+
+  const { allObjects, transportDescription, loadedTransports } =
+    await loadTransportObjects(allTransportNumbers);
+  const applyDeletions = options.applyDeletions !== false;
+  const { deletionObjects, activeObjects } = splitDeletionObjects(
+    allObjects,
+    applyDeletions,
+  );
+  const objectsToImport = filterActiveObjects(activeObjects, options);
+
+  return {
+    options,
+    plugin,
+    allTransportNumbers,
+    transportDescription,
+    loadedTransports,
+    allObjects,
+    deletionObjects,
+    objectsToImport,
+    importBatches: groupImportObjectsByClassOwner(objectsToImport),
+    importContext: {
+      resolvePackagePath,
+      formatOptions: options.formatOptions,
+      configFormatOptions,
+    },
+    applyDeletions,
+    total: objectsToImport.length,
+  };
+}
+
+class TransportImportProcessor {
+  private readonly results = { success: 0, skipped: 0, failed: 0, deleted: 0 };
+  private readonly acquisitionOmissions: ImportAcquisitionDiagnostics['omissions'] =
+    [];
+  private readonly materialized: TransportMaterializationObject[] = [];
+  private readonly objectsByType: Record<string, number> = {};
+  private readonly filesRemoved: string[] = [];
+  private processed = 0;
+
+  constructor(private readonly preparation: TransportImportPreparation) {}
+
+  get importResults(): ImportResult['results'] {
+    return this.results;
+  }
+
+  get importedObjectsByType(): Record<string, number> {
+    return this.objectsByType;
+  }
+
+  get removedFiles(): string[] {
+    return this.filesRemoved;
+  }
+
+  async run(): Promise<void> {
+    console.log(`📦 Processing ${this.preparation.total} active objects...`);
+    await Readable.from(this.preparation.importBatches).forEach(
+      async (batch) => this.processBatch(batch),
+      { concurrency: IMPORT_CONCURRENCY },
+    );
+
+    if (
+      this.preparation.applyDeletions &&
+      this.preparation.deletionObjects.length > 0
+    ) {
+      await this.processDeletionPass();
+    }
+
+    await this.preparation.plugin.instance.hooks?.afterImport?.(
+      this.preparation.options.outputPath,
+    );
+  }
+
+  getAcquisitionDiagnostics(): ImportAcquisitionDiagnostics | undefined {
+    this.acquisitionOmissions.sort((a, b) =>
+      [a.object.pgmid, a.object.type, a.object.name]
+        .join('/')
+        .localeCompare(
+          [b.object.pgmid, b.object.type, b.object.name].join('/'),
+        ),
+    );
+    return this.acquisitionOmissions.length
+      ? { schemaVersion: 1, omissions: this.acquisitionOmissions }
+      : undefined;
+  }
+
+  getMaterialization(): TransportMaterialization {
+    return {
+      schemaVersion: 1,
+      objects: uniqueMaterializations(this.materialized),
+    };
+  }
+
+  private skipUnsupportedBatch(
+    batchObjects: AdkTransportObjectRef[],
+    firstProgress: number,
+  ): void {
+    const { options, total } = this.preparation;
+    this.results.skipped += batchObjects.length;
+    if (options.debug) {
+      batchObjects.forEach((object, index) =>
+        console.log(
+          `  ⏭️ [${firstProgress + index}/${total}] ${object.type} ${object.name}: type not supported`,
+        ),
+      );
+    }
+  }
+
+  private async cleanupMissingBatch(
+    batch: ImportObjectBatch,
+    objRef: AdkTransportObjectRef,
+    firstProgress: number,
+  ): Promise<boolean> {
+    const { options, plugin, importContext, total } = this.preparation;
+    const deleteFn = plugin.instance.format.delete;
+    if (!options.removeMissingObjects || typeof deleteFn !== 'function') {
+      return false;
+    }
+
+    const cleanup = await cleanupMissingObjectBatch({
+      batch,
+      fallbackObject: objRef,
+      deleteFn,
+      outputPath: options.outputPath,
+      importContext,
+      firstProgress,
+      total,
+      debug: options.debug,
+    });
+    this.results.deleted += cleanup.deleted;
+    this.results.skipped += cleanup.skipped;
+    this.results.failed += cleanup.failed;
+    this.filesRemoved.push(...cleanup.filesRemoved);
+    return true;
+  }
+
+  private async handleMissingBatch(
+    batch: ImportObjectBatch,
+    objRef: AdkTransportObjectRef,
+    firstProgress: number,
+  ): Promise<void> {
+    if (await this.cleanupMissingBatch(batch, objRef, firstProgress)) return;
+
+    this.results.skipped += batch.objects.length;
+    if (this.preparation.options.debug) {
+      batch.objects.forEach((object) =>
+        console.log(
+          `  ⏭️ ${object.type} ${object.name}: not found in SAP (skipped)`,
+        ),
+      );
+    }
+  }
+
+  private recordSuccessfulImport(
+    fileDigests: ImportFileDigest[],
+    batchObjects: AdkTransportObjectRef[],
+  ): void {
+    if (fileDigests.length) {
+      this.materialized.push({
+        objectKeys: sortedBatchObjectKeys(batchObjects),
+        files: fileDigests,
+      });
+    }
+    for (const object of batchObjects) {
+      this.objectsByType[object.type] =
+        (this.objectsByType[object.type] || 0) + 1;
+    }
+    this.results.success += batchObjects.length;
+  }
+
+  private async importLoadedBatch(
+    adkObject: LoadedAdkObject,
+    batchObjects: AdkTransportObjectRef[],
+  ): Promise<void> {
+    const { plugin, options, importContext } = this.preparation;
+    const result = await plugin.instance.format.import(
+      adkObject as any, // ADK object type
+      options.outputPath,
+      importContext,
+    );
+
+    if (result.success) {
+      const fileDigests = options.saveTrMetadata
+        ? await digestMaterializedFiles(result.filesCreated, options.outputPath)
+        : [];
+      this.recordSuccessfulImport(fileDigests, batchObjects);
+      return;
+    }
+
+    this.results.failed += batchObjects.length;
+    batchObjects.forEach((object) =>
+      console.log(
+        `  ❌ ${object.type} ${object.name}: ${result.errors?.join(', ') || 'unknown error'}`,
+      ),
+    );
+  }
+
+  private recordUnloadedGenericBatch(
+    batchObjects: AdkTransportObjectRef[],
+  ): void {
+    this.results.failed += batchObjects.length;
+    recordUnloadedGenericOmissions(this.acquisitionOmissions, batchObjects);
+    batchObjects.forEach((object) =>
+      console.log(
+        `  ❌ ${object.type} ${object.name}: ADK returned an unloaded generic object`,
+      ),
+    );
+  }
+
+  private recordFailedBatch(
+    batchObjects: AdkTransportObjectRef[],
+    error: unknown,
+  ): void {
+    this.results.failed += batchObjects.length;
+    batchObjects.forEach((object) =>
+      console.log(
+        `  ❌ ${object.type} ${object.name}: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
+  }
+
+  private async processBatch(batch: ImportObjectBatch): Promise<void> {
+    const { objects: batchObjects, pluginObjectType, loadRef } = batch;
+    const firstProgress = this.processed + 1;
+    this.processed += batchObjects.length;
+    const objRef = loadRef ?? batchObjects[0];
+    if (!objRef) return;
+
+    try {
+      if (
+        !this.preparation.plugin.instance.registry.isSupported(pluginObjectType)
+      ) {
+        this.skipUnsupportedBatch(batchObjects, firstProgress);
+        return;
+      }
+
+      batchObjects.forEach((object, index) =>
+        console.log(
+          `  🔄 [${firstProgress + index}/${this.preparation.total}] ${object.type} ${object.name}`,
+        ),
+      );
+
+      const adkObject = await objRef.load();
+      if (!adkObject) {
+        await this.handleMissingBatch(batch, objRef, firstProgress);
+        return;
+      }
+      if (adkObject instanceof AdkGenericObject && !adkObject.isLoaded) {
+        this.recordUnloadedGenericBatch(batchObjects);
+        return;
+      }
+      await this.importLoadedBatch(adkObject, batchObjects);
+    } catch (error) {
+      this.recordFailedBatch(batchObjects, error);
+    }
+  }
+
+  private async deleteTransportObject(
+    objRef: AdkTransportObjectRef,
+    progress: number,
+    total: number,
+  ): Promise<void> {
+    const { options, plugin, importContext } = this.preparation;
+    try {
+      console.log(`  🗑️  [${progress}/${total}] ${objRef.type} ${objRef.name}`);
+      const delResult = await plugin.instance.format.delete!(
+        { pgmid: objRef.pgmid, type: objRef.type, name: objRef.name },
+        options.outputPath,
+        importContext,
+      );
+
+      if (delResult.success) {
+        this.results.deleted += 1;
+        this.filesRemoved.push(...delResult.filesRemoved);
+        return;
+      }
+      this.results.failed += 1;
+      console.log(
+        `  ❌ Delete ${objRef.type} ${objRef.name}: ${delResult.errors?.join(', ') || 'unknown error'}`,
+      );
+    } catch (error) {
+      this.results.failed += 1;
+      console.log(
+        `  ❌ Delete ${objRef.type} ${objRef.name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async processDeletionPass(): Promise<void> {
+    const { deletionObjects, plugin, options } = this.preparation;
+    console.log(`🗑️  Processing ${deletionObjects.length} deletion(s)...`);
+
+    if (typeof plugin.instance.format.delete !== 'function') {
+      if (options.debug) {
+        console.log(
+          `  ⚠️  Plugin '${plugin.name}' does not implement format.delete() — skipping deletion pass`,
+        );
+      }
+      return;
+    }
+
+    let processedDeletions = 0;
+    await Readable.from(deletionObjects).forEach(
+      async (objRef) => {
+        processedDeletions += 1;
+        await this.deleteTransportObject(
+          objRef,
+          processedDeletions,
+          deletionObjects.length,
+        );
+      },
+      { concurrency: IMPORT_CONCURRENCY },
+    );
+  }
+}
+
 /**
  * Import Service - uses ADK architecture
  *
@@ -549,46 +1132,6 @@ function extractSearchObjects(searchResult: unknown): SearchObject[] {
  * 4. Delegate serialization to format plugin
  */
 export class ImportService {
-  private async getConfigFormatOptions(
-    formatSpec: string,
-  ): Promise<Record<string, FormatOptionValue>> {
-    const loadedConfig = await getConfig();
-    const rawConfig = loadedConfig.raw as Record<string, unknown>;
-    const importConfig = rawConfig.import;
-
-    if (
-      !importConfig ||
-      typeof importConfig !== 'object' ||
-      Array.isArray(importConfig)
-    ) {
-      return {};
-    }
-
-    const formatOptionsMap = (importConfig as { formatOptions?: unknown })
-      .formatOptions;
-    if (
-      !formatOptionsMap ||
-      typeof formatOptionsMap !== 'object' ||
-      Array.isArray(formatOptionsMap)
-    ) {
-      return {};
-    }
-
-    const { package: packageName } = parseFormatSpec(formatSpec);
-    const shortName = packageName.replace('@abapify/adt-plugin-', '');
-    const pluginName = packageName.replace('@abapify/', '');
-    const aliases = [formatSpec, packageName, shortName, pluginName];
-
-    for (const alias of aliases) {
-      const value = (formatOptionsMap as Record<string, unknown>)[alias];
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, FormatOptionValue>;
-      }
-    }
-
-    return {};
-  }
-
   /**
    * Import objects from a transport request
    *
@@ -598,287 +1141,29 @@ export class ImportService {
   async importTransport(
     options: TransportImportOptions,
   ): Promise<ImportResult> {
-    if (options.debug) {
-      console.log(`🔍 Importing transport: ${options.transportNumber}`);
-      console.log(`📁 Output path: ${options.outputPath}`);
-      console.log(`🎯 Format: ${options.format}`);
-    }
+    const preparation = await prepareTransportImport(options);
+    const processor = new TransportImportProcessor(preparation);
+    await processor.run();
 
-    // Load format plugin
-    const plugin = await loadFormatPlugin(options.format);
-    const configFormatOptions = await this.getConfigFormatOptions(
-      options.format,
-    );
-
-    if (options.debug) {
-      console.log(`✅ Loaded plugin: ${plugin.name}`);
-    }
-
-    // Parse comma-separated transport numbers from positional argument (dedup + uppercase)
-    const allTransportNumbers = parseTransportNumbers(options.transportNumber);
-
-    if (options.debug) {
-      console.log(
-        `🚛 Fetching transport(s): ${allTransportNumbers.join(', ')}`,
-      );
-    }
-
-    // Resolve transport objects (single or merged)
-    const { allObjects, transportDescription, loadedTransports } =
-      await loadTransportObjects(allTransportNumbers);
-
-    // Fixed deletion selector: obj_func === 'D' and pgmid === 'R3TR'
-    // These are not configurable in v1 (CORR/release-note entries are skipped via pgmid filter)
-    const applyDeletions = options.applyDeletions !== false; // default: true
-    const { deletionObjects, activeObjects } = splitDeletionObjects(
-      allObjects,
-      applyDeletions,
-    );
-
-    // Apply object type filter to active objects
-    const objectsToImport = filterActiveObjects(activeObjects, options);
-
-    // Track results
-    const results = { success: 0, skipped: 0, failed: 0, deleted: 0 };
-    const acquisitionOmissions: ImportAcquisitionDiagnostics['omissions'] = [];
-    const objectsByType: Record<string, number> = {};
-    const filesRemoved: string[] = [];
-    const total = objectsToImport.length;
-    let processed = 0;
-    const importBatches = groupImportObjectsByClassOwner(objectsToImport);
-
-    // Build the import context once — shared by the active-object pass
-    // (line ~380 below), the orphan-sync missing-object deletion path
-    // (line ~350 below), and the CTS deletion pass (line ~430 below).
-    const importContext: ImportContext = {
-      resolvePackagePath,
-      formatOptions: options.formatOptions,
-      configFormatOptions,
-    };
-
-    const skipUnsupportedBatch = (
-      batchObjects: AdkTransportObjectRef[],
-      firstProgress: number,
-    ): void => {
-      results.skipped += batchObjects.length;
-      if (options.debug)
-        batchObjects.forEach((object, index) =>
-          console.log(
-            `  ⏭️ [${firstProgress + index}/${total}] ${object.type} ${object.name}: type not supported`,
-          ),
-        );
-    };
-
-    const handleMissingBatch = async (
-      batch: ImportObjectBatch,
-      objRef: AdkTransportObjectRef,
-      firstProgress: number,
-    ): Promise<void> => {
-      const deleteFn = plugin.instance.format.delete;
-      if (options.removeMissingObjects && typeof deleteFn === 'function') {
-        const cleanup = await cleanupMissingObjectBatch({
-          batch,
-          fallbackObject: objRef,
-          deleteFn,
-          outputPath: options.outputPath,
-          importContext,
-          firstProgress,
-          total,
-          debug: options.debug,
-        });
-        results.deleted += cleanup.deleted;
-        results.skipped += cleanup.skipped;
-        results.failed += cleanup.failed;
-        filesRemoved.push(...cleanup.filesRemoved);
-        return;
-      }
-      results.skipped += batch.objects.length;
-      if (options.debug) {
-        batch.objects.forEach((object) =>
-          console.log(
-            `  ⏭️ ${object.type} ${object.name}: not found in SAP (skipped)`,
-          ),
-        );
-      }
-    };
-
-    const importLoadedBatch = async (
-      adkObject: LoadedAdkObject,
-      batchObjects: AdkTransportObjectRef[],
-    ): Promise<void> => {
-      const result = await plugin.instance.format.import(
-        adkObject as any, // ADK object type
-        options.outputPath,
-        importContext,
-      );
-
-      if (result.success) {
-        for (const object of batchObjects) {
-          objectsByType[object.type] = (objectsByType[object.type] || 0) + 1;
-        }
-        results.success += batchObjects.length;
-        return;
-      }
-      results.failed += batchObjects.length;
-      batchObjects.forEach((object) =>
-        console.log(
-          `  ❌ ${object.type} ${object.name}: ${result.errors?.join(', ') || 'unknown error'}`,
-        ),
-      );
-    };
-
-    const processBatch = async (batch: ImportObjectBatch): Promise<void> => {
-      const { objects: batchObjects, pluginObjectType, loadRef } = batch;
-      const firstProgress = processed + 1;
-      processed += batchObjects.length;
-      const objRef = loadRef ?? batchObjects[0];
-      if (!objRef) return;
-
-      try {
-        // Check if plugin supports this object type
-        if (!plugin.instance.registry.isSupported(pluginObjectType)) {
-          skipUnsupportedBatch(batchObjects, firstProgress);
-          return;
-        }
-
-        batchObjects.forEach((object, index) =>
-          console.log(
-            `  🔄 [${firstProgress + index}/${total}] ${object.type} ${object.name}`,
-          ),
-        );
-
-        // Class-component refs share the complete CLAS repository object.
-        // Prefer its explicit R3TR ref when present and report each leaf.
-        const adkObject = await objRef.load();
-
-        if (!adkObject) {
-          await handleMissingBatch(batch, objRef, firstProgress);
-          return;
-        }
-
-        // An unloaded generic fallback proves neither acquisition nor absence.
-        // Count it as failed and never serialize its default-only fields.
-        if (adkObject instanceof AdkGenericObject && !adkObject.isLoaded) {
-          results.failed += batchObjects.length;
-          recordUnloadedGenericOmissions(acquisitionOmissions, batchObjects);
-          batchObjects.forEach((object) =>
-            console.log(
-              `  ❌ ${object.type} ${object.name}: ADK returned an unloaded generic object`,
-            ),
-          );
-          return;
-        }
-
-        // Delegate serialization once for the complete object owner.
-        await importLoadedBatch(adkObject, batchObjects);
-      } catch (error) {
-        results.failed += batchObjects.length;
-        batchObjects.forEach((object) =>
-          console.log(
-            `  ❌ ${object.type} ${object.name}: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        );
-      }
-    };
-
-    console.log(`📦 Processing ${total} active objects...`);
-
-    // Process active objects in parallel
-    await Readable.from(importBatches).forEach(processBatch, {
-      concurrency: IMPORT_CONCURRENCY,
-    });
-
-    const processDeletionPass = async (): Promise<void> => {
-      console.log(`🗑️  Processing ${deletionObjects.length} deletion(s)...`);
-
-      const deleteSupported =
-        typeof plugin.instance.format.delete === 'function';
-      if (!deleteSupported && options.debug) {
-        console.log(
-          `  ⚠️  Plugin '${plugin.name}' does not implement format.delete() — skipping deletion pass`,
-        );
-      }
-
-      if (deleteSupported) {
-        let delProcessed = 0;
-        const delTotal = deletionObjects.length;
-
-        await Readable.from(deletionObjects).forEach(
-          async (objRef) => {
-            const progress = ++delProcessed;
-            try {
-              console.log(
-                `  🗑️  [${progress}/${delTotal}] ${objRef.type} ${objRef.name}`,
-              );
-
-              const delResult = await plugin.instance.format.delete!(
-                { pgmid: objRef.pgmid, type: objRef.type, name: objRef.name },
-                options.outputPath,
-                importContext,
-              );
-
-              if (delResult.success) {
-                results.deleted++;
-                filesRemoved.push(...delResult.filesRemoved);
-              } else {
-                results.failed++;
-                console.log(
-                  `  ❌ Delete ${objRef.type} ${objRef.name}: ${delResult.errors?.join(', ') || 'unknown error'}`,
-                );
-              }
-            } catch (error) {
-              results.failed++;
-              console.log(
-                `  ❌ Delete ${objRef.type} ${objRef.name}: ${error instanceof Error ? error.message : String(error)}`,
-              );
-            }
-          },
-          { concurrency: IMPORT_CONCURRENCY },
-        );
-      }
-    };
-
-    // Deletion pass - remove local files for deleted objects
-    if (applyDeletions && deletionObjects.length > 0) {
-      await processDeletionPass();
-    }
-
-    // Call afterImport hook if available
-    if (plugin.instance.hooks?.afterImport) {
-      await plugin.instance.hooks.afterImport(options.outputPath);
-    }
-
-    // Write transport metadata sidecars if requested
-    acquisitionOmissions.sort((a, b) =>
-      [a.object.pgmid, a.object.type, a.object.name]
-        .join('/')
-        .localeCompare(
-          [b.object.pgmid, b.object.type, b.object.name].join('/'),
-        ),
-    );
-    const acquisitionDiagnostics: ImportAcquisitionDiagnostics | undefined =
-      acquisitionOmissions.length
-        ? {
-            schemaVersion: 1,
-            omissions: acquisitionOmissions,
-          }
-        : undefined;
+    const acquisitionDiagnostics = processor.getAcquisitionDiagnostics();
     const metadataFiles = options.saveTrMetadata
       ? await writeTransportMetadata(
           options,
-          allTransportNumbers,
-          loadedTransports,
-          results,
+          preparation.allTransportNumbers,
+          preparation.loadedTransports,
+          processor.importResults,
           acquisitionDiagnostics,
+          processor.getMaterialization(),
         )
       : [];
+    const filesRemoved = processor.removedFiles;
 
     return {
-      transportNumber: allTransportNumbers[0],
-      description: transportDescription,
-      totalObjects: allObjects.length,
-      results,
-      objectsByType,
+      transportNumber: preparation.allTransportNumbers[0],
+      description: preparation.transportDescription,
+      totalObjects: preparation.allObjects.length,
+      results: processor.importResults,
+      objectsByType: processor.importedObjectsByType,
       outputPath: options.outputPath,
       filesRemoved: filesRemoved.length > 0 ? filesRemoved : undefined,
       metadataFiles: metadataFiles.length > 0 ? metadataFiles : undefined,
@@ -904,9 +1189,7 @@ export class ImportService {
 
     // Load format plugin
     const plugin = await loadFormatPlugin(options.format);
-    const configFormatOptions = await this.getConfigFormatOptions(
-      options.format,
-    );
+    const configFormatOptions = await readConfigFormatOptions(options.format);
 
     if (options.debug) {
       console.log(`✅ Loaded plugin: ${plugin.name}`);
@@ -1082,9 +1365,7 @@ export class ImportService {
 
     // Step 3: Load format plugin
     const plugin = await loadFormatPlugin(options.format);
-    const configFormatOptions = await this.getConfigFormatOptions(
-      options.format,
-    );
+    const configFormatOptions = await readConfigFormatOptions(options.format);
 
     if (!plugin.instance.registry.isSupported(baseType)) {
       throw new Error(

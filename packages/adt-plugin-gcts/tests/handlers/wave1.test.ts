@@ -319,6 +319,7 @@ describe('MSAG handler — AFF msag-v1 alignment', () => {
           name: 'ZTEST',
           description: 'Message class',
           originalLanguage: 'EN',
+          masterLanguage: 'DE',
           messages: [{ number: '001', text: 'Hello world' }],
         }),
       ),
@@ -329,6 +330,36 @@ describe('MSAG handler — AFF msag-v1 alignment', () => {
     assert.strictEqual(m.messages.length, 1);
     assert.strictEqual(m.messages[0].number, '001');
     assert.strictEqual(m.messages[0].text, 'Hello world');
+  });
+
+  it('falls back to ADK masterLanguage for originalLanguage', async () => {
+    const m = meta(
+      await messageClassHandler.serialize(
+        fakeObj({
+          name: 'ZTEST',
+          description: 'Message class',
+          masterLanguage: 'EN',
+          language: 'DE',
+          messages: [],
+        }),
+      ),
+    );
+    assert.strictEqual(m.header.originalLanguage, 'en');
+  });
+
+  it('falls back to masterLanguage when originalLanguage is an empty string', async () => {
+    const m = meta(
+      await messageClassHandler.serialize(
+        fakeObj({
+          name: 'ZTEST',
+          description: 'Message class',
+          originalLanguage: '',
+          masterLanguage: 'EN',
+          messages: [],
+        }),
+      ),
+    );
+    assert.strictEqual(m.header.originalLanguage, 'en');
   });
 
   it('emits .msag.json only (no source file)', async () => {

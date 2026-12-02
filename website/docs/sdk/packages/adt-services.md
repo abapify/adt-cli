@@ -82,6 +82,28 @@ Existing files for omitted objects are preserved and can be stale. Do not treat
 them as freshly acquired output or infer deletion. Compare the inventory and
 diagnostics with acquired source before reviewing retained files as current code.
 
+### Import materialization digests
+
+With `saveTrMetadata`, each sidecar also carries `import.materialization` with
+`schemaVersion: 1`. Every object entry contains sorted `objectKeys` and a sorted
+`files` array; each file has a slash-separated `path` relative to the import
+output directory and the `sha256` of the bytes read after a successful import.
+Entries are built centrally from successful plugin `filesCreated` results.
+Reported entries are filesystem paths exactly as written by the plugin:
+absolute paths are preferred, and relative paths carry normal process-cwd
+semantics — they are never interpreted relative to the output directory.
+The output directory and each reported file are canonicalized with
+`realpath` before containment and hashing, so a symlinked file is digested
+at its canonical target path and a link whose target escapes the output
+directory fails the batch before any file read.
+Failed writes, empty `filesCreated` lists, unsafe paths, or conflicting
+duplicate/ambiguous writes have no materialization entry; identical repeated
+file reports are deduplicated before hashing. Zero-byte files are legitimate
+output and are digested like any other file. A reported path resolving outside
+the output directory fails that object batch before any file read. An entry never proves that a deletion
+occurred. Digests describe the bytes observed during that import only:
+consumers must re-read and verify the current file bytes before relying on one.
+
 ## Source
 
 - Source: [`packages/adt-services`](https://github.com/abapify/adt-cli/blob/main/packages/adt-services)

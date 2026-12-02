@@ -75,6 +75,7 @@ import type { AcoverageResultSchema } from './types/custom/acoverageResult.types
 import type { AcoverageStatementsSchema } from './types/custom/acoverageStatements.types';
 import type { BadiSchema } from './types/custom/badi.types';
 import type { ChkvFormTemplateSchema } from './types/custom/chkvFormTemplate.types';
+import type { MessageClassSchema } from './types/custom/messageClass.types';
 
 // SAP schemas
 import _atom from './schemas/sap/atom';
@@ -257,3 +258,6 @@ export const badi: TypedSchema<BadiSchema> = typedSchema<BadiSchema>(_badi);
 import _chkvFormTemplate from './schemas/custom/chkvFormTemplate';
 export const chkvFormTemplate: TypedSchema<ChkvFormTemplateSchema> =
   typedSchema<ChkvFormTemplateSchema>(_chkvFormTemplate);
+import _messageClass from './schemas/custom/messageClass';
+export const messageClass: TypedSchema<MessageClassSchema> =
+  typedSchema<MessageClassSchema>(_messageClass);
