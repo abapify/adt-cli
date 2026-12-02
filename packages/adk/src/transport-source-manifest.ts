@@ -1051,6 +1051,65 @@ async function resolveStandaloneIncludeReference(
 }
 
 /**
+ * REPS ownership evidence, probed in order. Each candidate names the
+ * repository type recoverable from the leaf URI plus the wbtype values that
+ * allow falling back to the leaf name when no URI evidence exists.
+ */
+const REPS_OWNERSHIP_CANDIDATES: ReadonlyArray<{
+  repoType: 'PROG/I' | 'PROG' | 'FUGR';
+  nameFallbackWbtypes: ReadonlyArray<string>;
+}> = [
+  { repoType: 'PROG/I', nameFallbackWbtypes: ['PROG/I', 'INCL'] },
+  { repoType: 'PROG', nameFallbackWbtypes: ['PROG/P'] },
+  { repoType: 'FUGR', nameFallbackWbtypes: [] },
+];
+
+/**
+ * Class-owned local includes already carry explicit class-owner evidence and
+ * are handled by the generic LIMU owner resolution instead.
+ */
+function isClassOwnedRepsLeaf(
+  reference: TransportObjectReference,
+  wbtype: string | undefined,
+  uri: string | undefined,
+): boolean {
+  return (
+    Boolean(resolveClassComponentOwnerName(reference)) ||
+    (wbtype?.split('/')[0] === 'CLAS' &&
+      repositoryNameFromUri(uri, 'CLAS') !== undefined)
+  );
+}
+
+/**
+ * Embedded function-group includes need their nested metadata resource for
+ * both ownership proof and component history. ADK has no typed model for
+ * that resource yet, so substituting the group main source would be wrong.
+ */
+function isEmbeddedFunctionInclude(
+  wbtype: string | undefined,
+  uri: string | undefined,
+): boolean {
+  return (
+    (uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri)) ||
+    (wbtype === 'FUGR/I' && uri === undefined)
+  );
+}
+
+function repsOwnerName(
+  candidate: (typeof REPS_OWNERSHIP_CANDIDATES)[number],
+  leafName: string,
+  wbtype: string | undefined,
+  uri: string | undefined,
+): string | undefined {
+  return (
+    repositoryNameFromUri(uri, candidate.repoType) ??
+    (wbtype !== undefined && candidate.nameFallbackWbtypes.includes(wbtype)
+      ? leafName
+      : undefined)
+  );
+}
+
+/**
  * Resolve REPS only from explicit identity evidence. In particular, a missing
  * or generic URI-less REPS leaf is never mapped to a same-named program:
  * includes share that leaf type and would otherwise query the wrong endpoint.
@@ -1066,54 +1125,27 @@ async function resolveRepsReference(
   const wbtype = reference.wbtype?.trim().toUpperCase();
   const uri = reference.uri?.trim();
 
-  // Class-owned local includes already carry explicit class-owner evidence and
-  // are handled by the generic LIMU owner resolution below.
-  if (
-    resolveClassComponentOwnerName(reference) ||
-    (wbtype?.split('/')[0] === 'CLAS' &&
-      repositoryNameFromUri(uri, 'CLAS') !== undefined)
-  ) {
+  if (isClassOwnedRepsLeaf(reference, wbtype, uri)) {
     return undefined;
   }
 
-  // Embedded function-group includes need their nested metadata resource for
-  // both ownership proof and component history. ADK has no typed model for
-  // that resource yet, so substituting the group main source would be wrong.
-  if (
-    (uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri)) ||
-    (wbtype === 'FUGR/I' && uri === undefined)
-  ) {
+  if (isEmbeddedFunctionInclude(wbtype, uri)) {
     return unresolvedRepsOwnership(
       reference,
       'The function-group embedded include has no typed ADK source-history resource; its owning group source is not a valid substitute.',
     );
   }
 
-  const includeName =
-    repositoryNameFromUri(uri, 'PROG/I') ??
-    (wbtype === 'PROG/I' || wbtype === 'INCL' ? leafName : undefined);
-  if (includeName) {
-    return resolveStandaloneIncludeReference(reference, includeName, context);
-  }
-
-  const programName =
-    repositoryNameFromUri(uri, 'PROG') ??
-    (wbtype === 'PROG/P' ? leafName : undefined);
-  if (programName) {
+  for (const candidate of REPS_OWNERSHIP_CANDIDATES) {
+    const ownerName = repsOwnerName(candidate, leafName, wbtype, uri);
+    if (!ownerName) continue;
+    if (candidate.repoType === 'PROG/I') {
+      return resolveStandaloneIncludeReference(reference, ownerName, context);
+    }
     return {
       pgmid: 'R3TR',
-      type: 'PROG',
-      name: programName,
-      isDeleted: reference.isDeleted,
-    };
-  }
-
-  const groupName = repositoryNameFromUri(uri, 'FUGR');
-  if (groupName) {
-    return {
-      pgmid: 'R3TR',
-      type: 'FUGR',
-      name: groupName,
+      type: candidate.repoType,
+      name: ownerName,
       isDeleted: reference.isDeleted,
     };
   }
