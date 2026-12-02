@@ -3,12 +3,12 @@
 ## Why
 
 Transport source-manifest discovery reported `OBJECT_METADATA_UNAVAILABLE`
-for every CDS/RAP family object (DDLS, BDEF, DDLX, DCLS, SRVD, SRVB) even
-when the metadata load succeeded. The lightweight CDS/RAP models store
-fetched metadata in protected/private per-family state while discovery only
-understood the schema-driven `AdkObject` `data`/`dataSync` shape, so the
-adapter shapes never met. The defect is a missing shared metadata contract,
-not missing object registration.
+for every CDS/RAP family object (DDLS, BDEF, DDLX, DCLS, SRVD, DSFD, DTEB,
+DSFI, SRVB) even when the metadata load succeeded. The lightweight CDS/RAP
+models store fetched metadata in protected/private per-family state while
+discovery only understood the schema-driven `AdkObject` `data`/`dataSync`
+shape, so the adapter shapes never met. The defect is a missing shared
+metadata contract, not missing object registration.
 
 ## What Changes
 
