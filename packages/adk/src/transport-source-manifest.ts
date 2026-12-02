@@ -22,6 +22,7 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
+  | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENT_SCOPE_DERIVED'
@@ -201,6 +202,12 @@ export type TransportInventoryResolution =
       outcome: 'non-source';
       object: TransportSourceManifestObject;
       sourceTransport: string;
+    }
+  | {
+      outcome: 'unresolved';
+      object: TransportSourceManifestObject;
+      sourceTransport: string;
+      diagnostic: TransportSourceDiagnostic;
     };
 
 export interface TransportSourceManifest {
@@ -842,6 +849,10 @@ interface RepositoryObjectReference {
   name: string;
   isDeleted: boolean;
   functionGroupName?: string;
+  sourceObjectName?: string;
+  sourceObjectType?: string;
+  sourceDiscovery?: ObjectSourceDiscovery;
+  resolutionDiagnostic?: TransportSourceDiagnostic;
 }
 
 function repositoryNameFromUri(
@@ -861,6 +872,32 @@ function repositoryNameFromUri(
   } catch {
     return undefined;
   }
+}
+
+const EMBEDDED_FUNCTION_INCLUDE_URI =
+  /^\/sap\/bc\/adt\/functions\/groups\/[^/]+\/(?:includes|fmodules)\/[^/]+(?:[/?#]|$)/i;
+
+function unresolvedRepsReference(
+  reference: TransportObjectReference,
+  diagnostic: TransportSourceDiagnostic,
+): RepositoryObjectReference {
+  return {
+    pgmid: 'LIMU',
+    type: reference.type.trim().toUpperCase(),
+    name: reference.name.trim().toUpperCase(),
+    isDeleted: reference.isDeleted,
+    resolutionDiagnostic: diagnostic,
+  };
+}
+
+function unresolvedRepsOwnership(
+  reference: TransportObjectReference,
+  message = 'The LIMU/REPS leaf does not expose enough structural evidence to identify its source owner.',
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+    message,
+  });
 }
 
 // Some SAP releases expose a function-module change as R3TR/FUNC rather
@@ -931,6 +968,159 @@ async function resolveFuncGroupBySearch(
   }
 }
 
+async function resolveStandaloneIncludeReference(
+  reference: TransportObjectReference,
+  includeName: string,
+  context: AdkContext,
+): Promise<RepositoryObjectReference> {
+  const object: ObjectSourceHistoryIdentity = {
+    name: includeName,
+    type: 'PROG/I',
+  };
+  let metadata: Record<string, unknown>;
+  let objectUri: string;
+  try {
+    const model = createAdkFactory(context).get(includeName, 'PROG/I');
+    const load = ensureObjectLoadable(asRecord(model), object);
+    await loadObjectModel(model, load, object);
+    const loaded = ensureObjectMetadata(model, object);
+    metadata = loaded.metadata;
+    objectUri = loaded.objectUri;
+  } catch (error) {
+    if (error instanceof ObjectSourceHistoryError) {
+      return unresolvedRepsReference(reference, {
+        code: error.code,
+        message: error.message,
+      });
+    }
+    throw error;
+  }
+
+  const components = discoverSourceComponents(metadata, objectUri);
+  if (components.length === 0) {
+    return unresolvedRepsReference(reference, {
+      code: 'SOURCE_COMPONENTS_UNAVAILABLE',
+      message: 'The standalone include metadata exposes no source component.',
+    });
+  }
+  const packageName = packageNameFrom(metadata);
+  const sourceDiscovery: ObjectSourceDiscovery = {
+    object: {
+      name: includeName,
+      type: 'PROG/I',
+      ...(packageName ? { packageName } : {}),
+    },
+    components,
+  };
+  const contextRef = asRecord(metadata['contextRef']);
+  if (!contextRef) {
+    return {
+      pgmid: 'R3TR',
+      type: 'PROG/I',
+      name: includeName,
+      isDeleted: reference.isDeleted,
+      sourceDiscovery,
+    };
+  }
+
+  const contextType = nonEmptyString(contextRef['type'])?.toUpperCase();
+  const ownerName =
+    nonEmptyString(contextRef['name'])?.trim().toUpperCase() ??
+    repositoryNameFromUri(nonEmptyString(contextRef['uri']), 'PROG');
+  if (
+    !ownerName ||
+    (contextType !== undefined &&
+      contextType !== 'PROG' &&
+      contextType !== 'PROG/P')
+  ) {
+    return unresolvedRepsOwnership(
+      reference,
+      'The standalone include metadata does not expose a usable main-program context reference.',
+    );
+  }
+
+  return {
+    pgmid: 'R3TR',
+    type: 'PROG',
+    name: ownerName,
+    isDeleted: reference.isDeleted,
+    sourceObjectName: includeName,
+    sourceObjectType: 'PROG/I',
+    sourceDiscovery,
+  };
+}
+
+/**
+ * Resolve REPS only from explicit identity evidence. In particular, a missing
+ * or generic URI-less REPS leaf is never mapped to a same-named program:
+ * includes share that leaf type and would otherwise query the wrong endpoint.
+ */
+async function resolveRepsReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+  context: AdkContext,
+): Promise<RepositoryObjectReference | undefined> {
+  if (pgmid !== 'LIMU' || rawType !== 'REPS') return undefined;
+  const leafName = reference.name.trim().toUpperCase();
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const uri = reference.uri?.trim();
+
+  // Class-owned local includes already carry explicit class-owner evidence and
+  // are handled by the generic LIMU owner resolution below.
+  if (
+    resolveClassComponentOwnerName(reference) ||
+    (wbtype?.split('/')[0] === 'CLAS' &&
+      repositoryNameFromUri(uri, 'CLAS') !== undefined)
+  ) {
+    return undefined;
+  }
+
+  // Embedded function-group includes need their nested metadata resource for
+  // both ownership proof and component history. ADK has no typed model for
+  // that resource yet, so substituting the group main source would be wrong.
+  if (
+    (uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri)) ||
+    (wbtype === 'FUGR/I' && uri === undefined)
+  ) {
+    return unresolvedRepsOwnership(
+      reference,
+      'The function-group embedded include has no typed ADK source-history resource; its owning group source is not a valid substitute.',
+    );
+  }
+
+  const includeName =
+    repositoryNameFromUri(uri, 'PROG/I') ??
+    (wbtype === 'PROG/I' || wbtype === 'INCL' ? leafName : undefined);
+  if (includeName) {
+    return resolveStandaloneIncludeReference(reference, includeName, context);
+  }
+
+  const programName =
+    repositoryNameFromUri(uri, 'PROG') ??
+    (wbtype === 'PROG/P' ? leafName : undefined);
+  if (programName) {
+    return {
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: programName,
+      isDeleted: reference.isDeleted,
+    };
+  }
+
+  const groupName = repositoryNameFromUri(uri, 'FUGR');
+  if (groupName) {
+    return {
+      pgmid: 'R3TR',
+      type: 'FUGR',
+      name: groupName,
+      isDeleted: reference.isDeleted,
+    };
+  }
+
+  return unresolvedRepsOwnership(reference);
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
@@ -955,14 +1145,6 @@ function resolveLimuReference(
       // its FUGR alive. A deleted REPS leaf still maps to the legacy
       // whole-program deletion of its owner, resolved below.
       isDeleted: rawType === 'REPS' && reference.isDeleted,
-    };
-  }
-  if (rawType === 'REPS') {
-    return {
-      pgmid: 'R3TR',
-      type: 'PROG',
-      name: reference.name.trim().toUpperCase(),
-      isDeleted: reference.isDeleted,
     };
   }
   return undefined;
@@ -992,6 +1174,7 @@ async function repositoryObjectReference(
   return (
     resolveFuncGroupReference(reference, rawType) ??
     (await resolveFuncGroupBySearch(reference, context)) ??
+    (await resolveRepsReference(reference, pgmid, rawType, context)) ??
     resolveLimuReference(reference, pgmid, rawType) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );
@@ -1106,6 +1289,17 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         }
       : entry;
   let discovery: ObjectSourceDiscovery;
+  if (repository.resolutionDiagnostic) {
+    return [
+      unavailableEntry(
+        baseIdentity,
+        { id: 'object' },
+        sourceTransport,
+        'unsupported',
+        repository.resolutionDiagnostic,
+      ),
+    ];
+  }
   // R3TR CINS entries are SNOTE correction instructions bundled with an
   // R3TR NOTE object. They are not ABAP repository objects: ADT exposes no
   // resource for them and abapGit has no serializer, so there is nothing to
@@ -1127,13 +1321,15 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
   try {
-    discovery = await discoverObjectSourceHistory(
-      repository.name,
-      sourceHistoryDiscoveryType(repository),
-      ctx,
-      false,
-      repository.functionGroupName,
-    );
+    discovery =
+      repository.sourceDiscovery ??
+      (await discoverObjectSourceHistory(
+        repository.sourceObjectName ?? repository.name,
+        repository.sourceObjectType ?? sourceHistoryDiscoveryType(repository),
+        ctx,
+        false,
+        repository.functionGroupName,
+      ));
   } catch (error) {
     if (!(error instanceof ObjectSourceHistoryError)) throw error;
     const failureIdentity: TransportSourceManifestObject = {
@@ -1170,14 +1366,17 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // as the source-map key. This rename is scoped to the transport
   // manifest (the flow source map) so the public
   // listObjectSourceVersions API keeps returning the real root id.
-  const manifestComponents =
+  const leafComponentName =
     repository.type === 'FUGR/FF'
-      ? discovery.components.map((component) =>
-          component.id === 'main'
-            ? { ...component, id: repository.name.toLowerCase() }
-            : component,
-        )
-      : discovery.components;
+      ? repository.name
+      : repository.sourceObjectName;
+  const manifestComponents = leafComponentName
+    ? discovery.components.map((component) =>
+        component.id === 'main'
+          ? { ...component, id: leafComponentName.toLowerCase() }
+          : component,
+      )
+    : discovery.components;
 
   const entries: TransportSourceManifestEntry[] = [];
   const deferred: Array<{
@@ -1446,7 +1645,13 @@ export async function buildTransportSourceManifest(
       manifestSelectorMatches(original, repository, options.selector),
     )
     .filter(({ repository }) => {
-      const key = `${repository.pgmid}/${repository.type}/${repository.name}`;
+      const key = JSON.stringify([
+        repository.pgmid,
+        repository.type,
+        repository.name,
+        repository.sourceObjectType ?? '',
+        repository.sourceObjectName ?? '',
+      ]);
       if (seenRepositoryObjects.has(key)) return false;
       seenRepositoryObjects.add(key);
       return true;
@@ -1476,20 +1681,33 @@ export async function buildTransportSourceManifest(
     scopeTransports,
     inventory,
     inventoryResolutions: [
-      ...resolutions.map(({ original, repository, sourceTransport }) => ({
-        outcome: 'resolved' as const,
-        object: {
-          pgmid: original.pgmid,
-          type: original.type,
-          name: original.name,
-        },
-        sourceTransport,
-        repositoryObject: {
-          pgmid: repository.pgmid,
-          type: repository.functionGroupName ? 'FUGR' : repository.type,
-          name: repository.functionGroupName ?? repository.name,
-        },
-      })),
+      ...resolutions.map(({ original, repository, sourceTransport }) =>
+        repository.resolutionDiagnostic
+          ? {
+              outcome: 'unresolved' as const,
+              object: {
+                pgmid: original.pgmid,
+                type: original.type,
+                name: original.name,
+              },
+              sourceTransport,
+              diagnostic: repository.resolutionDiagnostic,
+            }
+          : {
+              outcome: 'resolved' as const,
+              object: {
+                pgmid: original.pgmid,
+                type: original.type,
+                name: original.name,
+              },
+              sourceTransport,
+              repositoryObject: {
+                pgmid: repository.pgmid,
+                type: repository.functionGroupName ? 'FUGR' : repository.type,
+                name: repository.functionGroupName ?? repository.name,
+              },
+            },
+      ),
       ...resolved.objects.filter(isNonSourceCtsObject).map((original) => ({
         outcome: 'non-source' as const,
         object: {
