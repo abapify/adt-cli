@@ -1,6 +1,7 @@
 import type { AdkContext } from '../../base/context';
 import { toText } from '../../base/fetch-utils';
 import { asText } from '../../base/text';
+import type { AdkLoadedMetadataProvider } from '../../base/loaded-metadata';
 
 /**
  * Structural type for the ADT source contract used by CDS source objects.
@@ -64,7 +65,7 @@ export async function loadCdsMetadataAndSource<TMetadata, TSource>(
 }
 
 /** Minimal shared implementation for CDS source objects used by import. */
-export abstract class AdkCdsSourceObject {
+export abstract class AdkCdsSourceObject implements AdkLoadedMetadataProvider {
   readonly name: string;
   protected readonly ctx: AdkContext;
   protected abstract readonly endpoint: string;
@@ -88,6 +89,18 @@ export abstract class AdkCdsSourceObject {
 
   get objectUri(): string {
     return `/sap/bc/adt/${this.endpoint}/${encodeURIComponent(this.name.toLowerCase())}`;
+  }
+
+  /**
+   * Typed metadata contract: the loaded inner ADT metadata document below
+   * the `blueSource` envelope, or undefined before {@link load}. Same shape
+   * as `AdkObject.dataSync` — see {@link AdkLoadedMetadataProvider}.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    const inner = this.metadata?.blueSource;
+    return inner !== null && typeof inner === 'object'
+      ? (inner as Record<string, unknown>)
+      : undefined;
   }
 
   get description(): string {

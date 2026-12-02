@@ -7,8 +7,9 @@ import {
   loadCdsMetadataAndSource,
   type AdkCdsSourceContract,
 } from './source-object';
+import type { AdkLoadedMetadataProvider } from '../../base/loaded-metadata';
 
-export class AdkDdlExtension {
+export class AdkDdlExtension implements AdkLoadedMetadataProvider {
   static readonly kind = DdlExtension;
   readonly kind = AdkDdlExtension.kind;
   readonly name: string;
@@ -31,6 +32,17 @@ export class AdkDdlExtension {
   }
   get objectUri() {
     return `/sap/bc/adt/ddic/ddlx/sources/${encodeURIComponent(this.name.toLowerCase())}`;
+  }
+  /**
+   * Typed metadata contract: the loaded inner ADT metadata document below
+   * the `ddlxSource` envelope, or undefined before {@link load}. Same shape
+   * as `AdkObject.dataSync` — see {@link AdkLoadedMetadataProvider}.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    const inner = this.metadata?.ddlxSource;
+    return inner !== null && typeof inner === 'object'
+      ? (inner as Record<string, unknown>)
+      : undefined;
   }
   get description() {
     return this.metadata?.ddlxSource?.description ?? this.name;
