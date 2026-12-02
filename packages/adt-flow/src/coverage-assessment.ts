@@ -108,6 +108,12 @@ const reportSchema = z.object({
 type CoverageReport = z.infer<typeof reportSchema>;
 
 type Descriptor = z.infer<typeof objectDescriptorSchema>;
+type OwnedFile = Descriptor['ownedFiles'][number];
+
+interface FileClassification {
+  bucket: keyof FlowCoverageFiles;
+  divergence?: FlowSkippedObject;
+}
 
 const omitted = (
   object: string,
@@ -287,6 +293,41 @@ function uninventoriedDescriptors(
     );
 }
 
+function fileDivergence(
+  descriptor: Descriptor,
+  file: OwnedFile,
+): FlowSkippedObject {
+  return omitted(
+    descriptor.identity.canonical,
+    file.role === 'source' ? file.sourceComponent : file.role,
+    'COVERAGE_FILE_DIVERGED',
+  );
+}
+
+function classifyOwnedFile(
+  descriptor: Descriptor,
+  file: OwnedFile,
+  evidence: ReadonlyMap<string, string | null>,
+): FileClassification {
+  const hash = requireHashEvidence(evidence, file.path);
+  if (hash === undefined) return { bucket: 'unverified' };
+  if (hash === null) {
+    return { bucket: 'deleted', divergence: fileDivergence(descriptor, file) };
+  }
+  if (hash === file.hash) return { bucket: 'acquired' };
+  return { bucket: 'diverged', divergence: fileDivergence(descriptor, file) };
+}
+
+function recordClassifiedFile(
+  files: FlowCoverageFiles,
+  divergences: FlowSkippedObject[],
+  file: OwnedFile,
+  classification: FileClassification,
+): void {
+  files[classification.bucket].push(file.path);
+  if (classification.divergence) divergences.push(classification.divergence);
+}
+
 function classifyFiles(
   descriptors: readonly Descriptor[],
   evidence: ReadonlyMap<string, string | null>,
@@ -300,33 +341,11 @@ function classifyFiles(
   const divergences: FlowSkippedObject[] = [];
   for (const descriptor of descriptors) {
     for (const file of descriptor.ownedFiles) {
-      const hash = requireHashEvidence(evidence, file.path);
-      if (hash === undefined) {
-        files.unverified.push(file.path);
-        continue;
-      }
-      if (hash === null) {
-        files.deleted.push(file.path);
-        divergences.push(
-          omitted(
-            descriptor.identity.canonical,
-            file.role === 'source' ? file.sourceComponent : file.role,
-            'COVERAGE_FILE_DIVERGED',
-          ),
-        );
-        continue;
-      }
-      if (hash === file.hash) {
-        files.acquired.push(file.path);
-        continue;
-      }
-      files.diverged.push(file.path);
-      divergences.push(
-        omitted(
-          descriptor.identity.canonical,
-          file.role === 'source' ? file.sourceComponent : file.role,
-          'COVERAGE_FILE_DIVERGED',
-        ),
+      recordClassifiedFile(
+        files,
+        divergences,
+        file,
+        classifyOwnedFile(descriptor, file, evidence),
       );
     }
   }
