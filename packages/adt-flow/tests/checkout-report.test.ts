@@ -187,6 +187,46 @@ describe('public checkout reports', () => {
     });
   });
 
+  it('preserves sorted caveat evidence in partial reports', () => {
+    expect(
+      createFlowPartialReport({
+        ...result(),
+        caveats: [
+          {
+            object: 'TTYP/ZTTYP_SNAPSHOT',
+            component: 'metadata',
+            diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            object: 'DOMA/ZDOMA_SNAPSHOT',
+            component: 'metadata',
+            diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+    ).toEqual({
+      schemaVersion: 1,
+      requestedTransports: ['DEVK900001'],
+      skipped: [],
+      caveats: [
+        {
+          object: 'DOMA/ZDOMA_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+        {
+          object: 'TTYP/ZTTYP_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+      ],
+    });
+  });
+
   it('sorts omissions deterministically without changing checkout order', () => {
     const input = result();
     input.skipped = [

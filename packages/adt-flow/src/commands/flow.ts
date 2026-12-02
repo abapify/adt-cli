@@ -336,7 +336,7 @@ function checkoutTrCommand(
       {
         flags: '--partial-report <file>',
         description:
-          'Write skipped-object JSON after a successful partial checkout',
+          'Write skipped-object and caveat JSON after a successful partial checkout',
       },
       {
         flags: '--report <file>',

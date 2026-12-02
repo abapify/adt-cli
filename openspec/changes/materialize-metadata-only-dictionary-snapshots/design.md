@@ -38,9 +38,10 @@ serialized copy of abapGit object payloads.
 ### 1. Manifest entries carry explicit inexact snapshot semantics
 
 When the repository object type is DOMA, DTEL, or TTYP and ADT metadata exposes
-no source component, `buildTransportSourceManifest` emits one component entry
-with id `metadata`, `changeKind` `metadata-snapshot`, `exact: false`, no base
-or head source reference, and diagnostic `METADATA_SNAPSHOT_ACTIVE_HEAD`.
+no source component or no immutable versions relation, `buildTransportSourceManifest`
+emits one component entry with id `metadata`, `changeKind` `metadata-snapshot`,
+`exact: false`, no base or head source reference, and diagnostic
+`METADATA_SNAPSHOT_ACTIVE_HEAD`.
 
 This entry is evidence that only active head metadata can be materialized. It
 is not version provenance and does not assert that the object state is the

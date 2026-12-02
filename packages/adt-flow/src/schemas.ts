@@ -153,6 +153,13 @@ export const objectDescriptorSchema = z
         path: ['state'],
       });
     }
+    if (value.state !== 'present' && value.caveats !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Only present descriptors may carry caveat evidence.',
+        path: ['caveats'],
+      });
+    }
     if (value.state === 'omitted' && (value.omissions?.length ?? 0) === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

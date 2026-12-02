@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
 import { abapgitFormatPlugin } from '@abapify/adt-plugin-abapgit';
 import { createAdtFlowService } from '../src/service';
-import { createFlowCheckoutReport } from '../src/checkout-report';
+import {
+  createFlowCheckoutReport,
+  createFlowPartialReport,
+} from '../src/checkout-report';
 
 const TRANSPORT = 'DEVK900001';
 const PACKAGE = 'ZPACKAGE';
@@ -240,6 +243,7 @@ describe('metadata-only dictionary snapshots', () => {
 
     const report = createFlowCheckoutReport(result);
     expect(report.caveats).toEqual(result.caveats);
+    expect(createFlowPartialReport(result).caveats).toEqual(result.caveats);
 
     const second = await service.checkout({
       root,

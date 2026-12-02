@@ -30,6 +30,7 @@ import {
 import {
   buildTransportSourceManifest as publicBuildTransportSourceManifest,
   listObjectSourceVersions as publicListObjectSourceVersions,
+  METADATA_SNAPSHOT_OBJECT_TYPES,
   selectTransportSourceVersions as publicSelectTransportSourceVersions,
 } from '../src/index';
 
@@ -1484,9 +1485,60 @@ describe('buildTransportSourceManifest', () => {
       expect(manifest.entries[0]?.head).toBeUndefined();
       expect(manifest.entries[0]?.component.sourceUri).toBeUndefined();
       expect(manifest.entries[0]?.component.versionsUri).toBeUndefined();
+      const model = factoryObjects.get(object.name) as { load: unknown };
+      expect(model.load).toHaveBeenCalledTimes(1);
       expect(listVersions).not.toHaveBeenCalled();
     },
   );
+
+  it('represents a metadata-only object with a versionless source component as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZDOMA_VERSIONLESS',
+      type: 'DOMA',
+      objectUri: '/sap/bc/adt/ddic/doma/zdoma_versionless',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'DOMA',
+        name: 'ZDOMA_VERSIONLESS',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('does not allow consumers to mutate the exported snapshot object-type policy', () => {
+    expect([...METADATA_SNAPSHOT_OBJECT_TYPES]).toEqual([
+      'DOMA',
+      'DTEL',
+      'TTYP',
+    ]);
+    expect('add' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);
+    expect('delete' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);
+    expect('clear' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);
+    expect(Object.isFrozen(METADATA_SNAPSHOT_OBJECT_TYPES)).toBe(true);
+    expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('DEVC')).toBe(false);
+  });
 
   it('does not materialize a deleted metadata-only object as an active-head snapshot', async () => {
     const object = transportObject({
@@ -1522,6 +1574,40 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('classifies a deleted metadata-only object missing from ADT as deleted-source unavailable', async () => {
+    const object = transportObject({
+      name: 'ZDOMA_GONE',
+      type: 'DOMA',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ddic/doma/zdoma_gone',
+      metadata: {},
+      load: vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(new Error('missing'), { status: 404 }),
+        ),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'DOMA', name: 'ZDOMA_GONE' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('excludes packages with a typed package-boundary diagnostic', async () => {
     const object = transportObject({
       name: 'ZPACKAGE',
@@ -1545,6 +1631,39 @@ describe('buildTransportSourceManifest', () => {
         pgmid: 'R3TR',
         type: 'DEVC',
         name: 'ZPACKAGE',
+        packageName: 'ZROOT',
+      },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'PACKAGE_BOUNDARY_UNSUPPORTED' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps packages at the typed boundary even when source components are discoverable', async () => {
+    const object = transportObject({
+      name: 'ZPACKAGE_SOURCE',
+      type: 'DEVC',
+      objectUri: '/sap/bc/adt/packages/zpackage_source',
+      metadata: rootSourceMetadata('ZROOT'),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'DEVC',
+        name: 'ZPACKAGE_SOURCE',
         packageName: 'ZROOT',
       },
       component: { id: 'object' },

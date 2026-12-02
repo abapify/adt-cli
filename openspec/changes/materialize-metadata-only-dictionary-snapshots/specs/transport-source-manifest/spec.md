@@ -18,6 +18,14 @@ immutable transport-boundary exactness or invent version provenance.
 - **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`
 - **THEN** the entry is not exact and carries `METADATA_SNAPSHOT_ACTIVE_HEAD`
 
+#### Scenario: Source-like metadata has no versions relation
+
+- **GIVEN** a transport contains a DOMA object
+- **AND** its ADT metadata exposes a source-like component without an immutable versions relation
+- **WHEN** the transport source manifest is built
+- **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`
+- **THEN** the entry is not exact and carries `METADATA_SNAPSHOT_ACTIVE_HEAD`
+
 #### Scenario: Data elements and table types use the same rule
 
 - **GIVEN** a transport contains DTEL or TTYP objects without source components

@@ -40,6 +40,13 @@ boundary provenance.
   `METADATA_SNAPSHOT_ACTIVE_HEAD`
 - **THEN** it is not marked exact and does not acquire a source version selection
 
+#### Scenario: Partial report preserves caveat evidence
+
+- **GIVEN** a partial head checkout materialized a metadata snapshot successfully
+- **WHEN** the partial report is built
+- **THEN** the object/component appears in optional caveat evidence with
+  `METADATA_SNAPSHOT_ACTIVE_HEAD`
+
 #### Scenario: Coverage assessment does not verify exact provenance
 
 - **GIVEN** a checkout report contains a materialized metadata snapshot caveat
