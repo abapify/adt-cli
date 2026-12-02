@@ -557,4 +557,110 @@ describe('legacy ImportService generic transport acquisition', () => {
       await readFile(join(outputPath, 'src/partial.tobj.xml'), 'utf8'),
     ).toBe('partial file');
   });
+
+  async function singleTobjRef(name: string): Promise<AdkTransportObjectRef> {
+    const ref = new AdkTransportObjectRef({ client: { adt: {} } } as never, {
+      pgmid: 'R3TR',
+      type: 'TOBJ',
+      name,
+      obj_func: '',
+    });
+    const object = (await ref.load()) as AdkGenericObject;
+    object.setData({ name });
+    vi.spyOn(ref, 'load').mockResolvedValue(object);
+    return ref;
+  }
+
+  function stubSingleObjectTransport(
+    number: string,
+    ref: AdkTransportObjectRef,
+  ): void {
+    mockTransportGet.mockResolvedValue({
+      number,
+      description: 'Transport fixture',
+      tasks: [],
+      objects: [ref],
+    });
+  }
+
+  it('digests output-root-relative reported paths', async () => {
+    const number = 'DEVK900003';
+    const ref = await singleTobjRef('ZGOOD');
+    stubSingleObjectTransport(number, ref);
+    await mkdir(join(outputPath, 'src'), { recursive: true });
+    await writeFile(join(outputPath, 'src', 'good.tobj.xml'), 'source fixture');
+    const digest = createHash('sha256').update('source fixture').digest('hex');
+    mockPlugin.instance.format.import.mockImplementation(async () => ({
+      success: true,
+      filesCreated: ['src/good.tobj.xml'],
+    }));
+    const { ImportService } =
+      await import('../../../src/services/import/service');
+    const result = await new ImportService().importTransport({
+      transportNumber: number,
+      outputPath,
+      format: 'abapgit',
+      saveTrMetadata: true,
+    });
+    expect(result.results).toMatchObject({ success: 1, failed: 0 });
+    const metadata = JSON.parse(
+      await readFile(join(outputPath, `.adt/tr/${number}.json`), 'utf8'),
+    );
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [
+        {
+          objectKeys: ['R3TR/TOBJ/ZGOOD'],
+          files: [{ path: 'src/good.tobj.xml', sha256: digest }],
+        },
+      ],
+    });
+  });
+
+  it('digests cwd-relative reported paths for a relative outputPath', async () => {
+    const number = 'DEVK900004';
+    const ref = await singleTobjRef('ZGOOD');
+    stubSingleObjectTransport(number, ref);
+    const previousCwd = process.cwd();
+    const workRoot = await mkdtemp(join(tmpdir(), 'relative-output-import-'));
+    process.chdir(workRoot);
+    try {
+      await mkdir(join(workRoot, 'out', 'src'), { recursive: true });
+      await writeFile(
+        join(workRoot, 'out', 'src', 'good.tobj.xml'),
+        'source fixture',
+      );
+      const digest = createHash('sha256')
+        .update('source fixture')
+        .digest('hex');
+      mockPlugin.instance.format.import.mockImplementation(async () => ({
+        success: true,
+        filesCreated: ['out/src/good.tobj.xml'],
+      }));
+      const { ImportService } =
+        await import('../../../src/services/import/service');
+      const result = await new ImportService().importTransport({
+        transportNumber: number,
+        outputPath: 'out',
+        format: 'abapgit',
+        saveTrMetadata: true,
+      });
+      expect(result.results).toMatchObject({ success: 1, failed: 0 });
+      const metadata = JSON.parse(
+        await readFile(join(workRoot, 'out', `.adt/tr/${number}.json`), 'utf8'),
+      );
+      expect(metadata.import.materialization).toEqual({
+        schemaVersion: 1,
+        objects: [
+          {
+            objectKeys: ['R3TR/TOBJ/ZGOOD'],
+            files: [{ path: 'src/good.tobj.xml', sha256: digest }],
+          },
+        ],
+      });
+    } finally {
+      process.chdir(previousCwd);
+      await rm(workRoot, { recursive: true, force: true });
+    }
+  });
 });

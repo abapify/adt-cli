@@ -368,26 +368,53 @@ interface ResolvedMaterializedFile {
   reportedPath: string;
 }
 
+interface RootedMaterializedPath {
+  outputRoot: string;
+  path: string;
+}
+
+function isInsideOutputRoot(rootedPath: RootedMaterializedPath): boolean {
+  const relativePath = relative(rootedPath.outputRoot, rootedPath.path);
+  if (!relativePath) return false;
+  if (isAbsolute(relativePath)) return false;
+  if (relativePath === '..') return false;
+  return !relativePath.startsWith(`..${sep}`);
+}
+
+function materializedPathCandidates(
+  rootedPath: RootedMaterializedPath,
+): string[] {
+  const { outputRoot, path: reportedPath } = rootedPath;
+  if (isAbsolute(reportedPath)) {
+    return [resolve(reportedPath)];
+  }
+  const cwdResolved = resolve(reportedPath);
+  const rootResolved = resolve(outputRoot, reportedPath);
+  if (cwdResolved === rootResolved) {
+    return [rootResolved];
+  }
+  if (isInsideOutputRoot({ outputRoot, path: cwdResolved })) {
+    return [cwdResolved, rootResolved];
+  }
+  return [rootResolved];
+}
+
 function resolveMaterializedFile(
-  outputRoot: string,
-  reportedPath: string,
+  rootedPath: RootedMaterializedPath,
 ): ResolvedMaterializedFile {
-  const absolutePath = resolve(outputRoot, reportedPath);
-  const relativePath = relative(outputRoot, absolutePath);
-  const escapesOutputRoot = [
-    !relativePath,
-    isAbsolute(relativePath),
-    relativePath === '..',
-    relativePath.startsWith(`..${sep}`),
-  ].some(Boolean);
-  if (escapesOutputRoot) {
+  const { outputRoot, path: reportedPath } = rootedPath;
+  const candidates = materializedPathCandidates(rootedPath);
+  const absolutePath = candidates.find((candidate) =>
+    isInsideOutputRoot({ outputRoot, path: candidate }),
+  );
+  if (!absolutePath) {
     throw new Error(
       `Plugin reported a materialized file outside the import output directory: '${reportedPath}'`,
     );
   }
 
   return {
-    path: relativePath.split(sep).join('/'),
+    path: relative(outputRoot, absolutePath).split(sep).join('/'),
     absolutePath,
     reportedPath,
   };
@@ -419,7 +446,10 @@ async function digestMaterializedFiles(
   const outputRoot = resolve(outputPath);
   const uniqueFiles = new Map<string, ResolvedMaterializedFile>();
   for (const reportedPath of filesCreated) {
-    const file = resolveMaterializedFile(outputRoot, reportedPath);
+    const file = resolveMaterializedFile({
+      outputRoot,
+      path: reportedPath,
+    });
     if (!uniqueFiles.has(file.path)) {
       uniqueFiles.set(file.path, file);
     }

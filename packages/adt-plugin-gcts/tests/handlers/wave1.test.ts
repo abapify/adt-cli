@@ -347,6 +347,21 @@ describe('MSAG handler — AFF msag-v1 alignment', () => {
     assert.strictEqual(m.header.originalLanguage, 'en');
   });
 
+  it('falls back to masterLanguage when originalLanguage is an empty string', async () => {
+    const m = meta(
+      await messageClassHandler.serialize(
+        fakeObj({
+          name: 'ZTEST',
+          description: 'Message class',
+          originalLanguage: '',
+          masterLanguage: 'EN',
+          messages: [],
+        }),
+      ),
+    );
+    assert.strictEqual(m.header.originalLanguage, 'en');
+  });
+
   it('emits .msag.json only (no source file)', async () => {
     const files = await messageClassHandler.serialize(
       fakeObj({
