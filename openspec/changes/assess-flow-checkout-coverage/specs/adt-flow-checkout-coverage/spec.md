@@ -12,20 +12,31 @@ without filesystem, Git or SAP access.
 #### Scenario: Complete coverage with verified evidence
 
 - **WHEN** the report is valid, every resolved inventory entry maps to a
-  descriptor identity, and every descriptor owned file has caller evidence
-  whose hash matches the descriptor
+  descriptor identity, every descriptor owned file has caller evidence whose
+  hash matches the descriptor, and there are no true omissions or divergences
 - **THEN** the assessment has status `complete`, reports the report's scope
   and mode, and lists the verified acquired files
 
+#### Scenario: Materialized derived components are visible caveats, not omissions
+
+- **WHEN** the report carries derived component entries that were materialized
+  from immutable sibling provenance, and there are no skipped, absent or
+  unmapped objects, divergences or unverified files
+- **THEN** the assessment has status `complete` and emits a sorted `derived`
+  caveat list whose rows keep `SOURCE_COMPONENT_SCOPE_DERIVED`
+- **AND** the derived rows are not emitted as omissions, are not relabeled as
+  exact scope-attributed provenance, and do not satisfy inventory ownership in
+  place of descriptor evidence
+
 #### Scenario: Typed omissions keep the assessment partial
 
-- **WHEN** the report carries skipped, derived or absent object entries, or
-  inventory entries cannot be mapped to a descriptor identity
+- **WHEN** the report carries skipped or absent object entries, inventory
+  entries cannot be mapped to a descriptor identity, or owned files diverge
 - **THEN** the assessment has status `partial` and a sorted, typed omission
   list that uses the coverage diagnostics `COVERAGE_ABSENT_OBJECT`,
   `COVERAGE_OWNERSHIP_UNMAPPED` and `COVERAGE_FILE_DIVERGED`, while report
-  omissions keep their original acquisition diagnostics and derived
-  components keep `SOURCE_COMPONENT_SCOPE_DERIVED`
+  omissions keep their original acquisition diagnostics; any derived rows
+  remain separate visible caveats
 
 #### Scenario: Missing or unsupported report is unknown
 

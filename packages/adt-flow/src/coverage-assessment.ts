@@ -44,6 +44,8 @@ export interface FlowCoverageAssessment {
   inventory: FlowCoverageInventoryMapping;
   files: FlowCoverageFiles;
   omissions: FlowSkippedObject[];
+  /** Materialized immutable-derived provenance caveats; these are not omissions. */
+  derived: FlowSkippedObject[];
 }
 
 export type FlowCoverageUnknownReason = 'missing-report' | 'unsupported-report';
@@ -199,7 +201,7 @@ function ownerLookup(
         .map((row) => [canonicalIdentity(row.object), row.repositoryObject]),
     ),
     skippedKeys: new Set(
-      [...report.skipped, ...(report.derived ?? [])].flatMap((row) => [
+      report.skipped.flatMap((row) => [
         row.object.toUpperCase(),
         `R3TR/${row.object.toUpperCase()}`,
       ]),
@@ -395,9 +397,9 @@ function assessValidatedReport(
     ...parsed.skipped,
     ...mapping.unmapped,
     ...uninventoriedDescriptors(descriptors, mapping.claimed),
-    ...(parsed.derived ?? []),
     ...divergences,
   ]);
+  const derived = sortOmissions([...(parsed.derived ?? [])]);
   const sourceExactness = parsed.indexedOnly
     ? ('indexed-only' as const)
     : files.unverified.length
@@ -414,6 +416,7 @@ function assessValidatedReport(
     inventory: mapping.counts,
     files,
     omissions,
+    derived,
   };
 }
 
