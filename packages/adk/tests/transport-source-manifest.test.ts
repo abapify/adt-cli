@@ -897,6 +897,44 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
+  it('keeps the unresolved REPS inventory identity identical to the input reference', async () => {
+    const object = transportObject({
+      name: 'ZPROG_F02',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZPROG_F02' },
+        changeKind: 'unsupported',
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+    // The unresolved leaf must not gain a divergent repository identity:
+    // its inventory identity is the input reference itself.
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'unresolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZPROG_F02' },
+      }),
+    ]);
+  });
+
   it('retains every CTS object and resolves supported LIMU leaves through their repository owner', async () => {
     const method = transportObject({
       name: 'ZCL_REVIEWED                  APPLY_CHANGE',

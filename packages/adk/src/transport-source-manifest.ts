@@ -214,7 +214,14 @@ export interface TransportSourceManifest {
   requestedTransports: string[];
   scopeTransports: string[];
   inventory: TransportObjectInventoryEntry[];
-  /** All CTS leaves, including those deduplicated to one repository owner. */
+  /**
+   * All CTS leaves, including those deduplicated to one repository owner.
+   *
+   * This intentionally covers every transport object in scope regardless of
+   * the manifest selector: the selector gates which objects produce manifest
+   * `entries`, but inventory/audit completeness evidence must reflect the
+   * full CTS content so callers can see what was excluded or unresolved.
+   */
   inventoryResolutions?: TransportInventoryResolution[];
   entries: TransportSourceManifestEntry[];
 }
@@ -882,7 +889,7 @@ function unresolvedRepsReference(
   diagnostic: TransportSourceDiagnostic,
 ): RepositoryObjectReference {
   return {
-    pgmid: 'LIMU',
+    pgmid: reference.pgmid.trim().toUpperCase(),
     type: reference.type.trim().toUpperCase(),
     name: reference.name.trim().toUpperCase(),
     isDeleted: reference.isDeleted,
