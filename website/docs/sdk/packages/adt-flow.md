@@ -33,15 +33,17 @@ evidence (path to sha256, or `null` for verified absence). It validates
 inventory-to-owner mapping, classifies owned files as acquired, deleted,
 diverged or unverified, and emits sorted typed omissions
 (`COVERAGE_ABSENT_OBJECT`, `COVERAGE_OWNERSHIP_UNMAPPED`,
-`COVERAGE_OWNERSHIP_UNINVENTORIED`, `COVERAGE_FILE_DIVERGED`). Verified absence
-and hash mismatch are file-divergence omissions; missing evidence is unverified
-and keeps the assessment partial. Materialized immutable-derived components are
-coverage evidence rather than omissions: they remain visible as sorted `derived`
-caveat rows with `SOURCE_COMPONENT_SCOPE_DERIVED` and do not by themselves make
-the assessment `partial`. A missing or unsupported report resolves to an
-explicit `unknown` assessment, never to `complete`. The contract is pure: no
-filesystem, Git or SAP access; a report-storage failure stays the caller's
-boundary.
+`COVERAGE_OWNERSHIP_UNINVENTORIED`, `COVERAGE_FILE_DIVERGED`). For materialized
+checkout assessments backed by file evidence, verified absence and hash mismatch
+are file-divergence omissions; missing evidence is unverified and keeps the
+assessment partial. Indexed-only reports intentionally have no file evidence and
+can still be complete when ownership is satisfied. Materialized immutable-derived
+components are coverage evidence rather than omissions: they remain visible as
+sorted `derived` caveat rows with `SOURCE_COMPONENT_SCOPE_DERIVED` and do not
+by themselves make the assessment `partial`. A missing or unsupported report
+resolves to an explicit `unknown` assessment, never to `complete`. The contract
+is pure: no filesystem, Git or SAP access; a report-storage failure stays the
+caller's boundary.
 
 To persist only transport inventory and unresolved-boundary descriptors under
 `.adt`, without fetching or materializing source, use the explicit index-only
