@@ -5,6 +5,7 @@ import {
 } from './cts-deletions';
 import { mkdir, open, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
+import { METADATA_SNAPSHOT_OBJECT_TYPES } from '@abapify/adk';
 import type {
   TransportSourceManifest,
   TransportSourceManifestEntry,
@@ -174,8 +175,6 @@ function isUnsupportedEntry(entry: TransportSourceManifestEntry): boolean {
 function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
   return entry.diagnostic?.code === 'SOURCE_COMPONENT_SCOPE_DERIVED';
 }
-
-const METADATA_SNAPSHOT_OBJECT_TYPES = new Set(['DOMA', 'DTEL', 'TTYP']);
 
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
   const objectType = entry.object.type.trim().toUpperCase().split('/')[0] ?? '';

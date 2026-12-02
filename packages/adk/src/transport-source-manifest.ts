@@ -612,7 +612,7 @@ function unavailableEntry(
   };
 }
 
-const METADATA_SNAPSHOT_OBJECT_TYPES = new Set(['DOMA', 'DTEL', 'TTYP']);
+export const METADATA_SNAPSHOT_OBJECT_TYPES = new Set(['DOMA', 'DTEL', 'TTYP']);
 
 function mainObjectType(type: string): string {
   return type.trim().toUpperCase().split('/')[0] ?? '';
