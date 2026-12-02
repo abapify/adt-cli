@@ -32,7 +32,13 @@ export interface AdkLoadedMetadataProvider {
 export function asLoadedMetadataDocument(
   value: unknown,
 ): Record<string, unknown> | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null) {
+    return undefined;
+  }
+  if (typeof value !== 'object') {
+    return undefined;
+  }
+  if (Array.isArray(value)) {
     return undefined;
   }
   const document = value as Record<string, unknown>;
