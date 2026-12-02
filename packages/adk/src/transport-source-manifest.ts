@@ -1098,7 +1098,7 @@ function isEmbeddedFunctionInclude(
 ): boolean {
   return (
     (uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri)) ||
-    (wbtype === 'FUGR/I' && uri === undefined)
+    wbtype === 'FUGR/I'
   );
 }
 
@@ -1256,6 +1256,9 @@ function manifestSelectorMatches(
       [
         original.type.trim().toUpperCase(),
         repositoryType,
+        ...(repository.sourceObjectType
+          ? [repository.sourceObjectType.trim().toUpperCase()]
+          : []),
         ...(repositoryMainType && repositoryMainType !== repositoryType
           ? [repositoryMainType]
           : []),

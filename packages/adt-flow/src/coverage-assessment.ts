@@ -63,6 +63,11 @@ const identitySchema = z.object({
   name: z.string().min(1),
 });
 
+const diagnosticSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+});
+
 const resolutionSchema = z.discriminatedUnion('outcome', [
   z.object({
     outcome: z.literal('resolved'),
@@ -74,6 +79,12 @@ const resolutionSchema = z.discriminatedUnion('outcome', [
     outcome: z.literal('non-source'),
     object: identitySchema,
     sourceTransport: z.string().min(1),
+  }),
+  z.object({
+    outcome: z.literal('unresolved'),
+    object: identitySchema,
+    sourceTransport: z.string().min(1),
+    diagnostic: diagnosticSchema,
   }),
 ]);
 
@@ -185,6 +196,39 @@ function parseReport(report: unknown): CoverageReport | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+type InventoryResolution = NonNullable<
+  CoverageReport['inventoryResolutions']
+>[number];
+type UnresolvedInventoryResolution = Extract<
+  InventoryResolution,
+  { outcome: 'unresolved' }
+>;
+
+function unresolvedResolutions(
+  report: CoverageReport,
+): UnresolvedInventoryResolution[] {
+  return (report.inventoryResolutions ?? []).filter(
+    (row): row is UnresolvedInventoryResolution => row.outcome === 'unresolved',
+  );
+}
+
+function skippedMatchesResolution(
+  row: FlowSkippedObject,
+  resolution: UnresolvedInventoryResolution,
+): boolean {
+  const object = row.object.toUpperCase();
+  const sameObject =
+    object ===
+      `${resolution.object.type}/${resolution.object.name}`.toUpperCase() ||
+    object === canonicalIdentity(resolution.object).toUpperCase();
+  return (
+    sameObject &&
+    row.component === 'object' &&
+    row.diagnostic === resolution.diagnostic.code &&
+    row.sourceTransport === resolution.sourceTransport
+  );
+}
+
 function ownerLookup(
   report: CoverageReport,
   descriptors: readonly Descriptor[],
@@ -197,6 +241,9 @@ function ownerLookup(
       (report.inventoryResolutions ?? [])
         .filter((row) => row.outcome === 'resolved')
         .map((row) => [canonicalIdentity(row.object), row.repositoryObject]),
+    ),
+    unresolved: new Set(
+      unresolvedResolutions(report).map((row) => canonicalIdentity(row.object)),
     ),
     skippedKeys: new Set(
       [...report.skipped, ...(report.derived ?? [])].flatMap((row) => [
@@ -227,6 +274,7 @@ function inventoryCoverage(
   lookup: OwnerLookup,
 ): 'claimed' | 'absent' | 'skipped' | 'unmapped' {
   const identity = canonicalIdentity(entry);
+  if (lookup.unresolved.has(identity)) return 'skipped';
   if (resolvedOwnership(entry, lookup) !== undefined) return 'claimed';
   if (lookup.absent.has(identity)) return 'absent';
   if (lookup.skippedKeys.has(identity.toUpperCase())) return 'skipped';
@@ -388,11 +436,24 @@ function assessValidatedReport(
   const descriptors = parseDescriptors(input.descriptors);
   const mapping = mapInventory(parsed, descriptors);
   const { files, divergences } = coverageFiles(parsed, descriptors, input);
+  const unresolved = unresolvedResolutions(parsed);
+  const unresolvedWithoutSkippedOmission = unresolved.filter(
+    (resolution) =>
+      !parsed.skipped.some((row) => skippedMatchesResolution(row, resolution)),
+  );
   const omissions = sortOmissions([
     ...(parsed.absentObjects ?? []).map((object) =>
       omitted(object, 'object', 'COVERAGE_ABSENT_OBJECT'),
     ),
     ...parsed.skipped,
+    ...unresolvedWithoutSkippedOmission.map((resolution) =>
+      omitted(
+        canonicalIdentity(resolution.object),
+        'object',
+        resolution.diagnostic.code,
+        resolution.sourceTransport,
+      ),
+    ),
     ...mapping.unmapped,
     ...uninventoriedDescriptors(descriptors, mapping.claimed),
     ...(parsed.derived ?? []),
