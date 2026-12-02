@@ -82,25 +82,30 @@ const SOURCE_BACKED_FAMILIES: FamilyFixture[] = [
   },
 ];
 
-function wirePath(
-  adt: Record<string, unknown>,
-  path: string[],
+/**
+ * Builds the nested client tree for a dotted path (e.g. ddic.ddl.sources)
+ * immutably. Computed keys in object literals create plain own properties,
+ * so this avoids the dynamic-assignment prototype-pollution shape entirely.
+ */
+function nestPath(
+  path: readonly string[],
   value: unknown,
-) {
-  let node = adt;
-  for (const segment of path.slice(0, -1)) {
-    node[segment] ??= {};
-    node = node[segment] as Record<string, unknown>;
-  }
-  node[path.at(-1) as string] = value;
+): Record<string, unknown> {
+  return path.reduceRight<unknown>(
+    (acc, segment) => ({ [segment]: acc }),
+    value,
+  ) as Record<string, unknown>;
 }
 
 function createCtx(family: FamilyFixture, inner: Record<string, unknown>) {
   const contract = sourceContract(inner, family.envelopeKey);
-  const adt: Record<string, unknown> = { ddic: {}, bo: {} };
   // The client tree mirrors the contract nesting (e.g. ddic.ddl.sources),
   // which is independent of the ADT endpoint path.
-  wirePath(adt, family.clientPath.split('.'), contract);
+  const adt: Record<string, unknown> = {
+    ddic: {},
+    bo: {},
+    ...nestPath(family.clientPath.split('.'), contract),
+  };
   const listVersions = vi.fn().mockResolvedValue([
     {
       id: '00001',
@@ -215,8 +220,11 @@ describe('source-backed CDS/RAP manifest discovery', () => {
       get: vi.fn().mockResolvedValue({}),
       source: { main: { get: vi.fn().mockResolvedValue('source') } },
     };
-    const adt: Record<string, unknown> = { ddic: {}, bo: {} };
-    wirePath(adt, family.clientPath.split('.'), contract);
+    const adt: Record<string, unknown> = {
+      ddic: {},
+      bo: {},
+      ...nestPath(family.clientPath.split('.'), contract),
+    };
     const ctx = {
       client: { adt, services: { sourceHistory: {} } },
     } as unknown as AdkContext;
