@@ -86,6 +86,10 @@ const skippedSchema = z.object({
   sourceTransport: z.string().min(1).optional(),
 });
 
+const derivedSchema = skippedSchema.extend({
+  diagnostic: z.literal('SOURCE_COMPONENT_SCOPE_DERIVED'),
+});
+
 const reportSchema = z.object({
   schemaVersion: z.literal(1),
   coverageVersion: z.literal(1),
@@ -98,7 +102,7 @@ const reportSchema = z.object({
   inventory: z.array(transportObjectInventoryEntrySchema).optional(),
   inventoryResolutions: z.array(resolutionSchema).optional(),
   absentObjects: z.array(z.string().min(1)).optional(),
-  derived: z.array(skippedSchema).optional(),
+  derived: z.array(derivedSchema).optional(),
 });
 
 type CoverageReport = z.infer<typeof reportSchema>;
@@ -303,6 +307,13 @@ function classifyFiles(
       }
       if (hash === null) {
         files.deleted.push(file.path);
+        divergences.push(
+          omitted(
+            descriptor.identity.canonical,
+            file.role === 'source' ? file.sourceComponent : file.role,
+            'COVERAGE_FILE_DIVERGED',
+          ),
+        );
         continue;
       }
       if (hash === file.hash) {

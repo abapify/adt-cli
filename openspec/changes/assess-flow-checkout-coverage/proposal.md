@@ -19,9 +19,11 @@ file evidence:
 - Verify source exactness: every descriptor owned file needs caller evidence
   (hash match = acquired, verified absence = deleted, missing evidence =
   unverified, mismatch = typed divergence omission).
-- Classify `complete` / `partial` from true typed omissions only. Materialized
-  derived components remain separate visible caveat rows rather than omissions;
-  report-storage failure stays the caller's boundary (documented).
+- Classify `complete` / `partial` from true typed omissions and evidence state:
+  unverified files, verified absence, and divergences keep the assessment
+  partial. Materialized derived components remain separate visible caveat rows
+  rather than omissions; report-storage failure stays the caller's boundary
+  (documented).
 
 No checkout behavior, storage layout, command surface, provider integration
 or dependency changes. This is the second increment of snapshot diagnostics.

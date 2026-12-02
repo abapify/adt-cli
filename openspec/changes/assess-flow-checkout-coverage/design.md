@@ -39,7 +39,8 @@ and receives `unknown`.
 ### Classification is omission-driven, with derived materialization as a caveat
 
 `complete` requires: no typed omissions, no unverified owned files, and no
-divergence; anything else is `partial`. Materialized derived components are
+divergence; verified absence and hash mismatch both produce file-divergence
+omissions, and anything else is `partial`. Materialized derived components are
 coverage evidence rather than omissions because immutable historical content
 is present. They remain separately emitted as `derived` caveat rows with
 `SOURCE_COMPONENT_SCOPE_DERIVED`; they are never relabeled as exact

@@ -21,7 +21,7 @@ without filesystem, Git or SAP access.
 
 - **WHEN** the report carries derived component entries that were materialized
   from immutable sibling provenance, and there are no skipped, absent or
-  unmapped objects, divergences or unverified files
+  unmapped objects, uninventoried descriptors, divergences or unverified files
 - **THEN** the assessment has status `complete` and emits a sorted `derived`
   caveat list whose rows keep `SOURCE_COMPONENT_SCOPE_DERIVED`
 - **AND** the derived rows are not emitted as omissions, are not relabeled as
