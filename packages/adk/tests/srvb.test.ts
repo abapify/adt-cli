@@ -93,6 +93,34 @@ describe('AdkServiceBinding', () => {
     });
   });
 
+  describe('static get', () => {
+    it('returns instance with metadataSnapshot() populated from serviceBinding envelope', async () => {
+      const inner = {
+        name: 'ZUI_MOCK_SRVB',
+        type: 'SRVB/SVB',
+        description: 'Mock binding',
+      };
+      const { ctx, bindings } = createCtx({ serviceBinding: inner });
+      const obj = await AdkServiceBinding.get('ZUI_MOCK_SRVB', ctx);
+      expect(bindings.get).toHaveBeenCalledWith('ZUI_MOCK_SRVB');
+      expect(obj.metadataSnapshot()).toEqual(inner);
+    });
+
+    it('exposes undefined metadataSnapshot when envelope key is missing', async () => {
+      const { ctx } = createCtx({ meta: true });
+      const obj = await AdkServiceBinding.get('ZUI_MOCK_SRVB', ctx);
+      expect(obj.metadataSnapshot()).toBeUndefined();
+    });
+
+    it('rejects when binding does not exist', async () => {
+      const { ctx, bindings } = createCtx();
+      bindings.get.mockRejectedValue(new Error('not found'));
+      await expect(AdkServiceBinding.get('ZUI_MISSING', ctx)).rejects.toThrow(
+        'not found',
+      );
+    });
+  });
+
   describe('create', () => {
     it('POSTs with SRVB/SVB payload', async () => {
       const { ctx, bindings } = createCtx();

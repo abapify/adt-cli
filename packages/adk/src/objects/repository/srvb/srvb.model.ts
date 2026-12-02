@@ -157,7 +157,7 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   static async get(name: string, ctx?: AdkContext): Promise<AdkServiceBinding> {
     const context = ctx ?? getGlobalContext();
     const obj = new AdkServiceBinding(context, name);
-    await obj.getMetadata();
+    await obj.load();
     return obj;
   }
 
