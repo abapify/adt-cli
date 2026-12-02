@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
+import type { FlowSkippedObject } from '../src';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import {
@@ -19,6 +20,7 @@ import {
   type FlowCheckoutDependencies,
 } from '../src';
 import { applyRepositoryPlan, planRepositoryChanges } from '../src/repository';
+import { filterSkippedByApplicationComponent } from '../src/service';
 
 const roots: string[] = [];
 
@@ -2143,5 +2145,72 @@ describe('transport checkout', () => {
       },
     ]);
     expect(ports.loadObject).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('metadata load failure skip-fast', () => {
+  it('skips every identity whose manifest diagnostic already reports a failed metadata load', async () => {
+    const codes = [
+      'OBJECT_METADATA_HTTP_ERROR',
+      'OBJECT_METADATA_LOAD_FAILED',
+      'OBJECT_METADATA_NOT_FOUND',
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+    ];
+    const entries = [
+      ...codes.map((code, index) => ({
+        object: { pgmid: 'R3TR', type: 'PROG', name: `ZOBJ${index}` },
+        sourceTransport: 'DEVK900002',
+        changeKind: 'modified',
+        exact: false,
+        diagnostic: { code, message: 'bounded' },
+      })),
+      // OBJECT_METADATA_UNAVAILABLE is not a load failure: the identity must
+      // still go through the load path.
+      {
+        object: { pgmid: 'R3TR', type: 'PROG', name: 'ZOBJ_LOAD' },
+        sourceTransport: 'DEVK900002',
+        changeKind: 'modified',
+        exact: false,
+        diagnostic: { code: 'OBJECT_METADATA_UNAVAILABLE', message: 'bounded' },
+      },
+    ] as unknown as TransportSourceManifest['entries'];
+    const toSkipped = vi.fn(
+      (
+        entry: TransportSourceManifest['entries'][number],
+      ): FlowSkippedObject => ({
+        object: `${entry.object.type}/${entry.object.name}`,
+        component: 'object',
+        diagnostic: entry.diagnostic?.code ?? 'UNSPECIFIED',
+      }),
+    );
+    const limiter = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+
+    const ctx = {
+      calls: { metadata: 0 },
+      config: {},
+      dependencies: {
+        loadObject: vi.fn(async () => ({ metadataCalls: 1 })),
+      },
+    };
+    const skipped = await filterSkippedByApplicationComponent(
+      entries,
+      ctx as unknown as Parameters<
+        typeof filterSkippedByApplicationComponent
+      >[1],
+      limiter as unknown as Parameters<
+        typeof filterSkippedByApplicationComponent
+      >[2],
+      toSkipped,
+    );
+    expect(ctx.dependencies.loadObject).toHaveBeenCalledTimes(1);
+
+    // All identities end up skipped; exactly one (the non-load-failure one)
+    // went through the load path to get there.
+    expect(skipped).toHaveLength(codes.length + 1);
+    expect(limiter.run).toHaveBeenCalledTimes(1);
+    expect(skipped.map((row) => row.diagnostic)).toEqual([
+      ...codes,
+      'OBJECT_METADATA_UNAVAILABLE',
+    ]);
   });
 });

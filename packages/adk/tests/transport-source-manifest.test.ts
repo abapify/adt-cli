@@ -1702,3 +1702,146 @@ describe('buildTransportSourceManifest', () => {
     expect(maximumActive).toBe(2);
   });
 });
+
+describe('metadata load failure classification', () => {
+  beforeEach(() => {
+    createAdkFactoryMock.mockReset();
+    factoryGet.mockReset();
+    factoryObjects.clear();
+    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    createAdkFactoryMock.mockReturnValue({
+      get: factoryGet,
+    });
+  });
+
+  type LoadErrorCase = [
+    label: string,
+    thrown: unknown,
+    expectedCode: string,
+    expectedDetail: string,
+  ];
+
+  it.each<LoadErrorCase>([
+    [
+      'a 404 becomes OBJECT_METADATA_NOT_FOUND',
+      Object.assign(new Error('not found'), { status: 404 }),
+      'OBJECT_METADATA_NOT_FOUND',
+      'HTTP 404',
+    ],
+    [
+      'another HTTP status becomes OBJECT_METADATA_HTTP_ERROR',
+      Object.assign(new Error('server error'), { status: 503 }),
+      'OBJECT_METADATA_HTTP_ERROR',
+      'HTTP 503',
+    ],
+    [
+      'a transport system code becomes OBJECT_METADATA_TRANSPORT_ERROR',
+      Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' }),
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+      'ECONNREFUSED',
+    ],
+    [
+      'an untyped error stays OBJECT_METADATA_LOAD_FAILED',
+      new Error('parser exploded'),
+      'OBJECT_METADATA_LOAD_FAILED',
+      'untyped failure',
+    ],
+    [
+      'a fetch-wrapped transport code is found through the cause chain',
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect refused'), {
+          code: 'ECONNREFUSED',
+        }),
+      }),
+      'OBJECT_METADATA_TRANSPORT_ERROR',
+      'ECONNREFUSED',
+    ],
+    [
+      'an unknown uppercase code is not misread as a transport failure',
+      Object.assign(new Error('custom gate'), { code: 'CUSTOM_GATE_CLOSED' }),
+      'OBJECT_METADATA_LOAD_FAILED',
+      'untyped failure',
+    ],
+  ])('%s', async (_label, thrown, expectedCode, expectedDetail) => {
+    transportObject({
+      name: 'ZREPORT',
+      metadata: rootSourceMetadata(),
+      load: vi.fn().mockRejectedValue(thrown),
+    });
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([]));
+
+    await expect(
+      listObjectSourceVersions('zreport', 'prog', {}, ctx),
+    ).rejects.toMatchObject({
+      name: 'ObjectSourceHistoryError',
+      code: expectedCode,
+      message: `SAP ADT rejected repository object metadata retrieval (${expectedDetail}).`,
+    });
+
+    await expect(
+      listObjectSourceVersions('zreport', 'prog', {}, ctx),
+    ).rejects.toSatisfy((error: Error) => {
+      // The cause is preserved for programmatic consumers, but its text is
+      // never rendered into the message.
+      expect(error.cause).toBe(thrown);
+      expect(error.message).not.toContain(String(thrown));
+      return true;
+    });
+  });
+});
+
+describe('function group metadata failure attribution', () => {
+  beforeEach(() => {
+    resolveTransportObjectsMock.mockReset();
+    createAdkFactoryMock.mockReset();
+    factoryGet.mockReset();
+    factoryObjects.clear();
+    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    createAdkFactoryMock.mockReturnValue({
+      get: factoryGet,
+    });
+    functionModuleObjects.clear();
+    functionModuleGetMock.mockReset();
+  });
+
+  it('classifies a 404 from the function-module endpoint as OBJECT_METADATA_NOT_FOUND', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_MISSING_GROUP',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '',
+      factoryName: 'ZFG_MISSING',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([functionModule], ['S0DK955760'], ['S0DK955760']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'ZFM_MISSING_GROUP',
+            uri: '/sap/bc/adt/functions/groups/zfg_missing/fmodules/zfm_missing_group',
+          },
+        ],
+      },
+    });
+    functionModuleGetMock.mockRejectedValue(
+      Object.assign(new Error('secret group payload'), { status: 404 }),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['S0DK955760'],
+      {},
+      ctx,
+    );
+
+    // The GET targets the function module under its group, so the module's
+    // own metadata status is what the diagnostic reports.
+    expect(manifest.entries[0]).toMatchObject({
+      diagnostic: { code: 'OBJECT_METADATA_NOT_FOUND' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain('(HTTP 404)');
+    expect(manifest.entries[0]?.diagnostic?.message).not.toContain('secret');
+  });
+});

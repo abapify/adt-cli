@@ -16,7 +16,10 @@ export type TransportSourceChangeKind =
 
 export type SourceHistoryDiagnosticCode =
   | 'DELETED_SOURCE_BASE_UNAVAILABLE'
+  | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
+  | 'OBJECT_METADATA_NOT_FOUND'
+  | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
@@ -64,7 +67,10 @@ export interface ObjectSourceVersionsResult {
 }
 
 export type ObjectSourceHistoryErrorCode =
+  | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
+  | 'OBJECT_METADATA_NOT_FOUND'
+  | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'SOURCE_COMPONENT_NOT_FOUND'
@@ -78,9 +84,72 @@ export class ObjectSourceHistoryError extends Error {
     readonly code: ObjectSourceHistoryErrorCode,
     message: string,
     readonly object: ObjectSourceHistoryIdentity,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
   }
+}
+
+/** Node.js / undici system codes that identify transport-level failures.
+ * Filesystem permission codes are deliberately absent: metadata loads are
+ * network operations, and a local permission failure is not transient. */
+const TRANSPORT_CODES = new Set([
+  'ABORT_ERR',
+  'EAI_AGAIN',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EPIPE',
+  'UND_ERR_ABORTED',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+/** Walk an error and its cause chain (bounded depth). */
+function errorChain(error: unknown): Record<string, unknown>[] {
+  const chain: Record<string, unknown>[] = [];
+  let current: unknown = error;
+  while (typeof current === 'object' && current !== null && chain.length < 3) {
+    chain.push(current as Record<string, unknown>);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return chain;
+}
+
+/**
+ * Classify an unknown ADT metadata load failure into a bounded, causal
+ * diagnostic code. The rendered detail is only `HTTP <status>` or a known
+ * transport system code — server text, URLs, bodies and arbitrary codes
+ * never reach manifest diagnostics. Node's fetch reports network failures
+ * as a `TypeError` with the system code on `cause`, so the chain is walked.
+ */
+export function classifyMetadataLoadFailure(error: unknown): {
+  code: ObjectSourceHistoryErrorCode;
+  detail: string;
+} {
+  for (const level of errorChain(error)) {
+    const status = (level as { status?: unknown }).status;
+    if (typeof status === 'number') {
+      if (status === 404) {
+        return { code: 'OBJECT_METADATA_NOT_FOUND', detail: 'HTTP 404' };
+      }
+      return { code: 'OBJECT_METADATA_HTTP_ERROR', detail: `HTTP ${status}` };
+    }
+    const code = (level as { code?: unknown }).code;
+    if (typeof code === 'string' && TRANSPORT_CODES.has(code.toUpperCase())) {
+      return {
+        code: 'OBJECT_METADATA_TRANSPORT_ERROR',
+        detail: code.toUpperCase(),
+      };
+    }
+  }
+  return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
 }
 
 export interface TransportSourceVersionSelection {
@@ -379,11 +448,13 @@ async function loadObjectModel(
 ): Promise<void> {
   try {
     await load.call(model);
-  } catch {
+  } catch (error) {
+    const { code, detail } = classifyMetadataLoadFailure(error);
     throw new ObjectSourceHistoryError(
-      'OBJECT_METADATA_LOAD_FAILED',
-      'SAP ADT rejected repository object metadata retrieval.',
+      code,
+      `SAP ADT rejected repository object metadata retrieval (${detail}).`,
       object,
+      { cause: error },
     );
   }
 }
@@ -433,11 +504,17 @@ async function discoverObjectSourceHistory(
   if (object.type === 'FUGR/FF' && functionGroupName) {
     try {
       model = await AdkFunctionModule.get(functionGroupName, object.name, ctx);
-    } catch {
+    } catch (error) {
+      // The GET targets the function module under its group
+      // (`functions/groups/<group>/fmodules/<module>`), so a 404 means the
+      // module itself is missing from the group — classify it as the
+      // module's own metadata failure, not a group-level one.
+      const { code, detail } = classifyMetadataLoadFailure(error);
       throw new ObjectSourceHistoryError(
-        'OBJECT_METADATA_LOAD_FAILED',
-        'SAP ADT rejected repository object metadata retrieval.',
+        code,
+        `SAP ADT rejected repository object metadata retrieval (${detail}).`,
         object,
+        { cause: error },
       );
     }
   } else {
