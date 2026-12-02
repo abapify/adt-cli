@@ -148,6 +148,8 @@ export interface AdkContract {
   readonly functions: AdtContracts['functions'];
   /** DDIC contracts (domains, data elements, structures, tables, table types) */
   readonly ddic: AdtContracts['ddic'];
+  /** Message class contract */
+  readonly messageclass: AdtContracts['messageclass'];
   /** BO contracts (behavior definitions) */
   readonly bo: AdtContracts['bo'];
 }
@@ -168,6 +170,7 @@ export function createAdkContract(client: AdtClient): AdkContract {
     programs: client.adt.programs,
     functions: client.adt.functions,
     ddic: client.adt.ddic,
+    messageclass: client.adt.messageclass,
     bo: client.adt.bo,
   };
 }

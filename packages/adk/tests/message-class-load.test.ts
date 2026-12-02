@@ -34,7 +34,10 @@ function classResponse(name: string, messages: MessageRow[]) {
   adtcore:type="MSAG/N"
   adtcore:description="Test messages"
   adtcore:language="DE"
-  adtcore:masterLanguage="EN">
+  adtcore:masterLanguage="EN"
+  adtcore:responsible="TESTER"
+  adtcore:masterSystem="TST"
+  adtcore:abapLanguageVersion="5">
   <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
   ${messages.map(messageRowXml).join('\n  ')}
 </mc:messageClass>`;
@@ -68,6 +71,9 @@ describe('message-class source acquisition', () => {
       { number: '010', text: '', language: 'DE' },
     ]);
     expect(result.masterLanguage).toBe('EN');
+    expect(result.responsible).toBe('TESTER');
+    expect(result.masterSystem).toBe('TST');
+    expect(result.abapLanguageVersion).toBe('5');
   });
 
   it('rejects a mismatched class before loading data', async () => {

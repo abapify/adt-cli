@@ -9,6 +9,9 @@ interface MessageClassData {
   description?: string;
   language: string;
   masterLanguage: string;
+  responsible?: string;
+  masterSystem?: string;
+  abapLanguageVersion?: string;
   packageRef: { name: string };
   messages: Array<{ number: string; text: string; language: string }>;
 }
@@ -67,6 +70,9 @@ function toMessageClassData(
     description: messageClass.description,
     language: messageClass.language ?? '',
     masterLanguage: messageClass.masterLanguage ?? '',
+    responsible: messageClass.responsible,
+    masterSystem: messageClass.masterSystem,
+    abapLanguageVersion: messageClass.abapLanguageVersion,
     packageRef: { name: messageClass.packageRef?.name ?? '' },
     messages: toMessageRows(messageClass),
   };
