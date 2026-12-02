@@ -1392,6 +1392,23 @@ test('REST source reads redeem an opaque destination-bound manifest capability',
                 transports: ['DEVK900001'],
               },
             },
+            {
+              object: {
+                pgmid: 'R3TR',
+                type: 'DOMA',
+                name: 'ZDOM_LEGACY_SNAPSHOT',
+              },
+              component: {
+                id: 'metadata',
+              },
+              sourceTransport: 'DEVK900001',
+              changeKind: 'metadata-snapshot',
+              exact: false,
+              diagnostic: {
+                code: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+                message: 'Only active head metadata can be materialized.',
+              },
+            },
           ],
         };
       },
@@ -1449,8 +1466,26 @@ test('REST source reads redeem an opaque destination-bound manifest capability',
         sourceTransport: 'DEVK900001',
       },
     ]);
+    assert.strictEqual(manifest.entries.length, 2);
     const sourceCapability = manifest.entries[0]?.head?.sourceCapability;
     assert.ok(sourceCapability);
+    assert.deepStrictEqual(
+      manifest.entries[1] as {
+        changeKind?: string;
+        diagnostic?: { code?: string };
+      },
+      {
+        object: { pgmid: 'R3TR', type: 'DOMA', name: 'ZDOM_LEGACY_SNAPSHOT' },
+        component: { id: 'metadata' },
+        sourceTransport: 'DEVK900001',
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: {
+          code: 'SOURCE_COMPONENTS_UNAVAILABLE',
+          message: 'The object metadata exposes no source component.',
+        },
+      },
+    );
 
     const readResponse = await fetch(
       `${server.url}/v1/destinations/dev/source-versions:read`,

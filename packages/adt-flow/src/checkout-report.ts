@@ -17,6 +17,7 @@ export type FlowCheckoutReport = FlowPartialReport &
     | 'descriptors'
     | 'absentObjects'
     | 'derived'
+    | 'caveats'
   > & {
     coverageVersion: 1;
     indexedOnly: boolean;
@@ -68,6 +69,17 @@ export function createFlowCheckoutReport(
       ? {}
       : {
           derived: [...result.derived].sort(
+            (a, b) =>
+              compareStrings(a.object, b.object) ||
+              compareStrings(a.component, b.component) ||
+              compareStrings(a.diagnostic, b.diagnostic) ||
+              compareStrings(a.sourceTransport ?? '', b.sourceTransport ?? ''),
+          ),
+        }),
+    ...(result.caveats === undefined
+      ? {}
+      : {
+          caveats: [...result.caveats].sort(
             (a, b) =>
               compareStrings(a.object, b.object) ||
               compareStrings(a.component, b.component) ||

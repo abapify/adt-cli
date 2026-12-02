@@ -40,10 +40,12 @@ export interface FlowCoverageAssessment {
   requestedTransports: string[];
   scopeTransports: string[];
   indexedOnly: boolean;
-  sourceExactness: 'verified' | 'unverified' | 'indexed-only';
+  sourceExactness: 'verified' | 'inexact' | 'unverified' | 'indexed-only';
   inventory: FlowCoverageInventoryMapping;
   files: FlowCoverageFiles;
   omissions: FlowSkippedObject[];
+  /** Successfully materialized inexact evidence; never exact provenance. */
+  caveats?: FlowSkippedObject[];
 }
 
 export type FlowCoverageUnknownReason = 'missing-report' | 'unsupported-report';
@@ -97,6 +99,7 @@ const reportSchema = z.object({
   inventoryResolutions: z.array(resolutionSchema).optional(),
   absentObjects: z.array(z.string().min(1)).optional(),
   derived: z.array(skippedSchema).optional(),
+  caveats: z.array(skippedSchema).optional(),
 });
 
 type CoverageReport = z.infer<typeof reportSchema>;
@@ -402,7 +405,9 @@ function assessValidatedReport(
     ? ('indexed-only' as const)
     : files.unverified.length
       ? ('unverified' as const)
-      : ('verified' as const);
+      : (parsed.caveats?.length ?? 0) > 0
+        ? ('inexact' as const)
+        : ('verified' as const);
   return {
     schemaVersion: 1,
     status: coverageStatus(parsed, files, omissions),
@@ -414,6 +419,17 @@ function assessValidatedReport(
     inventory: mapping.counts,
     files,
     omissions,
+    ...((parsed.caveats?.length ?? 0) > 0
+      ? {
+          caveats: [...(parsed.caveats ?? [])].sort(
+            (a, b) =>
+              compareStrings(a.object, b.object) ||
+              compareStrings(a.component, b.component) ||
+              compareStrings(a.diagnostic, b.diagnostic) ||
+              compareStrings(a.sourceTransport ?? '', b.sourceTransport ?? ''),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -437,6 +453,7 @@ function coverageStatus(
   omissions: readonly FlowSkippedObject[],
 ): 'complete' | 'partial' {
   return omissions.length === 0 &&
+    (parsed.caveats?.length ?? 0) === 0 &&
     files.diverged.length === 0 &&
     (parsed.indexedOnly || files.unverified.length === 0)
     ? 'complete'

@@ -126,6 +126,8 @@ export const objectDescriptorSchema = z
     selections: z.array(sourceSelectionSchema),
     ownedFiles: z.array(ownedFileSchema),
     omissions: z.array(objectOmissionSchema).optional(),
+    /** Typed inexact evidence used for the present object; never a payload copy. */
+    caveats: z.array(objectOmissionSchema).optional(),
     configDigest: z.string().regex(/^[a-f0-9]{64}$/),
     formatDigest: z.string().regex(/^[a-f0-9]{64}$/),
   })

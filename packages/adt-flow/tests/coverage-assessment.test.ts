@@ -263,6 +263,46 @@ describe('flow checkout coverage assessment', () => {
     ]);
   });
 
+  it('exposes metadata snapshot caveats separately while preventing complete exact coverage', () => {
+    const path = 'src/zdoma_snapshot.doma.xml';
+    const caveat = {
+      object: 'DOMA/ZDOMA_SNAPSHOT',
+      component: 'metadata',
+      diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      sourceTransport: 'DEVK900001',
+    };
+    const domaDescriptor = descriptor({
+      identity: {
+        canonical: 'R3TR/DOMA/ZDOMA_SNAPSHOT',
+        pgmid: 'R3TR',
+        type: 'DOMA',
+        name: 'ZDOMA_SNAPSHOT',
+      },
+      ownedFiles: [{ path, hash: hashA, role: 'metadata' }],
+    });
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'R3TR',
+            type: 'DOMA',
+            name: 'ZDOMA_SNAPSHOT',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        caveats: [caveat],
+      }),
+      [domaDescriptor],
+      evidence({ [path]: hashA }),
+    );
+    expect(assessment.status).toBe('partial');
+    expect(assessment.sourceExactness).toBe('inexact');
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.caveats).toEqual([caveat]);
+    expect(assessment.files.unverified).toEqual([]);
+  });
+
   it('resolves unknown reports to explicit unknown instead of completeness', () => {
     for (const [reason, value] of [
       ['missing-report', undefined],
