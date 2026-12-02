@@ -53,6 +53,15 @@ export interface ImportContext {
  */
 export interface ImportResult {
   success: boolean;
+  /**
+   * Filesystem paths of the files written by the plugin.
+   *
+   * Absolute paths are preferred. Relative paths are interpreted with
+   * normal process-cwd semantics (`path.resolve(entry)`); they are NOT
+   * interpreted relative to the import output directory (`targetPath`).
+   * Report the paths exactly as written — typically paths joined onto
+   * `targetPath` as passed to the import call.
+   */
   filesCreated: string[];
   errors?: string[];
 }
@@ -158,8 +167,9 @@ export interface ExportResult {
  *
  *   format: {
  *     import: async (object, targetPath, context) => {
- *       // Serialize object to files
- *       return { success: true, filesCreated: ['file.xml'] };
+ *       // Serialize object to files under targetPath; report the paths
+ *       // exactly as written (absolute preferred, never targetPath-relative)
+ *       return { success: true, filesCreated: [join(targetPath, 'file.xml')] };
  *     },
  *   },
  * });

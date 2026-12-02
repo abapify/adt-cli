@@ -19,7 +19,7 @@ import {
 import type { AdkTransportObjectRef } from '@abapify/adk';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { selectSearchObject, type SearchObject } from './object-selection';
 
@@ -381,41 +381,39 @@ function isInsideOutputRoot(rootedPath: RootedMaterializedPath): boolean {
   return !relativePath.startsWith(`..${sep}`);
 }
 
-function materializedPathCandidates(
-  rootedPath: RootedMaterializedPath,
-): string[] {
-  const { outputRoot, path: reportedPath } = rootedPath;
-  if (isAbsolute(reportedPath)) {
-    return [resolve(reportedPath)];
+// Reported filesCreated entries are filesystem paths as written by the
+// plugin: absolute paths are preferred, and relative paths carry normal
+// process-cwd semantics. They are never output-root-relative.
+//
+// Both the output root and each candidate are canonicalized with realpath
+// before containment and hashing. The output root itself may be a symlink
+// (e.g. macOS /tmp), so containment on non-canonical paths would be
+// unsound; canonicalizing also means a symlink inside the output root is
+// accepted exactly when its target stays inside the canonical root, and
+// the recorded digest path is the canonical target path.
+async function resolveMaterializedFile(
+  outputRoot: string,
+  reportedPath: string,
+): Promise<ResolvedMaterializedFile> {
+  const candidate = resolve(reportedPath);
+  let canonicalPath: string;
+  try {
+    canonicalPath = await realpath(candidate);
+  } catch (error) {
+    throw new Error(
+      `Failed to resolve materialized import file '${reportedPath}': ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
-  const cwdResolved = resolve(reportedPath);
-  const rootResolved = resolve(outputRoot, reportedPath);
-  if (cwdResolved === rootResolved) {
-    return [rootResolved];
-  }
-  if (isInsideOutputRoot({ outputRoot, path: cwdResolved })) {
-    return [cwdResolved, rootResolved];
-  }
-  return [rootResolved];
-}
-
-function resolveMaterializedFile(
-  rootedPath: RootedMaterializedPath,
-): ResolvedMaterializedFile {
-  const { outputRoot, path: reportedPath } = rootedPath;
-  const candidates = materializedPathCandidates(rootedPath);
-  const absolutePath = candidates.find((candidate) =>
-    isInsideOutputRoot({ outputRoot, path: candidate }),
-  );
-  if (!absolutePath) {
+  if (!isInsideOutputRoot({ outputRoot, path: canonicalPath })) {
     throw new Error(
       `Plugin reported a materialized file outside the import output directory: '${reportedPath}'`,
     );
   }
 
   return {
-    path: relative(outputRoot, absolutePath).split(sep).join('/'),
-    absolutePath,
+    path: relative(outputRoot, canonicalPath).split(sep).join('/'),
+    absolutePath: canonicalPath,
     reportedPath,
   };
 }
@@ -443,13 +441,11 @@ async function digestMaterializedFiles(
   filesCreated: readonly string[],
   outputPath: string,
 ): Promise<ImportFileDigest[]> {
-  const outputRoot = resolve(outputPath);
+  if (filesCreated.length === 0) return [];
+  const outputRoot = await realpath(resolve(outputPath));
   const uniqueFiles = new Map<string, ResolvedMaterializedFile>();
   for (const reportedPath of filesCreated) {
-    const file = resolveMaterializedFile({
-      outputRoot,
-      path: reportedPath,
-    });
+    const file = await resolveMaterializedFile(outputRoot, reportedPath);
     if (!uniqueFiles.has(file.path)) {
       uniqueFiles.set(file.path, file);
     }

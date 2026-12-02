@@ -478,9 +478,9 @@ describe('ImportService.importTransport()', () => {
       return {
         success: true,
         filesCreated: [
-          'src/nested/z.bin',
-          'src/nested/a.bin',
-          'src/nested/a.bin',
+          join(tmpDir, 'src', 'nested', 'z.bin'),
+          join(tmpDir, 'src', 'nested', 'a.bin'),
+          join(tmpDir, 'src', 'nested', 'a.bin'),
         ],
       };
     });
@@ -522,7 +522,7 @@ describe('ImportService.importTransport()', () => {
     mockPlugin.instance.registry.isSupported.mockReturnValueOnce(true);
     mockPlugin.instance.format.import.mockImplementationOnce(async () => ({
       success: true,
-      filesCreated: ['src/missing.tobj.xml'],
+      filesCreated: [join(tmpDir, 'src', 'missing.tobj.xml')],
     }));
 
     const result = await runImport({
@@ -552,7 +552,7 @@ describe('ImportService.importTransport()', () => {
     mockPlugin.instance.registry.isSupported.mockReturnValueOnce(true);
     mockPlugin.instance.format.import.mockImplementationOnce(async () => ({
       success: true,
-      filesCreated: ['../outside.tobj.xml'],
+      filesCreated: [join(tmpDir, 'outside.tobj.xml')],
     }));
 
     const result = await runImport({

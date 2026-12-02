@@ -89,6 +89,13 @@ With `saveTrMetadata`, each sidecar also carries `import.materialization` with
 `files` array; each file has a slash-separated `path` relative to the import
 output directory and the `sha256` of the bytes read after a successful import.
 Entries are built centrally from successful plugin `filesCreated` results.
+Reported entries are filesystem paths exactly as written by the plugin:
+absolute paths are preferred, and relative paths carry normal process-cwd
+semantics — they are never interpreted relative to the output directory.
+The output directory and each reported file are canonicalized with
+`realpath` before containment and hashing, so a symlinked file is digested
+at its canonical target path and a link whose target escapes the output
+directory fails the batch before any file read.
 Failed writes, empty `filesCreated` lists, unsafe paths, or conflicting
 duplicate/ambiguous writes have no materialization entry; identical repeated
 file reports are deduplicated before hashing. Zero-byte files are legitimate

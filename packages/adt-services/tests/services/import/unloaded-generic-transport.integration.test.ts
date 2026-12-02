@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -583,7 +584,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     });
   }
 
-  it('digests output-root-relative reported paths', async () => {
+  it('digests absolute reported paths', async () => {
     const number = 'DEVK900003';
     const ref = await singleTobjRef('ZGOOD');
     stubSingleObjectTransport(number, ref);
@@ -592,7 +593,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     const digest = createHash('sha256').update('source fixture').digest('hex');
     mockPlugin.instance.format.import.mockImplementation(async () => ({
       success: true,
-      filesCreated: ['src/good.tobj.xml'],
+      filesCreated: [join(outputPath, 'src', 'good.tobj.xml')],
     }));
     const { ImportService } =
       await import('../../../src/services/import/service');
@@ -661,6 +662,82 @@ describe('legacy ImportService generic transport acquisition', () => {
     } finally {
       process.chdir(previousCwd);
       await rm(workRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('digests a symlink inside the output root targeting a file inside it', async () => {
+    const number = 'DEVK900005';
+    const ref = await singleTobjRef('ZGOOD');
+    stubSingleObjectTransport(number, ref);
+    await mkdir(join(outputPath, 'src'), { recursive: true });
+    await writeFile(join(outputPath, 'src', 'real.tobj.xml'), 'source fixture');
+    await symlink(
+      join(outputPath, 'src', 'real.tobj.xml'),
+      join(outputPath, 'src', 'link.tobj.xml'),
+    );
+    const digest = createHash('sha256').update('source fixture').digest('hex');
+    mockPlugin.instance.format.import.mockImplementation(async () => ({
+      success: true,
+      filesCreated: [join(outputPath, 'src', 'link.tobj.xml')],
+    }));
+    const { ImportService } =
+      await import('../../../src/services/import/service');
+    const result = await new ImportService().importTransport({
+      transportNumber: number,
+      outputPath,
+      format: 'abapgit',
+      saveTrMetadata: true,
+    });
+    expect(result.results).toMatchObject({ success: 1, failed: 0 });
+    const metadata = JSON.parse(
+      await readFile(join(outputPath, `.adt/tr/${number}.json`), 'utf8'),
+    );
+    // Canonicalization records the resolved target path, not the link name.
+    expect(metadata.import.materialization).toEqual({
+      schemaVersion: 1,
+      objects: [
+        {
+          objectKeys: ['R3TR/TOBJ/ZGOOD'],
+          files: [{ path: 'src/real.tobj.xml', sha256: digest }],
+        },
+      ],
+    });
+  });
+
+  it('fails the batch for a symlink escaping the output root', async () => {
+    const number = 'DEVK900006';
+    const ref = await singleTobjRef('ZGOOD');
+    stubSingleObjectTransport(number, ref);
+    const outsideRoot = await mkdtemp(join(tmpdir(), 'outside-output-'));
+    try {
+      await writeFile(join(outsideRoot, 'secret.tobj.xml'), 'outside bytes');
+      await mkdir(join(outputPath, 'src'), { recursive: true });
+      await symlink(
+        join(outsideRoot, 'secret.tobj.xml'),
+        join(outputPath, 'src', 'escape.tobj.xml'),
+      );
+      mockPlugin.instance.format.import.mockImplementation(async () => ({
+        success: true,
+        filesCreated: [join(outputPath, 'src', 'escape.tobj.xml')],
+      }));
+      const { ImportService } =
+        await import('../../../src/services/import/service');
+      const result = await new ImportService().importTransport({
+        transportNumber: number,
+        outputPath,
+        format: 'abapgit',
+        saveTrMetadata: true,
+      });
+      expect(result.results).toMatchObject({ success: 0, failed: 1 });
+      const metadata = JSON.parse(
+        await readFile(join(outputPath, `.adt/tr/${number}.json`), 'utf8'),
+      );
+      expect(metadata.import.materialization).toEqual({
+        schemaVersion: 1,
+        objects: [],
+      });
+    } finally {
+      await rm(outsideRoot, { recursive: true, force: true });
     }
   });
 });
