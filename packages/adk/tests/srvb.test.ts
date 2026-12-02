@@ -112,6 +112,12 @@ describe('AdkServiceBinding', () => {
       expect(obj.metadataSnapshot()).toBeUndefined();
     });
 
+    it('exposes undefined metadataSnapshot when inner binding metadata is empty', async () => {
+      const { ctx } = createCtx({ serviceBinding: {} });
+      const obj = await AdkServiceBinding.get('ZUI_MOCK_SRVB', ctx);
+      expect(obj.metadataSnapshot()).toBeUndefined();
+    });
+
     it('rejects when binding does not exist', async () => {
       const { ctx, bindings } = createCtx();
       bindings.get.mockRejectedValue(new Error('not found'));

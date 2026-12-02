@@ -17,7 +17,8 @@ not missing object registration.
   same shape as `AdkObject.dataSync`, independent of per-family envelope keys.
 - Implement it in both model families: the schema-driven `AdkObject`
   hierarchy and the lightweight CDS/RAP source objects
-  (`AdkCrudSourceObject`, `AdkCdsSourceObject`, `AdkDdlExtension`).
+  (`AdkCrudSourceObject`, `AdkCdsSourceObject`, `AdkDdlExtension`,
+  `AdkScalarFunctionImplementation`).
 - `AdkServiceBinding` (SRVB) retains its fetched binding metadata on `load()`
   instead of discarding it, and exposes the same contract. SRVB stays
   metadata-only by design: discovery now reaches a precise
@@ -39,8 +40,9 @@ not missing object registration.
 - **Affected packages**: `adk` only. CLI, MCP, and downstream integrations
   consume the same discovery API with unchanged signatures.
 - **Compatibility**: `metadataSnapshot()` is additive. Discovery no longer
-  accepts duck-typed `data`/`dataSync` model-likes; all shipped ADK models
-  implement the contract, so real discovery paths are unaffected.
+  accepts duck-typed `data`/`dataSync` model-likes; the shipped ADK models
+  that retain loaded ADT metadata implement the contract, while source-only
+  model types remain outside discovery's metadata contract.
 - **Validation**: schema-shaped fixtures prove `sourceUri`/versions-link
-  discovery per source-backed family (DDLS, DCLS, DDLX, BDEF, SRVD); a
-  negative fixture proves the metadata-only SRVB diagnostic.
+  discovery per source-backed family (DDLS, DCLS, DDLX, BDEF, SRVD, DSFD,
+  DTEB, DSFI); a negative fixture proves the metadata-only SRVB diagnostic.

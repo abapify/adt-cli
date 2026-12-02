@@ -6,7 +6,7 @@ ADK models that retain a loaded ADT metadata document SHALL expose it through th
 
 #### Scenario: Source-backed CDS/RAP object exposes discovered components
 
-- **GIVEN** a DDLS, DCLS, DDLX, BDEF, or SRVD object whose loaded metadata carries a source component URI and a versions relation below its family envelope key
+- **GIVEN** a DDLS, DCLS, DDLX, BDEF, SRVD, DSFD, DTEB, or DSFI object whose loaded metadata carries a source component URI and a versions relation below its family envelope key
 - **WHEN** source-history discovery inspects the loaded model
 - **THEN** discovery reads the inner metadata document through `metadataSnapshot()` without knowing the envelope key
 - **THEN** the source component URI and versions URI are discovered exactly as for schema-driven models

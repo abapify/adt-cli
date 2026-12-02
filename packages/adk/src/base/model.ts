@@ -18,7 +18,10 @@ import type { AdtClient } from './adt';
 import type { AdkKind } from './kinds';
 import { resolveLockCorrelation, type LockHandle } from '@abapify/adt-locks';
 import { toText } from './fetch-utils';
-import type { AdkLoadedMetadataProvider } from './loaded-metadata';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from './loaded-metadata';
 
 export type { LockHandle } from '@abapify/adt-locks';
 
@@ -312,9 +315,7 @@ export abstract class AdkObject<
    * discovery consumers use the absence of a snapshot as a typed signal.
    */
   metadataSnapshot(): Record<string, unknown> | undefined {
-    return this._data !== null && typeof this._data === 'object'
-      ? (this._data as unknown as Record<string, unknown>)
-      : undefined;
+    return asLoadedMetadataDocument(this._data);
   }
 
   /** Set data (for subclasses to use after loading) */

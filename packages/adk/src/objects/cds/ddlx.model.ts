@@ -7,7 +7,10 @@ import {
   loadCdsMetadataAndSource,
   type AdkCdsSourceContract,
 } from './source-object';
-import type { AdkLoadedMetadataProvider } from '../../base/loaded-metadata';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../base/loaded-metadata';
 
 export class AdkDdlExtension implements AdkLoadedMetadataProvider {
   static readonly kind = DdlExtension;
@@ -39,10 +42,7 @@ export class AdkDdlExtension implements AdkLoadedMetadataProvider {
    * as `AdkObject.dataSync` — see {@link AdkLoadedMetadataProvider}.
    */
   metadataSnapshot(): Record<string, unknown> | undefined {
-    const inner = this.metadata?.ddlxSource;
-    return inner !== null && typeof inner === 'object'
-      ? (inner as Record<string, unknown>)
-      : undefined;
+    return asLoadedMetadataDocument(this.metadata?.ddlxSource);
   }
   get description() {
     return this.metadata?.ddlxSource?.description ?? this.name;

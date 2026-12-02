@@ -6,7 +6,10 @@ import {
   loadCdsMetadataAndSource,
   type AdkCrudSourceContract,
 } from './source-object';
-import type { AdkLoadedMetadataProvider } from '../../base/loaded-metadata';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../base/loaded-metadata';
 
 /**
  * Shared implementation for standalone CDS/RAP source objects that support
@@ -54,10 +57,7 @@ export abstract class AdkCrudSourceObject<
    */
   metadataSnapshot(): Record<string, unknown> | undefined {
     const key = this.getMetadataKey();
-    const inner: unknown = this.metadata?.[key];
-    return inner !== null && typeof inner === 'object'
-      ? (inner as Record<string, unknown>)
-      : undefined;
+    return asLoadedMetadataDocument(this.metadata?.[key]);
   }
 
   get description(): string {

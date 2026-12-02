@@ -20,7 +20,10 @@ import type { AdkContext } from '../../../base/context';
 import { ServiceBinding } from '../../../base/kinds';
 import { registerObjectType } from '../../../base/registry';
 import { asText } from '../../../base/text';
-import type { AdkLoadedMetadataProvider } from '../../../base/loaded-metadata';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../../base/loaded-metadata';
 
 export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   /** Static ADK kind marker — used by abapGit handler registry if needed. */
@@ -86,10 +89,7 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
    * legitimately reports a no-source diagnostic for it.
    */
   metadataSnapshot(): Record<string, unknown> | undefined {
-    const inner: unknown = this.metadata?.['serviceBinding'];
-    return inner !== null && typeof inner === 'object'
-      ? (inner as Record<string, unknown>)
-      : undefined;
+    return asLoadedMetadataDocument(this.metadata?.['serviceBinding']);
   }
 
   // ─── Lock / Unlock ─────────────────────────────────────────────────────────

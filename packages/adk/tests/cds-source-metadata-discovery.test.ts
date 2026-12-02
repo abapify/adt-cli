@@ -3,6 +3,8 @@ import type { AdkContext } from '../src/base/context';
 import { createAdkFactory } from '../src/factory';
 import '../src/index';
 import {
+  AdkObject,
+  Class,
   isAdkLoadedMetadataProvider,
   listObjectSourceVersions,
   ObjectSourceHistoryError,
@@ -80,7 +82,50 @@ const SOURCE_BACKED_FAMILIES: FamilyFixture[] = [
     endpoint: 'ddic/srvd/sources',
     clientPath: 'ddic.srvd.sources',
   },
+  {
+    objectType: 'DSFD',
+    envelopeKey: 'blueSource',
+    endpoint: 'ddic/dsfd/sources',
+    clientPath: 'ddic.dsfd.sources',
+  },
+  {
+    objectType: 'DTEB',
+    envelopeKey: 'dtebSource',
+    endpoint: 'ddic/dteb/sources',
+    clientPath: 'ddic.dteb.sources',
+  },
+  {
+    objectType: 'DSFI',
+    envelopeKey: 'blueSource',
+    endpoint: 'ddic/dsfi',
+    clientPath: 'ddic.dsfi',
+  },
 ];
+
+class SchemaDrivenFixtureObject extends AdkObject {
+  readonly kind = Class;
+
+  constructor(
+    ctx: AdkContext,
+    private readonly response: Record<string, unknown>,
+  ) {
+    super(ctx, 'Z_SCHEMA_OBJECT');
+  }
+
+  get objectUri(): string {
+    return '/sap/bc/adt/programs/programs/z_schema_object';
+  }
+
+  protected override get wrapperKey(): string {
+    return 'fixture';
+  }
+
+  protected override get crudContract(): unknown {
+    return {
+      get: vi.fn().mockResolvedValue({ fixture: this.response }),
+    };
+  }
+}
 
 /**
  * Builds the nested client tree for a dotted path (e.g. ddic.ddl.sources)
@@ -124,22 +169,58 @@ function createCtx(family: FamilyFixture, inner: Record<string, unknown>) {
 }
 
 describe('CDS/RAP loaded-metadata contract', () => {
-  it.each(['BDEF', 'DCLS', 'DDLS', 'DDLX', 'SRVD', 'SRVB'])(
-    'exposes the typed metadata contract on %s models',
-    (objectType) => {
-      const adt: Record<string, unknown> = { ddic: {}, bo: {} };
-      const ctx = {
-        client: { adt, services: { sourceHistory: {} } },
-      } as unknown as AdkContext;
-      const object = createAdkFactory(ctx).get('Z_AFF_OBJECT', objectType);
-      expect(isAdkLoadedMetadataProvider(object)).toBe(true);
-      // Before load() there is no metadata — the contract reports undefined
-      // instead of throwing or leaking uninitialized state.
-      expect(
-        (object as { metadataSnapshot(): unknown }).metadataSnapshot(),
-      ).toBeUndefined();
-    },
-  );
+  it.each([
+    'BDEF',
+    'DCLS',
+    'DDLS',
+    'DDLX',
+    'DSFD',
+    'DSFI',
+    'DTEB',
+    'SRVD',
+    'SRVB',
+  ])('exposes the typed metadata contract on %s models', (objectType) => {
+    const adt: Record<string, unknown> = { ddic: {}, bo: {} };
+    const ctx = {
+      client: { adt, services: { sourceHistory: {} } },
+    } as unknown as AdkContext;
+    const object = createAdkFactory(ctx).get('Z_AFF_OBJECT', objectType);
+    expect(isAdkLoadedMetadataProvider(object)).toBe(true);
+    // Before load() there is no metadata — the contract reports undefined
+    // instead of throwing or leaking uninitialized state.
+    expect(
+      (object as { metadataSnapshot(): unknown }).metadataSnapshot(),
+    ).toBeUndefined();
+  });
+
+  it('exposes schema-driven data through the same contract after load', async () => {
+    const inner = {
+      name: 'Z_SCHEMA_OBJECT',
+      type: 'PROG/P',
+      sourceUri: 'source/main',
+    };
+    const object = new SchemaDrivenFixtureObject(
+      { client: {} } as unknown as AdkContext,
+      inner,
+    );
+
+    expect(object.metadataSnapshot()).toBeUndefined();
+    await object.load();
+
+    expect(object.metadataSnapshot()).toBe(inner);
+    expect(object.metadataSnapshot()).toBe(object.dataSync);
+  });
+
+  it('treats empty schema-driven data as no object content', async () => {
+    const object = new SchemaDrivenFixtureObject(
+      { client: {} } as unknown as AdkContext,
+      {},
+    );
+
+    await object.load();
+
+    expect(object.metadataSnapshot()).toBeUndefined();
+  });
 });
 
 describe('source-backed CDS/RAP manifest discovery', () => {
@@ -214,10 +295,10 @@ describe('source-backed CDS/RAP manifest discovery', () => {
 
   it('keeps OBJECT_METADATA_UNAVAILABLE for models without loaded metadata', async () => {
     const family = SOURCE_BACKED_FAMILIES[0]!;
-    // Metadata envelope without the inner object content — the snapshot
+    // Metadata envelope with empty inner object content — the snapshot
     // contract yields no usable document.
     const contract = {
-      get: vi.fn().mockResolvedValue({}),
+      get: vi.fn().mockResolvedValue({ [family.envelopeKey]: {} }),
       source: { main: { get: vi.fn().mockResolvedValue('source') } },
     };
     const adt: Record<string, unknown> = {
