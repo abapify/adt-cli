@@ -640,7 +640,7 @@ export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
         callbackfn.call(thisArg, value, value, METADATA_SNAPSHOT_OBJECT_TYPES);
       });
     },
-    [Symbol.iterator]: () => metadataSnapshotObjectTypes[Symbol.iterator](),
+    [Symbol.iterator]: () => metadataSnapshotObjectTypes.values(),
   });
 
 function mainObjectType(type: string): string {
