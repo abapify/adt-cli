@@ -374,12 +374,13 @@ function resolveMaterializedFile(
 ): ResolvedMaterializedFile {
   const absolutePath = resolve(outputRoot, reportedPath);
   const relativePath = relative(outputRoot, absolutePath);
-  if (
-    !relativePath ||
-    isAbsolute(relativePath) ||
-    relativePath === '..' ||
-    relativePath.startsWith(`..${sep}`)
-  ) {
+  const escapesOutputRoot = [
+    !relativePath,
+    isAbsolute(relativePath),
+    relativePath === '..',
+    relativePath.startsWith(`..${sep}`),
+  ].some(Boolean);
+  if (escapesOutputRoot) {
     throw new Error(
       `Plugin reported a materialized file outside the import output directory: '${reportedPath}'`,
     );
