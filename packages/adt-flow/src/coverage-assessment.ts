@@ -145,19 +145,39 @@ function canonicalIdentity(identity: {
 
 const FILE_HASH = /^[a-f0-9]{64}$/;
 
+type HashEvidence =
+  | { readonly state: 'missing' }
+  | { readonly state: 'deleted' }
+  | { readonly state: 'present'; readonly hash: string };
+
 function requireHashEvidence(
   evidence: ReadonlyMap<string, string | null>,
   path: string,
-): string | null | undefined {
-  if (!evidence.has(path)) return undefined;
+): HashEvidence {
+  if (!evidence.has(path)) return { state: 'missing' };
   const hash = evidence.get(path);
-  if (hash === null) return null;
+  if (hash === null) return { state: 'deleted' };
   if (typeof hash !== 'string' || !FILE_HASH.test(hash)) {
     throw new AdtFlowError('invalid_input', 'Invalid coverage file hash.', {
       path,
     });
   }
-  return hash;
+  return { state: 'present', hash };
+}
+
+/**
+ * Equality for equal-length sha256 hex digests with bounded XOR accumulation:
+ * the comparison does not exit early on the first differing byte, so the
+ * running time does not depend on where digests diverge. Lengths are public
+ * knowledge for fixed-width digests, so unequal input rejects up front.
+ */
+function sha256HexEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return difference === 0;
 }
 
 function assertUniqueOwnedPaths(descriptor: Descriptor): void {
@@ -309,13 +329,20 @@ function classifyOwnedFile(
   file: OwnedFile,
   evidence: ReadonlyMap<string, string | null>,
 ): FileClassification {
-  const hash = requireHashEvidence(evidence, file.path);
-  if (hash === undefined) return { bucket: 'unverified' };
-  if (hash === null) {
-    return { bucket: 'deleted', divergence: fileDivergence(descriptor, file) };
+  const evidenceState = requireHashEvidence(evidence, file.path);
+  switch (evidenceState.state) {
+    case 'missing':
+      return { bucket: 'unverified' };
+    case 'deleted':
+      return {
+        bucket: 'deleted',
+        divergence: fileDivergence(descriptor, file),
+      };
+    case 'present':
+      return sha256HexEqual(evidenceState.hash, file.hash)
+        ? { bucket: 'acquired' }
+        : { bucket: 'diverged', divergence: fileDivergence(descriptor, file) };
   }
-  if (hash === file.hash) return { bucket: 'acquired' };
-  return { bucket: 'diverged', divergence: fileDivergence(descriptor, file) };
 }
 
 function recordClassifiedFile(
