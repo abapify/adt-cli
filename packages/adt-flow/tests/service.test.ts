@@ -15,8 +15,12 @@ import type { FlowSkippedObject } from '../src';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import {
+  assessFlowCheckoutCoverage,
   createAdtFlowService,
+  createFlowCheckoutReport,
   AdtFlowError,
+  objectDescriptorSchema,
+  sha256,
   type FlowCheckoutDependencies,
 } from '../src';
 import { applyRepositoryPlan, planRepositoryChanges } from '../src/repository';
@@ -1836,6 +1840,105 @@ describe('transport checkout', () => {
       'src/feature/zcl_sample.clas.definitions.abap',
       'src/feature/zcl_sample.clas.xml',
     ]);
+  });
+
+  it('assesses a derived class-part retry report as complete with caveats', async () => {
+    const workspace = await root();
+    let current = manifest('modified', version('00048'), version('00050'));
+    const classParts = [
+      'definitions',
+      'implementations',
+      'macros',
+      'testclasses',
+    ];
+    for (const component of classParts) {
+      current.entries.push(
+        classComponentEntry(component, {
+          exact: false,
+          base: undefined,
+          head: undefined,
+          diagnostic: {
+            code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            message:
+              'No source version is attributed to the requested transport scope.',
+          },
+        }),
+      );
+    }
+    const ports = dependencies(() => current);
+    ports.loadObject.mockResolvedValue({
+      object: { name: 'ZCL_SAMPLE' },
+      packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+    });
+    const service = createAdtFlowService(ports);
+
+    const first = await service.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    expect(first.skipped).toEqual(
+      classParts.map((component) => ({
+        object: 'CLAS/ZCL_SAMPLE',
+        component,
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      })),
+    );
+
+    current = manifest('modified', version('00048'), version('00050'));
+    for (const component of classParts) {
+      current.entries.push(
+        classComponentEntry(component, {
+          exact: false,
+          diagnostic: DERIVED_DIAGNOSTIC,
+        }),
+      );
+    }
+    const result = await service.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+    const descriptorPath = result.descriptors.find((path) =>
+      path.endsWith('zcl_sample.clas.adt.json'),
+    );
+    if (descriptorPath === undefined) {
+      throw new Error('expected class descriptor path');
+    }
+    const descriptor = objectDescriptorSchema.parse(
+      JSON.parse(await readFile(join(workspace, descriptorPath), 'utf8')),
+    );
+    const fileEvidence = new Map(
+      await Promise.all(
+        descriptor.ownedFiles.map(
+          async (file) =>
+            [
+              file.path,
+              sha256(await readFile(join(workspace, file.path))),
+            ] as const,
+        ),
+      ),
+    );
+
+    const assessment = assessFlowCheckoutCoverage({
+      report: createFlowCheckoutReport(result),
+      descriptors: [descriptor],
+      fileEvidence,
+    });
+
+    expect(assessment).toMatchObject({
+      status: 'complete',
+      sourceExactness: 'verified',
+      omissions: [],
+      derived: classParts.map((component) => ({
+        object: 'CLAS/ZCL_SAMPLE',
+        component,
+        diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+        sourceTransport: 'DEVK900001',
+      })),
+    });
   });
 
   it('skips the whole class when its main component is unavailable', async () => {

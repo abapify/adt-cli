@@ -36,12 +36,17 @@ index reconciliation boundary. The assessment never reads the filesystem, so
 a report-storage failure is the caller's boundary: it passes a missing report
 and receives `unknown`.
 
-### Classification is omission-driven
+### Classification is omission-driven, with derived materialization as a caveat
 
 `complete` requires: no typed omissions, no unverified owned files, and no
-divergence; anything else is `partial`. The assessment reports facts
-(`acquired` / `deleted` / `unverified` file lists, inventory mapping counts)
-without making review-policy decisions.
+divergence; verified absence and hash mismatch both produce file-divergence
+omissions, and anything else is `partial`. Materialized derived components are
+coverage evidence rather than omissions because immutable historical content
+is present. They remain separately emitted as `derived` caveat rows with
+`SOURCE_COMPONENT_SCOPE_DERIVED`; they are never relabeled as exact
+scope-attributed provenance. The assessment reports facts (`acquired` /
+`deleted` / `unverified` file lists, inventory mapping counts) without making
+review-policy decisions.
 
 ## Risks / Trade-offs
 

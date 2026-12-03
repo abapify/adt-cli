@@ -44,6 +44,8 @@ export interface FlowCoverageAssessment {
   inventory: FlowCoverageInventoryMapping;
   files: FlowCoverageFiles;
   omissions: FlowSkippedObject[];
+  /** Materialized immutable-derived provenance caveats; these are not omissions. */
+  derived: FlowSkippedObject[];
 }
 
 export type FlowCoverageUnknownReason = 'missing-report' | 'unsupported-report';
@@ -95,6 +97,10 @@ const skippedSchema = z.object({
   sourceTransport: z.string().min(1).optional(),
 });
 
+const derivedSchema = skippedSchema.extend({
+  diagnostic: z.literal('SOURCE_COMPONENT_SCOPE_DERIVED'),
+});
+
 const reportSchema = z.object({
   schemaVersion: z.literal(1),
   coverageVersion: z.literal(1),
@@ -107,12 +113,18 @@ const reportSchema = z.object({
   inventory: z.array(transportObjectInventoryEntrySchema).optional(),
   inventoryResolutions: z.array(resolutionSchema).optional(),
   absentObjects: z.array(z.string().min(1)).optional(),
-  derived: z.array(skippedSchema).optional(),
+  derived: z.array(derivedSchema).optional(),
 });
 
 type CoverageReport = z.infer<typeof reportSchema>;
 
 type Descriptor = z.infer<typeof objectDescriptorSchema>;
+type OwnedFile = Descriptor['ownedFiles'][number];
+
+interface FileClassification {
+  bucket: keyof FlowCoverageFiles;
+  divergence?: FlowSkippedObject;
+}
 
 const omitted = (
   object: string,
@@ -142,21 +154,46 @@ function canonicalIdentity(identity: {
   return `${identity.pgmid}/${identity.type}/${identity.name}`;
 }
 
-const FILE_HASH = /^[a-f0-9]{64}$/;
+const hashEvidenceValueSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable();
+
+type HashEvidence =
+  | { readonly state: 'missing' }
+  | { readonly state: 'deleted' }
+  | { readonly state: 'present'; readonly hash: string };
 
 function requireHashEvidence(
   evidence: ReadonlyMap<string, string | null>,
   path: string,
-): string | null | undefined {
-  if (!evidence.has(path)) return undefined;
-  const hash = evidence.get(path);
-  if (hash === null) return null;
-  if (typeof hash !== 'string' || !FILE_HASH.test(hash)) {
+): HashEvidence {
+  if (!evidence.has(path)) return { state: 'missing' };
+  const parsed = hashEvidenceValueSchema.safeParse(evidence.get(path));
+  if (!parsed.success) {
     throw new AdtFlowError('invalid_input', 'Invalid coverage file hash.', {
       path,
     });
   }
-  return hash;
+  if (typeof parsed.data === 'string') {
+    return { state: 'present', hash: parsed.data };
+  }
+  return { state: 'deleted' };
+}
+
+/**
+ * Equality for equal-length sha256 hex digests with bounded XOR accumulation:
+ * the comparison does not exit early on the first differing byte, so the
+ * running time does not depend on where digests diverge. Lengths are public
+ * knowledge for fixed-width digests, so unequal input rejects up front.
+ */
+function sha256HexEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return difference === 0;
 }
 
 function assertUniqueOwnedPaths(descriptor: Descriptor): void {
@@ -246,7 +283,7 @@ function ownerLookup(
       unresolvedResolutions(report).map((row) => canonicalIdentity(row.object)),
     ),
     skippedKeys: new Set(
-      [...report.skipped, ...(report.derived ?? [])].flatMap((row) => [
+      report.skipped.flatMap((row) => [
         row.object.toUpperCase(),
         `R3TR/${row.object.toUpperCase()}`,
       ]),
@@ -329,6 +366,48 @@ function uninventoriedDescriptors(
     );
 }
 
+function fileDivergence(
+  descriptor: Descriptor,
+  file: OwnedFile,
+): FlowSkippedObject {
+  return omitted(
+    descriptor.identity.canonical,
+    file.role === 'source' ? file.sourceComponent : file.role,
+    'COVERAGE_FILE_DIVERGED',
+  );
+}
+
+function classifyOwnedFile(
+  descriptor: Descriptor,
+  file: OwnedFile,
+  evidence: ReadonlyMap<string, string | null>,
+): FileClassification {
+  const evidenceState = requireHashEvidence(evidence, file.path);
+  switch (evidenceState.state) {
+    case 'missing':
+      return { bucket: 'unverified' };
+    case 'deleted':
+      return {
+        bucket: 'deleted',
+        divergence: fileDivergence(descriptor, file),
+      };
+    case 'present':
+      return sha256HexEqual(evidenceState.hash, file.hash)
+        ? { bucket: 'acquired' }
+        : { bucket: 'diverged', divergence: fileDivergence(descriptor, file) };
+  }
+}
+
+function recordClassifiedFile(
+  files: FlowCoverageFiles,
+  divergences: FlowSkippedObject[],
+  file: OwnedFile,
+  classification: FileClassification,
+): void {
+  files[classification.bucket].push(file.path);
+  if (classification.divergence) divergences.push(classification.divergence);
+}
+
 function classifyFiles(
   descriptors: readonly Descriptor[],
   evidence: ReadonlyMap<string, string | null>,
@@ -342,26 +421,11 @@ function classifyFiles(
   const divergences: FlowSkippedObject[] = [];
   for (const descriptor of descriptors) {
     for (const file of descriptor.ownedFiles) {
-      const hash = requireHashEvidence(evidence, file.path);
-      if (hash === undefined) {
-        files.unverified.push(file.path);
-        continue;
-      }
-      if (hash === null) {
-        files.deleted.push(file.path);
-        continue;
-      }
-      if (hash === file.hash) {
-        files.acquired.push(file.path);
-        continue;
-      }
-      files.diverged.push(file.path);
-      divergences.push(
-        omitted(
-          descriptor.identity.canonical,
-          file.role === 'source' ? file.sourceComponent : file.role,
-          'COVERAGE_FILE_DIVERGED',
-        ),
+      recordClassifiedFile(
+        files,
+        divergences,
+        file,
+        classifyOwnedFile(descriptor, file, evidence),
       );
     }
   }
@@ -456,9 +520,9 @@ function assessValidatedReport(
     ),
     ...mapping.unmapped,
     ...uninventoriedDescriptors(descriptors, mapping.claimed),
-    ...(parsed.derived ?? []),
     ...divergences,
   ]);
+  const derived = sortOmissions([...(parsed.derived ?? [])]);
   const sourceExactness = parsed.indexedOnly
     ? ('indexed-only' as const)
     : files.unverified.length
@@ -475,6 +539,7 @@ function assessValidatedReport(
     inventory: mapping.counts,
     files,
     omissions,
+    derived,
   };
 }
 

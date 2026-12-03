@@ -12,8 +12,9 @@
 
 - [ ] 2.1 Complete coverage: full report + descriptors + matching evidence,
       including class companions and namespaced encoded paths.
-- [ ] 2.2 Typed omissions: skipped, derived, absent objects and unmapped
-      inventory keep status `partial`.
+- [ ] 2.2 Derived-only materialization is `complete` with visible derived
+      caveat rows; skipped, absent objects, unmapped inventory or divergence
+      keep status `partial`.
 - [ ] 2.3 Unknown: missing payload, non-object payload, unsupported schema
       and coverage versions.
 - [ ] 2.4 Source loss/divergence: verified absence and hash mismatch produce
