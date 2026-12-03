@@ -2042,6 +2042,117 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { order: 'MESS first', messFirst: true },
+    { order: 'direct MSAG first', messFirst: false },
+  ] as const)(
+    'gives a direct deleted MSAG row deterministic precedence over a same-owner MESS row ($order)',
+    async ({ messFirst }) => {
+      const metadata = { packageRef: { name: 'ZPACKAGE' } };
+      const mess = transportObject({
+        name: 'ZMSAG_COLLISION001',
+        type: 'MESS',
+        pgmid: 'LIMU',
+        wbtype: 'MSAG',
+        objectUri: '/sap/bc/adt/messageclass/zmsag_collision',
+        factoryName: 'ZMSAG_COLLISION',
+        metadata,
+      });
+      const direct = transportObject({
+        name: 'ZMSAG_COLLISION',
+        type: 'MSAG',
+        deleted: true,
+        objectUri: '/sap/bc/adt/messageclass/zmsag_collision',
+        metadata,
+      });
+      const objects = messFirst ? [mess, direct] : [direct, mess];
+      mockResolution(
+        objects,
+        objects.map(() => 'DEVK900002'),
+      );
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type: 'MSAG',
+          name: 'ZMSAG_COLLISION',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+      });
+      expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+      expect(factoryGet).toHaveBeenCalledTimes(1);
+      expect(factoryGet).toHaveBeenCalledWith('ZMSAG_COLLISION', 'MSAG');
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { order: 'MESS first', messFirst: true },
+    { order: 'direct MSAG first', messFirst: false },
+  ] as const)(
+    'gives a direct non-deleted MSAG row deterministic precedence over a same-owner MESS row ($order)',
+    async ({ messFirst }) => {
+      const metadata = { packageRef: { name: 'ZPACKAGE' } };
+      const mess = transportObject({
+        name: 'ZMSAG_ACTIVE001',
+        type: 'MESS',
+        pgmid: 'LIMU',
+        wbtype: 'MSAG',
+        objectUri: '/sap/bc/adt/messageclass/zmsag_active',
+        factoryName: 'ZMSAG_ACTIVE',
+        metadata,
+      });
+      const direct = transportObject({
+        name: 'ZMSAG_ACTIVE',
+        type: 'MSAG',
+        objectUri: '/sap/bc/adt/messageclass/zmsag_active',
+        metadata,
+      });
+      const objects = messFirst ? [mess, direct] : [direct, mess];
+      mockResolution(
+        objects,
+        objects.map(() => 'DEVK900002'),
+      );
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type: 'MSAG',
+          name: 'ZMSAG_ACTIVE',
+        },
+        component: { id: 'metadata' },
+        changeKind: 'metadata-snapshot',
+        exact: false,
+        diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+      });
+      expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+      expect(factoryGet).toHaveBeenCalledTimes(1);
+      expect(factoryGet).toHaveBeenCalledWith('ZMSAG_ACTIVE', 'MSAG');
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps unevidenced LIMU MESS rows typed unsupported without inferring MSAG ownership', async () => {
     const cases: Array<{
       title: string;

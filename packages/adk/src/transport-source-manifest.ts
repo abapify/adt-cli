@@ -1404,6 +1404,25 @@ function manifestSelectorMatches(
   );
 }
 
+/**
+ * A direct repository-object row carries stronger ownership evidence than an
+ * indirect leaf passthrough to the same repository object. This predicate is
+ * deliberately MSAG-scoped: it exists to keep direct deleted message classes
+ * fail-closed when a LIMU/MESS row for the same owner is also present.
+ */
+function isDirectMsagRepositoryRow(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+): boolean {
+  return (
+    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
+    repository.type.trim().toUpperCase() === 'MSAG' &&
+    original.pgmid.trim().toUpperCase() === 'R3TR' &&
+    original.type.trim().toUpperCase() === 'MSAG' &&
+    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
+  );
+}
+
 function inventoryEntry(
   reference: TransportObjectReference,
   sourceTransport: string,
@@ -1868,7 +1887,6 @@ export async function buildTransportSourceManifest(
         compareText(left.type, right.type) ||
         compareText(left.name, right.name),
     );
-  const seenRepositoryObjects = new Set<string>();
   const resolutions = await mapOrdered(
     resolved.objects.filter((reference) => !isNonSourceCtsObject(reference)),
     normalizeConcurrency(options.concurrency),
@@ -1879,28 +1897,42 @@ export async function buildTransportSourceManifest(
         resolved.sourceTransportMap.get(original.key) ?? requested[0] ?? '',
     }),
   );
-  const objects = resolutions
-    .filter(({ original, repository }) =>
-      manifestSelectorMatches(original, repository, options.selector),
-    )
-    .filter(({ repository }) => {
-      const key = JSON.stringify([
-        repository.pgmid,
-        repository.type,
-        repository.name,
-        repository.sourceObjectType ?? '',
-        repository.sourceObjectName ?? '',
-      ]);
-      if (seenRepositoryObjects.has(key)) return false;
-      seenRepositoryObjects.add(key);
-      return true;
-    })
-    .sort(
-      (left, right) =>
-        compareText(left.repository.pgmid, right.repository.pgmid) ||
-        compareText(left.repository.type, right.repository.type) ||
-        compareText(left.repository.name, right.repository.name),
-    );
+  const selectedResolutions = resolutions.filter(({ original, repository }) =>
+    manifestSelectorMatches(original, repository, options.selector),
+  );
+  const objectsByRepositoryKey = new Map<
+    string,
+    (typeof selectedResolutions)[number]
+  >();
+  for (const resolution of selectedResolutions) {
+    const { repository } = resolution;
+    const key = JSON.stringify([
+      repository.pgmid,
+      repository.type,
+      repository.name,
+      repository.sourceObjectType ?? '',
+      repository.sourceObjectName ?? '',
+    ]);
+    const existing = objectsByRepositoryKey.get(key);
+    // Keep first-match deduplication for ordinary collisions. The one scoped
+    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
+    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
+    // a direct deleted MSAG must not lose to the non-deleted owner reference
+    // synthesized for a message leaf.
+    if (
+      !existing ||
+      (isDirectMsagRepositoryRow(resolution.original, repository) &&
+        !isDirectMsagRepositoryRow(existing.original, existing.repository))
+    ) {
+      objectsByRepositoryKey.set(key, resolution);
+    }
+  }
+  const objects = [...objectsByRepositoryKey.values()].sort(
+    (left, right) =>
+      compareText(left.repository.pgmid, right.repository.pgmid) ||
+      compareText(left.repository.type, right.repository.type) ||
+      compareText(left.repository.name, right.repository.name),
+  );
 
   const perObjectEntries = await mapOrdered(
     objects,

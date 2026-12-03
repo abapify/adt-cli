@@ -100,3 +100,28 @@ are not implemented.
 - **THEN** the row resolves to the `R3TR/MSAG` owner as non-deleted
 - **THEN** the owner metadata-snapshot semantics apply unchanged
 - **THEN** unlike a direct deleted `R3TR/MSAG` object, no `DELETED_SOURCE_BASE_UNAVAILABLE` unsupported entry is produced merely because the message leaf was deleted
+
+### Requirement: Direct MSAG rows dominate same-owner message passthrough rows
+
+When inventory contains both a direct `R3TR/MSAG` row and explicit-evidence
+`LIMU/MESS` rows for the same owner, deduplication SHALL select the direct row
+regardless of inventory ordering. The direct row's deletion state SHALL control
+the result. The shared owner SHALL still produce only one entry, never
+contradictory active and deleted entries.
+
+#### Scenario: Direct deleted MSAG dominates regardless of inventory order
+
+- **GIVEN** a transport contains a direct `R3TR/MSAG` row marked as deleted
+- **AND** the same transport contains an explicit-evidence `LIMU/MESS` row resolving to the same MSAG owner
+- **WHEN** the transport source manifest is built with either row first in inventory
+- **THEN** deduplication selects the direct `R3TR/MSAG` row
+- **THEN** the manifest emits one unsupported entry with `DELETED_SOURCE_BASE_UNAVAILABLE`
+- **THEN** it does not emit an active-head metadata snapshot for the same MSAG owner
+
+#### Scenario: Direct non-deleted MSAG dominates regardless of inventory order
+
+- **GIVEN** a transport contains a direct non-deleted `R3TR/MSAG` row
+- **AND** the same transport contains an explicit-evidence `LIMU/MESS` row resolving to the same MSAG owner
+- **WHEN** the transport source manifest is built with either row first in inventory
+- **THEN** deduplication selects the direct `R3TR/MSAG` row
+- **THEN** the manifest emits one metadata snapshot through that direct row

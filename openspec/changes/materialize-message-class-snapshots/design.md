@@ -72,6 +72,14 @@ deleted `R3TR/MSAG` object, which remains fail-closed as typed unsupported
 because metadata deletion tombstones and immutable metadata history are not
 implemented.
 
+When both row forms for one MSAG owner are present, deduplication is explicit
+rather than inventory-order dependent: the direct `R3TR/MSAG` row dominates
+indirect `LIMU/MESS` passthrough rows for the same repository object. This is
+still a single-entry dedupe, not a deletion-aware key split, so contradictory
+active and deleted entries are never emitted. The rule is intentionally narrow:
+ordinary first-match deduplication remains unchanged for other object types and
+for multiple indirect rows of the same owner.
+
 Rows missing either evidence part fail closed as typed unsupported entries
 with diagnostic `MESS_SOURCE_OWNER_UNRESOLVED` through the existing
 resolution-diagnostic mechanism (the same mechanism used for unresolved REPS
