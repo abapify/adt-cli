@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { generateInterfaces } from '../../src/codegen/interface-generator';
 import type { Schema } from '../../src/xsd/types';
 import { parseXsd } from '../../src/xsd/parse';
+import { resolveSchema } from '../../src/xsd/resolve';
 
 describe('XML property names', () => {
   for (const flatten of [false, true] as const) {
@@ -503,30 +504,37 @@ describe('Interface Generator', () => {
   // BUG: Element reference should use the element's type, not derive type from element name
   // See: https://www.w3.org/TR/xmlschema11-1/#declare-element
   // When an element has ref="ns:elementName", the type should come from the referenced element's type attribute
-  // NOTE: Element reference type resolution tests updated for new simplified generator.
-  // The new generator expects pre-merged schemas (via resolveSchema) and doesn't
-  // traverse $imports. Tests now use merged schemas directly.
+  // NOTE: Element reference type resolution tests use resolveSchema to merge
+  // types while retaining import provenance for namespace-aware QName lookup.
   describe('Element reference type resolution', () => {
-    // Schema where element has explicit type different from element name
-    // For the new generator, we merge all schemas into one flat schema
+    // Schema where element has explicit type different from element name.
+    // Keep the foreign namespace in an import so QName resolution preserves
+    // the referenced namespace instead of flattening away its provenance.
+    const baseSchema = {
+      $xmlns: {
+        base: 'http://base.example.com',
+      },
+      targetNamespace: 'http://base.example.com',
+      element: [{ name: 'templateLink', type: 'base:LinkType' }],
+      complexType: [
+        {
+          name: 'LinkType',
+          attribute: [
+            { name: 'href', type: 'xsd:string', use: 'required' },
+            { name: 'rel', type: 'xsd:string' },
+          ],
+        },
+      ],
+    } as const;
     const mergedSchema = {
       $xmlns: {
         base: 'http://base.example.com',
         container: 'http://container.example.com',
       },
       targetNamespace: 'http://container.example.com',
-      element: [
-        { name: 'templateLink', type: 'base:LinkType' }, // From base schema
-        { name: 'container', type: 'container:ContainerType' },
-      ],
+      $imports: [baseSchema],
+      element: [{ name: 'container', type: 'container:ContainerType' }],
       complexType: [
-        {
-          name: 'LinkType', // From base schema
-          attribute: [
-            { name: 'href', type: 'xsd:string', use: 'required' },
-            { name: 'rel', type: 'xsd:string' },
-          ],
-        },
         {
           name: 'ContainerType',
           sequence: {
@@ -543,9 +551,10 @@ describe('Interface Generator', () => {
     } as const;
 
     it('should use element type (LinkType), not element name (TemplateLink)', () => {
-      const { code: output } = generateInterfaces(
-        mergedSchema as unknown as Schema,
-      );
+      const resolvedSchema = resolveSchema(mergedSchema as unknown as Schema, {
+        keepImportsRef: true,
+      });
+      const { code: output } = generateInterfaces(resolvedSchema);
 
       // Should generate LinkType interface
       assert.ok(

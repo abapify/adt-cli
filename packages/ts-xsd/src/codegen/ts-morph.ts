@@ -1025,12 +1025,47 @@ function findLocalElement(
   return schema.element?.find((element) => element.name === refName);
 }
 
+interface ElementRefName {
+  localName: string;
+  /** Undefined namespace means the XSD no-namespace, not an unknown binding. */
+  namespace?: string;
+  namespaceKnown: boolean;
+}
+
+function parseElementRefName(ref: string, schema: Schema): ElementRefName {
+  const separator = ref.indexOf(':');
+  if (separator < 0) {
+    const defaultNamespace = schema.$xmlns?.[''];
+    return {
+      localName: ref,
+      namespace: defaultNamespace || undefined,
+      namespaceKnown: true,
+    };
+  }
+  const prefix = ref.slice(0, separator);
+  const namespace = schema.$xmlns?.[prefix];
+  return {
+    localName: ref.slice(separator + 1),
+    namespace: namespace || undefined,
+    namespaceKnown: namespace !== undefined,
+  };
+}
+
+function schemaNamespace(schema: Schema): string | undefined {
+  return schema.targetNamespace || undefined;
+}
+
+function refNamespaceMatches(ref: ElementRefName, schema: Schema): boolean {
+  return ref.namespaceKnown && schemaNamespace(schema) === ref.namespace;
+}
+
 function findDirectImportElement(
   imports: readonly Schema[],
-  refName: string,
+  ref: ElementRefName,
 ): LocalElement | undefined {
   for (const imported of imports) {
-    const direct = findLocalElement(imported, refName);
+    if (!refNamespaceMatches(ref, imported)) continue;
+    const direct = findLocalElement(imported, ref.localName);
     if (direct) return direct;
   }
   return undefined;
@@ -1038,46 +1073,54 @@ function findDirectImportElement(
 
 function findTransitiveImportElement(
   imports: readonly Schema[],
-  refName: string,
+  ref: ElementRefName,
   seen: Set<Schema>,
 ): LocalElement | undefined {
   for (const imported of imports) {
-    const transitive = findRefElementInSchema(refName, imported, seen);
+    const transitive = findRefElementInSchema(ref, imported, seen);
     if (transitive) return transitive;
   }
   return undefined;
 }
 
 function findRefElementInSchema(
-  refName: string,
+  ref: ElementRefName,
   schema: Schema,
   seen: Set<Schema>,
 ): LocalElement | undefined {
   if (seen.has(schema)) return undefined;
   seen.add(schema);
 
-  // Check every direct import before descending transitively. Element refs are
-  // compared by local name at this point, so depth-first recursion can
-  // otherwise pick a same-named element from a nested import first.
+  // Check every direct import before descending transitively, while accepting
+  // only declarations in the namespace named by the element reference.
   const imports = schema.$imports ?? [];
+  const own = refNamespaceMatches(ref, schema)
+    ? findLocalElement(schema, ref.localName)
+    : undefined;
   return (
-    findLocalElement(schema, refName) ??
-    findDirectImportElement(imports, refName) ??
-    findTransitiveImportElement(imports, refName, seen)
+    own ??
+    findDirectImportElement(imports, ref) ??
+    findTransitiveImportElement(imports, ref, seen)
   );
 }
 
 /**
- * Find a referenced element definition by name across the current schema and
- * its transitive imports. XSD imports commonly form a chain (for example a
- * document schema imports a core schema which itself imports atom:link); the
- * reference target is not always a direct import of the document schema.
+ * Find a referenced element definition by qualified name across the current
+ * schema and its transitive imports. XSD imports commonly form a chain (for
+ * example a document schema imports a core schema which itself imports
+ * atom:link); the reference target is not always a direct import of the
+ * document schema. Namespace-unresolvable references fail closed rather than
+ * binding a same-named element from a foreign namespace.
  */
 function findRefElement(
-  refName: string,
+  ref: string,
   ctx: GeneratorContext,
 ): LocalElement | undefined {
-  return findRefElementInSchema(refName, ctx.schema, new Set());
+  return findRefElementInSchema(
+    parseElementRefName(ref, ctx.schema),
+    ctx.schema,
+    new Set(),
+  );
 }
 
 function addElementProperty(
@@ -1088,8 +1131,7 @@ function addElementProperty(
 ): void {
   // Handle element reference
   if (element.ref) {
-    const refName = stripNsPrefix(element.ref);
-    const refElement = findRefElement(refName, ctx);
+    const refElement = findRefElement(element.ref, ctx);
     if (refElement) {
       addElementProperty(
         {

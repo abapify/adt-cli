@@ -443,6 +443,7 @@ describe('codegen/ts-morph', () => {
       const coreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
+        $xmlns: { atom: 'urn:atom', core: 'urn:core' },
         $imports: [atomSchema],
         complexType: [objectType],
       };
@@ -511,6 +512,7 @@ describe('codegen/ts-morph', () => {
       const coreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
+        $xmlns: { atom: 'urn:atom', core: 'urn:core' },
         $imports: [atomSchema],
         complexType: [
           {
@@ -526,6 +528,7 @@ describe('codegen/ts-morph', () => {
       const unresolvedDocumentSchema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
+        $xmlns: { other: 'urn:other' },
         $imports: [coreSchema, otherSchema],
         complexType: [
           {
@@ -556,6 +559,125 @@ describe('codegen/ts-morph', () => {
 
       assert.ok(code.includes('otherOnlyHref: string'), code);
       assert.ok(!code.includes('atomOnlyHref'), code);
+    });
+
+    it('matches the referenced namespace for same-named transitive elements', () => {
+      const atomSchema: Schema = {
+        $filename: 'atom.xsd',
+        targetNamespace: 'urn:atom',
+        element: [{ name: 'link', type: 'atom:AtomLinkPayload' }],
+        complexType: [
+          {
+            name: 'AtomLinkPayload',
+            attribute: [
+              { name: 'atomOnlyHref', type: 'xs:string', use: 'required' },
+            ],
+          },
+        ],
+      };
+      const foreignSchema: Schema = {
+        $filename: 'foreign.xsd',
+        targetNamespace: 'urn:foreign',
+        element: [{ name: 'link', type: 'foreign:ForeignLinkPayload' }],
+        complexType: [
+          {
+            name: 'ForeignLinkPayload',
+            attribute: [
+              { name: 'foreignOnlyHref', type: 'xs:string', use: 'required' },
+            ],
+          },
+        ],
+      };
+      const coreSchema: Schema = {
+        $filename: 'core.xsd',
+        targetNamespace: 'urn:core',
+        $xmlns: { atom: 'urn:atom' },
+        $imports: [foreignSchema, atomSchema],
+        complexType: [
+          {
+            name: 'Object',
+            sequence: {
+              element: [
+                { ref: 'atom:link', minOccurs: '0', maxOccurs: 'unbounded' },
+              ],
+            },
+          },
+        ],
+      };
+      const documentSchema = resolveSchema(
+        {
+          $filename: 'document.xsd',
+          targetNamespace: 'urn:doc',
+          $imports: [coreSchema],
+          complexType: [
+            {
+              name: 'Document',
+              sequence: {
+                element: [{ name: 'subobject', type: 'core:Object' }],
+              },
+            },
+          ],
+          element: [{ name: 'document', type: 'Document' }],
+        },
+        { keepImportsRef: true },
+      );
+      const { sourceFile: atomSourceFile } = schemaToSourceFile(atomSchema);
+      const { sourceFile: foreignSourceFile } =
+        schemaToSourceFile(foreignSchema);
+
+      const { code } = generateInterfaces(documentSchema, {
+        flatten: true,
+        additionalSourceFiles: [atomSourceFile, foreignSourceFile],
+      });
+
+      assert.ok(code.includes('atomOnlyHref: string'), code);
+      assert.ok(!code.includes('foreignOnlyHref'), code);
+    });
+
+    it('does not bind a transitive element whose namespace differs from the ref', () => {
+      const foreignSchema: Schema = {
+        $filename: 'foreign.xsd',
+        targetNamespace: 'urn:foreign',
+        element: [{ name: 'link', type: 'foreign:ForeignLinkPayload' }],
+        complexType: [
+          {
+            name: 'ForeignLinkPayload',
+            attribute: [
+              { name: 'foreignOnlyHref', type: 'xs:string', use: 'required' },
+            ],
+          },
+        ],
+      };
+      const documentSchema = resolveSchema(
+        {
+          $filename: 'document.xsd',
+          targetNamespace: 'urn:doc',
+          $xmlns: { atom: 'urn:atom' },
+          $imports: [foreignSchema],
+          complexType: [
+            {
+              name: 'Document',
+              sequence: {
+                element: [
+                  { ref: 'atom:link', minOccurs: '0', maxOccurs: 'unbounded' },
+                ],
+              },
+            },
+          ],
+          element: [{ name: 'document', type: 'Document' }],
+        },
+        { keepImportsRef: true },
+      );
+      const { sourceFile: foreignSourceFile } =
+        schemaToSourceFile(foreignSchema);
+
+      const { code } = generateInterfaces(documentSchema, {
+        flatten: true,
+        additionalSourceFiles: [foreignSourceFile],
+      });
+
+      assert.ok(!code.includes('link?:'), code);
+      assert.ok(!code.includes('foreignOnlyHref'), code);
     });
   });
 });
