@@ -1,5 +1,6 @@
 import { assertAdtUri, type SourceVersionRef } from '@abapify/adt-client';
 import type { AdkContext } from './base/context';
+import { isAdkLoadedMetadataProvider } from './base/loaded-metadata';
 import { getGlobalContext } from './base/global-context';
 import { getEndpointForType, normalizeObjectName } from './base/registry';
 import { createAdkFactory } from './factory';
@@ -407,12 +408,16 @@ function discoverSourceComponents(
   });
 }
 
+/**
+ * Read the loaded ADT metadata document through the typed
+ * {@link AdkLoadedMetadataProvider} contract. Both the schema-driven
+ * `AdkObject` hierarchy and the lightweight CDS/RAP source models implement
+ * it, so discovery never reaches into per-family private state or guesses
+ * envelope keys. Models without the contract expose no usable metadata.
+ */
 function loadedMetadata(loaded: unknown): Record<string, unknown> | undefined {
-  const object = asRecord(loaded);
-  if (!object) return undefined;
-  const dataSync = asRecord(object['dataSync']);
-  if (dataSync) return dataSync;
-  return asRecord(object['data']);
+  if (!isAdkLoadedMetadataProvider(loaded)) return undefined;
+  return asRecord(loaded.metadataSnapshot());
 }
 
 function packageNameFrom(

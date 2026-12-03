@@ -76,7 +76,7 @@ function functionModuleObject(
 ) {
   const model = {
     objectUri: `/sap/bc/adt/functions/groups/${groupName.toLowerCase()}/fmodules/${name.toLowerCase()}`,
-    dataSync: metadata,
+    metadataSnapshot: () => metadata,
     load: vi.fn().mockResolvedValue(undefined),
   };
   functionModuleObjects.set(`${groupName}/${name}`, model);
@@ -98,7 +98,7 @@ function transportObject({
   const key = `${pgmid}/${type}/${name}`;
   factoryObjects.set(factoryName, {
     objectUri,
-    dataSync: metadata,
+    metadataSnapshot: () => metadata,
     load: load ?? vi.fn().mockResolvedValue(undefined),
   });
   return {

@@ -18,6 +18,10 @@ import type { AdtClient } from './adt';
 import type { AdkKind } from './kinds';
 import { resolveLockCorrelation, type LockHandle } from '@abapify/adt-locks';
 import { toText } from './fetch-utils';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from './loaded-metadata';
 
 export type { LockHandle } from '@abapify/adt-locks';
 
@@ -162,8 +166,11 @@ export interface AdkMainObjectData extends AdkObjectData {
  * @typeParam K - The object kind (from AdkKind)
  * @typeParam D - The internal data type (typically schema-inferred from contract)
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export abstract class AdkObject<K extends AdkKind = AdkKind, D = any> {
+export abstract class AdkObject<
+  K extends AdkKind = AdkKind,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  D = any,
+> implements AdkLoadedMetadataProvider {
   /** Object kind identifier */
   abstract readonly kind: K;
 
@@ -299,6 +306,16 @@ export abstract class AdkObject<K extends AdkKind = AdkKind, D = any> {
       );
     }
     return this._data;
+  }
+
+  /**
+   * Typed metadata contract shared with the lightweight CDS/RAP models:
+   * the loaded inner ADT metadata document (same shape as {@link dataSync}),
+   * or undefined before {@link load}. Never throws for unloaded objects —
+   * discovery consumers use the absence of a snapshot as a typed signal.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    return asLoadedMetadataDocument(this._data);
   }
 
   /** Set data (for subclasses to use after loading) */

@@ -6,6 +6,10 @@ import {
   loadCdsMetadataAndSource,
   type AdkCrudSourceContract,
 } from './source-object';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../base/loaded-metadata';
 
 /**
  * Shared implementation for standalone CDS/RAP source objects that support
@@ -16,7 +20,9 @@ import {
  * This base eliminates the duplicated load/saveMainSource/lock/unlock/activate
  * boilerplate across those models.
  */
-export abstract class AdkCrudSourceObject<TMetadata = Record<string, unknown>> {
+export abstract class AdkCrudSourceObject<
+  TMetadata = Record<string, unknown>,
+> implements AdkLoadedMetadataProvider {
   abstract readonly kind: string;
   readonly name: string;
   protected readonly ctx: AdkContext;
@@ -41,6 +47,18 @@ export abstract class AdkCrudSourceObject<TMetadata = Record<string, unknown>> {
   protected abstract get contract(): AdkCrudSourceContract;
 
   protected abstract getMetadataKey(): keyof TMetadata & string;
+
+  /**
+   * Typed metadata contract shared with the schema-driven `AdkObject`
+   * hierarchy: the loaded inner ADT metadata document (the object content
+   * below this family's envelope key, e.g. `blueSource`/`ddlSource`), or
+   * undefined before {@link load}. Same shape as `AdkObject.dataSync`, so
+   * discovery consumers never need to know per-family envelope keys.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    const key = this.getMetadataKey();
+    return asLoadedMetadataDocument(this.metadata?.[key]);
+  }
 
   get description(): string {
     const key = this.getMetadataKey();
