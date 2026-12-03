@@ -17,8 +17,8 @@
         "hooks": [
           {
             "command": "bd prime --hook-json",
-            "timeout": 60,
-            "type": "command"
+            "type": "command",
+            "timeout": 60
           }
         ],
         "matcher": ""
