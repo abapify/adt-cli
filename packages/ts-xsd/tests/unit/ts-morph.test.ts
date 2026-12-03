@@ -421,11 +421,13 @@ describe('codegen/ts-morph', () => {
       const atomSchema: Schema = {
         $filename: 'atom.xsd',
         targetNamespace: 'urn:atom',
-        element: [{ name: 'link', type: 'atom:Link' }],
+        element: [{ name: 'link', type: 'atom:AtomLinkPayload' }],
         complexType: [
           {
-            name: 'Link',
-            attribute: [{ name: 'href', type: 'xs:string', use: 'required' }],
+            name: 'AtomLinkPayload',
+            attribute: [
+              { name: 'atomOnlyHref', type: 'xs:string', use: 'required' },
+            ],
           },
         ],
       };
@@ -469,10 +471,91 @@ describe('codegen/ts-morph', () => {
         keepImportsRef: true,
       });
 
-      const { code } = generateInterfaces(documentSchema, { flatten: true });
+      const { sourceFile: atomSourceFile } = schemaToSourceFile(atomSchema);
+      const { code } = generateInterfaces(documentSchema, {
+        flatten: true,
+        additionalSourceFiles: [atomSourceFile],
+      });
 
       assert.ok(code.includes('link?:'), code);
-      assert.ok(code.includes('href: string'), code);
+      assert.ok(code.includes('atomOnlyHref: string'), code);
+    });
+
+    it('checks direct imports before recursively resolving same-named elements', () => {
+      const atomSchema: Schema = {
+        $filename: 'atom.xsd',
+        targetNamespace: 'urn:atom',
+        element: [{ name: 'link', type: 'atom:AtomLinkPayload' }],
+        complexType: [
+          {
+            name: 'AtomLinkPayload',
+            attribute: [
+              { name: 'atomOnlyHref', type: 'xs:string', use: 'required' },
+            ],
+          },
+        ],
+      };
+      const otherSchema: Schema = {
+        $filename: 'other.xsd',
+        targetNamespace: 'urn:other',
+        element: [{ name: 'link', type: 'other:OtherLinkPayload' }],
+        complexType: [
+          {
+            name: 'OtherLinkPayload',
+            attribute: [
+              { name: 'otherOnlyHref', type: 'xs:string', use: 'required' },
+            ],
+          },
+        ],
+      };
+      const coreSchema: Schema = {
+        $filename: 'core.xsd',
+        targetNamespace: 'urn:core',
+        $imports: [atomSchema],
+        complexType: [
+          {
+            name: 'Object',
+            sequence: {
+              element: [
+                { ref: 'atom:link', minOccurs: '0', maxOccurs: 'unbounded' },
+              ],
+            },
+          },
+        ],
+      };
+      const unresolvedDocumentSchema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $imports: [coreSchema, otherSchema],
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [
+                {
+                  ref: 'other:link',
+                  minOccurs: '0',
+                  maxOccurs: 'unbounded',
+                },
+              ],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+      const documentSchema = resolveSchema(unresolvedDocumentSchema, {
+        keepImportsRef: true,
+      });
+      const { sourceFile: atomSourceFile } = schemaToSourceFile(atomSchema);
+      const { sourceFile: otherSourceFile } = schemaToSourceFile(otherSchema);
+
+      const { code } = generateInterfaces(documentSchema, {
+        flatten: true,
+        additionalSourceFiles: [atomSourceFile, otherSourceFile],
+      });
+
+      assert.ok(code.includes('otherOnlyHref: string'), code);
+      assert.ok(!code.includes('atomOnlyHref'), code);
     });
   });
 });

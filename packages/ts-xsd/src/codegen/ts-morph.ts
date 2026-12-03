@@ -1028,6 +1028,14 @@ function findRefElementInSchema(
 
   const found = schema.element?.find((e) => e.name === refName);
   if (found) return found;
+  // Check every direct import before descending transitively. Element refs are
+  // compared by local name at this point, so first-depth-first recursion can
+  // otherwise pick a same-named element from a nested import before a direct
+  // import that is the actual namespace target.
+  for (const imported of schema.$imports ?? []) {
+    const direct = imported.element?.find((e) => e.name === refName);
+    if (direct) return direct;
+  }
   for (const imported of schema.$imports ?? []) {
     const fromImport = findRefElementInSchema(refName, imported, seen);
     if (fromImport) return fromImport;
