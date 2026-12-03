@@ -255,7 +255,89 @@ function getClassOwnerName(object: AdkTransportObjectRef): string | undefined {
   return resolveClassComponentOwnerName(object.raw);
 }
 
-/** Load and serialize a class once when a transport lists several class leaves. */
+/** Load include metadata in bounded parallel batches. */
+async function preloadProgramIncludes(
+  objects: AdkTransportObjectRef[],
+  shouldResolve: boolean,
+): Promise<Map<AdkTransportObjectRef, PreloadedProgramInclude>> {
+  if (!shouldResolve) return new Map();
+  const includeRefs = objects.filter(
+    (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
+  );
+  const batches = Array.from(
+    { length: Math.ceil(includeRefs.length / IMPORT_CONCURRENCY) },
+    (_, index) =>
+      includeRefs.slice(
+        index * IMPORT_CONCURRENCY,
+        (index + 1) * IMPORT_CONCURRENCY,
+      ),
+  );
+  const loadedBatches = await Promise.all(
+    batches.map((batch) =>
+      Promise.all(
+        batch.map(
+          async (object) =>
+            [object, await preloadProgramInclude(object)] as const,
+        ),
+      ),
+    ),
+  );
+  return new Map(loadedBatches.flat());
+}
+
+function addProgramImportObject(
+  object: AdkTransportObjectRef,
+  preloadedLoad: PreloadedProgramInclude | undefined,
+  programBatches: Map<string, ImportObjectBatch>,
+  batches: ImportObjectBatch[],
+): void {
+  const name = programRepresentationName(object, preloadedLoad?.ownerName);
+  let batch = programBatches.get(name);
+  if (!batch) {
+    batch = {
+      objects: [],
+      pluginObjectType: 'PROG',
+      ownerDeleteRef: { pgmid: 'R3TR', type: 'PROG', name },
+    };
+    programBatches.set(name, batch);
+    batches.push(batch);
+  }
+  batch.objects.push(object);
+  if (isRepositoryProgramOwner(object)) batch.fallbackLoadRef = object;
+  if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
+    batch.loadRef = object;
+    batch.preloadedLoad = preloadedLoad;
+  }
+}
+
+function addClassOrStandaloneImportObject(
+  object: AdkTransportObjectRef,
+  classBatches: Map<string, ImportObjectBatch>,
+  batches: ImportObjectBatch[],
+): void {
+  const ownerName = getClassOwnerName(object);
+  if (!ownerName) {
+    batches.push({ objects: [object], pluginObjectType: object.type });
+    return;
+  }
+
+  let batch = classBatches.get(ownerName);
+  if (!batch) {
+    batch = {
+      objects: [],
+      pluginObjectType: 'CLAS',
+      ownerDeleteRef: { pgmid: 'R3TR', type: 'CLAS', name: ownerName },
+    };
+    classBatches.set(ownerName, batch);
+    batches.push(batch);
+  }
+  batch.objects.push(object);
+  if (!batch.loadRef || isRepositoryClassOwner(object)) {
+    batch.loadRef = object;
+  }
+}
+
+/** Load and serialize each repository owner once when a transport lists leaves. */
 async function groupImportObjectsByClassOwner(
   objects: AdkTransportObjectRef[],
   resolveProgramIncludes: boolean,
@@ -263,73 +345,21 @@ async function groupImportObjectsByClassOwner(
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
   const programBatches = new Map<string, ImportObjectBatch>();
-  const preloadedIncludes = new Map<
-    AdkTransportObjectRef,
-    PreloadedProgramInclude
-  >();
-  const includeRefs = resolveProgramIncludes
-    ? objects.filter(
-        (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
-      )
-    : [];
-
-  for (let index = 0; index < includeRefs.length; index += IMPORT_CONCURRENCY) {
-    const batch = includeRefs.slice(index, index + IMPORT_CONCURRENCY);
-    const loaded = await Promise.all(
-      batch.map(
-        async (object) =>
-          [object, await preloadProgramInclude(object)] as const,
-      ),
-    );
-    for (const [object, result] of loaded) {
-      preloadedIncludes.set(object, result);
-    }
-  }
+  const preloadedIncludes = await preloadProgramIncludes(
+    objects,
+    resolveProgramIncludes,
+  );
 
   for (const object of objects) {
     if (isProgramRepresentation(object)) {
-      const preloadedLoad = preloadedIncludes.get(object);
-      const name = programRepresentationName(object, preloadedLoad?.ownerName);
-      let batch = programBatches.get(name);
-      if (!batch) {
-        batch = {
-          objects: [],
-          pluginObjectType: 'PROG',
-          ownerDeleteRef: { pgmid: 'R3TR', type: 'PROG', name },
-        };
-        programBatches.set(name, batch);
-        batches.push(batch);
-      }
-      batch.objects.push(object);
-      if (isRepositoryProgramOwner(object)) {
-        batch.fallbackLoadRef = object;
-      }
-      if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
-        batch.loadRef = object;
-        batch.preloadedLoad = preloadedLoad;
-      }
-      continue;
-    }
-
-    const ownerName = getClassOwnerName(object);
-    if (!ownerName) {
-      batches.push({ objects: [object], pluginObjectType: object.type });
-      continue;
-    }
-
-    let batch = classBatches.get(ownerName);
-    if (!batch) {
-      batch = {
-        objects: [],
-        pluginObjectType: 'CLAS',
-        ownerDeleteRef: { pgmid: 'R3TR', type: 'CLAS', name: ownerName },
-      };
-      classBatches.set(ownerName, batch);
-      batches.push(batch);
-    }
-    batch.objects.push(object);
-    if (!batch.loadRef || isRepositoryClassOwner(object)) {
-      batch.loadRef = object;
+      addProgramImportObject(
+        object,
+        preloadedIncludes.get(object),
+        programBatches,
+        batches,
+      );
+    } else {
+      addClassOrStandaloneImportObject(object, classBatches, batches);
     }
   }
 
@@ -1210,7 +1240,7 @@ class TransportImportProcessor {
         ),
       );
 
-      let adkObject: LoadedAdkObject | undefined;
+      let adkObject: unknown;
       if (preloadedLoad?.error) {
         if (
           !isNotFoundError(preloadedLoad.error) ||
