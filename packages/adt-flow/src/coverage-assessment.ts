@@ -143,7 +143,10 @@ function canonicalIdentity(identity: {
   return `${identity.pgmid}/${identity.type}/${identity.name}`;
 }
 
-const FILE_HASH = /^[a-f0-9]{64}$/;
+const hashEvidenceValueSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable();
 
 type HashEvidence =
   | { readonly state: 'missing' }
@@ -155,14 +158,16 @@ function requireHashEvidence(
   path: string,
 ): HashEvidence {
   if (!evidence.has(path)) return { state: 'missing' };
-  const hash = evidence.get(path);
-  if (hash === null) return { state: 'deleted' };
-  if (typeof hash !== 'string' || !FILE_HASH.test(hash)) {
+  const parsed = hashEvidenceValueSchema.safeParse(evidence.get(path));
+  if (!parsed.success) {
     throw new AdtFlowError('invalid_input', 'Invalid coverage file hash.', {
       path,
     });
   }
-  return { state: 'present', hash };
+  if (typeof parsed.data === 'string') {
+    return { state: 'present', hash: parsed.data };
+  }
+  return { state: 'deleted' };
 }
 
 /**
