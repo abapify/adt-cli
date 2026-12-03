@@ -20,6 +20,17 @@ export const textElementPartMediaTypes = {
 
 export type TextElementPart = keyof typeof textElementPartMediaTypes;
 
+function mediaTypeForPart(part: TextElementPart): string {
+  switch (part) {
+    case 'symbols':
+      return textElementPartMediaTypes.symbols;
+    case 'selections':
+      return textElementPartMediaTypes.selections;
+    case 'headings':
+      return textElementPartMediaTypes.headings;
+  }
+}
+
 function encodedName(name: string): string {
   return encodeURIComponent(name.toLowerCase());
 }
@@ -29,7 +40,7 @@ function sourcePart(basePath: string, part: TextElementPart) {
     get: (name: string) =>
       http.get(`${basePath}/${encodedName(name)}/source/${part}`, {
         responses: { 200: undefined as unknown as string },
-        headers: { Accept: textElementPartMediaTypes[part] },
+        headers: { Accept: mediaTypeForPart(part) },
       }),
   };
 }

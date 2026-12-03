@@ -11,11 +11,21 @@ import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { prog } from '../../../schemas/generated';
 import { createHandler } from '../base';
 
-const partToAffSegment = {
-  symbols: 'texts',
-  selections: 'selections',
-  headings: 'headings',
-} as const;
+function affSegmentForTextPoolPart(part: string): string {
+  switch (part) {
+    case 'symbols':
+      return 'texts';
+    case 'selections':
+      return 'selections';
+    case 'headings':
+      return 'headings';
+    default:
+      throw new FormatMaterializationError(
+        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        `The PROG/PX format handler cannot map source component "${part}".`,
+      );
+  }
+}
 
 export const programTextPoolHandler = createHandler<
   AdkProgramTextPool,
@@ -61,20 +71,14 @@ export const programTextPoolHandler = createHandler<
     const language = rawLanguage.toLowerCase();
     const objectName = ctx.getObjectName(object);
     const files = [];
-    for (const key of Object.keys(sources).sort((left, right) =>
-      left.localeCompare(right, 'en-US'),
+    for (const [key, source] of Object.entries(sources).sort(
+      ([left], [right]) => left.localeCompare(right, 'en-US'),
     )) {
-      const segment = partToAffSegment[key as keyof typeof partToAffSegment];
-      if (!segment) {
-        throw new FormatMaterializationError(
-          'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
-          `The PROG/PX format handler cannot map source component "${key}".`,
-        );
-      }
+      const segment = affSegmentForTextPoolPart(key);
       files.push(
         ctx.createFile(
           `${objectName}.prog.${segment}.${language}.properties`,
-          sources[key] ?? '',
+          source,
         ),
       );
     }

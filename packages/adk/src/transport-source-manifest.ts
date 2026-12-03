@@ -387,113 +387,186 @@ function discoverComponent(
 const TEXT_POOL_PARTS = new Set(['symbols', 'selections', 'headings']);
 const SOURCE_RELATION = 'http://www.sap.com/adt/relations/source';
 
+function componentDiagnostic(
+  id: string,
+  code: TransportSourceDiagnostic['code'],
+  message: string,
+): DiscoveredComponent {
+  return { id, diagnostic: { code, message } };
+}
+
+function sourceNotFoundComponent(
+  id: string,
+  conflicting: boolean,
+): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_NOT_FOUND',
+    conflicting
+      ? 'The text-pool subobject exposes conflicting source links.'
+      : 'The text-pool subobject exposes no usable source link.',
+  );
+}
+
+function unsafeSourceComponent(id: string): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_URI_UNSAFE',
+    'The source component exposes an unsafe ADT URI.',
+  );
+}
+
+/** Prefer vendor/media payload evidence over an HTML rendering of the same href. */
+function preferredTextPoolSourceLink(
+  existing: RuntimeLink | undefined,
+  candidate: RuntimeLink,
+): RuntimeLink {
+  if (!existing) return candidate;
+  const existingType = nonEmptyString(existing.type)?.toLowerCase() ?? '';
+  const candidateType = nonEmptyString(candidate.type)?.toLowerCase() ?? '';
+  return existingType === 'text/html' && candidateType !== 'text/html'
+    ? candidate
+    : existing;
+}
+
+function uniqueTextPoolSourceHrefs(links: readonly RuntimeLink[]): string[] {
+  const byHref = new Map<string, RuntimeLink>();
+  for (const link of links) {
+    if (nonEmptyString(link.rel) !== SOURCE_RELATION) continue;
+    const href = nonEmptyString(link.href);
+    if (!href) continue;
+    byHref.set(href, preferredTextPoolSourceLink(byHref.get(href), link));
+  }
+  return [...byHref.keys()];
+}
+
+function versionsLinkHref(links: readonly RuntimeLink[]): string | undefined {
+  return links
+    .filter((link) => link.rel === VERSIONS_RELATION)
+    .map((link) => nonEmptyString(link.href))
+    .find((href): href is string => Boolean(href));
+}
+
+function textPoolComponentId(
+  value: Record<string, unknown>,
+): string | undefined {
+  const id = nonEmptyString(value['name'])?.toLowerCase();
+  return id && TEXT_POOL_PARTS.has(id) ? id : undefined;
+}
+
 function discoverTextPoolComponent(
   value: Record<string, unknown>,
   objectUri: string,
 ): DiscoveredComponent | undefined {
-  const id = nonEmptyString(value['name'])?.toLowerCase();
-  if (!id || !TEXT_POOL_PARTS.has(id)) return undefined;
+  const id = textPoolComponentId(value);
+  if (!id) return undefined;
 
   const links = runtimeLinks(value);
-  const sourceLinks = links.filter(
-    (link) => nonEmptyString(link.rel) === SOURCE_RELATION,
-  );
-  const byHref = new Map<string, RuntimeLink>();
-  for (const link of sourceLinks) {
-    const href = nonEmptyString(link.href);
-    if (!href) continue;
-    const existing = byHref.get(href);
-    const type = nonEmptyString(link.type)?.toLowerCase() ?? '';
-    const existingType = nonEmptyString(existing?.type)?.toLowerCase() ?? '';
-    // SAP may expose the same payload once as vendor media and once as
-    // text/html. Keep one logical component; prefer the vendor media evidence.
-    if (!existing || (existingType === 'text/html' && type !== 'text/html')) {
-      byHref.set(href, link);
-    }
+  const sourceHrefs = uniqueTextPoolSourceHrefs(links);
+  if (sourceHrefs.length !== 1) {
+    return sourceNotFoundComponent(id, sourceHrefs.length > 0);
   }
-  if (byHref.size !== 1) {
-    return {
-      id,
-      diagnostic: {
-        code: 'SOURCE_COMPONENT_NOT_FOUND',
-        message:
-          byHref.size === 0
-            ? 'The text-pool subobject exposes no usable source link.'
-            : 'The text-pool subobject exposes conflicting source links.',
-      },
-    };
-  }
-  const [sourceHref] = [...byHref.keys()];
-  if (!sourceHref) {
-    return {
-      id,
-      diagnostic: {
-        code: 'SOURCE_COMPONENT_NOT_FOUND',
-        message: 'The text-pool subobject exposes no usable source link.',
-      },
-    };
-  }
+
+  const sourceHref = sourceHrefs[0];
+  if (!sourceHref) return sourceNotFoundComponent(id, false);
   const sourceUri = resolveAdtRelativeUri(sourceHref, objectUri);
-  const versionsHref = links
-    .filter((link) => link.rel === VERSIONS_RELATION)
-    .map((link) => nonEmptyString(link.href))
-    .find((href): href is string => Boolean(href));
+  const versionsHref = versionsLinkHref(links);
   const versionsUri = versionsHref
     ? resolveAdtRelativeUri(versionsHref, objectUri)
     : undefined;
 
   if (!sourceUri || (versionsHref && !versionsUri)) {
-    return {
-      id,
-      diagnostic: {
-        code: 'SOURCE_COMPONENT_URI_UNSAFE',
-        message: 'The source component exposes an unsafe ADT URI.',
-      },
-    };
+    return unsafeSourceComponent(id);
   }
   return { id, sourceUri, ...(versionsUri ? { versionsUri } : {}) };
+}
+
+function discoverIncludeComponent(
+  rawInclude: unknown,
+  index: number,
+  objectUri: string,
+): DiscoveredComponent | undefined {
+  const include = asRecord(rawInclude);
+  if (!include) return undefined;
+  const id =
+    nonEmptyString(include['includeType']) ??
+    nonEmptyString(include['name']) ??
+    `include-${index + 1}`;
+  return discoverComponent(include, id, objectUri);
+}
+
+function discoverIncludeComponents(
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent[] {
+  return asArray(metadata['include'])
+    .map((rawInclude, index) =>
+      discoverIncludeComponent(rawInclude, index, objectUri),
+    )
+    .filter(
+      (component): component is DiscoveredComponent => component !== undefined,
+    );
+}
+
+function discoverTextPoolComponents(
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent[] {
+  return asArray(metadata['subobject'])
+    .map((rawSubobject) => {
+      const subobject = asRecord(rawSubobject);
+      return subobject
+        ? discoverTextPoolComponent(subobject, objectUri)
+        : undefined;
+    })
+    .filter(
+      (component): component is DiscoveredComponent => component !== undefined,
+    );
+}
+
+function compareComponents(
+  left: DiscoveredComponent,
+  right: DiscoveredComponent,
+): number {
+  return (
+    compareText(left.id, right.id) ||
+    compareText(left.sourceUri ?? '', right.sourceUri ?? '') ||
+    compareText(left.versionsUri ?? '', right.versionsUri ?? '')
+  );
+}
+
+function componentIdentityKey(component: DiscoveredComponent): string {
+  // Encode the tuple instead of concatenating URI strings; concatenation is ambiguous.
+  return JSON.stringify([
+    component.sourceUri ?? '',
+    component.versionsUri ?? '',
+  ]);
+}
+
+function dedupeComponents(
+  candidates: readonly DiscoveredComponent[],
+): DiscoveredComponent[] {
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    const key = componentIdentityKey(candidate);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function discoverSourceComponents(
   metadata: Record<string, unknown>,
   objectUri: string,
 ): DiscoveredComponent[] {
-  const candidates: DiscoveredComponent[] = [];
   const root = discoverComponent(metadata, 'main', objectUri);
-  if (root) candidates.push(root);
-
-  for (const [index, rawInclude] of asArray(metadata['include']).entries()) {
-    const include = asRecord(rawInclude);
-    if (!include) continue;
-    const id =
-      nonEmptyString(include['includeType']) ??
-      nonEmptyString(include['name']) ??
-      `include-${index + 1}`;
-    const component = discoverComponent(include, id, objectUri);
-    if (component) candidates.push(component);
-  }
-
-  for (const rawSubobject of asArray(metadata['subobject'])) {
-    const subobject = asRecord(rawSubobject);
-    if (!subobject) continue;
-    const component = discoverTextPoolComponent(subobject, objectUri);
-    if (component) candidates.push(component);
-  }
-
-  candidates.sort(
-    (left, right) =>
-      compareText(left.id, right.id) ||
-      compareText(left.sourceUri ?? '', right.sourceUri ?? '') ||
-      compareText(left.versionsUri ?? '', right.versionsUri ?? ''),
-  );
-
-  const seen = new Set<string>();
-  return candidates.filter((candidate) => {
-    const key = `${candidate.sourceUri ?? ''}\u0000${candidate.versionsUri ?? ''}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const candidates = [
+    ...(root ? [root] : []),
+    ...discoverIncludeComponents(metadata, objectUri),
+    ...discoverTextPoolComponents(metadata, objectUri),
+  ];
+  candidates.sort(compareComponents);
+  return dedupeComponents(candidates);
 }
 
 /**
@@ -1392,9 +1465,12 @@ function programTextPoolNameFromUri(
     /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(
       uri.trim(),
     );
-  if (!match) return undefined;
+  const encodedProgramName = match?.[1];
+  if (!encodedProgramName) return undefined;
   try {
-    return decodeURIComponent(match[1]!).trim().toUpperCase() || undefined;
+    return (
+      decodeURIComponent(encodedProgramName).trim().toUpperCase() || undefined
+    );
   } catch {
     return undefined;
   }

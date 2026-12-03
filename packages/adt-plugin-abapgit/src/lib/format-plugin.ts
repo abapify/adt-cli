@@ -50,7 +50,13 @@ function classifyFile(
     parsed.suffix,
   );
   if (parsed.extension === 'properties' && textPoolMatch) {
-    const segment = textPoolMatch[1]!.toLowerCase();
+    const segment = textPoolMatch[1]?.toLowerCase();
+    if (!segment) {
+      throw new FormatMaterializationError(
+        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        'The text-pool filename parser produced no part segment.',
+      );
+    }
     return {
       role: 'source',
       sourceComponent: segment === 'texts' ? 'symbols' : segment,
