@@ -15,12 +15,14 @@ export function objectIdentity(
   const normalizedType = normalized(object.type);
   const type = normalizedType.split('/')[0];
   const name = normalized(object.name);
+  const adtType = normalizedType !== type ? normalizedType : undefined;
   return {
     ...object,
     pgmid,
     type,
     name,
     canonical: `${pgmid}/${type}/${name}`,
+    ...(adtType ? { adtType } : {}),
   };
 }
 

@@ -178,7 +178,7 @@ export function createAdtFlowDependencies(
     async loadObject(identity) {
       const model = factory.get(
         identity.name,
-        repositoryType(identity.pgmid, identity.type),
+        identity.adtType ?? repositoryType(identity.pgmid, identity.type),
       );
       if (!loadable(model)) {
         throw new AdtFlowError(

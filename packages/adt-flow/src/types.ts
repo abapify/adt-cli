@@ -36,6 +36,13 @@ export class AdtFlowError extends Error {
 
 export interface FlowObjectIdentity extends TransportSourceManifestObject {
   canonical: string;
+  /**
+   * Full ADT type when the normalized input carries a subtype
+   * (e.g. `'PROG/I'` for an ABAP include). Omitted for plain main types
+   * (e.g. `'PROG'`) so persisted descriptors and abapGit ownership, which
+   * key on the normalized main type, stay backward-compatible.
+   */
+  adtType?: string;
 }
 
 export interface FlowObjectModel {
