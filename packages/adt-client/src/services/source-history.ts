@@ -35,6 +35,7 @@ export type SourceVersionReference = SourceVersionRef;
 export type BoundedSourceReader = (
   sourceUri: string,
   maxBytes: number,
+  accept?: string,
 ) => Promise<string>;
 
 /**
@@ -299,11 +300,20 @@ function sourceVersionRefFromEntry(
     );
   }
   const contentLink = extractContentLink(entry, ordinal);
+  const sourceUri = resolveAdtUri(contentLink.href, versionsUri);
+  const versionsPath = assertAdtUri(versionsUri).replace(/\/+$/, '');
+  if (!sourceUri.startsWith(`${versionsPath}/`)) {
+    throw new SourceHistoryProtocolError(
+      'SOURCE_HISTORY_URI_UNSAFE',
+      'Source-history content links must remain within their versions feed.',
+      ordinal,
+    );
+  }
   return {
     id,
     ordinal,
     title: asOptionalString(entry.title),
-    sourceUri: resolveAdtUri(contentLink.href, versionsUri),
+    sourceUri,
     contentType: asOptionalString(contentLink.type),
     etag: asOptionalString(contentLink.etag),
     updatedAt: asOptionalString(entry.updated),
@@ -350,13 +360,14 @@ export class SourceHistoryService {
   async readVersionSourceBounded(
     sourceUri: string,
     maxBytes: number,
+    accept?: string,
   ): Promise<string> {
     assertAdtUri(sourceUri);
     if (!this.boundedSourceReader) {
       throw new Error('Bounded source reads are not configured.');
     }
     try {
-      return await this.boundedSourceReader(sourceUri, maxBytes);
+      return await this.boundedSourceReader(sourceUri, maxBytes, accept);
     } catch (error) {
       if (error instanceof AdtResponseTooLargeError) {
         throw new SourceVersionTooLargeError(

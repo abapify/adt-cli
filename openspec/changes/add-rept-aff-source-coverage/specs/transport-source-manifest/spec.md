@@ -2,7 +2,7 @@
 
 ### Requirement: Program text-pool ownership is evidence-based
 
-The manifest SHALL resolve a non-deleted `LIMU/REPT` row to a `PROG/PX` text-pool object only when explicit same-name evidence is present: a `PROG/PX` wbtype and/or a `/sap/bc/adt/textelements/programs/<same-name>` URI. It SHALL NOT parse composite names, strip suffixes, or infer ownership from a bare name.
+The manifest SHALL resolve a non-deleted `LIMU/REPT` row to a `PROG/PX` text-pool object only when explicit same-name evidence is present: a `PROG/PX` wbtype and/or a `/sap/bc/adt/textelements/programs/<same-name>` URI. When both signals are present they MUST agree; a conflict is a typed ownership diagnostic and fails closed. It SHALL NOT parse composite names, strip suffixes, or infer ownership from a bare name.
 
 #### Scenario: Same-name PROG/PX evidence resolves
 
@@ -20,7 +20,7 @@ The manifest SHALL resolve a non-deleted `LIMU/REPT` row to a `PROG/PX` text-poo
 
 ### Requirement: Text-pool components are exact per part
 
-The manifest SHALL discover only `symbols`, `selections`, and `headings` `rept:subobject` entries, safely resolve their source and versions links, dedupe duplicate source links, and select versions independently per part. A missing versions relation or unproven boundary SHALL remain a typed gap. Sibling-derived boundaries and active-head substitution SHALL NOT be used for `PROG/PX`.
+The manifest SHALL discover only `symbols`, `selections`, and `headings` `rept:subobject` entries and select versions independently per part. Source links SHALL resolve exactly to `source/<part>` and versions links exactly to its `versions` child; unsafe paths or conflicting versions evidence fail closed. Missing versions or unproven boundaries remain typed gaps. Active-head substitution SHALL NOT be used for `PROG/PX`.
 
 #### Scenario: Versioned part is exact
 
@@ -35,3 +35,17 @@ The manifest SHALL discover only `symbols`, `selections`, and `headings` `rept:s
 - **WHEN** the manifest is built
 - **THEN** that part is unsupported with a typed diagnostic
 - **THEN** active head content is not selected
+
+#### Scenario: Conflicting versions relations fail closed
+
+- **GIVEN** one text-pool part exposes two distinct versions-relation targets
+- **WHEN** the manifest is built
+- **THEN** that part is unsupported with a typed diagnostic
+- **THEN** neither candidate feed is selected by link order
+
+#### Scenario: Links outside the part resource fail closed
+
+- **GIVEN** a text-pool source or versions link resolves outside the owning part's exact resource path
+- **WHEN** the manifest is built
+- **THEN** that part is unsupported with a URI safety diagnostic
+- **THEN** the unrelated ADT resource is not read as text-pool history or payload

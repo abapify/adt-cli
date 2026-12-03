@@ -440,11 +440,31 @@ function uniqueTextPoolSourceHrefs(links: readonly RuntimeLink[]): string[] {
   return [...byHref.keys()];
 }
 
-function versionsLinkHref(links: readonly RuntimeLink[]): string | undefined {
-  return links
-    .filter((link) => link.rel === VERSIONS_RELATION)
-    .map((link) => nonEmptyString(link.href))
-    .find((href): href is string => Boolean(href));
+function versionsLinkHrefs(links: readonly RuntimeLink[]): string[] {
+  return [
+    ...new Set(
+      links
+        .filter((link) => link.rel === VERSIONS_RELATION)
+        .map((link) => nonEmptyString(link.href))
+        .filter((href): href is string => Boolean(href)),
+    ),
+  ];
+}
+
+function objectResourceUri(objectUri: string): string | undefined {
+  try {
+    return assertAdtUri(objectUri).replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
+function textPoolSourceDiagnostic(
+  id: string,
+  code: TransportSourceDiagnostic['code'],
+  message: string,
+): DiscoveredComponent {
+  return componentDiagnostic(id, code, message);
 }
 
 function textPoolComponentId(
@@ -469,13 +489,33 @@ function discoverTextPoolComponent(
 
   const sourceHref = sourceHrefs[0];
   if (!sourceHref) return sourceNotFoundComponent(id, false);
+  const resourceUri = objectResourceUri(objectUri);
   const sourceUri = resolveAdtRelativeUri(sourceHref, objectUri);
-  const versionsHref = versionsLinkHref(links);
-  const versionsUri = versionsHref
-    ? resolveAdtRelativeUri(versionsHref, objectUri)
+  const expectedSourceUri = resourceUri
+    ? `${resourceUri}/source/${id}`
     : undefined;
+  if (!sourceUri || sourceUri !== expectedSourceUri) {
+    return unsafeSourceComponent(id);
+  }
 
-  if (!sourceUri || (versionsHref && !versionsUri)) {
+  const versionsHrefs = versionsLinkHrefs(links);
+  const versionsUris = [
+    ...new Set(
+      versionsHrefs.map((href) => resolveAdtRelativeUri(href, objectUri)),
+    ),
+  ];
+  if (versionsUris.some((uri) => uri === undefined)) {
+    return unsafeSourceComponent(id);
+  }
+  if (versionsUris.length > 1) {
+    return textPoolSourceDiagnostic(
+      id,
+      'SOURCE_COMPONENT_VERSIONS_UNAVAILABLE',
+      'The text-pool subobject exposes conflicting versions links.',
+    );
+  }
+  const versionsUri = versionsUris[0];
+  if (versionsUri && versionsUri !== `${expectedSourceUri}/versions`) {
     return unsafeSourceComponent(id);
   }
   return { id, sourceUri, ...(versionsUri ? { versionsUri } : {}) };
@@ -538,6 +578,7 @@ function compareComponents(
 function componentIdentityKey(component: DiscoveredComponent): string {
   // Encode the tuple instead of concatenating URI strings; concatenation is ambiguous.
   return JSON.stringify([
+    component.id,
     component.sourceUri ?? '',
     component.versionsUri ?? '',
   ]);
@@ -1493,9 +1534,12 @@ function resolveReptReference(
       'Deleted LIMU/REPT rows have no validated historical text-pool boundary semantics.',
     );
   }
-  if (!leafName || /\s/.test(leafName)) {
+  const validProgramName =
+    /^[A-Z0-9_$]{1,30}$/.test(leafName) ||
+    /^\/[A-Z0-9_]{1,10}\/[A-Z0-9_$]{1,30}$/.test(leafName);
+  if (!validProgramName) {
     return fail(
-      'The LIMU/REPT leaf name is absent or composite; composite parsing is intentionally unsupported.',
+      'The LIMU/REPT leaf name is absent, invalid, or composite; composite parsing is intentionally unsupported.',
     );
   }
   if (wbtype?.split('/')[0] === 'CLAS' || wbtype?.split('/')[0] === 'FUGR') {

@@ -130,9 +130,9 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
     transports: createTransportService(adtClient),
     sourceHistory: createSourceHistoryService(
       adtClient,
-      (sourceUri, maxBytes) =>
+      (sourceUri, maxBytes, accept) =>
         readTextBounded(sourceUri, maxBytes, {
-          headers: { Accept: 'text/plain' },
+          headers: { Accept: accept ?? 'text/plain' },
         }),
     ),
   };

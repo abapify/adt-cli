@@ -54,6 +54,7 @@ describe('ADT client adapter', () => {
       id: 'v1',
       sourceUri: '/sap/bc/adt/source/v1',
       transports: ['DEVK900001'],
+      contentType: 'application/vnd.sap.adt.textelements.symbols.v1',
     } as SourceVersionRef;
     await expect(dependencies.readSource(selected, 1024)).resolves.toBe(
       'source',
@@ -67,7 +68,11 @@ describe('ADT client adapter', () => {
       },
       { client: adtClient },
     );
-    expect(read).toHaveBeenCalledWith('/sap/bc/adt/source/v1', 1024);
+    expect(read).toHaveBeenCalledWith(
+      '/sap/bc/adt/source/v1',
+      1024,
+      'application/vnd.sap.adt.textelements.symbols.v1',
+    );
   });
 
   it('defaults the manifest selector to repository pgmids R3TR and LIMU', async () => {

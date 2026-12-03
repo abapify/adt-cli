@@ -167,6 +167,7 @@ export function createAdtFlowDependencies(
         return await client.services.sourceHistory.readVersionSourceBounded(
           version.sourceUri,
           maxBytes,
+          version.contentType,
         );
       } catch {
         throw new AdtFlowError(

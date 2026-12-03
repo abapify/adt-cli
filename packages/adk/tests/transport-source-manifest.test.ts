@@ -765,7 +765,7 @@ describe('buildTransportSourceManifest', () => {
       // Synthetic in-memory metadata for the conditional versions path. The
       // faithful public program fixture does not evidence versions links, so
       // this harness must not be read as external SAP evidence; it only tests
-      // the fail-closed behavior if such a link is present at runtime.
+      // exact materialization if such links are present at runtime.
       metadata: {
         packageRef: { name: 'ZPACKAGE' },
         subobject: [
@@ -847,6 +847,191 @@ describe('buildTransportSourceManifest', () => {
       }),
     ]);
     expect(listVersions).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects text-pool source and versions links outside the exact part resource paths', async () => {
+    const object = transportObject({
+      name: 'ZTEXTPOOL_ESCAPE',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_escape',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: '/sap/bc/adt/cts/transportrequests',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+            ],
+          },
+          {
+            name: 'selections',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/selections',
+                type: 'application/vnd.sap.adt.textelements.selections.v1',
+              },
+              { rel: VERSIONS_RELATION, href: '/sap/bc/adt/ctf' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(2);
+    expect(
+      manifest.entries.every(
+        (entry) =>
+          entry.changeKind === 'unsupported' &&
+          entry.diagnostic?.code === 'SOURCE_COMPONENT_URI_UNSAFE',
+      ),
+    ).toBe(true);
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('rejects conflicting text-pool versions links instead of first-wins selection', async () => {
+    const object = transportObject({
+      name: 'ZTEXTPOOL_CONFLICT',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_conflict',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+              {
+                rel: VERSIONS_RELATION,
+                href: '/sap/bc/adt/textelements/programs/ztextpool_conflict/source/selections/versions',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'SOURCE_COMPONENT_VERSIONS_UNAVAILABLE',
+        }),
+      }),
+    ]);
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps diagnostic-only text-pool parts distinct during component dedupe', async () => {
+    const object = transportObject({
+      name: 'ZTEXTPOOL_DEDUPE',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_dedupe',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [{ name: 'symbols' }, { name: 'selections' }],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries.map((entry) => entry.component.id)).toEqual([
+      'selections',
+      'symbols',
+    ]);
+    expect(
+      manifest.entries.every(
+        (entry) => entry.diagnostic?.code === 'SOURCE_COMPONENT_NOT_FOUND',
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    'ZTEXTPOOL_SAMPLE_WITH_COMPOSITE_SUFFIX',
+    'ZTEXTPOOL=COMPOSITE',
+    '/BADLYFORMED',
+  ])('rejects composite or invalid LIMU REPT leaf name %s', async (name) => {
+    const object = transportObject({
+      name,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      includeReferenceUri: false,
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'REPT_SOURCE_OWNER_UNRESOLVED' },
+    });
+  });
+
+  it('accepts a valid namespaced program text-pool leaf name', async () => {
+    const object = transportObject({
+      name: '/FIX/ZTEXTPOOL',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      includeReferenceUri: false,
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    await buildTransportSourceManifest(['DEVK900001'], {}, ctx);
+
+    expect(factoryGet).toHaveBeenCalledWith('/FIX/ZTEXTPOOL', 'PROG/PX');
   });
 
   it('does not derive PROG/PX text-pool boundaries across sibling parts', async () => {
