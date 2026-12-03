@@ -536,6 +536,53 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
+  it('limits concurrent PROG/I metadata loads to the import concurrency', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const includes = Array.from({ length: 7 }, (_, index) => {
+      const name = `ZCONCURRENT_INCLUDE_${index}`;
+      return {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name,
+        wbtype: 'PROG/I',
+        objFunc: '',
+        key: `LIMU/REPS/${name}`,
+        isDeleted: false,
+        raw: { pgmid: 'LIMU', type: 'REPS', name, wbtype: 'PROG/I' },
+        load: vi.fn(async () => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active -= 1;
+          return { type: 'PROG/I' };
+        }),
+      };
+    });
+    const mockTransport = makeMockTransport('DEVK900020', [
+      ...includes,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900020',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
+      expect(maxActive).toBe(5);
+      expect(
+        includes.every((include) => include.load.mock.calls.length === 1),
+      ).toBe(true);
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
   it('prefers PROG/I when LIMU REPS precedes its R3TR PROG owner', async () => {
     const includeLoad = vi.fn(async () => ({ type: 'PROG/I' }));
     const programLoad = vi.fn(async () => ({ type: 'PROG' }));

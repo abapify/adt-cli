@@ -272,17 +272,20 @@ async function preloadProgramIncludes(
         (index + 1) * IMPORT_CONCURRENCY,
       ),
   );
-  const loadedBatches = await Promise.all(
-    batches.map((batch) =>
-      Promise.all(
-        batch.map(
-          async (object) =>
-            [object, await preloadProgramInclude(object)] as const,
-        ),
-      ),
-    ),
+  return batches.reduce(
+    (loaded, batch) =>
+      loaded.then(async (results) => {
+        const batchResults = await Promise.all(
+          batch.map(
+            async (object) =>
+              [object, await preloadProgramInclude(object)] as const,
+          ),
+        );
+        batchResults.forEach(([object, result]) => results.set(object, result));
+        return results;
+      }),
+    Promise.resolve(new Map<AdkTransportObjectRef, PreloadedProgramInclude>()),
   );
-  return new Map(loadedBatches.flat());
 }
 
 function addProgramImportObject(
