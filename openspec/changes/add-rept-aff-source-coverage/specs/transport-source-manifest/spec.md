@@ -51,7 +51,7 @@ Duplicate source links SHALL be deduplicated only after resolving and canonicali
 
 - **GIVEN** one text-pool part exposes source links that resolve to distinct canonical targets
 - **WHEN** the manifest is built
-- **THEN** that part is unsupported with a typed conflict diagnostic
+- **THEN** that part is unsupported with the typed `SOURCE_COMPONENT_CONFLICT` diagnostic
 - **THEN** neither candidate source is selected by link order
 
 #### Scenario: Conflicting versions relations fail closed

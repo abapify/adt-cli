@@ -35,6 +35,7 @@ export type SourceHistoryDiagnosticCode =
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'REPT_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
+  | 'SOURCE_COMPONENT_CONFLICT'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENT_SCOPE_DERIVED'
   | 'SOURCE_COMPONENTS_UNAVAILABLE'
@@ -395,16 +396,19 @@ function componentDiagnostic(
   return { id, diagnostic: { code, message } };
 }
 
-function sourceNotFoundComponent(
-  id: string,
-  conflicting: boolean,
-): DiscoveredComponent {
+function sourceNotFoundComponent(id: string): DiscoveredComponent {
   return componentDiagnostic(
     id,
     'SOURCE_COMPONENT_NOT_FOUND',
-    conflicting
-      ? 'The text-pool subobject exposes conflicting source links.'
-      : 'The text-pool subobject exposes no usable source link.',
+    'The text-pool subobject exposes no usable source link.',
+  );
+}
+
+function conflictingSourceComponent(id: string): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_CONFLICT',
+    'The text-pool subobject exposes conflicting source links.',
   );
 }
 
@@ -493,8 +497,11 @@ function discoverTextPoolComponent(
   const links = runtimeLinks(value);
   const sourceTargets = resolvedTextPoolSourceTargets(links, objectUri);
   if (sourceTargets.unsafe) return unsafeSourceComponent(id);
+  if (sourceTargets.targets.length > 1) {
+    return conflictingSourceComponent(id);
+  }
   if (sourceTargets.targets.length !== 1) {
-    return sourceNotFoundComponent(id, sourceTargets.targets.length > 0);
+    return sourceNotFoundComponent(id);
   }
 
   const canonicalSourceUri = sourceTargets.targets[0];

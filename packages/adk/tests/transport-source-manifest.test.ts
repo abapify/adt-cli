@@ -998,7 +998,7 @@ describe('buildTransportSourceManifest', () => {
       expect.objectContaining({
         changeKind: 'unsupported',
         diagnostic: expect.objectContaining({
-          code: 'SOURCE_COMPONENT_NOT_FOUND',
+          code: 'SOURCE_COMPONENT_CONFLICT',
         }),
       }),
     ]);
