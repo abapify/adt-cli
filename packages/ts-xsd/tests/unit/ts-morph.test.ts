@@ -679,5 +679,49 @@ describe('codegen/ts-morph', () => {
       assert.ok(!code.includes('link?:'), code);
       assert.ok(!code.includes('foreignOnlyHref'), code);
     });
+
+    it('fails loudly for an element ref with an unbound namespace prefix', () => {
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $xmlns: { doc: 'urn:doc' },
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'atom:link', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      assert.throws(
+        () => generateInterfaces(schema),
+        /element reference "atom:link" uses unbound namespace prefix "atom"/,
+      );
+    });
+
+    it('continues resolving an unprefixed no-namespace element ref', () => {
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'link', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [
+          { name: 'document', type: 'Document' },
+          { name: 'link', type: 'xs:string' },
+        ],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      assert.ok(code.includes('link?: string'), code);
+    });
   });
 });

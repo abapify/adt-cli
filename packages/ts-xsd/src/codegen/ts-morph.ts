@@ -1027,6 +1027,7 @@ function findLocalElement(
 
 interface ElementRefName {
   localName: string;
+  prefix?: string;
   /** Undefined namespace means the XSD no-namespace, not an unknown binding. */
   namespace?: string;
   namespaceKnown: boolean;
@@ -1046,8 +1047,9 @@ function parseElementRefName(ref: string, schema: Schema): ElementRefName {
   const namespace = schema.$xmlns?.[prefix];
   return {
     localName: ref.slice(separator + 1),
+    prefix,
     namespace: namespace || undefined,
-    namespaceKnown: namespace !== undefined,
+    namespaceKnown: typeof namespace === 'string' && namespace.length > 0,
   };
 }
 
@@ -1116,11 +1118,13 @@ function findRefElement(
   ref: string,
   ctx: GeneratorContext,
 ): LocalElement | undefined {
-  return findRefElementInSchema(
-    parseElementRefName(ref, ctx.schema),
-    ctx.schema,
-    new Set(),
-  );
+  const parsedRef = parseElementRefName(ref, ctx.schema);
+  if (!parsedRef.namespaceKnown) {
+    throw new Error(
+      `Cannot generate TypeScript interfaces: element reference "${ref}" uses unbound namespace prefix "${parsedRef.prefix}". Declare the prefix in schema $xmlns.`,
+    );
+  }
+  return findRefElementInSchema(parsedRef, ctx.schema, new Set());
 }
 
 function addElementProperty(
