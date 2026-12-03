@@ -493,6 +493,49 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
+  it('does not preload PROG/I entries when the format does not support PROG', async () => {
+    const load = vi.fn(async () => ({ type: 'PROG/I' }));
+    const include = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZUNSUPPORTED_INCLUDE',
+      wbtype: 'PROG/I',
+      objFunc: '',
+      key: 'LIMU/REPS/ZUNSUPPORTED_INCLUDE',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZUNSUPPORTED_INCLUDE',
+        wbtype: 'PROG/I',
+      },
+      load,
+    };
+    const mockTransport = makeMockTransport('DEVK900019', [
+      include,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900019',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
+      expect(mockPlugin.instance.registry.isSupported).toHaveBeenCalledWith(
+        'PROG',
+      );
+      expect(load).not.toHaveBeenCalled();
+      expect(mockPlugin.instance.format.import).not.toHaveBeenCalled();
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
   it('prefers PROG/I when LIMU REPS precedes its R3TR PROG owner', async () => {
     const includeLoad = vi.fn(async () => ({ type: 'PROG/I' }));
     const programLoad = vi.fn(async () => ({ type: 'PROG' }));
@@ -785,6 +828,44 @@ describe('ImportService.importTransport()', () => {
     } finally {
       mockPlugin.instance.registry.isSupported.mockReturnValue(false);
     }
+  });
+
+  it('does not load class-owned LIMU REPS when only PROG is selected', async () => {
+    const load = vi.fn(async () => ({ type: 'CLAS' }));
+    const object = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZCL_OWNER======CCDEF',
+      wbtype: 'CLAS/INC',
+      uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      objFunc: '',
+      key: 'LIMU/REPS/ZCL_OWNER======CCDEF',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZCL_OWNER======CCDEF',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      },
+      load,
+    };
+    const mockTransport = makeMockTransport('DEVK900018', [
+      object,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+
+    await runImport({
+      transportNumber: 'DEVK900018',
+      outputPath: tmpDir,
+      format: 'mock',
+      objectTypes: ['PROG'],
+      applyDeletions: false,
+    });
+
+    expect(load).not.toHaveBeenCalled();
+    expect(mockPlugin.instance.registry.isSupported).not.toHaveBeenCalled();
+    expect(mockPlugin.instance.format.import).not.toHaveBeenCalled();
   });
 
   it('writes .adt/tr/<TRKORR>.json when saveTrMetadata is true', async () => {

@@ -75,16 +75,55 @@ describe('dedupeCtsInventoryToOwners', () => {
     expect(groups[0].leaves).toHaveLength(2);
   });
 
-  it('folds LIMU REPS into its PROG owner', () => {
-    const groups = dedupeCtsInventoryToOwners([
-      entry({ type: 'PROG', name: 'ZDEMO_PROG_01' }),
-      entry({
-        pgmid: 'LIMU',
-        type: 'REPS',
-        name: 'ZDEMO_PROG_01',
-        wbtype: 'PROG/I',
-      }),
-    ]);
+  it('folds a resolved function leaf into its FUGR repository owner', () => {
+    const functionLeaf = entry({
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      name: 'ZFG_RUN',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [entry({ type: 'FUGR', name: 'ZFG' }), functionLeaf],
+      [
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type: 'FUNC', name: 'ZFG_RUN' },
+          sourceTransport: 'DEVK900001',
+          repositoryObject: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG' },
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({ pgmid: 'R3TR', type: 'FUGR' });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('folds a resolved LIMU REPS include into its PROG owner', () => {
+    const include = entry({
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZDEMO_PROG_01',
+      wbtype: 'PROG/I',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [entry({ type: 'PROG', name: 'ZDEMO_PROG_01' }), include],
+      [
+        {
+          outcome: 'resolved',
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZDEMO_PROG_01',
+          },
+          sourceTransport: include.sourceTransport,
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZDEMO_PROG_01',
+          },
+        },
+      ],
+    );
 
     expect(groups).toHaveLength(1);
     expect(groups[0].owner).toMatchObject({
@@ -94,6 +133,23 @@ describe('dedupeCtsInventoryToOwners', () => {
     });
     expect(groups[0].leaves).toHaveLength(2);
     expect(groups[0].unresolved).toBe(false);
+  });
+
+  it('keeps unresolved PROG/I leaves separate from same-named programs', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZDEMO_INCLUDE' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_INCLUDE',
+        wbtype: 'PROG/I',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
   });
 
   it('does not fold a FUGR LIMU REPS leaf into a PROG owner', () => {

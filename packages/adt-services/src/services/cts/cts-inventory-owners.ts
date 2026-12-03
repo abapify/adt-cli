@@ -1,5 +1,4 @@
 import {
-  isFunctionGroupRepsReference,
   resolveClassComponentOwnerName,
   resolveProgramRepresentationType,
   type TransportInventoryResolution,
@@ -88,14 +87,14 @@ function componentOwnerKey(
     if (pgmid === 'R3TR' && type.split('/')[0] === 'PROG') {
       return `R3TR/PROG/${name}`;
     }
+    if (pgmid === 'R3TR' && type === 'FUGR') {
+      return `R3TR/FUGR/${name}`;
+    }
     if (pgmid === 'R3TR' && type === 'CLAS') {
       return `R3TR/CLAS/${name}`;
     }
   }
-  if (
-    resolveProgramRepresentationType(entry) !== undefined &&
-    !isFunctionGroupRepsReference(entry)
-  ) {
+  if (resolveProgramRepresentationType(entry) === 'PROG') {
     return `R3TR/PROG/${entry.name.trim().toUpperCase()}`;
   }
   const wbtype = entry.wbtype?.trim().toUpperCase();

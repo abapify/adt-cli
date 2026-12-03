@@ -258,6 +258,7 @@ function getClassOwnerName(object: AdkTransportObjectRef): string | undefined {
 /** Load and serialize a class once when a transport lists several class leaves. */
 async function groupImportObjectsByClassOwner(
   objects: AdkTransportObjectRef[],
+  resolveProgramIncludes: boolean,
 ): Promise<ImportObjectBatch[]> {
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
@@ -266,9 +267,11 @@ async function groupImportObjectsByClassOwner(
     AdkTransportObjectRef,
     PreloadedProgramInclude
   >();
-  const includeRefs = objects.filter(
-    (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
-  );
+  const includeRefs = resolveProgramIncludes
+    ? objects.filter(
+        (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
+      )
+    : [];
 
   for (let index = 0; index < includeRefs.length; index += IMPORT_CONCURRENCY) {
     const batch = includeRefs.slice(index, index + IMPORT_CONCURRENCY);
@@ -962,6 +965,10 @@ async function prepareTransportImport(
     applyDeletions,
   );
   const objectsToImport = filterActiveObjects(activeObjects, options);
+  const resolveProgramIncludes =
+    objectsToImport.some(
+      (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
+    ) && plugin.instance.registry.isSupported('PROG');
 
   return {
     options,
@@ -972,7 +979,10 @@ async function prepareTransportImport(
     allObjects,
     deletionObjects,
     objectsToImport,
-    importBatches: await groupImportObjectsByClassOwner(objectsToImport),
+    importBatches: await groupImportObjectsByClassOwner(
+      objectsToImport,
+      resolveProgramIncludes,
+    ),
     importContext: {
       resolvePackagePath,
       formatOptions: options.formatOptions,
