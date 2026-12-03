@@ -20,9 +20,10 @@ function response(name: string, type = 'PROG/PX', language?: string) {
 
 function usingContract(
   get: (name: string) => Promise<ReturnType<typeof response>>,
+  fetch?: (...args: unknown[]) => unknown,
 ) {
   return {
-    client: { adt: { textelements: { programs: { get } } } },
+    client: { fetch, adt: { textelements: { programs: { get } } } },
   } as unknown as AdkContext;
 }
 
@@ -92,8 +93,7 @@ describe('program text-pool model', () => {
       unlock: vi.fn(),
     };
     const ctx = {
-      ...usingContract(vi.fn()),
-      fetch,
+      ...usingContract(vi.fn(), fetch),
       lockService,
     } as unknown as AdkContext;
     const object = new AdkProgramTextPool(ctx, 'ZTEXTPOOL_MODEL');

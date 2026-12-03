@@ -7,7 +7,7 @@
 
 import type { ProgramTextElementsResponse } from '@abapify/adt-contracts';
 import { ProgramTextPool } from '../../../base/kinds';
-import { AdkMainObject } from '../../../base/model';
+import { AdkMainObject, type SaveOptions } from '../../../base/model';
 import { registerObjectType } from '../../../base/registry';
 
 export type ProgramTextPoolData = ProgramTextElementsResponse['textElement'] &
@@ -41,11 +41,18 @@ export class AdkProgramTextPool extends AdkMainObject<
     throw this.readOnlyUnsupported();
   }
 
-  override async saveMainSource(): Promise<never> {
+  override async saveMainSource(
+    _source: string,
+    _options?: { lockHandle?: string; transport?: string },
+  ): Promise<never> {
     throw this.readOnlyUnsupported();
   }
 
-  override async setSource(): Promise<never> {
+  override async setSource(
+    _sourcePath: string,
+    _content: string,
+    _options?: SaveOptions,
+  ): Promise<never> {
     throw this.readOnlyUnsupported();
   }
 
