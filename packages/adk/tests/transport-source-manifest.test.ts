@@ -346,7 +346,17 @@ describe('listObjectSourceVersions', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -615,7 +625,17 @@ describe('buildTransportSourceManifest', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -1019,6 +1039,562 @@ describe('buildTransportSourceManifest', () => {
       }),
     ]);
   });
+
+  it('resolves a URI-less LIMU REPS leaf with PROG/I workbench type to its include', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      includeReferenceUri: false,
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: {
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZPACKAGE',
+        },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'main',
+          sourceUri: '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main',
+          versionsUri:
+            '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main/versions',
+        },
+        sourceTransport: 'DEVK900101',
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('resolves an R3TR PROG entry with PROG/I workbench type to its include', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'PROG/I',
+      name: 'ZDEMO_INCL_01',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
+  it('collapses a generic PROG entry and its PROG/I leaf into one include entry', async () => {
+    const program = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG',
+      objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    const leaf = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      includeReferenceUri: false,
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([program, leaf], ['DEVK900101', 'DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventory).toHaveLength(2);
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'ZDEMO_INCL_01',
+      },
+      sourceTransport: 'DEVK900101',
+      changeKind: 'modified',
+      exact: true,
+    });
+    // inventoryResolutions is sorted deterministically: LIMU sorts
+    // before R3TR at equal source transports. The collapsed bare PROG
+    // reference is reconciled to the winning PROG/I subtype so both audit
+    // rows report the same resolved object identity.
+    expect(
+      manifest.inventoryResolutions?.map((resolution) =>
+        resolution.outcome === 'resolved'
+          ? resolution.repositoryObject.type
+          : undefined,
+      ),
+    ).toEqual(['PROG/I', 'PROG/I']);
+  });
+
+  it.each([404, 400])(
+    'falls back from a failed PROG load (HTTP %i) to the PROG/I include model',
+    async (status) => {
+      const object = transportObject({
+        name: 'ZDEMO_INCL_01',
+        type: 'REPS',
+        pgmid: 'LIMU',
+        wbtype: 'REPS',
+        // The programs/programs URI resolves the leaf to a generic PROG
+        // repository owner, whose metadata load then misses: the object is
+        // really an ABAP include.
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
+      });
+      // Type-keyed models prove the endpoints: the generic PROG model is
+      // registered under the programs endpoint and always rejects, while
+      // the PROG/I retry loads the include model at the includes endpoint.
+      const programLoad = vi.fn().mockRejectedValue({ status });
+      const includeLoad = vi.fn().mockResolvedValue(undefined);
+      factoryObjects.set('PROG/ZDEMO_INCL_01', {
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
+        metadataSnapshot: () => ({}),
+        load: programLoad,
+      });
+      factoryObjects.set('PROG/I/ZDEMO_INCL_01', {
+        objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+        metadataSnapshot: () => rootSourceMetadata(),
+        load: includeLoad,
+      });
+      mockResolution([object], ['DEVK900101']);
+      const head = version('00002', 0, ['DEVK900101']);
+      const base = version('00001', 1, ['DEVK800001']);
+      const { ctx } = contextWithVersions(
+        vi.fn().mockResolvedValue([head, base]),
+      );
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG');
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+      expect(programLoad).toHaveBeenCalledTimes(1);
+      expect(includeLoad).toHaveBeenCalledTimes(1);
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'main',
+          sourceUri: '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main',
+          versionsUri:
+            '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main/versions',
+        },
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      });
+      expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+        outcome: 'resolved',
+        repositoryObject: { type: 'PROG/I' },
+      });
+    },
+  );
+
+  it('keeps a FUGR/I include leaf off the program and include endpoints', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_FUGR_INCL',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      // No factory model under this name: production has no FUGR/I ADK
+      // registration, so the leaf surfaces as unresolved instead of being
+      // routed to a program or program-include model.
+      factoryName: 'ZDEMO_FUGR_INCL_UNREGISTERED',
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_FUGR_INCL', 'PROG');
+    expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_FUGR_INCL', 'PROG/I');
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_FUGR_INCL' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'REPS_SOURCE_OWNER_UNRESOLVED' },
+    });
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
+  });
+
+  it.each([404, 400])(
+    'keeps repositoryObject on the entry when a generic R3TR PROG falls back to PROG/I (HTTP %i)',
+    async (status) => {
+      const object = transportObject({
+        name: 'ZDEMO_FALLBACK_PROG',
+        type: 'PROG',
+        pgmid: 'R3TR',
+        wbtype: 'PROG',
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_fallback_prog',
+      });
+      // Type-keyed models prove the endpoints: the generic PROG model is
+      // registered under the programs endpoint and always rejects, while
+      // the PROG/I retry loads the include model at the includes endpoint.
+      const programLoad = vi.fn().mockRejectedValue({ status });
+      const includeLoad = vi.fn().mockResolvedValue(undefined);
+      factoryObjects.set('PROG/ZDEMO_FALLBACK_PROG', {
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_fallback_prog',
+        metadataSnapshot: () => ({}),
+        load: programLoad,
+      });
+      factoryObjects.set('PROG/I/ZDEMO_FALLBACK_PROG', {
+        objectUri: '/sap/bc/adt/programs/includes/zdemo_fallback_prog',
+        metadataSnapshot: () => rootSourceMetadata(),
+        load: includeLoad,
+      });
+      mockResolution([object], ['DEVK900101']);
+      const head = version('00002', 0, ['DEVK900101']);
+      const base = version('00001', 1, ['DEVK800001']);
+      const { ctx } = contextWithVersions(
+        vi.fn().mockResolvedValue([head, base]),
+      );
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_FALLBACK_PROG', 'PROG');
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_FALLBACK_PROG', 'PROG/I');
+      expect(programLoad).toHaveBeenCalledTimes(1);
+      expect(includeLoad).toHaveBeenCalledTimes(1);
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]?.repositoryObject).toEqual({
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'ZDEMO_FALLBACK_PROG',
+        packageName: 'ZPACKAGE',
+      });
+      expect(manifest.entries[0]?.component).toMatchObject({
+        sourceUri:
+          '/sap/bc/adt/programs/includes/zdemo_fallback_prog/source/main',
+        versionsUri:
+          '/sap/bc/adt/programs/includes/zdemo_fallback_prog/source/main/versions',
+      });
+    },
+  );
+
+  it('keeps deletion evidence when a deleted REPS leaf follows a live R3TR PROG/I row', async () => {
+    const directRow = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    const deletedLeaf = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      deleted: true,
+      includeReferenceUri: false,
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([directRow, deletedLeaf], ['DEVK900101', 'DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The live R3TR PROG/I row is retained as the entry identity, but the
+    // deleted REPS leaf collapsed into the same repository object keeps its
+    // deletion evidence: the entry selects versions through the
+    // deleted-source path, which reports the deletion base without a head.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'ZDEMO_INCL_01',
+      },
+      changeKind: 'deleted',
+      exact: true,
+      base,
+    });
+  });
+
+  it('loads an explicit R3TR PROG/P main program through the registered program model', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_MAIN_PROG',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The ADK registry registers the program model under PROG; PROG/P
+    // resolves through the registry's main-type fallback, so the explicit
+    // main-program subtype must not surface as unsupported.
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG/P');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/P',
+        name: 'ZDEMO_MAIN_PROG',
+        packageName: 'ZPACKAGE',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
+  it('keeps a function group and its same-named function module as distinct entries', async () => {
+    const group = transportObject({
+      name: 'ZDEMO_NAME',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zdemo_name',
+      metadata: rootSourceMetadata(),
+    });
+    const func = transportObject({
+      name: 'ZDEMO_NAME',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR',
+      includeReferenceUri: false,
+      factoryName: 'ZDEMO_NAME',
+      metadata: rootSourceMetadata(),
+    });
+    functionModuleObject('ZDEMO_NAME', 'ZDEMO_NAME');
+    mockResolution([group, func], ['DEVK900101', 'DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx, quickSearch } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'ZDEMO_NAME',
+            uri: '/sap/bc/adt/functions/groups/zdemo_name/fmodules/zdemo_name',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventory).toHaveLength(2);
+    expect(manifest.entries).toHaveLength(2);
+    const groupEntry = manifest.entries.find(
+      (entry) => entry.object.type === 'FUGR',
+    );
+    const funcEntry = manifest.entries.find(
+      (entry) => entry.object.type === 'FUNC',
+    );
+    // The group entry is its own repository owner; the function module
+    // resolves through FUGR/FF and reports the owning group. A main-type
+    // dedup key must not collapse the two into a single entry.
+    expect(groupEntry?.repositoryObject).toBeUndefined();
+    expect(funcEntry?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'FUGR',
+      name: 'ZDEMO_NAME',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
+  it.each([401, 403, 500])(
+    'does not fall back to PROG/I when the PROG load fails with HTTP %i',
+    async (status) => {
+      const object = transportObject({
+        name: 'ZDEMO_NEG_PROG',
+        type: 'REPS',
+        pgmid: 'LIMU',
+        wbtype: 'REPS',
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_neg_prog',
+        load: vi.fn().mockRejectedValue({ status }),
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([object], ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_NEG_PROG', 'PROG');
+      expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_NEG_PROG', 'PROG/I');
+      expect(manifest.entries[0]).toMatchObject({
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_NEG_PROG',
+        },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: { code: 'OBJECT_METADATA_HTTP_ERROR' },
+      });
+    },
+  );
+
+  it('does not fall back to PROG/I when the PROG load fails with a generic error', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_NEG_PROG',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'REPS',
+      objectUri: '/sap/bc/adt/programs/programs/zdemo_neg_prog',
+      load: vi.fn().mockRejectedValue(new Error('network interrupted')),
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_NEG_PROG', 'PROG');
+    expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_NEG_PROG', 'PROG/I');
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_METADATA_LOAD_FAILED' },
+    });
+  });
+
+  it.each([404, 400])(
+    'does not fall back to PROG/I for an explicit PROG/P main program (HTTP %i)',
+    async (status) => {
+      const object = transportObject({
+        name: 'ZDEMO_MAIN_PROG',
+        type: 'PROG',
+        pgmid: 'R3TR',
+        wbtype: 'PROG/P',
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+        load: vi.fn().mockRejectedValue({ status }),
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([object], ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG/P');
+      expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG');
+      expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG/I');
+      expect(manifest.entries[0]).toMatchObject({
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG/P',
+          name: 'ZDEMO_MAIN_PROG',
+        },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: {
+          code:
+            status === 404
+              ? 'OBJECT_METADATA_NOT_FOUND'
+              : 'OBJECT_METADATA_HTTP_ERROR',
+        },
+      });
+    },
+  );
 
   it('retains every CTS object and resolves supported LIMU leaves through their repository owner', async () => {
     const method = transportObject({
@@ -2629,7 +3205,17 @@ describe('metadata load failure classification', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -2717,7 +3303,17 @@ describe('function group metadata failure attribution', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });

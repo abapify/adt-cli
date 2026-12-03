@@ -28,6 +28,11 @@
 >
   <atom:link
     xmlns:atom="http://www.w3.org/2005/Atom"
+    href="source/main/versions"
+    rel="http://www.sap.com/adt/relations/versions"
+  />
+  <atom:link
+    xmlns:atom="http://www.w3.org/2005/Atom"
     href="source/main"
     rel="http://www.sap.com/adt/relations/source"
     type="text/plain"
