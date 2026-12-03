@@ -23,13 +23,39 @@ describe('Program textelements type inference', () => {
     const metadataCheck: Metadata extends ProgramTextElementsResponse
       ? true
       : false = true;
+    const metadataNotNever: [Metadata] extends [never] ? false : true = true;
+    const metadataFieldCheck: Metadata['textElement'] extends {
+      name?: unknown;
+    }
+      ? true
+      : false = true;
     assert.ok(metadataCheck);
+    assert.ok(metadataNotNever);
+    assert.ok(metadataFieldCheck);
 
     type Symbols = Awaited<
       ReturnType<typeof client.adt.textelements.programs.source.symbols.get>
     >;
     const symbolsCheck: Symbols extends string ? true : false = true;
+    const symbolsNotNever: [Symbols] extends [never] ? false : true = true;
     assert.ok(symbolsCheck);
+    assert.ok(symbolsNotNever);
+
+    type Selections = Awaited<
+      ReturnType<typeof client.adt.textelements.programs.source.selections.get>
+    >;
+    type Headings = Awaited<
+      ReturnType<typeof client.adt.textelements.programs.source.headings.get>
+    >;
+    const selectionsNotNever: [Selections] extends [never] ? false : true =
+      true;
+    const headingsNotNever: [Headings] extends [never] ? false : true = true;
+    const selectionsCheck: Selections extends string ? true : false = true;
+    const headingsCheck: Headings extends string ? true : false = true;
+    assert.ok(selectionsNotNever);
+    assert.ok(headingsNotNever);
+    assert.ok(selectionsCheck);
+    assert.ok(headingsCheck);
 
     assert.equal(typeof client.adt.textelements.programs.get, 'function');
     assert.equal(

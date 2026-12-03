@@ -37,12 +37,28 @@ class TextElementsScenario extends Scenario<typeof textelements> {
         rel: 'self',
       }),
     ]);
-    expect(subobjects[0]?.link).toEqual([
-      expect.objectContaining({
-        href: 'source/symbols',
-        rel: 'http://www.sap.com/adt/relations/source',
-        type: 'application/vnd.sap.adt.textelements.symbols.v1',
-      }),
+    expect(subobjects.map((subobject) => subobject.link)).toEqual([
+      [
+        expect.objectContaining({
+          href: 'source/symbols',
+          rel: 'http://www.sap.com/adt/relations/source',
+          type: 'application/vnd.sap.adt.textelements.symbols.v1',
+        }),
+      ],
+      [
+        expect.objectContaining({
+          href: 'source/selections',
+          rel: 'http://www.sap.com/adt/relations/source',
+          type: 'application/vnd.sap.adt.textelements.selections.v1',
+        }),
+      ],
+      [
+        expect.objectContaining({
+          href: 'source/headings',
+          rel: 'http://www.sap.com/adt/relations/source',
+          type: 'application/vnd.sap.adt.textelements.headings.v1',
+        }),
+      ],
     ]);
     for (const subobject of subobjects) {
       expect(
