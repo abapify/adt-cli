@@ -15,7 +15,10 @@
 import type { AdkContext } from '../../base/context';
 import { getGlobalContext } from '../../base/global-context';
 import { getRegisteredTypes } from '../../base/registry';
-import { resolveClassComponentOwnerName } from './transport-object-owner';
+import {
+  resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
+} from './transport-object-owner';
 export type { TransportGetResponse as TransportResponse } from '../../base/adt';
 import type { TransportData } from './transport/transport.types';
 
@@ -46,6 +49,21 @@ interface TransportObjectData {
   lock_status?: string;
   /** Object function code (e.g. 'D' = deletion, 'K' = key, '' = modification) */
   obj_func?: string;
+}
+
+function resolveFactoryType(data: TransportObjectData): string {
+  const ctsType = data.type?.trim().toUpperCase() ?? '';
+  const programType = resolveProgramRepresentationType(data);
+  if (programType) return programType;
+
+  const workbenchType = data.wbtype?.trim().toUpperCase();
+  if (
+    workbenchType?.startsWith(`${ctsType}/`) &&
+    getRegisteredTypes().includes(workbenchType)
+  ) {
+    return workbenchType;
+  }
+  return ctsType;
 }
 
 /**
@@ -202,21 +220,7 @@ export class AdkTransportObjectRef {
     const { createAdk } = await import('../../factory');
     const adk = createAdk(this.ctx.client);
 
-    const ctsType = this.type.trim().toUpperCase();
-    const pgmid = this.pgmid.trim().toUpperCase();
-    const workbenchType = this.wbtype?.trim().toUpperCase();
-    const isProgramRepresentation = pgmid === 'LIMU' && ctsType === 'REPS';
-    const factoryType = isProgramRepresentation
-      ? workbenchType?.startsWith('FUGR/')
-        ? ctsType
-        : workbenchType === 'PROG/I'
-          ? 'PROG/I'
-          : 'PROG'
-      : workbenchType &&
-          workbenchType.startsWith(`${ctsType}/`) &&
-          getRegisteredTypes().includes(workbenchType)
-        ? workbenchType
-        : ctsType;
+    const factoryType = resolveFactoryType(this.data);
 
     // Use the factory to get the object
     // The factory handles type resolution and loading

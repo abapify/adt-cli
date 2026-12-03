@@ -750,9 +750,11 @@ describe('AdkTransportObjectRef', () => {
 
   it.each([
     { pgmid: 'LIMU', wbtype: 'PROG/I', expected: 'PROG/I' },
+    { pgmid: 'LIMU', wbtype: 'INCL', expected: 'PROG/I' },
     { pgmid: 'LIMU', wbtype: 'PROG/P', expected: 'PROG' },
     { pgmid: 'LIMU', wbtype: undefined, expected: 'PROG' },
     { pgmid: 'LIMU', wbtype: 'FUGR/I', expected: 'REPS' },
+    { pgmid: 'LIMU', wbtype: 'TABL/DS', expected: 'REPS' },
     { pgmid: 'R3TR', wbtype: 'PROG/I', expected: 'PROG/I' },
   ])(
     'resolves $pgmid REPS with wbtype $wbtype to $expected',
@@ -770,6 +772,35 @@ describe('AdkTransportObjectRef', () => {
       expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', expected);
     },
   );
+
+  it('keeps URI-only function-group REPS out of program factory routing', async () => {
+    const { AdkTransportObjectRef } = await import('../src/index');
+    const objRef = new AdkTransportObjectRef({} as any, {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZFG_INCLUDE',
+      uri: '/sap/bc/adt/functions/groups/zfg/includes/zfg_include',
+    });
+
+    await objRef.load();
+
+    expect(factoryGet).toHaveBeenCalledWith('ZFG_INCLUDE', 'REPS');
+  });
+
+  it('loads class-owned REPS through its class URI owner', async () => {
+    const { AdkTransportObjectRef } = await import('../src/index');
+    const objRef = new AdkTransportObjectRef({} as any, {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      wbtype: 'CLAS/INC',
+      name: 'ZCL_OWNER======CCDEF',
+      uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+    });
+
+    await objRef.load();
+
+    expect(factoryGet).toHaveBeenCalledWith('ZCL_OWNER', 'CLAS');
+  });
 
   it.each([
     {

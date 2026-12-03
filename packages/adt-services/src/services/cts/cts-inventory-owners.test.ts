@@ -118,6 +118,99 @@ describe('dedupeCtsInventoryToOwners', () => {
     expect(functionGroupInclude?.unresolved).toBe(true);
   });
 
+  it('does not fold a URI-only function-group REPS leaf into a PROG owner', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZFG_INCLUDE' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZFG_INCLUDE',
+        uri: '/sap/bc/adt/functions/groups/zfg/includes/zfg_include',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
+  });
+
+  it('folds a class-owned REPS leaf into the class named by its URI', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'CLAS', name: 'ZCL_OWNER' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZCL_OWNER======CCDEF',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({ pgmid: 'R3TR', type: 'CLAS' });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('uses the resolved program context name when normalizing include inventory', () => {
+    const include = entry({
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZMAIN_INCLUDE',
+      wbtype: 'PROG/I',
+      sourceTransport: 'DEVK900010',
+    });
+    const owner = entry({
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+      sourceTransport: 'DEVK900010',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [include, owner],
+      [
+        {
+          outcome: 'resolved',
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZMAIN_INCLUDE',
+          },
+          sourceTransport: 'DEVK900010',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZMAIN_PROGRAM',
+          },
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+    });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('preserves unrecognized LIMU REPS subtypes as unresolved leaves', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZUNKNOWN' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZUNKNOWN',
+        wbtype: 'TABL/DS',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
+  });
+
   it('keeps namespaced classes distinct from unprefixed names', () => {
     const groups = dedupeCtsInventoryToOwners([
       entry({ name: '/NS1/ZCL_SAMPLE' }),

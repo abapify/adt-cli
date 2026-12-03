@@ -15,6 +15,7 @@ import {
   getGlobalContext,
   createAdkFactory,
   resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
 } from '@abapify/adk';
 import type { AdkTransportObjectRef } from '@abapify/adk';
 import { Readable } from 'node:stream';
@@ -33,24 +34,34 @@ interface ImportObjectBatch {
   pluginObjectType: string;
   ownerDeleteRef?: MissingDeleteObject;
   loadRef?: AdkTransportObjectRef;
+  fallbackLoadRef?: AdkTransportObjectRef;
+  preloadedLoad?: PreloadedProgramInclude;
+}
+
+interface PreloadedProgramInclude {
+  value?: LoadedAdkObject;
+  error?: unknown;
+  ownerName?: string;
 }
 
 function isProgramRepresentation(object: AdkTransportObjectRef): boolean {
   const pgmid = object.pgmid.trim().toUpperCase();
   const type = object.type.trim().toUpperCase();
-  const wbtype = object.wbtype?.trim().toUpperCase();
   return (
     (pgmid === 'R3TR' && type === 'PROG') ||
-    (pgmid === 'LIMU' && type === 'REPS' && !wbtype?.startsWith('FUGR/'))
+    resolveProgramRepresentationType(object.raw) !== undefined
   );
 }
 
-function programRepresentationName(object: AdkTransportObjectRef): string {
-  return object.name.trim().toUpperCase();
+function programRepresentationName(
+  object: AdkTransportObjectRef,
+  resolvedOwnerName?: string,
+): string {
+  return (resolvedOwnerName ?? object.name).trim().toUpperCase();
 }
 
 function isSpecificProgramInclude(object: AdkTransportObjectRef): boolean {
-  return object.wbtype?.trim().toUpperCase() === 'PROG/I';
+  return resolveProgramRepresentationType(object.raw) === 'PROG/I';
 }
 
 function preferProgramLoadRef(
@@ -62,13 +73,52 @@ function preferProgramLoadRef(
   ) {
     return isSpecificProgramInclude(candidate);
   }
-  const candidateIsOwner =
-    candidate.pgmid.trim().toUpperCase() === 'R3TR' &&
-    candidate.type.trim().toUpperCase() === 'PROG';
-  const currentIsOwner =
-    current.pgmid.trim().toUpperCase() === 'R3TR' &&
-    current.type.trim().toUpperCase() === 'PROG';
+  const candidateIsOwner = isRepositoryProgramOwner(candidate);
+  const currentIsOwner = isRepositoryProgramOwner(current);
   return candidateIsOwner && !currentIsOwner;
+}
+
+function isRepositoryProgramOwner(object: AdkTransportObjectRef): boolean {
+  return (
+    object.pgmid.trim().toUpperCase() === 'R3TR' &&
+    object.type.trim().toUpperCase() === 'PROG'
+  );
+}
+
+async function resolvedProgramContextName(
+  value: unknown,
+): Promise<string | undefined> {
+  const loaded = asRecord(value);
+  if (!loaded || typeof loaded.data !== 'function') return undefined;
+
+  const metadata = asRecord(await loaded.data.call(value));
+  const contextRef = asRecord(metadata?.contextRef);
+  if (!contextRef) return undefined;
+
+  const type =
+    typeof contextRef.type === 'string'
+      ? contextRef.type.trim().toUpperCase()
+      : undefined;
+  if (type !== undefined && type !== 'PROG' && type !== 'PROG/P') {
+    return undefined;
+  }
+  return typeof contextRef.name === 'string'
+    ? contextRef.name.trim().toUpperCase() || undefined
+    : undefined;
+}
+
+async function preloadProgramInclude(
+  object: AdkTransportObjectRef,
+): Promise<PreloadedProgramInclude> {
+  try {
+    const value = (await object.load()) as LoadedAdkObject | undefined;
+    return {
+      value,
+      ownerName: value ? await resolvedProgramContextName(value) : undefined,
+    };
+  } catch (error) {
+    return { error };
+  }
 }
 
 type MissingObjectDelete = (
@@ -165,11 +215,12 @@ async function cleanupMissingObjectBatch(
   };
 
   for (const deleteObject of deleteObjects) {
-    const deleteReason = batch.ownerDeleteRef
-      ? batch.ownerDeleteRef.type === 'CLAS'
-        ? 'class owner metadata confirmed not found in SAP'
-        : 'program owner metadata confirmed not found in SAP'
-      : 'not found in SAP';
+    let deleteReason = 'not found in SAP';
+    if (batch.ownerDeleteRef?.type === 'CLAS') {
+      deleteReason = 'class owner metadata confirmed not found in SAP';
+    } else if (batch.ownerDeleteRef?.type === 'PROG') {
+      deleteReason = 'program owner metadata confirmed not found in SAP';
+    }
     await removeMissingObject(
       context,
       deleteObject,
@@ -197,16 +248,37 @@ function getClassOwnerName(object: AdkTransportObjectRef): string | undefined {
 }
 
 /** Load and serialize a class once when a transport lists several class leaves. */
-function groupImportObjectsByClassOwner(
+async function groupImportObjectsByClassOwner(
   objects: AdkTransportObjectRef[],
-): ImportObjectBatch[] {
+): Promise<ImportObjectBatch[]> {
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
   const programBatches = new Map<string, ImportObjectBatch>();
+  const preloadedIncludes = new Map<
+    AdkTransportObjectRef,
+    PreloadedProgramInclude
+  >();
+  const includeRefs = objects.filter(
+    (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
+  );
+
+  for (let index = 0; index < includeRefs.length; index += IMPORT_CONCURRENCY) {
+    const batch = includeRefs.slice(index, index + IMPORT_CONCURRENCY);
+    const loaded = await Promise.all(
+      batch.map(
+        async (object) =>
+          [object, await preloadProgramInclude(object)] as const,
+      ),
+    );
+    for (const [object, result] of loaded) {
+      preloadedIncludes.set(object, result);
+    }
+  }
 
   for (const object of objects) {
     if (isProgramRepresentation(object)) {
-      const name = programRepresentationName(object);
+      const preloadedLoad = preloadedIncludes.get(object);
+      const name = programRepresentationName(object, preloadedLoad?.ownerName);
       let batch = programBatches.get(name);
       if (!batch) {
         batch = {
@@ -218,8 +290,12 @@ function groupImportObjectsByClassOwner(
         batches.push(batch);
       }
       batch.objects.push(object);
+      if (isRepositoryProgramOwner(object)) {
+        batch.fallbackLoadRef = object;
+      }
       if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
         batch.loadRef = object;
+        batch.preloadedLoad = preloadedLoad;
       }
       continue;
     }
@@ -681,12 +757,17 @@ function filterActiveObjects(
     return activeObjects;
   }
   const types = options.objectTypes.map((t) => t.toUpperCase());
-  const objectsToImport = activeObjects.filter(
-    (o) =>
-      types.includes(o.type.toUpperCase()) ||
-      (isProgramRepresentation(o) && types.includes('PROG')) ||
-      (getClassOwnerName(o) !== undefined && types.includes('CLAS')),
-  );
+  const objectsToImport = activeObjects.filter((object) => {
+    if (types.includes(object.type.toUpperCase())) return true;
+    const programType = resolveProgramRepresentationType(object.raw);
+    if (
+      programType &&
+      (types.includes(programType) || types.includes('PROG'))
+    ) {
+      return true;
+    }
+    return getClassOwnerName(object) !== undefined && types.includes('CLAS');
+  });
   if (options.debug) {
     console.log(
       `🔍 Filtered to ${objectsToImport.length} active objects by type: ${types.join(', ')}`,
@@ -883,7 +964,7 @@ async function prepareTransportImport(
     allObjects,
     deletionObjects,
     objectsToImport,
-    importBatches: groupImportObjectsByClassOwner(objectsToImport),
+    importBatches: await groupImportObjectsByClassOwner(objectsToImport),
     importContext: {
       resolvePackagePath,
       formatOptions: options.formatOptions,
@@ -1085,10 +1166,16 @@ class TransportImportProcessor {
   }
 
   private async processBatch(batch: ImportObjectBatch): Promise<void> {
-    const { objects: batchObjects, pluginObjectType, loadRef } = batch;
+    const {
+      objects: batchObjects,
+      pluginObjectType,
+      loadRef,
+      fallbackLoadRef,
+      preloadedLoad,
+    } = batch;
     const firstProgress = this.processed + 1;
     this.processed += batchObjects.length;
-    const objRef = loadRef ?? batchObjects[0];
+    let objRef = loadRef ?? batchObjects[0];
     if (!objRef) return;
 
     try {
@@ -1105,7 +1192,12 @@ class TransportImportProcessor {
         ),
       );
 
-      const adkObject = await objRef.load();
+      if (preloadedLoad?.error) throw preloadedLoad.error;
+      let adkObject = preloadedLoad ? preloadedLoad.value : await objRef.load();
+      if (!adkObject && fallbackLoadRef && fallbackLoadRef !== objRef) {
+        objRef = fallbackLoadRef;
+        adkObject = await fallbackLoadRef.load();
+      }
       if (!adkObject) {
         await this.handleMissingBatch(batch, objRef, firstProgress);
         return;

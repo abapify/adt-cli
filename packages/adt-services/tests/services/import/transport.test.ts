@@ -122,11 +122,48 @@ vi.mock('@abapify/adk', () => {
     initializeAdk: vi.fn(),
     getGlobalContext: vi.fn(() => ({ client: {} })),
     createAdkFactory: vi.fn(),
-    AdkGenericObject: class AdkGenericObject {},
     AdkTransport: { get: adkTransportGetFn },
     AdkPackage: { get: vi.fn() },
     MergedTransportView: FakeMergedTransportView,
-    resolveClassComponentOwnerName: vi.fn(() => undefined),
+    resolveClassComponentOwnerName: vi.fn((reference: any) => {
+      if (
+        reference.pgmid?.toUpperCase() !== 'LIMU' ||
+        reference.type?.toUpperCase() !== 'REPS'
+      ) {
+        return undefined;
+      }
+      const className = /\/oo\/classes\/([^/]+)/i.exec(
+        reference.uri ?? '',
+      )?.[1];
+      return className
+        ? decodeURIComponent(className).toUpperCase()
+        : undefined;
+    }),
+    resolveProgramRepresentationType: vi.fn((reference: any) => {
+      if (
+        reference.pgmid?.trim().toUpperCase() !== 'LIMU' ||
+        reference.type?.trim().toUpperCase() !== 'REPS'
+      ) {
+        return undefined;
+      }
+      const wbtype = reference.wbtype?.trim().toUpperCase();
+      const uri = reference.uri?.trim() ?? '';
+      if (
+        wbtype?.startsWith('FUGR/') ||
+        wbtype?.startsWith('CLAS/') ||
+        /^\/sap\/bc\/adt\/functions\/groups\/[^/]+\/(?:includes|fmodules)\/[^/]+(?:[/?#]|$)/i.test(
+          uri,
+        ) ||
+        /\/oo\/classes\/[^/]+/i.test(uri)
+      ) {
+        return undefined;
+      }
+      if (wbtype === undefined || wbtype === 'PROG' || wbtype === 'PROG/P') {
+        return 'PROG';
+      }
+      if (wbtype === 'PROG/I' || wbtype === 'INCL') return 'PROG/I';
+      return undefined;
+    }),
     matchesSelector: (
       obj: { objFunc: string; pgmid: string },
       sel: { objFunc?: string; pgmid?: string },
@@ -357,6 +394,105 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
+  it('groups an include with its context program instead of its leaf name', async () => {
+    const includeLoad = vi.fn(async () => ({
+      type: 'PROG/I',
+      data: async () => ({
+        contextRef: { type: 'PROG', name: 'ZMAIN_PROGRAM' },
+      }),
+    }));
+    const programLoad = vi.fn(async () => ({ type: 'PROG' }));
+    const include = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZMAIN_INCLUDE',
+      wbtype: 'PROG/I',
+      objFunc: '',
+      key: 'LIMU/REPS/ZMAIN_INCLUDE',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZMAIN_INCLUDE',
+        wbtype: 'PROG/I',
+      },
+      load: includeLoad,
+    };
+    const program = {
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+      objFunc: '',
+      key: 'R3TR/PROG/ZMAIN_PROGRAM',
+      isDeleted: false,
+      raw: { pgmid: 'R3TR', type: 'PROG', name: 'ZMAIN_PROGRAM' },
+      load: programLoad,
+    };
+    const mockTransport = makeMockTransport('DEVK900014', [
+      program,
+      include,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900014',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
+      expect(includeLoad).toHaveBeenCalledOnce();
+      expect(programLoad).not.toHaveBeenCalled();
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledOnce();
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
+  it('includes PROG/I entries when the caller selects only PROG/I', async () => {
+    const include = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZSELECTED_INCLUDE',
+      wbtype: 'PROG/I',
+      objFunc: '',
+      key: 'LIMU/REPS/ZSELECTED_INCLUDE',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZSELECTED_INCLUDE',
+        wbtype: 'PROG/I',
+      },
+      load: vi.fn(async () => ({ type: 'PROG/I' })),
+    };
+    const mockTransport = makeMockTransport('DEVK900015', [
+      include,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900015',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG/I'],
+        applyDeletions: false,
+      });
+
+      expect(mockPlugin.instance.registry.isSupported).toHaveBeenCalledWith(
+        'PROG',
+      );
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledOnce();
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
   it('prefers PROG/I when LIMU REPS precedes its R3TR PROG owner', async () => {
     const includeLoad = vi.fn(async () => ({ type: 'PROG/I' }));
     const programLoad = vi.fn(async () => ({ type: 'PROG' }));
@@ -410,6 +546,62 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
+  it('uses the existing PROG owner when its include is missing', async () => {
+    const includeLoad = vi.fn(async () => null);
+    const programLoad = vi.fn(async () => ({ type: 'PROG' }));
+    const include = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZDEMO_MISSING_INCLUDE',
+      wbtype: 'PROG/I',
+      objFunc: '',
+      key: 'LIMU/REPS/ZDEMO_MISSING_INCLUDE',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_MISSING_INCLUDE',
+        wbtype: 'PROG/I',
+      },
+      load: includeLoad,
+    };
+    const program = {
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_MISSING_INCLUDE',
+      objFunc: '',
+      key: 'R3TR/PROG/ZDEMO_MISSING_INCLUDE',
+      isDeleted: false,
+      raw: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_MISSING_INCLUDE' },
+      load: programLoad,
+    };
+    const mockTransport = makeMockTransport('DEVK900016', [
+      include,
+      program,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      const result = await runImport({
+        transportNumber: 'DEVK900016',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+        removeMissingObjects: true,
+      });
+
+      expect(includeLoad).toHaveBeenCalledOnce();
+      expect(programLoad).toHaveBeenCalledOnce();
+      expect(mockPlugin.instance.format.delete).not.toHaveBeenCalled();
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledOnce();
+      expect(result.results.deleted).toBe(0);
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
   it.each([
     {
       outcome: 'deleted',
@@ -433,7 +625,7 @@ describe('ImportService.importTransport()', () => {
   ])(
     'deletes a missing deduplicated program batch by its owner and counts both entries as $outcome',
     async ({ deleteResult, expectedDeleted, expectedFailed }) => {
-      const programLoad = vi.fn(async () => ({ type: 'PROG' }));
+      const programLoad = vi.fn(async () => null);
       const includeLoad = vi.fn(async () => null);
       const program = {
         pgmid: 'R3TR',
@@ -480,7 +672,7 @@ describe('ImportService.importTransport()', () => {
         });
 
         expect(includeLoad).toHaveBeenCalledOnce();
-        expect(programLoad).not.toHaveBeenCalled();
+        expect(programLoad).toHaveBeenCalledOnce();
         expect(mockPlugin.instance.format.delete).toHaveBeenCalledWith(
           { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_MISSING_01' },
           tmpDir,
@@ -494,40 +686,103 @@ describe('ImportService.importTransport()', () => {
     },
   );
 
-  it('excludes FUGR LIMU REPS from PROG imports', async () => {
-    const fugrInclude = {
+  it.each([
+    {
+      wbtype: 'FUGR/I',
+      uri: undefined,
+      label: 'function-group subtype',
+    },
+    {
+      wbtype: undefined,
+      uri: '/sap/bc/adt/functions/groups/zfg/includes/zfgf01',
+      label: 'function-group URI',
+    },
+    { wbtype: 'TABL/DS', uri: undefined, label: 'unknown subtype' },
+  ])(
+    'does not classify LIMU REPS with $label as a PROG import',
+    async ({ wbtype, uri }) => {
+      const object = {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_FUGR_INC_01',
+        wbtype,
+        uri,
+        objFunc: '',
+        key: 'LIMU/REPS/ZDEMO_FUGR_INC_01',
+        isDeleted: false,
+        raw: {
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_FUGR_INC_01',
+          wbtype,
+          uri,
+        },
+        load: vi.fn(async () => ({ type: 'REPS' })),
+      };
+      const mockTransport = makeMockTransport('DEVK900013', [
+        object,
+      ] as typeof mockTaskObjects);
+      vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+
+      const result = await runImport({
+        transportNumber: 'DEVK900013',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
+      expect(result.results.success).toBe(0);
+      expect(result.results.skipped).toBe(0);
+      expect(mockPlugin.instance.registry.isSupported).not.toHaveBeenCalled();
+      expect(mockPlugin.instance.format.import).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps class-owned LIMU REPS out of PROG imports', async () => {
+    const object = {
       pgmid: 'LIMU',
       type: 'REPS',
-      name: 'ZDEMO_FUGR_INC_01',
-      wbtype: 'FUGR/I',
+      name: 'ZCL_OWNER======CCDEF',
+      wbtype: 'CLAS/INC',
+      uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
       objFunc: '',
-      key: 'LIMU/REPS/ZDEMO_FUGR_INC_01',
+      key: 'LIMU/REPS/ZCL_OWNER======CCDEF',
       isDeleted: false,
       raw: {
         pgmid: 'LIMU',
         type: 'REPS',
-        name: 'ZDEMO_FUGR_INC_01',
-        wbtype: 'FUGR/I',
+        name: 'ZCL_OWNER======CCDEF',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
       },
-      load: vi.fn(async () => ({ type: 'FUGR/I' })),
+      load: vi.fn(async () => ({ type: 'CLAS' })),
     };
-    const mockTransport = makeMockTransport('DEVK900013', [
-      fugrInclude,
+    const mockTransport = makeMockTransport('DEVK900017', [
+      object,
     ] as typeof mockTaskObjects);
     vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
 
-    const result = await runImport({
-      transportNumber: 'DEVK900013',
-      outputPath: tmpDir,
-      format: 'mock',
-      objectTypes: ['PROG'],
-      applyDeletions: false,
-    });
+    try {
+      await runImport({
+        transportNumber: 'DEVK900017',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['CLAS'],
+        applyDeletions: false,
+      });
 
-    expect(result.results.success).toBe(0);
-    expect(result.results.skipped).toBe(0);
-    expect(mockPlugin.instance.registry.isSupported).not.toHaveBeenCalled();
-    expect(mockPlugin.instance.format.import).not.toHaveBeenCalled();
+      expect(mockPlugin.instance.registry.isSupported).toHaveBeenCalledWith(
+        'CLAS',
+      );
+      expect(mockPlugin.instance.registry.isSupported).not.toHaveBeenCalledWith(
+        'PROG',
+      );
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledOnce();
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
   });
 
   it('writes .adt/tr/<TRKORR>.json when saveTrMetadata is true', async () => {

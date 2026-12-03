@@ -6,6 +6,11 @@ export interface TransportObjectOwnerReference {
   uri?: string;
 }
 
+export type ProgramRepresentationType = 'PROG' | 'PROG/I';
+
+const EMBEDDED_FUNCTION_INCLUDE_URI =
+  /^\/sap\/bc\/adt\/functions\/groups\/[^/]+\/(?:includes|fmodules)\/[^/]+(?:[/?#]|$)/i;
+
 const CLASS_COMPONENT_WBTYPES: Record<string, string> = {
   CLSD: 'CLAS/OC',
   CPUB: 'CLAS/OSU',
@@ -65,6 +70,67 @@ function classNameFromUri(uri: string | undefined): string | undefined {
   }
 }
 
+function functionGroupIncludeFromUri(uri: string | undefined): boolean {
+  return uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri.trim());
+}
+
+/** True when a LIMU/REPS row carries class-owner evidence. */
+export function isClassOwnedRepsReference(
+  reference: TransportObjectOwnerReference,
+): boolean {
+  if (
+    normalizeReferenceValue(reference.pgmid) !== 'LIMU' ||
+    normalizeReferenceValue(reference.type) !== 'REPS'
+  ) {
+    return false;
+  }
+  const wbtype = normalizeReferenceValue(reference.wbtype);
+  return (
+    wbtype?.split('/')[0] === 'CLAS' ||
+    classNameFromUri(reference.uri) !== undefined
+  );
+}
+
+/** True when a LIMU/REPS row identifies a function-group include. */
+export function isFunctionGroupRepsReference(
+  reference: TransportObjectOwnerReference,
+): boolean {
+  if (
+    normalizeReferenceValue(reference.pgmid) !== 'LIMU' ||
+    normalizeReferenceValue(reference.type) !== 'REPS'
+  ) {
+    return false;
+  }
+  const wbtype = normalizeReferenceValue(reference.wbtype);
+  return (
+    wbtype?.startsWith('FUGR/') === true ||
+    functionGroupIncludeFromUri(reference.uri)
+  );
+}
+
+/** Classify only the LIMU/REPS variants whose program identity is supported. */
+export function resolveProgramRepresentationType(
+  reference: TransportObjectOwnerReference,
+): ProgramRepresentationType | undefined {
+  if (
+    normalizeReferenceValue(reference.pgmid) !== 'LIMU' ||
+    normalizeReferenceValue(reference.type) !== 'REPS' ||
+    isClassOwnedRepsReference(reference) ||
+    isFunctionGroupRepsReference(reference)
+  ) {
+    return undefined;
+  }
+
+  const wbtype = normalizeReferenceValue(reference.wbtype);
+  if (wbtype === undefined || wbtype === 'PROG' || wbtype === 'PROG/P') {
+    return 'PROG';
+  }
+  if (wbtype === 'PROG/I' || wbtype === 'INCL') {
+    return 'PROG/I';
+  }
+  return undefined;
+}
+
 function trimCincOwnerPadding(
   ownerField: string | undefined,
 ): string | undefined {
@@ -95,6 +161,10 @@ function classNameFromTransportName(
 export function resolveClassComponentOwnerName(
   reference: TransportObjectOwnerReference,
 ): string | undefined {
+  if (isClassOwnedRepsReference(reference)) {
+    return classNameFromUri(reference.uri);
+  }
+
   const component = getClassComponentType(reference);
   if (
     !component ||
