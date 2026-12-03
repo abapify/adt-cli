@@ -55,6 +55,28 @@ boundary provenance.
 - **THEN** the caveat remains separately visible
 - **THEN** source exactness is `inexact` rather than `verified`
 
+#### Scenario: Descriptor caveat evidence prevents exact complete coverage
+
+- **GIVEN** an object descriptor records a metadata snapshot caveat
+- **AND** the coverage report carries no report-level caveat for the object
+- **AND** all owned files otherwise match their descriptor hashes
+- **WHEN** coverage is assessed
+- **THEN** the descriptor caveat is visible in the assessment caveat evidence
+- **THEN** source exactness is `inexact` rather than `verified` and the status
+  is `partial`
+- **THEN** a caveat row already present as report-level evidence is not
+  duplicated
+
+#### Scenario: Indexed-only assessment does not launder caveat evidence
+
+- **GIVEN** an indexed-only report and a descriptor recording a metadata
+  snapshot caveat
+- **WHEN** coverage is assessed
+- **THEN** source exactness remains `indexed-only` because no file evidence is
+  verified in that mode
+- **THEN** the status is `partial` and the caveat remains visible, so the
+  snapshot is never treated as complete exact provenance
+
 #### Scenario: Snapshot descriptors avoid the exact-head fast path
 
 - **GIVEN** an object descriptor records a metadata snapshot caveat
