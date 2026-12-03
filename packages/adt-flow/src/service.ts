@@ -837,22 +837,21 @@ function descriptorSnapshotCaveats(
   return caveats.length > 0 ? caveats : undefined;
 }
 
-async function buildMaterializedResult(
+interface MaterializedResultInput {
+  packagePath: string[];
+  presentSelections: GroupSelections['presentSelections'];
+  reusedIndexedSource: boolean;
+}
+
+async function buildResultFromMaterializedFiles(
   ctx: ProcessGroupContext,
-  input: MaterializedInput,
+  input: MaterializedResultInput,
+  materializedFiles: readonly MaterializedFormatFile[],
 ): Promise<GroupResult> {
-  const { model, sources, presentSelections, reusedIndexedSource } = input;
-  const { group, config, configDigest, formatDigest, pending, materialize } =
-    ctx;
+  const { packagePath, presentSelections, reusedIndexedSource } = input;
+  const { group, configDigest, formatDigest, pending } = ctx;
   const { identity } = group;
   const descriptorPath = objectDescriptorPath(identity);
-  const materialized = await materialize({
-    object: model.object,
-    objectType: repositoryType(identity.pgmid, identity.type),
-    packagePath: model.packagePath,
-    sources,
-    formatOptions: config.format.options,
-  });
   const preserved = await preserveUnselectedClassComponents({
     root: ctx.root,
     identity,
@@ -861,7 +860,7 @@ async function buildMaterializedResult(
       group.entries.map((entry) => entry.component.id),
     ),
     existingPaths: pending.ownedPaths,
-    files: materialized.files,
+    files: [...materializedFiles],
     previous: pending.previous,
   });
   preserved.files.sort((left, right) => compareStrings(left.path, right.path));
@@ -884,7 +883,7 @@ async function buildMaterializedResult(
       name: identity.name,
     },
     state: 'present',
-    packagePath: model.packagePath,
+    packagePath,
     selections: [
       ...presentSelections.map(({ entry, version }) => ({
         component: entry.component.id,
@@ -911,6 +910,31 @@ async function buildMaterializedResult(
     reusedIndexedComponent: reusedIndexedSource,
     hasPresentObject: true,
   };
+}
+
+async function buildMaterializedResult(
+  ctx: ProcessGroupContext,
+  input: MaterializedInput,
+): Promise<GroupResult> {
+  const { model, sources } = input;
+  const { group, config, materialize } = ctx;
+  const { identity } = group;
+  const materialized = await materialize({
+    object: model.object,
+    objectType: repositoryType(identity.pgmid, identity.type),
+    packagePath: model.packagePath,
+    sources,
+    formatOptions: config.format.options,
+  });
+  return buildResultFromMaterializedFiles(
+    ctx,
+    {
+      packagePath: model.packagePath,
+      presentSelections: input.presentSelections,
+      reusedIndexedSource: input.reusedIndexedSource,
+    },
+    materialized.files,
+  );
 }
 
 async function maybeSkipByAppComponent(
@@ -1006,6 +1030,22 @@ function hasPresentOwnedComponent(ctx: ProcessGroupContext): boolean {
 async function buildComponentAbsenceResult(
   ctx: ProcessGroupContext,
 ): Promise<GroupResult> {
+  if (ctx.group.identity.type.toUpperCase() === 'PROG/PX') {
+    // Text-pool AFF materialization intentionally rejects an empty explicit
+    // source map: no payload may be invented. Component-only absence instead
+    // reuses the indexed package location and lets preservation retain exactly
+    // the owned parts for which the transport carries no deletion evidence.
+    return buildResultFromMaterializedFiles(
+      ctx,
+      {
+        packagePath: ctx.pending.previous?.packagePath ?? [],
+        presentSelections: [],
+        reusedIndexedSource: false,
+      },
+      [],
+    );
+  }
+
   const model = await ctx.limiters.metadata.run(() =>
     ctx.dependencies.loadObject(ctx.group.identity),
   );

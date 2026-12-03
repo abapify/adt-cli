@@ -14,6 +14,7 @@ import type { TransportSourceManifest } from '@abapify/adk';
 import type { FlowSkippedObject } from '../src';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
+import { abapgitFormatPlugin } from '@abapify/adt-plugin-abapgit';
 import {
   assessFlowCheckoutCoverage,
   createAdtFlowService,
@@ -271,8 +272,12 @@ function progAffFormat(): FormatPlugin {
         (input.object as { name?: unknown }).name ?? 'zcross',
       ).toLowerCase();
       if (input.objectType === 'PROG/PX') {
+        const sources = input.sources ?? {};
+        if (Object.keys(sources).length === 0) {
+          throw new Error('PROG/PX requires exact explicit source selections');
+        }
         return {
-          files: Object.entries(input.sources ?? {})
+          files: Object.entries(sources)
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([component, content]) => ({
               path: `src/feature/${objectName}.prog.${component === 'symbols' ? 'texts' : component}.en.properties`,
@@ -746,17 +751,24 @@ describe('transport checkout', () => {
     ]);
     const ports = {
       ...dependencies(() => current),
-      format: progAffFormat(),
+      format: abapgitFormatPlugin,
       loadObject: vi.fn(async () => ({
         object: { name, textLanguage: 'EN' },
         packagePath: ['ZROOT', 'ZROOT_FEATURE'],
       })),
     };
     const flow = createAdtFlowService(ports);
+    const affConfig = {
+      ...config,
+      format: {
+        ...config.format,
+        options: { ...config.format.options, format: 'aff' as const },
+      },
+    };
     await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affConfig,
       partial: true,
     });
     const selectionsPath =
@@ -773,7 +785,7 @@ describe('transport checkout', () => {
     const result = await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affConfig,
       partial: true,
     });
 
