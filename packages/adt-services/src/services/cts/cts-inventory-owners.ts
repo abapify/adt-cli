@@ -68,6 +68,13 @@ function componentOwnerKey(
   if (classOwner) {
     return `R3TR/CLAS/${classOwner}`;
   }
+  if (
+    entry.pgmid.trim().toUpperCase() === 'LIMU' &&
+    entry.type.trim().toUpperCase() === 'REPS' &&
+    !entry.wbtype?.trim().toUpperCase().startsWith('FUGR/')
+  ) {
+    return `R3TR/PROG/${entry.name.trim().toUpperCase()}`;
+  }
   const wbtype = entry.wbtype?.trim().toUpperCase();
   if (wbtype?.startsWith('FUGR/') && wbtype.length > 'FUGR/'.length) {
     return `R3TR/${wbtype}`;

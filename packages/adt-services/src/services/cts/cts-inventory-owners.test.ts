@@ -75,6 +75,49 @@ describe('dedupeCtsInventoryToOwners', () => {
     expect(groups[0].leaves).toHaveLength(2);
   });
 
+  it('folds LIMU REPS into its PROG owner', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZDEMO_PROG_01' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_PROG_01',
+        wbtype: 'PROG/I',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_PROG_01',
+    });
+    expect(groups[0].leaves).toHaveLength(2);
+    expect(groups[0].unresolved).toBe(false);
+  });
+
+  it('does not fold a FUGR LIMU REPS leaf into a PROG owner', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZDEMO_PROG_02' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_PROG_02',
+        wbtype: 'FUGR/I',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    const program = groups.find((group) => group.owner.type === 'PROG');
+    const functionGroupInclude = groups.find(
+      (group) => group.owner.pgmid === 'LIMU',
+    );
+    expect(program?.leaves).toHaveLength(1);
+    expect(program?.unresolved).toBe(false);
+    expect(functionGroupInclude?.leaves).toHaveLength(1);
+    expect(functionGroupInclude?.unresolved).toBe(true);
+  });
+
   it('keeps namespaced classes distinct from unprefixed names', () => {
     const groups = dedupeCtsInventoryToOwners([
       entry({ name: '/NS1/ZCL_SAMPLE' }),

@@ -26,11 +26,49 @@ import { selectSearchObject, type SearchObject } from './object-selection';
 /** Default number of concurrent SAP requests during import */
 const IMPORT_CONCURRENCY = 5;
 
+type MissingDeleteObject = { pgmid: string; type: string; name: string };
+
 interface ImportObjectBatch {
   objects: AdkTransportObjectRef[];
   pluginObjectType: string;
-  classOwnerName?: string;
+  ownerDeleteRef?: MissingDeleteObject;
   loadRef?: AdkTransportObjectRef;
+}
+
+function isProgramRepresentation(object: AdkTransportObjectRef): boolean {
+  const pgmid = object.pgmid.trim().toUpperCase();
+  const type = object.type.trim().toUpperCase();
+  const wbtype = object.wbtype?.trim().toUpperCase();
+  return (
+    (pgmid === 'R3TR' && type === 'PROG') ||
+    (pgmid === 'LIMU' && type === 'REPS' && !wbtype?.startsWith('FUGR/'))
+  );
+}
+
+function programRepresentationName(object: AdkTransportObjectRef): string {
+  return object.name.trim().toUpperCase();
+}
+
+function isSpecificProgramInclude(object: AdkTransportObjectRef): boolean {
+  return object.wbtype?.trim().toUpperCase() === 'PROG/I';
+}
+
+function preferProgramLoadRef(
+  candidate: AdkTransportObjectRef,
+  current: AdkTransportObjectRef,
+): boolean {
+  if (
+    isSpecificProgramInclude(candidate) !== isSpecificProgramInclude(current)
+  ) {
+    return isSpecificProgramInclude(candidate);
+  }
+  const candidateIsOwner =
+    candidate.pgmid.trim().toUpperCase() === 'R3TR' &&
+    candidate.type.trim().toUpperCase() === 'PROG';
+  const currentIsOwner =
+    current.pgmid.trim().toUpperCase() === 'R3TR' &&
+    current.type.trim().toUpperCase() === 'PROG';
+  return candidateIsOwner && !currentIsOwner;
 }
 
 type MissingObjectDelete = (
@@ -56,8 +94,6 @@ interface MissingObjectCleanupContext {
   total: number;
   debug?: boolean;
 }
-
-type MissingDeleteObject = { pgmid: string; type: string; name: string };
 
 type LoadedAdkObject = NonNullable<
   Awaited<ReturnType<AdkTransportObjectRef['load']>>
@@ -103,7 +139,7 @@ async function removeMissingObject(
     console.log(`  ❌ ${deleteRef.type} ${deleteRef.name}: cleanup failed`);
     return;
   }
-  if (context.batch.classOwnerName && delResult.filesRemoved.length === 0) {
+  if (context.batch.ownerDeleteRef && delResult.filesRemoved.length === 0) {
     result.skipped += representedObjectCount;
     return;
   }
@@ -117,10 +153,8 @@ async function cleanupMissingObjectBatch(
   const { batch, fallbackObject } = context;
   // AdkTransportObjectRef.load() maps confirmed HTTP 404 responses to undefined.
   // Transient read errors propagate so ImportService records a failed acquisition.
-  const deleteObjects: MissingDeleteObject[] = batch.classOwnerName
-    ? [{ pgmid: 'R3TR', type: 'CLAS', name: batch.classOwnerName }]
-    : [fallbackObject];
-  const representedObjectCount = batch.classOwnerName
+  const deleteObjects = [batch.ownerDeleteRef ?? fallbackObject];
+  const representedObjectCount = batch.ownerDeleteRef
     ? batch.objects.length
     : 1;
   const result: MissingObjectCleanupResult = {
@@ -131,8 +165,10 @@ async function cleanupMissingObjectBatch(
   };
 
   for (const deleteObject of deleteObjects) {
-    const deleteReason = batch.classOwnerName
-      ? 'class owner metadata confirmed not found in SAP'
+    const deleteReason = batch.ownerDeleteRef
+      ? batch.ownerDeleteRef.type === 'CLAS'
+        ? 'class owner metadata confirmed not found in SAP'
+        : 'program owner metadata confirmed not found in SAP'
       : 'not found in SAP';
     await removeMissingObject(
       context,
@@ -166,8 +202,28 @@ function groupImportObjectsByClassOwner(
 ): ImportObjectBatch[] {
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
+  const programBatches = new Map<string, ImportObjectBatch>();
 
   for (const object of objects) {
+    if (isProgramRepresentation(object)) {
+      const name = programRepresentationName(object);
+      let batch = programBatches.get(name);
+      if (!batch) {
+        batch = {
+          objects: [],
+          pluginObjectType: 'PROG',
+          ownerDeleteRef: { pgmid: 'R3TR', type: 'PROG', name },
+        };
+        programBatches.set(name, batch);
+        batches.push(batch);
+      }
+      batch.objects.push(object);
+      if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
+        batch.loadRef = object;
+      }
+      continue;
+    }
+
     const ownerName = getClassOwnerName(object);
     if (!ownerName) {
       batches.push({ objects: [object], pluginObjectType: object.type });
@@ -179,7 +235,7 @@ function groupImportObjectsByClassOwner(
       batch = {
         objects: [],
         pluginObjectType: 'CLAS',
-        classOwnerName: ownerName,
+        ownerDeleteRef: { pgmid: 'R3TR', type: 'CLAS', name: ownerName },
       };
       classBatches.set(ownerName, batch);
       batches.push(batch);
@@ -628,6 +684,7 @@ function filterActiveObjects(
   const objectsToImport = activeObjects.filter(
     (o) =>
       types.includes(o.type.toUpperCase()) ||
+      (isProgramRepresentation(o) && types.includes('PROG')) ||
       (getClassOwnerName(o) !== undefined && types.includes('CLAS')),
   );
   if (options.debug) {

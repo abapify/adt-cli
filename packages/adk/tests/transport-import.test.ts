@@ -749,6 +749,29 @@ describe('AdkTransportObjectRef', () => {
   });
 
   it.each([
+    { pgmid: 'LIMU', wbtype: 'PROG/I', expected: 'PROG/I' },
+    { pgmid: 'LIMU', wbtype: 'PROG/P', expected: 'PROG' },
+    { pgmid: 'LIMU', wbtype: undefined, expected: 'PROG' },
+    { pgmid: 'LIMU', wbtype: 'FUGR/I', expected: 'REPS' },
+    { pgmid: 'R3TR', wbtype: 'PROG/I', expected: 'PROG/I' },
+  ])(
+    'resolves $pgmid REPS with wbtype $wbtype to $expected',
+    async ({ pgmid, wbtype, expected }) => {
+      const { AdkTransportObjectRef } = await import('../src/index');
+      const objRef = new AdkTransportObjectRef({} as any, {
+        pgmid,
+        type: pgmid === 'R3TR' ? 'PROG' : 'REPS',
+        wbtype,
+        name: 'ZDEMO_INCL_01',
+      });
+
+      await objRef.load();
+
+      expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', expected);
+    },
+  );
+
+  it.each([
     {
       type: 'CLSD',
       wbtype: 'CLAS/OC',

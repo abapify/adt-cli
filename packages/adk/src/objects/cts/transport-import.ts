@@ -203,11 +203,18 @@ export class AdkTransportObjectRef {
     const adk = createAdk(this.ctx.client);
 
     const ctsType = this.type.trim().toUpperCase();
+    const pgmid = this.pgmid.trim().toUpperCase();
     const workbenchType = this.wbtype?.trim().toUpperCase();
-    const factoryType =
-      workbenchType &&
-      workbenchType.startsWith(`${ctsType}/`) &&
-      getRegisteredTypes().includes(workbenchType)
+    const isProgramRepresentation = pgmid === 'LIMU' && ctsType === 'REPS';
+    const factoryType = isProgramRepresentation
+      ? workbenchType?.startsWith('FUGR/')
+        ? ctsType
+        : workbenchType === 'PROG/I'
+          ? 'PROG/I'
+          : 'PROG'
+      : workbenchType &&
+          workbenchType.startsWith(`${ctsType}/`) &&
+          getRegisteredTypes().includes(workbenchType)
         ? workbenchType
         : ctsType;
 
