@@ -534,6 +534,48 @@ function ensureObjectMetadata(
   return { metadata, objectUri };
 }
 
+/**
+ * Load the discovery model for an identity, falling back once to the PROG/I
+ * include model when a generic PROG load fails recoverably (HTTP 404/400):
+ * the CTS entry omitted the workbench subtype and the object is really an
+ * ABAP include. Returns the loaded model and mutates the identity's type to
+ * the resolved subtype when the fallback fired.
+ */
+async function loadDiscoveryModel(
+  object: ObjectSourceHistoryIdentity,
+  ctx: AdkContext,
+): Promise<unknown> {
+  const model = createAdkFactory(ctx).get(object.name, object.type);
+  const load = ensureObjectLoadable(asRecord(model), object);
+  try {
+    await loadObjectModel(model, load, object);
+    return model;
+  } catch (error) {
+    // A generic PROG metadata load may fail with 404/400 when the CTS
+    // entry omitted the PROG/I workbench subtype — the object is really
+    // an ABAP include. Fall back once to the program/includes endpoint
+    // before surfacing the load failure.
+    if (object.type !== 'PROG' || !isMetadataLoadRecoverable(error)) {
+      throw error;
+    }
+    const includeObject: ObjectSourceHistoryIdentity = {
+      name: object.name,
+      type: 'PROG/I',
+    };
+    const includeModel = createAdkFactory(ctx).get(
+      includeObject.name,
+      includeObject.type,
+    );
+    const includeLoad = ensureObjectLoadable(
+      asRecord(includeModel),
+      includeObject,
+    );
+    await loadObjectModel(includeModel, includeLoad, includeObject);
+    object.type = 'PROG/I';
+    return includeModel;
+  }
+}
+
 async function discoverObjectSourceHistory(
   objectName: string,
   objectType: string,
@@ -562,35 +604,7 @@ async function discoverObjectSourceHistory(
       );
     }
   } else {
-    model = createAdkFactory(ctx).get(object.name, object.type);
-    const load = ensureObjectLoadable(asRecord(model), object);
-    try {
-      await loadObjectModel(model, load, object);
-    } catch (error) {
-      // A generic PROG metadata load may fail with 404/400 when the CTS
-      // entry omitted the PROG/I workbench subtype — the object is really
-      // an ABAP include. Fall back once to the program/includes endpoint
-      // before surfacing the load failure.
-      if (object.type === 'PROG' && isMetadataLoadRecoverable(error)) {
-        const includeObject: ObjectSourceHistoryIdentity = {
-          name: object.name,
-          type: 'PROG/I',
-        };
-        const includeModel = createAdkFactory(ctx).get(
-          includeObject.name,
-          includeObject.type,
-        );
-        const includeLoad = ensureObjectLoadable(
-          asRecord(includeModel),
-          includeObject,
-        );
-        await loadObjectModel(includeModel, includeLoad, includeObject);
-        model = includeModel;
-        object.type = 'PROG/I';
-      } else {
-        throw error;
-      }
-    }
+    model = await loadDiscoveryModel(object, ctx);
   }
 
   const { metadata, objectUri } = ensureObjectMetadata(model, object);
