@@ -254,7 +254,12 @@ const VERSIONS_RELATION = 'http://www.sap.com/adt/relations/versions';
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 32;
 const RELATIVE_URI_TRAVERSAL = /(?:^|\/)(?:\.{1,2}|%2e(?:%2e)?)(?:\/|$)/i;
-const NON_SOURCE_CTS_OBJECT_KEYS = new Set(['R3TR/SUSK']);
+const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
+  'R3TR/SUSK',
+  'R3TR/TABU',
+  'R3TR/CDAT',
+  'LIMU/ADIR',
+]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object'
@@ -290,9 +295,10 @@ function compareText(left: string, right: string): number {
 }
 
 /**
- * Some CTS entries represent SAP-maintained configuration rather than
- * repository source. They have neither an ADK source model nor an abapGit
- * representation, so they must not participate in a source-boundary manifest.
+ * Some CTS entries represent transported data, object-directory bookkeeping,
+ * or SAP-maintained configuration rather than repository source. Even when a
+ * separate opt-in data tool can serialize table contents, these rows have no
+ * repository source owner in this source-boundary manifest.
  */
 function isNonSourceCtsObject(reference: {
   pgmid: string;
