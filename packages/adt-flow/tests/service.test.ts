@@ -358,8 +358,10 @@ describe('transport checkout', () => {
     ).not.toHaveProperty('fetchedAt');
   });
 
-  it('materializes exact PROG/PX text-pool source coverage and records provenance without payload', async () => {
+  it('materializes conditional exact PROG/PX coverage without copying payload into .adt metadata', async () => {
     const workspace = await root();
+    // This injected manifest exercises the conditional exact path only; public
+    // program evidence available to the change does not itself prove versions links.
     const head = version('text-head');
     const base = version('text-base');
     const current: TransportSourceManifest = {
@@ -420,6 +422,13 @@ describe('transport checkout', () => {
         };
       },
     };
+    // Pre-existing `.prog` AFF payload is owned through the PROG filename
+    // projection even though the internal object identity remains PROG/PX.
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(
+      join(workspace, 'src/feature/ztextpool_flow.prog.texts.en.properties'),
+      'preexisting unindexed payload\n',
+    );
     const ports = {
       ...dependencies(() => current),
       format: textPoolFormat,
@@ -474,6 +483,60 @@ describe('transport checkout', () => {
     });
     expect(JSON.stringify(descriptor)).not.toContain('source text-head');
     expect(JSON.stringify(descriptor)).not.toContain(payload);
+  });
+
+  it('fails closed when a PROG/PX row carries impossible derived provenance', async () => {
+    const workspace = await root();
+    const current: TransportSourceManifest = {
+      requestedTransports: ['DEVK900001'],
+      scopeTransports: ['DEVK900001'],
+      inventory: [],
+      entries: [
+        {
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPT',
+            name: 'ZTEXTPOOL_DERIVED',
+            packageName: 'ZROOT_FEATURE',
+          },
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/PX',
+            name: 'ZTEXTPOOL_DERIVED',
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'symbols' },
+          sourceTransport: 'DEVK900001',
+          changeKind: 'modified',
+          exact: true,
+          base: version('text-base'),
+          head: version('text-head'),
+          diagnostic: {
+            code: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+            message:
+              'A cross-component derived boundary is not valid for PROG/PX.',
+          },
+        },
+      ],
+    };
+    const ports = dependencies(() => current);
+
+    await expect(
+      createAdtFlowService(ports).checkout({
+        root: workspace,
+        transports: ['DEVK900001'],
+        config,
+        partial: true,
+      }),
+    ).rejects.toMatchObject({
+      code: 'manifest_inexact',
+      details: expect.objectContaining({
+        component: 'symbols',
+        diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+      }),
+    });
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).not.toHaveBeenCalled();
   });
 
   it('keeps an unproven PROG/PX row as a typed partial gap without writing payload', async () => {
