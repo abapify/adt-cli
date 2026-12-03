@@ -49,9 +49,14 @@ const getHandler = (type: string): FormatHandler | undefined =>
 // Used in command `description` at module-load time — must be safe to call
 // before the bootstrap has registered the plugin (returns `[]` in that case;
 // the actual `execute` body always runs post-bootstrap).
-const getSupportedTypes = (): string[] => [
-  ...(getFormatPlugin('abapgit')?.supportedTypes ?? []),
-];
+// PROG/PX is an internal exact-checkout subtype, not a diff input type: diff
+// consumes abapGit object files and cannot compare a PROG/PX payload input.
+const DIFF_INTERNAL_OBJECT_TYPES = new Set(['prog/px']);
+
+const getSupportedTypes = (): string[] =>
+  [...(getFormatPlugin('abapgit')?.supportedTypes ?? [])].filter(
+    (type) => !DIFF_INTERNAL_OBJECT_TYPES.has(type.toLowerCase()),
+  );
 const parseAbapGitFilename = (filename: string): ParsedFormatFilename | null =>
   abapgit().parseFilename?.(filename) ?? null;
 type ObjectHandler = FormatHandler;
