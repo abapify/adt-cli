@@ -68,3 +68,37 @@ Legacy abapGit output SHALL reject selected text-pool source components with a t
 - **WHEN** materialization is requested in legacy mode
 - **THEN** a typed `FORMAT_SOURCE_COMPONENT_UNSUPPORTED` error identifies the unmapped text-pool component
 - **THEN** no synthetic TPOOL payload is written
+
+### Requirement: Partial text-pool checkouts preserve unselected components
+
+Exact `PROG/PX` checkout SHALL preserve previously owned `symbols`, `selections`, and `headings` files that the current transport neither selects nor deletes. Indexed preserved files SHALL retain their immutable version references. Explicit per-part deletion SHALL remove only that part; deletion-only or whole-object boundaries SHALL follow the existing tombstone rules.
+
+#### Scenario: Symbols-only update retains companions
+
+- **GIVEN** indexed `PROG/PX` symbols, selections, and headings files
+- **WHEN** a later exact transport selects only new symbols source
+- **THEN** symbols are replaced while selections and headings remain byte-identical
+- **THEN** descriptor selections retain the immutable versions of the preserved parts
+
+#### Scenario: Explicit part deletion removes only that part
+
+- **GIVEN** indexed `PROG/PX` symbols and headings files
+- **WHEN** an exact transport deletes headings and selects symbols
+- **THEN** only the headings file is removed
+- **THEN** the symbols file is materialized from the selected immutable version
+
+### Requirement: Program file ownership is partitioned by repository object family
+
+Ownership, fresh adoption, collision checks, and absence detection SHALL partition same-name `PROG` source files from `PROG/PX` text-pool `.properties` files. A `PROG/PX` checkout SHALL NOT claim ordinary `.prog` source or metadata files, and an ordinary `PROG` checkout SHALL NOT claim text-pool `.properties` files.
+
+#### Scenario: Same-name program source is not deleted by text-pool checkout
+
+- **GIVEN** an unowned same-name ordinary `.prog.abap` source file
+- **WHEN** a fresh `PROG/PX` checkout materializes its text-pool properties
+- **THEN** the ordinary program source remains untouched and unowned by the text-pool descriptor
+
+#### Scenario: Text-pool properties are not deleted by ordinary program checkout
+
+- **GIVEN** an unowned same-name text-pool `.properties` file
+- **WHEN** a fresh ordinary `PROG` checkout materializes program source
+- **THEN** the text-pool properties file remains untouched and unowned by the program descriptor

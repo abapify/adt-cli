@@ -238,6 +238,108 @@ function dependencies(
   };
 }
 
+function progAffFormat(): FormatPlugin {
+  return {
+    ...format,
+    supportedTypes: ['PROG', 'PROG/PX'],
+    parseFilename(filename) {
+      const textPool =
+        /^(?<name>[^.]+)\.prog\.(?<suffix>(?:texts|selections|headings)\.[a-z]{2})\.(?<extension>properties)$/.exec(
+          filename,
+        );
+      if (textPool?.groups) {
+        return {
+          name: (textPool.groups['name'] ?? '').toUpperCase(),
+          type: 'PROG',
+          suffix: textPool.groups['suffix'],
+          extension: textPool.groups['extension'] ?? '',
+        };
+      }
+      const prog = /^(?<name>[^.]+)\.prog\.(?<extension>abap|xml)$/.exec(
+        filename,
+      );
+      return prog?.groups
+        ? {
+            name: (prog.groups['name'] ?? '').toUpperCase(),
+            type: 'PROG',
+            extension: prog.groups['extension'] ?? '',
+          }
+        : undefined;
+    },
+    async materialize(input) {
+      const objectName = String(
+        (input.object as { name?: unknown }).name ?? 'zcross',
+      ).toLowerCase();
+      if (input.objectType === 'PROG/PX') {
+        return {
+          files: Object.entries(input.sources ?? {})
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([component, content]) => ({
+              path: `src/feature/${objectName}.prog.${component === 'symbols' ? 'texts' : component}.en.properties`,
+              content,
+              role: 'source' as const,
+              sourceComponent: component,
+            })),
+        };
+      }
+      if (input.objectType === 'PROG') {
+        return {
+          files: [
+            {
+              path: `src/feature/${objectName}.prog.abap`,
+              content: input.sources?.['main'] ?? '',
+              role: 'source',
+              sourceComponent: 'main',
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected object type ${input.objectType}`);
+    },
+  };
+}
+
+function progPxEntry(
+  name: string,
+  component: string,
+  changeKind: 'modified' | 'deleted' = 'modified',
+  versionSuffix = 'v1',
+): TransportSourceManifest['entries'][number] {
+  return {
+    object: {
+      pgmid: 'LIMU',
+      type: 'REPT',
+      name,
+      packageName: 'ZROOT_FEATURE',
+    },
+    repositoryObject: {
+      pgmid: 'R3TR',
+      type: 'PROG/PX',
+      name,
+      packageName: 'ZROOT_FEATURE',
+    },
+    component: { id: component },
+    sourceTransport: 'DEVK900001',
+    changeKind,
+    exact: true,
+    base: version(`${component}-base-${versionSuffix}`),
+    ...(changeKind === 'deleted'
+      ? {}
+      : { head: version(`${component}-head-${versionSuffix}`) }),
+  };
+}
+
+function progPxManifest(
+  entries: TransportSourceManifest['entries'],
+): TransportSourceManifest {
+  return {
+    requestedTransports: ['DEVK900001'],
+    scopeTransports: ['DEVK900001'],
+    inventory: [],
+    entries,
+  };
+}
+
 const config = {
   format: { id: 'abapgit', options: { folderLogic: 'prefix' } },
   include: { objectTypes: ['CLAS'] },
@@ -484,6 +586,224 @@ describe('transport checkout', () => {
     });
     expect(JSON.stringify(descriptor)).not.toContain('source text-head');
     expect(JSON.stringify(descriptor)).not.toContain(payload);
+  });
+
+  it('preserves unselected owned PROG/PX text-pool files and selections', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_KEEP';
+    let current = progPxManifest([
+      progPxEntry(name, 'headings'),
+      progPxEntry(name, 'selections'),
+      progPxEntry(name, 'symbols'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+    const flow = createAdtFlowService(ports);
+
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    const selectionsPath =
+      'src/feature/ztextpool_keep.prog.selections.en.properties';
+    const headingsPath =
+      'src/feature/ztextpool_keep.prog.headings.en.properties';
+    const oldSelections = await readFile(
+      join(workspace, selectionsPath),
+      'utf8',
+    );
+    const oldHeadings = await readFile(join(workspace, headingsPath), 'utf8');
+
+    current = progPxManifest([progPxEntry(name, 'symbols', 'modified', 'v2')]);
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(await readFile(join(workspace, selectionsPath), 'utf8')).toBe(
+      oldSelections,
+    );
+    expect(await readFile(join(workspace, headingsPath), 'utf8')).toBe(
+      oldHeadings,
+    );
+    const descriptorPath =
+      '.adt/objects/PROG%2FPX/ztextpool_keep.prog%2fpx.adt.json';
+    const descriptor = JSON.parse(
+      await readFile(join(workspace, descriptorPath), 'utf8'),
+    );
+    expect(descriptor.selections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          component: 'symbols',
+          versionId: 'symbols-head-v2',
+        }),
+        expect.objectContaining({
+          component: 'selections',
+          versionId: 'selections-head-v1',
+        }),
+        expect.objectContaining({
+          component: 'headings',
+          versionId: 'headings-head-v1',
+        }),
+      ]),
+    );
+    expect(descriptor.selections).toHaveLength(3);
+  });
+
+  it('removes only PROG/PX text-pool files explicitly deleted by transport evidence', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_DELETE';
+    let current = progPxManifest([
+      progPxEntry(name, 'headings'),
+      progPxEntry(name, 'symbols'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    current = progPxManifest([
+      progPxEntry(name, 'headings', 'deleted', 'v2'),
+      progPxEntry(name, 'symbols', 'modified', 'v2'),
+    ]);
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([
+      'src/feature/ztextpool_delete.prog.headings.en.properties',
+    ]);
+    await expect(
+      readFile(
+        join(
+          workspace,
+          'src/feature/ztextpool_delete.prog.headings.en.properties',
+        ),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(
+      readFile(
+        join(
+          workspace,
+          'src/feature/ztextpool_delete.prog.texts.en.properties',
+        ),
+        'utf8',
+      ),
+    ).resolves.toContain('symbols-head-v2');
+  });
+
+  it('does not let a fresh PROG/PX checkout claim or delete ordinary PROG sources', async () => {
+    const workspace = await root();
+    const name = 'ZCROSS_FAMILY';
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(
+      join(workspace, 'src/feature/zcross_family.prog.abap'),
+      'REPORT zcross_family.\n',
+    );
+    const current = progPxManifest([progPxEntry(name, 'symbols')]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcross_family.prog.abap'),
+        'utf8',
+      ),
+    ).toBe('REPORT zcross_family.\n');
+  });
+
+  it('does not let a fresh ordinary PROG checkout claim or delete PROG/PX text-pool files', async () => {
+    const workspace = await root();
+    const name = 'ZCROSS_PROGRAM';
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(
+      join(workspace, 'src/feature/zcross_program.prog.texts.en.properties'),
+      'textpool=keep\n',
+    );
+    const current: TransportSourceManifest = {
+      requestedTransports: ['DEVK900001'],
+      scopeTransports: ['DEVK900001'],
+      inventory: [],
+      entries: [
+        {
+          object: {
+            pgmid: 'R3TR',
+            type: 'PROG',
+            name,
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'main' },
+          sourceTransport: 'DEVK900001',
+          changeKind: 'modified',
+          exact: true,
+          base: version('prog-base'),
+          head: version('prog-head'),
+        },
+      ],
+    };
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/zcross_program.prog.texts.en.properties'),
+        'utf8',
+      ),
+    ).toBe('textpool=keep\n');
   });
 
   it('fails closed when a PROG/PX row carries impossible derived provenance', async () => {

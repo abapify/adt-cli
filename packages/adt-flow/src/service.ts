@@ -503,33 +503,49 @@ function formatFileOwnershipKey(identity: FlowObjectIdentity): string {
   return `${formatFileOwnershipType(identity)}/${identity.name.toUpperCase()}`;
 }
 
-function filterOwnedFiles(
-  files: readonly OwnedFile[],
+function isOwnedRepositoryPath(
+  path: string,
   identity: FlowObjectIdentity,
   format: FormatPlugin,
-): OwnedFile[] {
+): boolean {
   const parseFilename = format.parseFilename;
-  if (!parseFilename) return [...files];
+  if (!parseFilename) return true;
+  const parsed = parseFilename(basename(path));
+  if (!parsed) return true;
   const expectedType = repositoryType(
     identity.pgmid,
     identity.type,
   ).toUpperCase();
   const expectedName = identity.name.toUpperCase();
-  return files.filter((file) => {
-    const parsed = parseFilename(basename(file.path));
-    if (!parsed) return true;
-    const matchesName = parsed.name.toUpperCase() === expectedName;
-    const isTextPoolFile =
-      parsed.extension === 'properties' &&
-      /^(texts|selections|headings)\.[a-z]{2}$/i.test(parsed.suffix ?? '');
-    if (expectedType === 'PROG/PX') {
-      return (
-        parsed.type.toUpperCase() === 'PROG' && matchesName && isTextPoolFile
-      );
-    }
-    if (expectedType === 'PROG' && isTextPoolFile) return false;
-    return parsed.type.toUpperCase() === expectedType && matchesName;
-  });
+  const matchesName = parsed.name.toUpperCase() === expectedName;
+  const isTextPoolFile =
+    parsed.extension === 'properties' &&
+    /^(texts|selections|headings)\.[a-z]{2}$/i.test(parsed.suffix ?? '');
+  if (expectedType === 'PROG/PX') {
+    return (
+      parsed.type.toUpperCase() === 'PROG' && matchesName && isTextPoolFile
+    );
+  }
+  if (expectedType === 'PROG' && isTextPoolFile) return false;
+  return parsed.type.toUpperCase() === expectedType && matchesName;
+}
+
+function filterOwnedFiles(
+  files: readonly OwnedFile[],
+  identity: FlowObjectIdentity,
+  format: FormatPlugin,
+): OwnedFile[] {
+  return files.filter((file) =>
+    isOwnedRepositoryPath(file.path, identity, format),
+  );
+}
+
+function filterOwnedPaths(
+  paths: readonly string[],
+  identity: FlowObjectIdentity,
+  format: FormatPlugin,
+): string[] {
+  return paths.filter((path) => isOwnedRepositoryPath(path, identity, format));
 }
 
 async function reuseIndexedGroup(
@@ -1784,13 +1800,21 @@ async function buildPendingOwnership(
         // SDK-owned metadata without an unowned-collision rejection.
         owned.push(descriptorPath);
         unownedMatching.push(
-          ...(srcFilesByObject.get(formatFileOwnershipKey(identity)) ?? []),
+          ...filterOwnedPaths(
+            srcFilesByObject.get(formatFileOwnershipKey(identity)) ?? [],
+            identity,
+            ctx.dependencies.format,
+          ),
         );
       } else {
         // No descriptor at all: fresh-object semantics adopt matching
         // pre-existing files, exactly like the historical behavior.
         const key = formatFileOwnershipKey(identity);
-        const files = srcFilesByObject.get(key) ?? [];
+        const files = filterOwnedPaths(
+          srcFilesByObject.get(key) ?? [],
+          identity,
+          ctx.dependencies.format,
+        );
         for (const path of files) owned.push(path);
         owned.push(descriptorPath);
       }
@@ -2229,7 +2253,12 @@ async function isIndexedBaseObjectAbsent(
   }
 
   const key = formatFileOwnershipKey(identity);
-  if (manifestContext.srcFilesByObject.get(key)?.length) return false;
+  const ownedMatches = filterOwnedPaths(
+    manifestContext.srcFilesByObject.get(key) ?? [],
+    identity,
+    ctx.dependencies.format,
+  );
+  if (ownedMatches.length > 0) return false;
 
   if ((ctx.config.include?.applicationComponents?.length ?? 0) === 0) {
     return true;
