@@ -31,6 +31,7 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
+  | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SOURCE_COMPONENT_NOT_FOUND'
@@ -1260,15 +1261,47 @@ async function resolveRepsReference(
   return unresolvedRepsOwnership(reference);
 }
 
+/**
+ * Resolve LIMU/MESS ownership only from explicit structural CTS evidence: a
+ * wbtype whose main type is MSAG (accepting subtype forms such as MSAG/MS)
+ * plus a URI under the messageclass endpoint from which the owner class name
+ * is extracted. The composite MESS object name is never parsed. Rows missing
+ * either evidence part fail closed as typed unsupported through the existing
+ * resolution-diagnostic mechanism — absence of live SAP validation means "do
+ * not infer", never "ignore explicit runtime evidence".
+ */
+function resolveMessReference(
+  reference: TransportObjectReference,
+): RepositoryObjectReference {
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const hasMsagWbtypeEvidence = wbtype?.split('/')[0] === 'MSAG';
+  const ownerName = hasMsagWbtypeEvidence
+    ? repositoryNameFromUri(reference.uri, 'MSAG')
+    : undefined;
+  if (hasMsagWbtypeEvidence && ownerName) {
+    return {
+      pgmid: 'R3TR',
+      type: 'MSAG',
+      name: ownerName,
+      // A deleted message leaf does not delete its owning message class,
+      // so the owner object is never treated as deleted from this evidence.
+      isDeleted: false,
+    };
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'MESS_SOURCE_OWNER_UNRESOLVED',
+    message:
+      'The LIMU/MESS row does not carry enough explicit structural evidence (an MSAG wbtype and a messageclass URI) to identify its owning message class; ownership is never inferred from the composite message object name.',
+  });
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  // Real SAP CTS evidence for LIMU/MESS row shape and ownership is not
-  // available. Do not let the generic wbtype/URI owner fallback infer an MSAG
-  // object from an unvalidated message row.
-  if (pgmid !== 'LIMU' || rawType === 'MESS') return undefined;
+  if (pgmid !== 'LIMU') return undefined;
+  if (rawType === 'MESS') return resolveMessReference(reference);
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate
   // repository objects. Resolve their owner consistently with legacy imports.
@@ -1502,6 +1535,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       return [
         withRepositoryOwner(
           deletedMetadataEntry(failureIdentity, sourceTransport),
+          failureIdentity.packageName,
         ),
       ];
     }
@@ -1510,6 +1544,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         return [
           withRepositoryOwner(
             metadataSnapshotEntry(failureIdentity, sourceTransport),
+            failureIdentity.packageName,
           ),
         ];
       }
@@ -1577,6 +1612,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         repository.isDeleted
           ? deletedMetadataEntry(identity, sourceTransport)
           : metadataSnapshotEntry(identity, sourceTransport),
+        discovery.object.packageName,
       ),
     ];
   }

@@ -7,8 +7,11 @@ them as unavailable, and head checkout cannot materialize the best available
 active-head evidence.
 
 This is the first narrow validated slice of message-class checkout coverage.
-Repository evidence for the CTS shape and ownership of `LIMU/MESS` rows is not
-available, so this slice must not infer message ownership from message rows.
+There is no live SAP production validation for the CTS shape and ownership of
+`LIMU/MESS` rows, so this slice never infers message ownership — but rows
+carrying explicit structural CTS evidence (MSAG wbtype plus messageclass URI)
+resolve to their MSAG owner as a narrow passthrough, while unevidenced rows
+remain typed unsupported.
 
 ## What Changes
 
@@ -30,8 +33,9 @@ available, so this slice must not infer message ownership from message rows.
 ### Modified Capabilities
 
 - `transport-source-manifest`: adds direct message-class objects to the
-  explicit metadata-only snapshot policy while keeping unvalidated ownership
-  shapes unsupported.
+  explicit metadata-only snapshot policy, resolves explicit-evidence
+  `LIMU/MESS` rows to their MSAG owner as a narrow passthrough, and keeps
+  unevidenced rows typed unsupported.
 - `adt-flow-checkout`: materializes scoped message-class metadata snapshots in
   head mode while preserving fail-closed base semantics.
 
@@ -41,10 +45,11 @@ available, so this slice must not infer message ownership from message rows.
   abapGit MSAG handler is sufficient because it already emits metadata-only
   `.msag.xml`; no raw ADT endpoint or parallel serialization format is
   introduced.
-- **Out of scope**: `LIMU/MESS` ownership resolution, DOCU, PARA, TRAN, SICF,
-  immutable metadata history, metadata deletion tombstones, exact
-  transport-boundary claims for metadata, gCTS/AFF flow materialization, and
-  live SAP fixture claims. DOCU and PARA remain typed unsupported rather than
-  inferred from message classes.
+- **Out of scope**: composite-name or heuristic `LIMU/MESS` ownership
+  inference, DOCU, PARA, TRAN, SICF, immutable metadata history, metadata
+  deletion tombstones, exact transport-boundary claims for metadata, gCTS/AFF
+  flow materialization, and live SAP fixture/production-validation claims.
+  DOCU and PARA remain typed unsupported rather than inferred from message
+  classes.
 - **Compatibility**: additive policy coverage only. Exact source-component
   semantics and ordinary unsupported-object behavior are unchanged.

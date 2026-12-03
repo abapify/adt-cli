@@ -42,22 +42,39 @@ not implement deletion tombstones for metadata-only objects.
 - **THEN** the manifest does not contain a `metadata-snapshot` entry for it
 - **THEN** it reports an unsupported entry with `DELETED_SOURCE_BASE_UNAVAILABLE`
 
-### Requirement: Unvalidated message rows and related object types are not inferred
+### Requirement: Explicit-evidence message rows resolve to their MSAG owner as a narrow passthrough
 
-`LIMU/MESS` ownership resolution is outside this slice because validated SAP
-CTS evidence for the row shape is unavailable. The manifest SHALL NOT infer an
-MSAG repository owner from a `LIMU/MESS` row and SHALL NOT emit an active-head
-metadata snapshot for it. The row SHALL remain typed unsupported.
+`LIMU/MESS` ownership SHALL be resolved only from explicit structural CTS
+evidence on the row: an MSAG-main-type wbtype (`MSAG` or subtype forms such
+as `MSAG/MS`) AND a messageclass-endpoint URI naming the owner class. Rows
+missing either part SHALL fail closed as typed unsupported with
+`MESS_SOURCE_OWNER_UNRESOLVED`. The composite message object name SHALL NOT
+be parsed. There is no live SAP production validation; explicit wbtype+URI
+evidence is structural evidence, not inference.
 
-DOCU and PARA coverage is also outside this slice. The implementation SHALL NOT
-synthesize documentation or parameter objects from message-class metadata.
-
-#### Scenario: Message row remains typed unsupported
+#### Scenario: Explicit-evidence message row resolves to its MSAG owner
 
 - **GIVEN** a transport contains a `LIMU/MESS` object row
+- **AND** the row carries an MSAG wbtype and a messageclass URI naming the owning class
+- **WHEN** the transport source manifest is built
+- **THEN** the entry records the `R3TR/MSAG` owner as its repository object
+- **THEN** the entry follows the owner metadata-snapshot semantics unchanged as a narrow passthrough
+- **THEN** sibling rows of the same owner collapse onto one materialized snapshot
+
+#### Scenario: Documentation and parameter types are not synthesized
+
+- **GIVEN** a message class is materialized as a metadata snapshot
+- **WHEN** the manifest is built
+- **THEN** no DOCU or PARA objects are synthesized from message-class metadata
+
+#### Scenario: Unevidenced message row remains typed unsupported
+
+- **GIVEN** a transport contains a `LIMU/MESS` object row
+- **AND** the row lacks the MSAG wbtype or the messageclass URI evidence
 - **WHEN** the transport source manifest is built
 - **THEN** the manifest does not contain a `metadata-snapshot` entry for it
-- **THEN** it reports a typed unsupported entry rather than an inferred MSAG owner
+- **THEN** it reports a typed unsupported entry with `MESS_SOURCE_OWNER_UNRESOLVED`
+- **THEN** ownership is not inferred from the composite message object name
 
 #### Scenario: Ordinary unsupported object behavior is unchanged
 

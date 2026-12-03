@@ -353,6 +353,112 @@ describe('metadata-only dictionary snapshots', () => {
     expect(second.caveats).toEqual(result.caveats);
   });
 
+  it('materializes an owner-resolved LIMU MESS row as one MSAG snapshot with MSAG caveat evidence', async () => {
+    const root = await workspace();
+    const leafEntry = (messageName: string) => ({
+      object: {
+        pgmid: 'LIMU',
+        type: 'MESS',
+        name: messageName,
+        packageName: PACKAGE,
+      },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+        packageName: PACKAGE,
+      },
+      component: { id: 'metadata' },
+      sourceTransport: TRANSPORT,
+      changeKind: 'metadata-snapshot' as const,
+      exact: false,
+      diagnostic: {
+        code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' as const,
+        message:
+          'The object exposes no immutable source versions; only active head metadata can be materialized as an inexact snapshot.',
+      },
+    });
+    const manifest: TransportSourceManifest = {
+      requestedTransports: [TRANSPORT],
+      scopeTransports: [TRANSPORT],
+      inventory: ['001', '002'].map((suffix) => ({
+        pgmid: 'LIMU',
+        type: 'MESS',
+        name: `ZMSAG_MESSAGES${suffix}`,
+        wbtype: 'MSAG',
+        objFunc: '',
+        sourceTransport: TRANSPORT,
+      })),
+      inventoryResolutions: ['001', '002'].map((suffix) => ({
+        outcome: 'resolved' as const,
+        object: {
+          pgmid: 'LIMU',
+          type: 'MESS',
+          name: `ZMSAG_MESSAGES${suffix}`,
+        },
+        sourceTransport: TRANSPORT,
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'MSAG',
+          name: 'ZMSAG_MESSAGES',
+        },
+      })),
+      entries: [leafEntry('ZMSAG_MESSAGES001'), leafEntry('ZMSAG_MESSAGES002')],
+    };
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    // The owner-resolved rows are not dropped by the metadata-snapshot
+    // guard: the MSAG owner is loaded and materialized once, and the caveat
+    // evidence names the materialized MSAG object rather than the CTS leaf.
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'MSAG/ZMSAG_MESSAGES',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MSAG', name: 'ZMSAG_MESSAGES' }),
+    );
+
+    const content = await readFile(
+      join(root, 'src/zmsag_messages.msag.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_MSAG');
+    expect(content).toContain('<ARBGB>ZMSAG_MESSAGES</ARBGB>');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/MSAG/zmsag_messages.msag.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+  });
+
   it('fails base mode closed and reports a precise omission only with partial opt-in', async () => {
     const root = await workspace();
     const manifest = snapshotManifest([

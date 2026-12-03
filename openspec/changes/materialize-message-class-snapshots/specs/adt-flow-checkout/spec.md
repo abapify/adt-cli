@@ -18,6 +18,20 @@ SHALL NOT bypass the format plugin.
 - **THEN** the abapGit plugin produces the format-native `.msag.xml` file
 - **THEN** no source body is fetched for the metadata component
 
+### Requirement: Owner-resolved message rows materialize through their MSAG repository object
+
+Head-mode checkout SHALL classify, group, load, and report owner-resolved
+`metadata-snapshot` entries (explicit-evidence `LIMU/MESS` rows) by their
+materialized `R3TR/MSAG` repository object rather than the original CTS leaf.
+
+#### Scenario: Owner-resolved message rows materialize as one MSAG snapshot
+
+- **GIVEN** a head checkout manifest contains `LIMU/MESS` `metadata-snapshot` entries resolved to one `R3TR/MSAG` repository owner
+- **WHEN** checkout runs
+- **THEN** the owning ADK message class is loaded once and materialized through the format plugin
+- **THEN** the caveat evidence names the materialized MSAG owner
+- **THEN** the entries are never dropped because the original CTS leaf type is not a snapshot type
+
 ### Requirement: Message-class snapshots remain caveat evidence, never exact provenance
 
 A successfully materialized MSAG metadata snapshot SHALL be exposed as typed

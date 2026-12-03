@@ -1908,16 +1908,16 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
-  it('keeps LIMU MESS rows typed unsupported without inferring MSAG ownership', async () => {
+  it('resolves an explicit-evidence LIMU MESS row to its MSAG owner snapshot', async () => {
     const object = transportObject({
       name: 'ZMSAG_MESSAGES001',
       type: 'MESS',
       pgmid: 'LIMU',
       wbtype: 'MSAG',
       objectUri: '/sap/bc/adt/messageclass/zmsag_messages',
+      factoryName: 'ZMSAG_MESSAGES',
       metadata: { packageRef: { name: 'ZPACKAGE' } },
     });
-    factoryObjects.delete(object.name);
     mockResolution([object], ['DEVK900002']);
     const listVersions = vi.fn();
     const { ctx } = contextWithVersions(listVersions);
@@ -1935,15 +1935,133 @@ describe('buildTransportSourceManifest', () => {
         type: 'MESS',
         name: 'ZMSAG_MESSAGES001',
       },
-      component: { id: 'object' },
-      changeKind: 'unsupported',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
     });
-    expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
-    expect(factoryGet).toHaveBeenCalledWith('ZMSAG_MESSAGES001', 'MESS');
-    expect(factoryGet).not.toHaveBeenCalledWith('ZMSAG_MESSAGES', 'MSAG');
+    expect(factoryGet).toHaveBeenCalledWith('ZMSAG_MESSAGES', 'MSAG');
+    expect(factoryGet).not.toHaveBeenCalledWith('ZMSAG_MESSAGES001', 'MESS');
     expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates multiple explicit-evidence MESS rows onto one MSAG owner snapshot', async () => {
+    const first = transportObject({
+      name: 'ZMSAG_MESSAGES001',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MSAG/MS',
+      objectUri: '/sap/bc/adt/messageclass/zmsag_messages',
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    const second = transportObject({
+      name: 'ZMSAG_MESSAGES002',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MSAG',
+      objectUri: '/sap/bc/adt/messageclass/zmsag_messages',
+    });
+    mockResolution([first, second], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    // MSAG/MS subtype wbtype evidence is accepted; both rows collapse onto
+    // the single owning message-class snapshot.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(factoryGet).toHaveBeenCalledTimes(1);
+    expect(factoryGet).toHaveBeenCalledWith('ZMSAG_MESSAGES', 'MSAG');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps unevidenced LIMU MESS rows typed unsupported without inferring MSAG ownership', async () => {
+    const cases: Array<{
+      title: string;
+      options: Partial<FakeTransportObjectOptions>;
+      stripWbtype?: boolean;
+    }> = [
+      {
+        title: 'missing wbtype evidence',
+        options: { objectUri: '/sap/bc/adt/messageclass/zmsag_messages' },
+        stripWbtype: true,
+      },
+      {
+        title: 'missing URI evidence',
+        options: { wbtype: 'MSAG', includeReferenceUri: false },
+      },
+      {
+        title: 'foreign URI evidence',
+        options: {
+          wbtype: 'MSAG',
+          objectUri: '/sap/bc/adt/programs/programs/zmsag_messages',
+        },
+      },
+    ];
+    for (const { title, options, stripWbtype } of cases) {
+      factoryObjects.clear();
+      factoryGet.mockClear();
+      const object = transportObject({
+        name: 'ZMSAG_MESSAGES001',
+        type: 'MESS',
+        pgmid: 'LIMU',
+        factoryName: 'ZMSAG_MESSAGES',
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+        ...options,
+      });
+      if (stripWbtype) {
+        delete (object as { wbtype?: string }).wbtype;
+      }
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries, title).toHaveLength(1);
+      // The composite message object name embeds the class name, yet it is
+      // never parsed: without both explicit evidence parts the row fails
+      // closed as typed unsupported and no metadata load is attempted.
+      expect(manifest.entries[0], title).toMatchObject({
+        object: {
+          pgmid: 'LIMU',
+          type: 'MESS',
+          name: 'ZMSAG_MESSAGES001',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: { code: 'MESS_SOURCE_OWNER_UNRESOLVED' },
+      });
+      expect(manifest.entries[0]?.repositoryObject, title).toBeUndefined();
+      expect(factoryGet, title).not.toHaveBeenCalled();
+      expect(listVersions, title).not.toHaveBeenCalled();
+    }
   });
 
   it('does not allow consumers to mutate the exported snapshot object-type policy', () => {

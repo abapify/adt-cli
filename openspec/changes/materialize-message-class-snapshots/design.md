@@ -6,10 +6,13 @@ metadata-only dictionary objects. A direct `R3TR/MSAG` repository object fits
 that architecture: the active object can be loaded and serialized, but there is
 no validated immutable source-history relation for it.
 
-The validated boundary is narrow. Real SAP CTS evidence for `LIMU/MESS` row
-shape is unavailable in this repository. DOCU and PARA relationships are also
-unproven here. Those cases must remain typed unsupported; this design does not
-infer them from names, URIs, wbtype values, or message-class payload content.
+The validated boundary is narrow. Real SAP CTS evidence for the `LIMU/MESS` row
+shape is unavailable in this repository, so there is no live SAP production
+validation for the ownership mapping. DOCU and PARA relationships are also
+unproven here. Unevidenced rows must remain typed unsupported; this design
+never infers ownership from the composite message name or message-class
+payload content, while still honoring explicit structural wbtype+URI evidence
+carried by the row itself.
 
 ## Goals / Non-Goals
 
@@ -46,13 +49,24 @@ provenance. If inventory marks the direct MSAG object as deleted, the manifest
 does not use this path: without immutable history or implemented deletion
 tombstones it remains a typed unsupported omission.
 
-### 2. LIMU/MESS ownership is not inferred
+### 2. LIMU/MESS ownership resolves only from explicit structural evidence
 
-`LIMU/MESS` rows are outside this slice because the repository does not contain
-validated SAP CTS evidence for their row shape or owner identity. They shall not
-be mapped to an MSAG repository object by heuristic, and they shall not emit an
-active-head metadata snapshot. They remain ordinary typed unsupported entries
-until real evidence specifies ownership.
+`LIMU/MESS` rows carry no validated live SAP production evidence in this
+repository, so ownership is never inferred: the composite message object name
+is never parsed, and no heuristic maps a message row to a class. However,
+explicit structural CTS evidence on the row itself is not inference. A row
+carrying both an MSAG-main-type wbtype (`MSAG` or subtype forms such as
+`MSAG/MS`) and a URI under the `/sap/bc/adt/messageclass/` endpoint resolves
+to the `R3TR/MSAG` owner named by that URI as a narrow passthrough; the
+owner's metadata-snapshot semantics then apply unchanged and sibling rows of
+one owner deduplicate onto a single materialized snapshot.
+
+Rows missing either evidence part fail closed as typed unsupported entries
+with diagnostic `MESS_SOURCE_OWNER_UNRESOLVED` through the existing
+resolution-diagnostic mechanism (the same mechanism used for unresolved REPS
+ownership): resolution stops before any metadata load, and no snapshot is
+emitted. There is no live SAP production validation for this mapping; the
+evidence contract is structural, not empirical.
 
 DOCU and PARA are likewise outside this slice. No documentation or parameter
 payload is synthesized from a message class.
@@ -86,8 +100,9 @@ omissions rather than fabricated base state.
 
 - Active metadata can drift after transport release; the caveat and disabled
   fast path make that visible rather than exact.
-- Message classes whose CTS representation is `LIMU/MESS` remain uncovered in
-  this slice. That is preferable to inventing ownership evidence.
+- Message rows without both explicit evidence parts remain uncovered. That is
+  preferable to inventing ownership evidence, and the typed
+  `MESS_SOURCE_OWNER_UNRESOLVED` diagnostic keeps the omission actionable.
 - The plugin contract is unchanged. This slice implements abapGit only because
   it is the active MVP format.
 

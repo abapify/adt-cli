@@ -177,7 +177,12 @@ function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
 }
 
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
-  const objectType = entry.object.type.trim().toUpperCase().split('/')[0] ?? '';
+  // Owner-resolved entries (e.g. an explicit-evidence LIMU/MESS row resolved
+  // to its R3TR/MSAG owner) must be classified by the materialized repository
+  // object, not the original CTS leaf type — grouping and loading already use
+  // the same materialized identity.
+  const materialized = entry.repositoryObject ?? entry.object;
+  const objectType = materialized.type.trim().toUpperCase().split('/')[0] ?? '';
   return (
     METADATA_SNAPSHOT_OBJECT_TYPES.has(objectType) &&
     entry.component.id === 'metadata' &&
@@ -196,8 +201,12 @@ function isMetadataSnapshotGroup(
 function metadataSnapshotCaveat(
   entry: TransportSourceManifestEntry,
 ): FlowSkippedObject {
+  // The caveat evidences the materialized repository object: for
+  // owner-resolved rows (LIMU/MESS → R3TR/MSAG) the snapshot evidence is
+  // about the owning object that was actually materialized, not the CTS leaf.
+  const materialized = entry.repositoryObject ?? entry.object;
   return {
-    object: `${entry.object.type}/${entry.object.name}`,
+    object: `${materialized.type}/${materialized.name}`,
     component: entry.component.id,
     diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
     ...(entry.sourceTransport
@@ -750,16 +759,36 @@ interface MaterializedInput {
   reusedIndexedSource: boolean;
 }
 
+/** Several owner-resolved rows can collapse onto one materialized object;
+ * identical caveat evidence is recorded once. */
+function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const id = key(item);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 function descriptorSnapshotCaveats(
   entries: readonly TransportSourceManifestEntry[],
 ): ObjectDescriptor['caveats'] {
-  const caveats = entries.filter(isMetadataSnapshotEntry).map((entry) => ({
-    component: entry.component.id,
-    diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
-    ...(entry.sourceTransport
-      ? { sourceTransport: entry.sourceTransport }
-      : {}),
-  }));
+  const caveats = uniqueByKey(
+    entries.filter(isMetadataSnapshotEntry).map((entry) => ({
+      component: entry.component.id,
+      diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      ...(entry.sourceTransport
+        ? { sourceTransport: entry.sourceTransport }
+        : {}),
+    })),
+    (caveat) =>
+      JSON.stringify([
+        caveat.component,
+        caveat.diagnostic,
+        caveat.sourceTransport ?? '',
+      ]),
+  );
   return caveats.length > 0 ? caveats : undefined;
 }
 
@@ -982,7 +1011,14 @@ async function processMetadataSnapshotGroup(
   });
   return {
     ...result,
-    caveats: group.entries.map(metadataSnapshotCaveat),
+    caveats: uniqueByKey(group.entries.map(metadataSnapshotCaveat), (caveat) =>
+      JSON.stringify([
+        caveat.object,
+        caveat.component,
+        caveat.diagnostic,
+        caveat.sourceTransport ?? '',
+      ]),
+    ),
   };
 }
 
