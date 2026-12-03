@@ -1018,6 +1018,36 @@ function resolveElementType(
   return 'string';
 }
 
+function findLocalElement(
+  schema: Schema,
+  refName: string,
+): LocalElement | undefined {
+  return schema.element?.find((element) => element.name === refName);
+}
+
+function findDirectImportElement(
+  imports: readonly Schema[],
+  refName: string,
+): LocalElement | undefined {
+  for (const imported of imports) {
+    const direct = findLocalElement(imported, refName);
+    if (direct) return direct;
+  }
+  return undefined;
+}
+
+function findTransitiveImportElement(
+  imports: readonly Schema[],
+  refName: string,
+  seen: Set<Schema>,
+): LocalElement | undefined {
+  for (const imported of imports) {
+    const transitive = findRefElementInSchema(refName, imported, seen);
+    if (transitive) return transitive;
+  }
+  return undefined;
+}
+
 function findRefElementInSchema(
   refName: string,
   schema: Schema,
@@ -1026,21 +1056,15 @@ function findRefElementInSchema(
   if (seen.has(schema)) return undefined;
   seen.add(schema);
 
-  const found = schema.element?.find((e) => e.name === refName);
-  if (found) return found;
   // Check every direct import before descending transitively. Element refs are
-  // compared by local name at this point, so first-depth-first recursion can
-  // otherwise pick a same-named element from a nested import before a direct
-  // import that is the actual namespace target.
-  for (const imported of schema.$imports ?? []) {
-    const direct = imported.element?.find((e) => e.name === refName);
-    if (direct) return direct;
-  }
-  for (const imported of schema.$imports ?? []) {
-    const fromImport = findRefElementInSchema(refName, imported, seen);
-    if (fromImport) return fromImport;
-  }
-  return undefined;
+  // compared by local name at this point, so depth-first recursion can
+  // otherwise pick a same-named element from a nested import first.
+  const imports = schema.$imports ?? [];
+  return (
+    findLocalElement(schema, refName) ??
+    findDirectImportElement(imports, refName) ??
+    findTransitiveImportElement(imports, refName, seen)
+  );
 }
 
 /**
