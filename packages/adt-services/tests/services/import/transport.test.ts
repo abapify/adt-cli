@@ -546,8 +546,10 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
-  it('uses the existing PROG owner when its include is missing', async () => {
-    const includeLoad = vi.fn(async () => null);
+  it('uses the existing PROG owner when its include returns 404', async () => {
+    const includeLoad = vi.fn(async () => {
+      throw Object.assign(new Error('include not found'), { status: 404 });
+    });
     const programLoad = vi.fn(async () => ({ type: 'PROG' }));
     const include = {
       pgmid: 'LIMU',

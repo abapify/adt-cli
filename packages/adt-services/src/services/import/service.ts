@@ -44,6 +44,14 @@ interface PreloadedProgramInclude {
   ownerName?: string;
 }
 
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { status?: unknown }).status === 404
+  );
+}
+
 function isProgramRepresentation(object: AdkTransportObjectRef): boolean {
   const pgmid = object.pgmid.trim().toUpperCase();
   const type = object.type.trim().toUpperCase();
@@ -1192,8 +1200,20 @@ class TransportImportProcessor {
         ),
       );
 
-      if (preloadedLoad?.error) throw preloadedLoad.error;
-      let adkObject = preloadedLoad ? preloadedLoad.value : await objRef.load();
+      let adkObject: LoadedAdkObject | undefined;
+      if (preloadedLoad?.error) {
+        if (
+          !isNotFoundError(preloadedLoad.error) ||
+          !fallbackLoadRef ||
+          fallbackLoadRef === objRef
+        ) {
+          throw preloadedLoad.error;
+        }
+        objRef = fallbackLoadRef;
+        adkObject = await fallbackLoadRef.load();
+      } else {
+        adkObject = preloadedLoad ? preloadedLoad.value : await objRef.load();
+      }
       if (!adkObject && fallbackLoadRef && fallbackLoadRef !== objRef) {
         objRef = fallbackLoadRef;
         adkObject = await fallbackLoadRef.load();
