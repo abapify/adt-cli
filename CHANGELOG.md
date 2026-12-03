@@ -1,3 +1,13 @@
+## 0.4.72 (2026-12-03)
+
+### 🩹 Fixes
+
+- **cts:** support LIMU REPS and PROG/I in transport import and inventory owners ([#399](https://github.com/abapify/adt-cli/pull/399))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.71 (2026-12-03)
 
 ### 🩹 Fixes
