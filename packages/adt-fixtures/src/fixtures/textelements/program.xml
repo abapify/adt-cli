@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Faithful sanitized shape of GET /sap/bc/adt/textelements/programs/{name}.
-  Structural evidence: public sapcli ADT fixture and read-only program textelement probes.
-  Identifiers, package, user, and text metadata are sanitized; relative links and
-  vendor media types are preserved because they are contract-significant.
+  Structural evidence: the public sapcli program textelements fixture exposes
+  one vendor-media source link per part and no versions links. Read-only public
+  probes evidence the part payload bytes. Identifiers, package, user, and text
+  metadata are sanitized; relative links and vendor media types are preserved
+  because they are contract-significant. Unlike class textelement evidence,
+  no program versions relation is present here.
 -->
 <rept:textElement
   xmlns:rept="http://www.sap.com/adt/textelements"
@@ -20,18 +23,15 @@
   adtcore:createdAt="2024-01-01T00:00:00Z"
   adtcore:changedAt="2024-01-02T00:00:00Z"
   adtcore:version="active">
+  <atom:link href="/sap/bc/adt/vit/wb/object_type/progpx/object_name/ZTEXTPOOL_FIXTURE" rel="self" type="application/vnd.sap.sapgui" title="Representation in SAP GUI"/>
   <adtcore:packageRef adtcore:name="ZTEXTPOOL_PACKAGE" adtcore:type="DEVC/K" adtcore:uri="/sap/bc/adt/packages/ztextpool_package"/>
-  <rept:subobject adtcore:name="symbols" adtcore:type="REPT">
+  <rept:subobject adtcore:name="symbols">
     <atom:link href="source/symbols" rel="http://www.sap.com/adt/relations/source" type="application/vnd.sap.adt.textelements.symbols.v1" etag="symbol-etag"/>
-    <atom:link href="source/symbols" rel="http://www.sap.com/adt/relations/source" type="text/html"/>
-    <atom:link href="source/symbols/versions" rel="http://www.sap.com/adt/relations/versions" type="application/atom+xml;type=feed"/>
   </rept:subobject>
-  <rept:subobject adtcore:name="selections" adtcore:type="REPT">
+  <rept:subobject adtcore:name="selections">
     <atom:link href="source/selections" rel="http://www.sap.com/adt/relations/source" type="application/vnd.sap.adt.textelements.selections.v1" etag="selection-etag"/>
-    <atom:link href="source/selections/versions" rel="http://www.sap.com/adt/relations/versions" type="application/atom+xml;type=feed"/>
   </rept:subobject>
-  <rept:subobject adtcore:name="headings" adtcore:type="REPT">
+  <rept:subobject adtcore:name="headings">
     <atom:link href="source/headings" rel="http://www.sap.com/adt/relations/source" type="application/vnd.sap.adt.textelements.headings.v1" etag="heading-etag"/>
-    <atom:link href="source/headings/versions" rel="http://www.sap.com/adt/relations/versions" type="application/atom+xml;type=feed"/>
   </rept:subobject>
 </rept:textElement>

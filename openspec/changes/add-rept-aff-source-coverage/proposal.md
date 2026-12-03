@@ -6,6 +6,12 @@ so exact transport checkout cannot cover program text symbols, selection
 texts, or list headings even when ADT exposes immutable version relations for
 those parts.
 
+The public program evidence available to this change exposes source links but
+no versions links; only class textelement evidence exposes a versions link.
+The implementation therefore treats program versions relations as conditional
+runtime evidence and fails closed when they are absent. It does not claim that
+exact program text-pool materialization has been proven against live SAP.
+
 SAP discovery exposes read-only program text-element resources, the official
 `textelements.xsd` is already vendored, and public read-only probes provide
 faithful payload shapes for all three vendor-media parts. The safe slice is
@@ -31,8 +37,9 @@ therefore narrow: exact immutable materialization of program-owned
   components, safely resolve their relative source/version links, and dedupe
   duplicate vendor-media/`text/html` source links.
 - Materialize only exact immutable versions proven by source-history
-  selection. Missing versions relations, unproven boundaries, inactive/active
-  head fallback, and derived cross-component boundaries remain typed gaps.
+  selection when a versions relation is present at runtime. Missing versions
+  relations, unproven boundaries, inactive/active head fallback, and derived
+  cross-component boundaries remain typed gaps.
 - In abapGit AFF mode, write selected raw part bodies byte-faithfully to
   `<name>.prog.texts.<lang>.properties`,
   `<name>.prog.selections.<lang>.properties`, and

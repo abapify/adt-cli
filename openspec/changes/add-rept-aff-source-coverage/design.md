@@ -3,11 +3,19 @@
 The official SAP `textelements.xsd` defines `rept:textElement` as an
 `adtcore:AdtMainObject` with zero or more `rept:subobject` children. Real
 discovery evidence exposes `/sap/bc/adt/textelements/programs`; faithful public
-ADT evidence shows program metadata whose subobjects are `symbols`,
+sapcli program evidence shows metadata whose subobjects are `symbols`,
 `selections`, and `headings`, with relative `source/<part>` links using
-`application/vnd.sap.adt.textelements.<part>.v1` and optional
-`source/<part>/versions` links. Public read-only probes provide faithful part
-payload bytes for all three media types.
+`application/vnd.sap.adt.textelements.<part>.v1` but no versions links. Public
+sapcli class textelement evidence does show a versions link; that class evidence
+is not evidence that program parts expose one. Public read-only probes provide
+faithful program part payload bytes for all three media types.
+
+Accordingly, this design implements versions consumption as a conditional,
+fail-closed runtime capability: if a program part exposes a versions relation,
+only exact per-feed immutable boundaries may materialize; if it does not, the
+part remains a typed unsupported gap. No live SAP validation exists in this
+change, and exact program text-pool materialization is not claimed to be
+externally proven by the public program fixture.
 
 This slice does not need to interpret properties syntax. AFF uses the same
 payload shape in `.properties` files, so the correct serialization is a
@@ -19,14 +27,14 @@ byte-faithful copy of the selected immutable body into the standard filename.
 
 - Typed read-only schema/contract/model chain for `PROG/PX` text pools.
 - Explicit-evidence-only `LIMU/REPT` ownership resolution.
-- Exact immutable selection per text-pool part; unsupported typed gaps otherwise.
+- Conditional exact immutable selection per text-pool part when that part exposes a versions relation; unsupported typed gaps otherwise.
 - AFF-only output filenames for the language exposed by the loaded metadata.
 
 **Non-goals:**
 
 - Writes, locks, activation, deletion, translation fanout, active-head fallback,
   legacy TPOOL serialization, CLAS/FUGR pools, or heuristic ownership.
-- Copying payload into `.adt` descriptors.
+- Copying payload into `.adt` descriptors, or claiming unevidenced live program versions behavior.
 
 ## Decisions
 
@@ -75,9 +83,17 @@ selected string is not newline-normalized, parsed, escaped, or copied into any
 metadata descriptor. Legacy output has no validated TPOOL mapping and raises
 `FORMAT_SOURCE_COMPONENT_UNSUPPORTED`.
 
+### 6. Runtime link types are generated soundly
+
+The flattened `textelements` type must expose the same `atom:link` arrays that
+runtime parsing preserves. The generator therefore resolves referenced element
+declarations through transitive XSD imports instead of only direct imports.
+Generated output is produced through the normal generation path; generated
+files are never hand-edited.
+
 ## Risks / Trade-offs
 
-- Public evidence is faithful but sanitized; live SAP validation is not claimed.
+- Public program evidence is faithful but sanitized and contains no versions links; live SAP validation and externally evidenced exact program materialization are not claimed.
 - AFF output for this slice emits the text-pool payload files for explicitly
   selected components. It does not implement full PROG AFF metadata.
 - Separate PROG/PX identity is needed so text-pool exactness is not mixed with

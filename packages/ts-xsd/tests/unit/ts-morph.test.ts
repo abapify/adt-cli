@@ -415,5 +415,61 @@ describe('codegen/ts-morph', () => {
         'Should have own extra property',
       );
     });
+
+    it('resolves element references through transitive imports when flattening', () => {
+      const atomSchema: Schema = {
+        $filename: 'atom.xsd',
+        element: [{ name: 'link', type: 'atom:Link' }],
+        complexType: [
+          {
+            name: 'Link',
+            attribute: [{ name: 'href', type: 'xs:string', use: 'required' }],
+          },
+        ],
+      };
+      const coreSchema: Schema = {
+        $filename: 'core.xsd',
+        $imports: [atomSchema],
+      };
+      const objectType = {
+        name: 'Object',
+        sequence: {
+          element: [
+            { ref: 'atom:link', minOccurs: '0', maxOccurs: 'unbounded' },
+          ],
+        },
+        attribute: [{ name: 'name', type: 'xs:string', use: 'required' }],
+      } as const;
+      const documentSchema: Schema = {
+        $filename: 'document.xsd',
+        $imports: [coreSchema],
+        complexType: [
+          {
+            name: 'Link',
+            attribute: [{ name: 'href', type: 'xs:string', use: 'required' }],
+          },
+          objectType,
+          {
+            name: 'Document',
+            sequence: {
+              element: [
+                {
+                  name: 'subobject',
+                  type: 'core:Object',
+                  minOccurs: '0',
+                  maxOccurs: 'unbounded',
+                },
+              ],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      const { code } = generateInterfaces(documentSchema, { flatten: true });
+
+      assert.ok(code.includes('link?:'), code);
+      assert.ok(code.includes('href: string'), code);
+    });
   });
 });

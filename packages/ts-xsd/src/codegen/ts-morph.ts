@@ -1018,22 +1018,34 @@ function resolveElementType(
   return 'string';
 }
 
+function findRefElementInSchema(
+  refName: string,
+  schema: Schema,
+  seen: Set<Schema>,
+): LocalElement | undefined {
+  if (seen.has(schema)) return undefined;
+  seen.add(schema);
+
+  const found = schema.element?.find((e) => e.name === refName);
+  if (found) return found;
+  for (const imported of schema.$imports ?? []) {
+    const fromImport = findRefElementInSchema(refName, imported, seen);
+    if (fromImport) return fromImport;
+  }
+  return undefined;
+}
+
 /**
- * Find a referenced element definition by name across the current schema and its imports.
+ * Find a referenced element definition by name across the current schema and
+ * its transitive imports. XSD imports commonly form a chain (for example a
+ * document schema imports a core schema which itself imports atom:link); the
+ * reference target is not always a direct import of the document schema.
  */
 function findRefElement(
   refName: string,
   ctx: GeneratorContext,
 ): LocalElement | undefined {
-  const found = ctx.schema.element?.find((e) => e.name === refName);
-  if (found) return found;
-  if (ctx.schema.$imports) {
-    for (const imported of ctx.schema.$imports) {
-      const fromImport = imported.element?.find((e) => e.name === refName);
-      if (fromImport) return fromImport;
-    }
-  }
-  return undefined;
+  return findRefElementInSchema(refName, ctx.schema, new Set());
 }
 
 function addElementProperty(

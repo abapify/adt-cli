@@ -755,13 +755,17 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
-  it('resolves explicit same-name LIMU REPT rows to exact per-part PROG/PX text-pool versions', async () => {
+  it('resolves explicit same-name LIMU REPT rows exactly when a part exposes versions', async () => {
     const object = transportObject({
       name: 'ZTEXTPOOL_SAMPLE',
       type: 'REPT',
       pgmid: 'LIMU',
       wbtype: 'PROG/PX',
       objectUri: '/sap/bc/adt/textelements/programs/ztextpool_sample',
+      // Synthetic in-memory metadata for the conditional versions path. The
+      // faithful public program fixture does not evidence versions links, so
+      // this harness must not be read as external SAP evidence; it only tests
+      // the fail-closed behavior if such a link is present at runtime.
       metadata: {
         packageRef: { name: 'ZPACKAGE' },
         subobject: [
@@ -846,6 +850,7 @@ describe('buildTransportSourceManifest', () => {
   });
 
   it('does not derive PROG/PX text-pool boundaries across sibling parts', async () => {
+    // Synthetic conditional-versions metadata; not external SAP evidence.
     const metadata = {
       packageRef: { name: 'ZPACKAGE' },
       subobject: [

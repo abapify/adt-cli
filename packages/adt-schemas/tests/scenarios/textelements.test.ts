@@ -9,8 +9,8 @@ import { textelements } from '../../src/schemas/index';
 
 /**
  * Program text elements — GET /sap/bc/adt/textelements/programs/{name}.
- * The fixture is a sanitized faithful SAP response shape with duplicate
- * vendor-media/text/html links and relative source/version links preserved.
+ * The fixture is a sanitized faithful shape of the public program evidence:
+ * vendor-media source links are present and program versions links are absent.
  */
 class TextElementsScenario extends Scenario<typeof textelements> {
   readonly schema = textelements;
@@ -31,30 +31,33 @@ class TextElementsScenario extends Scenario<typeof textelements> {
       'selections',
       'headings',
     ]);
-    const runtime = element as unknown as {
-      subobject?: Array<{ link?: Array<Record<string, unknown>> }>;
-    };
-    const symbolsLinks = runtime.subobject?.[0]?.link ?? [];
-    expect(symbolsLinks).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          href: 'source/symbols',
-          rel: 'http://www.sap.com/adt/relations/source',
-          type: 'application/vnd.sap.adt.textelements.symbols.v1',
-        }),
-        expect.objectContaining({
-          href: 'source/symbols/versions',
-          rel: 'http://www.sap.com/adt/relations/versions',
-        }),
-      ]),
-    );
+    expect(element.link).toEqual([
+      expect.objectContaining({
+        href: '/sap/bc/adt/vit/wb/object_type/progpx/object_name/ZTEXTPOOL_FIXTURE',
+        rel: 'self',
+      }),
+    ]);
+    expect(subobjects[0]?.link).toEqual([
+      expect.objectContaining({
+        href: 'source/symbols',
+        rel: 'http://www.sap.com/adt/relations/source',
+        type: 'application/vnd.sap.adt.textelements.symbols.v1',
+      }),
+    ]);
+    for (const subobject of subobjects) {
+      expect(
+        subobject.link?.some(
+          (link) => link.rel === 'http://www.sap.com/adt/relations/versions',
+        ),
+      ).toBe(false);
+    }
   }
 
   override validateBuilt(xml: string): void {
     expect(xml).toContain('xmlns:rept="http://www.sap.com/adt/textelements"');
     expect(xml).toContain('<rept:textElement');
     expect(xml).toContain('type="PROG/PX"');
-    expect(xml).toContain('href="source/symbols/versions"');
+    expect(xml).toContain('href="source/symbols"');
   }
 }
 

@@ -10,9 +10,8 @@ function response(name: string) {
   xmlns:atom="http://www.w3.org/2005/Atom"
   adtcore:name="${name}" adtcore:type="PROG/PX" adtcore:masterLanguage="EN">
   <adtcore:packageRef adtcore:name="ZTEXTPOOL_PACKAGE"/>
-  <rept:subobject adtcore:name="symbols" adtcore:type="REPT">
+  <rept:subobject adtcore:name="symbols">
     <atom:link href="source/symbols" rel="http://www.sap.com/adt/relations/source" type="application/vnd.sap.adt.textelements.symbols.v1"/>
-    <atom:link href="source/symbols/versions" rel="http://www.sap.com/adt/relations/versions"/>
   </rept:subobject>
 </rept:textElement>`;
   return textelementsSchema.parse(xml);
