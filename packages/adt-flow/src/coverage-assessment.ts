@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { compareStrings } from './deterministic';
+import { objectIdentity } from './identity';
 import {
   objectDescriptorSchema,
   transportObjectInventoryEntrySchema,
@@ -305,7 +306,11 @@ function resolvedOwnership(
   if (lookup.byIdentity.has(identity)) return identity;
   const owner = lookup.resolutions.get(identity);
   if (owner === undefined) return undefined;
-  const ownerIdentity = canonicalIdentity(owner);
+  // Normalize the raw report owner through objectIdentity: a raw ADK report
+  // can carry a subtype suffix (e.g. 'PROG/I') or unnormalized casing, while
+  // descriptor identities are canonical main types ('R3TR/PROG/<NAME>').
+  // Manifest-object keys (LIMU leaves etc.) above stay exact.
+  const ownerIdentity = objectIdentity(owner).canonical;
   return lookup.byIdentity.has(ownerIdentity) ? ownerIdentity : undefined;
 }
 
@@ -348,7 +353,7 @@ function mapInventory(
     }
     claimed.add(canonicalIdentity(entry));
     const owner = lookup.resolutions.get(canonicalIdentity(entry));
-    if (owner) claimed.add(canonicalIdentity(owner));
+    if (owner) claimed.add(objectIdentity(owner).canonical);
     mapped += 1;
   }
   return { counts: { entries: inventory.length, mapped }, unmapped, claimed };

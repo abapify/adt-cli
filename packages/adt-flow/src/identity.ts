@@ -18,12 +18,14 @@ export function objectIdentity(
       ? normalizedType
       : normalizedType.split('/')[0];
   const name = normalized(object.name);
+  const adtType = normalizedType !== type ? normalizedType : undefined;
   return {
     ...object,
     pgmid,
     type,
     name,
     canonical: `${pgmid}/${type}/${name}`,
+    ...(adtType ? { adtType } : {}),
   };
 }
 

@@ -258,6 +258,106 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
   });
 
+  it('maps a normalized PROG inventory owner to a materialized include descriptor', () => {
+    const abap = 'src/zdemo_incl_01.prog.abap';
+    const xml = 'src/zdemo_incl_01.prog.xml';
+    const includeDescriptor = descriptor({
+      identity: {
+        canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+        pgmid: 'R3TR',
+        type: 'PROG',
+        name: 'ZDEMO_INCL_01',
+      },
+      ownedFiles: [
+        { path: abap, hash: hashA, role: 'source', sourceComponent: 'main' },
+        { path: xml, hash: hashA, role: 'metadata' },
+      ],
+    });
+    const assessment = assess(
+      report({
+        requestedTransports: ['DEVK900101'],
+        scopeTransports: ['DEVK900101'],
+        descriptors: ['.adt/objects/PROG/zdemo_incl_01.prog.adt.json'],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZDEMO_INCL_01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900101',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved',
+            object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+            sourceTransport: 'DEVK900101',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'PROG',
+              name: 'ZDEMO_INCL_01',
+            },
+          },
+        ],
+      }),
+      [includeDescriptor],
+      evidence({ [abap]: hashA, [xml]: hashA }),
+    );
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+  });
+
+  it('maps a raw PROG/I inventory owner to the same materialized include descriptor', () => {
+    const abap = 'src/zdemo_incl_01.prog.abap';
+    const xml = 'src/zdemo_incl_01.prog.xml';
+    const includeDescriptor = descriptor({
+      identity: {
+        canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+        pgmid: 'R3TR',
+        type: 'PROG',
+        name: 'ZDEMO_INCL_01',
+      },
+      ownedFiles: [
+        { path: abap, hash: hashA, role: 'source', sourceComponent: 'main' },
+        { path: xml, hash: hashA, role: 'metadata' },
+      ],
+    });
+    const assessment = assess(
+      report({
+        requestedTransports: ['DEVK900101'],
+        scopeTransports: ['DEVK900101'],
+        descriptors: ['.adt/objects/PROG/zdemo_incl_01.prog.adt.json'],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZDEMO_INCL_01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900101',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved',
+            object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+            sourceTransport: 'DEVK900101',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'PROG/I',
+              name: 'ZDEMO_INCL_01',
+            },
+          },
+        ],
+      }),
+      [includeDescriptor],
+      evidence({ [abap]: hashA, [xml]: hashA }),
+    );
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+  });
+
   it('accepts unresolved inventory resolutions and classifies them as typed omissions', () => {
     const assessment = assess(
       report({

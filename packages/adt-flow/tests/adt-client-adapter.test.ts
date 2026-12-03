@@ -134,6 +134,54 @@ describe('ADT client adapter', () => {
     ]);
   });
 
+  it('routes an ADT subtype to the factory so includes load as AdkInclude', async () => {
+    const include = { load: vi.fn(), package: 'ZFEATURE' };
+    const feature = { load: vi.fn(), superPackage: { name: 'ZROOT' } };
+    const get = vi.fn((name: string, type: string) => {
+      if (type === 'PROG/I') return include;
+      return name === 'ZFEATURE' ? feature : { load: vi.fn() };
+    });
+    const dependencies = createAdtFlowDependencies(client(), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get }) as unknown as AdkFactory),
+    });
+
+    await expect(
+      dependencies.loadObject({
+        canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+        pgmid: 'R3TR',
+        type: 'PROG',
+        name: 'ZDEMO_INCL_01',
+        adtType: 'PROG/I',
+      }),
+    ).resolves.toMatchObject({
+      object: include,
+      packagePath: ['ZROOT', 'ZFEATURE'],
+    });
+    expect(get).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+  });
+
+  it('falls back to the repository type when adtType is absent', async () => {
+    const program = { load: vi.fn(), package: 'ZFEATURE' };
+    const feature = { load: vi.fn(), superPackage: { name: 'ZROOT' } };
+    const get = vi.fn((name: string, type: string) => {
+      if (type === 'PROG') return program;
+      return name === 'ZFEATURE' ? feature : { load: vi.fn() };
+    });
+    const dependencies = createAdtFlowDependencies(client(), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get }) as unknown as AdkFactory),
+    });
+
+    await dependencies.loadObject({
+      canonical: 'R3TR/PROG/ZDEMO_PROG_01',
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_PROG_01',
+    });
+    expect(get).toHaveBeenCalledWith('ZDEMO_PROG_01', 'PROG');
+  });
+
   it('sanitizes adapter failures', async () => {
     const dependencies = createAdtFlowDependencies(client(), format, {
       buildManifest: vi.fn(async () => {

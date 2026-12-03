@@ -284,21 +284,54 @@ function selectedVersion(
   return entry.head;
 }
 
-function groupEntries(entries: readonly TransportSourceManifestEntry[]): Array<{
+interface IdentityGroup {
   identity: FlowObjectIdentity;
   entries: TransportSourceManifestEntry[];
-}> {
-  const grouped = new Map<
-    string,
-    { identity: FlowObjectIdentity; entries: TransportSourceManifestEntry[] }
-  >();
+}
+
+function groupByCanonicalIdentity(
+  entries: readonly TransportSourceManifestEntry[],
+): Map<string, IdentityGroup> {
+  const grouped = new Map<string, IdentityGroup>();
   for (const entry of entries) {
     const identity = objectIdentity(materializedObject(entry));
     const group = grouped.get(identity.canonical) ?? { identity, entries: [] };
     group.entries.push(entry);
+    // Preserve the more specific ADT subtype when any entry in the group
+    // carries one (e.g. 'PROG/I' wins over undefined) so loadObject routes
+    // includes to AdkInclude instead of the default AdkProgram. Two entries
+    // that disagree on an explicit subtype are a contradictory manifest —
+    // programs and includes share the R3TR PROG namespace and one canonical
+    // materializes exactly one object — so they fail loudly instead of
+    // silently routing one of them to the wrong model.
+    if (
+      identity.adtType &&
+      group.identity.adtType &&
+      identity.adtType !== group.identity.adtType
+    ) {
+      throw new AdtFlowError(
+        'invalid_input',
+        'Manifest entries disagree on the ADT subtype for one object.',
+        {
+          object: identity.canonical,
+          subtypes: [group.identity.adtType, identity.adtType].sort(
+            compareStrings,
+          ),
+        },
+      );
+    }
+    if (identity.adtType && !group.identity.adtType) {
+      group.identity = { ...group.identity, adtType: identity.adtType };
+    }
     grouped.set(identity.canonical, group);
   }
-  return [...grouped.values()]
+  return grouped;
+}
+
+function groupEntries(
+  entries: readonly TransportSourceManifestEntry[],
+): Array<IdentityGroup> {
+  return [...groupByCanonicalIdentity(entries).values()]
     .map((group) => {
       group.entries.sort((left, right) =>
         compareStrings(left.component.id, right.component.id),
@@ -1538,19 +1571,7 @@ export async function filterSkippedByApplicationComponent(
   limiter: Limiter,
   toSkipped: (entry: TransportSourceManifestEntry) => FlowSkippedObject,
 ): Promise<FlowCheckoutResult['skipped']> {
-  const byIdentity = new Map<
-    string,
-    { identity: FlowObjectIdentity; entries: TransportSourceManifestEntry[] }
-  >();
-  for (const entry of entries) {
-    const identity = objectIdentity(materializedObject(entry));
-    const existing = byIdentity.get(identity.canonical);
-    if (existing) {
-      existing.entries.push(entry);
-    } else {
-      byIdentity.set(identity.canonical, { identity, entries: [entry] });
-    }
-  }
+  const byIdentity = groupByCanonicalIdentity(entries);
 
   const skipped: FlowCheckoutResult['skipped'] = [];
   const pushSkipped = (identityEntries: TransportSourceManifestEntry[]) => {
@@ -2188,6 +2209,29 @@ async function addExistingObjectDescriptors(
   return present;
 }
 
+/**
+ * Inventory resolutions name the repository owner in CTS/ADT terms, which can
+ * carry a subtype suffix (e.g. 'PROG/I' for an include). Descriptor
+ * identities are canonical main types ('R3TR/PROG/<NAME>'), so a report that
+ * forwards the raw owner never matches its own persisted descriptors. Fold
+ * the owner to its main type here — the single boundary every downstream
+ * report consumer reads — and leave non-source leaves, which carry no owner,
+ * untouched. Optional manifest fields such as packageName are preserved;
+ * only the identity trio is rewritten and no adtType/canonical leak through.
+ */
+function normalizedInventoryResolutions(
+  resolutions: TransportSourceManifest['inventoryResolutions'],
+): TransportSourceManifest['inventoryResolutions'] {
+  return resolutions?.map((row) => {
+    if (row.outcome !== 'resolved') return row;
+    const { pgmid, type, name } = objectIdentity(row.repositoryObject);
+    return {
+      ...row,
+      repositoryObject: { ...row.repositoryObject, pgmid, type, name },
+    };
+  });
+}
+
 function buildCheckoutResult(
   ctx: FlowContext,
   manifest: TransportSourceManifest,
@@ -2233,7 +2277,9 @@ function buildCheckoutResult(
         }
       : {}),
     inventory: manifest.inventory,
-    inventoryResolutions: manifest.inventoryResolutions,
+    inventoryResolutions: normalizedInventoryResolutions(
+      manifest.inventoryResolutions,
+    ),
     absentObjects: processed.absentObjects,
     sapCalls: ctx.calls,
     fastPath: reusedIndexedComponent ? 'indexed-components' : 'none',

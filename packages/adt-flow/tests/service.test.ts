@@ -23,6 +23,7 @@ import {
   objectDescriptorSchema,
   sha256,
   type FlowCheckoutDependencies,
+  type FlowObjectIdentity,
 } from '../src';
 import { applyRepositoryPlan, planRepositoryChanges } from '../src/repository';
 import { filterSkippedByApplicationComponent } from '../src/service';
@@ -3001,5 +3002,547 @@ describe('metadata load failure skip-fast', () => {
       ...codes,
       'OBJECT_METADATA_UNAVAILABLE',
     ]);
+  });
+});
+
+const progFormat: FormatPlugin = {
+  id: 'abapgit',
+  description: 'include fixture',
+  supportedTypes: ['PROG'],
+  getHandler: () => undefined,
+  parseFilename(filename) {
+    const match = /^(?<name>.+)\.prog\.(?<extension>abap|xml)$/.exec(filename);
+    return match?.groups
+      ? {
+          name: (match.groups['name'] ?? '').toUpperCase(),
+          type: 'PROG',
+          extension: match.groups['extension'] ?? '',
+        }
+      : undefined;
+  },
+  async materialize(input) {
+    const object = input.object as { name: string; kind?: string };
+    const subc = object.kind === 'include' ? 'I' : '1';
+    const prefix = `src/${object.name.toLowerCase()}.prog`;
+    return {
+      files: [
+        {
+          path: `${prefix}.abap`,
+          content: input.sources?.['main'] ?? '',
+          role: 'source' as const,
+          sourceComponent: 'main',
+        },
+        {
+          path: `${prefix}.xml`,
+          content: `<PROGDIR NAME="${object.name}" SUBC="${subc}"/>\n`,
+          role: 'metadata' as const,
+        },
+      ],
+    };
+  },
+};
+
+function includeManifest(
+  changeKind: 'added' | 'modified',
+  base: SourceVersionRef | undefined,
+  head: SourceVersionRef | undefined,
+  transport = 'DEVK900101',
+): TransportSourceManifest {
+  return {
+    requestedTransports: [transport],
+    scopeTransports: [transport],
+    inventory: [
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'ZDEMO_INCL_01',
+        wbtype: 'PROG/I',
+        uri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+        objFunc: '',
+        sourceTransport: transport,
+      },
+    ],
+    entries: [
+      {
+        object: {
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZROOT_FEATURE',
+        },
+        component: { id: 'main' },
+        sourceTransport: transport,
+        changeKind,
+        exact: true,
+        ...(base ? { base } : {}),
+        ...(head ? { head } : {}),
+      },
+    ],
+  };
+}
+
+function multiEntryIncludeManifest(
+  types: readonly ('PROG' | 'PROG/I' | 'PROG/FF')[],
+  base: SourceVersionRef | undefined,
+  head: SourceVersionRef | undefined,
+  transport = 'DEVK900101',
+): TransportSourceManifest {
+  const components = ['main', 'helper'];
+  return {
+    requestedTransports: [transport],
+    scopeTransports: [transport],
+    inventory: [],
+    entries: types.map((type, index) => ({
+      object: {
+        pgmid: 'R3TR',
+        type,
+        name: 'ZDEMO_INCL_01',
+        packageName: 'ZROOT_FEATURE',
+      },
+      component: { id: components[index] ?? 'main' },
+      sourceTransport: transport,
+      changeKind: 'modified' as const,
+      exact: true,
+      ...(base ? { base } : {}),
+      ...(head ? { head } : {}),
+    })),
+  };
+}
+
+function includeDependencies(
+  current: () => TransportSourceManifest,
+): FlowCheckoutDependencies & {
+  buildManifest: ReturnType<typeof vi.fn>;
+  readSource: ReturnType<typeof vi.fn>;
+  loadObject: ReturnType<typeof vi.fn>;
+} {
+  return {
+    format: progFormat,
+    buildManifest: vi.fn(async () => current()),
+    readSource: vi.fn(
+      async (selected: SourceVersionRef) => `source ${selected.id}\n`,
+    ),
+    loadObject: vi.fn(async (identity: FlowObjectIdentity) => {
+      expect(identity.adtType).toBe('PROG/I');
+      return {
+        object: { name: identity.name, kind: 'include' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+        metadataCalls: 1,
+      };
+    }),
+  };
+}
+
+const includeConfig = {
+  format: { id: 'abapgit', options: { folderLogic: 'prefix' } },
+  include: { objectTypes: ['PROG'] },
+};
+
+describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
+  it('materializes an include on a fresh head checkout and writes a present descriptor', async () => {
+    const workspace = await root();
+    const ports = includeDependencies(() =>
+      includeManifest('modified', version('before'), version('after')),
+    );
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject.mock.calls[0]?.[0]).toMatchObject({
+      adtType: 'PROG/I',
+      type: 'PROG',
+      name: 'ZDEMO_INCL_01',
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+    });
+
+    expect(result.changed.sort()).toEqual([
+      'src/zdemo_incl_01.prog.abap',
+      'src/zdemo_incl_01.prog.xml',
+    ]);
+
+    const abap = await readFile(
+      join(workspace, 'src/zdemo_incl_01.prog.abap'),
+      'utf8',
+    );
+    const xml = await readFile(
+      join(workspace, 'src/zdemo_incl_01.prog.xml'),
+      'utf8',
+    );
+    expect(abap).toBe('source after\n');
+    expect(xml).toContain('SUBC="I"');
+
+    const descriptor = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/PROG/zdemo_incl_01.prog.adt.json'),
+        'utf8',
+      ),
+    ) as Record<string, unknown>;
+    expect(descriptor['state']).toBe('present');
+    expect(descriptor['identity']).toMatchObject({
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_INCL_01',
+    });
+    // The persisted descriptor identity must not carry the ADT subtype.
+    expect((descriptor['identity'] as Record<string, unknown>)['adtType']).toBe(
+      undefined,
+    );
+  });
+
+  it('materializes an include on a fresh base checkout of an added object', async () => {
+    const workspace = await root();
+    const ports = includeDependencies(() =>
+      includeManifest('added', version('before'), undefined),
+    );
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      mode: 'base',
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject.mock.calls[0]?.[0]).toMatchObject({
+      adtType: 'PROG/I',
+    });
+    expect(result.changed.sort()).toEqual([
+      'src/zdemo_incl_01.prog.abap',
+      'src/zdemo_incl_01.prog.xml',
+    ]);
+    const xml = await readFile(
+      join(workspace, 'src/zdemo_incl_01.prog.xml'),
+      'utf8',
+    );
+    expect(xml).toContain('SUBC="I"');
+  });
+
+  it('retries a head checkout over a pre-existing omitted descriptor', async () => {
+    const workspace = await root();
+    // Seed a pre-existing omitted descriptor for the include so the retry
+    // path rewrites it to present instead of treating it as a fresh object.
+    const descriptorPath = '.adt/objects/PROG/zdemo_incl_01.prog.adt.json';
+    await mkdir(join(workspace, '.adt/objects/PROG'), { recursive: true });
+    await writeFile(
+      join(workspace, descriptorPath),
+      JSON.stringify({
+        schemaVersion: 1,
+        formatVersion: 1,
+        identity: {
+          canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_INCL_01',
+        },
+        state: 'omitted',
+        packagePath: [],
+        selections: [],
+        ownedFiles: [],
+        omissions: [
+          {
+            component: 'main',
+            diagnostic: 'MANIFEST_INEXACT',
+            sourceTransport: 'DEVK900101',
+          },
+        ],
+        configDigest: '0'.repeat(64),
+        formatDigest: '0'.repeat(64),
+      }),
+    );
+
+    const ports = includeDependencies(() =>
+      includeManifest('modified', version('before'), version('after')),
+    );
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject.mock.calls[0]?.[0]).toMatchObject({
+      adtType: 'PROG/I',
+    });
+    expect(result.changed.sort()).toEqual([
+      'src/zdemo_incl_01.prog.abap',
+      'src/zdemo_incl_01.prog.xml',
+    ]);
+
+    const descriptor = JSON.parse(
+      await readFile(join(workspace, descriptorPath), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(descriptor['state']).toBe('present');
+    expect((descriptor['identity'] as Record<string, unknown>)['adtType']).toBe(
+      undefined,
+    );
+  });
+
+  it('passes the subtype to loadObject when the same canonical arrives as [PROG, PROG/I]', async () => {
+    const workspace = await root();
+    const ports = includeDependencies(() =>
+      multiEntryIncludeManifest(
+        ['PROG', 'PROG/I'],
+        version('before'),
+        version('after'),
+      ),
+    );
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject.mock.calls[0]?.[0]).toMatchObject({
+      type: 'PROG',
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+      adtType: 'PROG/I',
+    });
+    expect(result.changed.sort()).toEqual([
+      'src/zdemo_incl_01.prog.abap',
+      'src/zdemo_incl_01.prog.xml',
+    ]);
+    const xml = await readFile(
+      join(workspace, 'src/zdemo_incl_01.prog.xml'),
+      'utf8',
+    );
+    expect(xml).toContain('SUBC="I"');
+  });
+
+  it('keeps the subtype when the same canonical arrives as [PROG/I, PROG]', async () => {
+    const workspace = await root();
+    const ports = includeDependencies(() =>
+      multiEntryIncludeManifest(
+        ['PROG/I', 'PROG'],
+        version('before'),
+        version('after'),
+      ),
+    );
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject.mock.calls[0]?.[0]).toMatchObject({
+      type: 'PROG',
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+      adtType: 'PROG/I',
+    });
+    expect(result.changed.sort()).toEqual([
+      'src/zdemo_incl_01.prog.abap',
+      'src/zdemo_incl_01.prog.xml',
+    ]);
+    const xml = await readFile(
+      join(workspace, 'src/zdemo_incl_01.prog.xml'),
+      'utf8',
+    );
+    expect(xml).toContain('SUBC="I"');
+  });
+
+  it('passes the subtype to loadObject when skipped entries for one canonical arrive as [PROG, PROG/I]', async () => {
+    const workspace = await root();
+    const loadObject = vi.fn(async (identity: FlowObjectIdentity) => {
+      expect(identity.adtType).toBe('PROG/I');
+      return {
+        object: { name: identity.name, kind: 'include' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+        applicationComponent: 'ZROOT_AC',
+        metadataCalls: 1,
+      };
+    });
+    const inexactEntry = (type: 'PROG' | 'PROG/I') => ({
+      object: {
+        pgmid: 'R3TR',
+        type,
+        name: 'ZDEMO_INCL_01',
+        packageName: 'ZROOT_FEATURE',
+      },
+      component: { id: 'main' },
+      sourceTransport: 'DEVK900101',
+      changeKind: 'modified' as const,
+      exact: false,
+    });
+    const ports: FlowCheckoutDependencies = {
+      format: progFormat,
+      buildManifest: vi.fn(async () => ({
+        requestedTransports: ['DEVK900101'],
+        scopeTransports: ['DEVK900101'],
+        inventory: [],
+        entries: [inexactEntry('PROG'), inexactEntry('PROG/I')],
+      })),
+      readSource: vi.fn(),
+      loadObject,
+    };
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      partial: true,
+      config: {
+        format: { id: 'abapgit', options: { folderLogic: 'prefix' } },
+        include: {
+          objectTypes: ['PROG'],
+          applicationComponents: ['ZROOT_AC'],
+        },
+      },
+    });
+
+    expect(loadObject).toHaveBeenCalledTimes(1);
+    expect(loadObject.mock.calls[0]?.[0]).toMatchObject({
+      type: 'PROG',
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+      adtType: 'PROG/I',
+    });
+    expect(result.skipped).toHaveLength(2);
+  });
+
+  it('normalizes inventoryResolutions owners to the descriptor main type', async () => {
+    const workspace = await root();
+    const manifest = includeManifest(
+      'modified',
+      version('before'),
+      version('after'),
+    );
+    manifest.inventoryResolutions = [
+      {
+        outcome: 'resolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+        sourceTransport: 'DEVK900101',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZROOT_FEATURE',
+        },
+      },
+      {
+        outcome: 'resolved',
+        object: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_INCL_01' },
+        sourceTransport: 'DEVK900101',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_INCL_01',
+        },
+      },
+      {
+        outcome: 'non-source',
+        object: { pgmid: 'R3TR', type: 'CINS', name: '0001089198' },
+        sourceTransport: 'DEVK900101',
+      },
+    ];
+    const ports = includeDependencies(() => manifest);
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    // Both the raw PROG/I owner and the already-normalized PROG owner resolve
+    // to the same persisted descriptor identity.
+    expect(result.skipped).toEqual([]);
+    const descriptor = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/PROG/zdemo_incl_01.prog.adt.json'),
+        'utf8',
+      ),
+    ) as { identity: { canonical: string } };
+    expect(descriptor.identity.canonical).toBe('R3TR/PROG/ZDEMO_INCL_01');
+
+    // Resolved owners keep the exact manifest-object shape (packageName in,
+    // no adtType/canonical leak) but fold to the main type so they match the
+    // descriptor identity above; non-source rows pass through untouched.
+    expect(result.inventoryResolutions).toEqual([
+      {
+        outcome: 'resolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+        sourceTransport: 'DEVK900101',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_INCL_01',
+          packageName: 'ZROOT_FEATURE',
+        },
+      },
+      {
+        outcome: 'resolved',
+        object: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_INCL_01' },
+        sourceTransport: 'DEVK900101',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_INCL_01',
+        },
+      },
+      {
+        outcome: 'non-source',
+        object: { pgmid: 'R3TR', type: 'CINS', name: '0001089198' },
+        sourceTransport: 'DEVK900101',
+      },
+    ]);
+    const firstResolution = result.inventoryResolutions?.[0];
+    expect(
+      firstResolution && firstResolution.outcome === 'resolved'
+        ? Object.keys(firstResolution.repositoryObject).sort()
+        : [],
+    ).toEqual(['name', 'packageName', 'pgmid', 'type']);
+
+    // The checkout report carries the same normalized owners.
+    expect(createFlowCheckoutReport(result).inventoryResolutions).toEqual(
+      result.inventoryResolutions,
+    );
+  });
+
+  it('rejects conflicting explicit subtypes regardless of entry order', async () => {
+    for (const types of [
+      ['PROG/FF', 'PROG/I'] as const,
+      ['PROG/I', 'PROG/FF'] as const,
+    ]) {
+      const workspace = await root();
+      const ports = includeDependencies(() =>
+        multiEntryIncludeManifest(
+          [...types],
+          version('before'),
+          version('after'),
+        ),
+      );
+      const flow = createAdtFlowService(ports);
+
+      // One canonical materializes one object, so contradictory explicit
+      // subtypes fail loudly in both orders; the reported subtypes are
+      // sorted so even the error details are order-independent.
+      await expect(
+        flow.checkout({
+          root: workspace,
+          transports: ['DEVK900101'],
+          config: includeConfig,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_input',
+        message: 'Manifest entries disagree on the ADT subtype for one object.',
+        details: {
+          object: 'R3TR/PROG/ZDEMO_INCL_01',
+          subtypes: ['PROG/FF', 'PROG/I'],
+        },
+      });
+    }
   });
 });
