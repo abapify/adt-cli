@@ -453,10 +453,21 @@ function versionsLinkHrefs(links: readonly RuntimeLink[]): string[] {
 
 function objectResourceUri(objectUri: string): string | undefined {
   try {
-    return assertAdtUri(objectUri).replace(/\/+$/, '');
+    return canonicalizeUriEncodingCase(assertAdtUri(objectUri)).replace(
+      /\/+$/,
+      '',
+    );
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Percent-encoding hexadecimal digits are case-insensitive in URIs. Keep the
+ * rest of the URI byte-for-byte case-sensitive while comparing exact paths.
+ */
+function canonicalizeUriEncodingCase(uri: string): string {
+  return uri.replace(/%[0-9a-fA-F]{2}/g, (digits) => digits.toUpperCase());
 }
 
 function textPoolSourceDiagnostic(
@@ -491,17 +502,22 @@ function discoverTextPoolComponent(
   if (!sourceHref) return sourceNotFoundComponent(id, false);
   const resourceUri = objectResourceUri(objectUri);
   const sourceUri = resolveAdtRelativeUri(sourceHref, objectUri);
+  const canonicalSourceUri = sourceUri
+    ? canonicalizeUriEncodingCase(sourceUri)
+    : undefined;
   const expectedSourceUri = resourceUri
     ? `${resourceUri}/source/${id}`
     : undefined;
-  if (!sourceUri || sourceUri !== expectedSourceUri) {
+  if (!canonicalSourceUri || canonicalSourceUri !== expectedSourceUri) {
     return unsafeSourceComponent(id);
   }
 
   const versionsHrefs = versionsLinkHrefs(links);
   const versionsUris = [
     ...new Set(
-      versionsHrefs.map((href) => resolveAdtRelativeUri(href, objectUri)),
+      versionsHrefs
+        .map((href) => resolveAdtRelativeUri(href, objectUri))
+        .map((uri) => (uri ? canonicalizeUriEncodingCase(uri) : undefined)),
     ),
   ];
   if (versionsUris.some((uri) => uri === undefined)) {

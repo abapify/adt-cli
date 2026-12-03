@@ -849,6 +849,58 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).toHaveBeenCalledTimes(2);
   });
 
+  it('accepts equivalent percent-encoding case in exact namespaced part paths', async () => {
+    const objectUri = '/sap/bc/adt/textelements/programs/%2ffix%2fztextpool';
+    const absoluteRoot = '/sap/bc/adt/textelements/programs/%2Ffix%2Fztextpool';
+    const object = transportObject({
+      name: '/FIX/ZTEXTPOOL',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri,
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: `${absoluteRoot}/source/symbols`,
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              {
+                rel: VERSIONS_RELATION,
+                href: `${absoluteRoot}/source/symbols/versions`,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00012', 0, ['DEVK900002']);
+    const base = version('00011', 1, ['DEVK800001']);
+    const listVersions = vi.fn(async () => [head, base]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      exact: true,
+      base,
+      head,
+      component: { id: 'symbols' },
+    });
+    expect(listVersions).toHaveBeenCalledWith(
+      `${absoluteRoot}/source/symbols/versions`,
+    );
+  });
+
   it('rejects text-pool source and versions links outside the exact part resource paths', async () => {
     const object = transportObject({
       name: 'ZTEXTPOOL_ESCAPE',
