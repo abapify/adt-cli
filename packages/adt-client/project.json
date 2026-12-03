@@ -4,6 +4,21 @@
   "sourceRoot": "packages/adt-client/src",
   "projectType": "library",
   "targets": {
+    "typecheck:test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx tsc -p tsconfig.test.json --noEmit",
+        "cwd": "{projectRoot}"
+      },
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/tests/**/*",
+        "{projectRoot}/tsconfig.test.json",
+        "{projectRoot}/tsconfig.json"
+      ],
+      "dependsOn": ["^build"]
+    },
     "build": {
       "inputs": [
         "{projectRoot}/src/**/*",

@@ -21,4 +21,8 @@ export {
 } from '@abapify/adk';
 
 // Types
-export type { AdkObject, ClassIncludeType } from '@abapify/adk';
+export type {
+  AdkObject,
+  AdkProgramTextPool,
+  ClassIncludeType,
+} from '@abapify/adk';

@@ -92,6 +92,80 @@ describe('normalizeSourceVersionFeed', () => {
     ]);
   });
 
+  it('rejects immutable content links outside the requesting versions feed', () => {
+    expect(() =>
+      normalizeSourceVersionFeed(
+        {
+          feed: {
+            entry: {
+              id: '00000',
+              link: {
+                href: '/sap/bc/adt/cts/transportrequests/MOCK900236',
+                rel: 'http://www.sap.com/adt/relations/content',
+                type: 'text/plain',
+              },
+            },
+          },
+        },
+        versionsUri,
+      ),
+    ).toThrowError(
+      expect.objectContaining<Partial<SourceHistoryProtocolError>>({
+        code: 'SOURCE_HISTORY_URI_UNSAFE',
+      }),
+    );
+  });
+
+  it('compares feed containment with canonical percent-encoding hex case only', () => {
+    const feedUri =
+      '/sap/bc/adt/textelements/programs/%2Ffix%2Fztextpool/source/symbols/versions';
+    const result = normalizeSourceVersionFeed(
+      {
+        feed: {
+          entry: {
+            id: '00000',
+            link: {
+              href: '/sap/bc/adt/textelements/programs/%2ffix%2fztextpool/source/symbols/versions/00000/content',
+              rel: 'http://www.sap.com/adt/relations/content',
+              type: 'text/plain',
+            },
+          },
+        },
+      },
+      feedUri,
+    );
+
+    expect(result[0]?.sourceUri).toBe(
+      '/sap/bc/adt/textelements/programs/%2ffix%2fztextpool/source/symbols/versions/00000/content',
+    );
+  });
+
+  it('keeps ordinary path characters case-sensitive during containment', () => {
+    const feedUri =
+      '/sap/bc/adt/textelements/programs/ztextpoolcase/source/symbols/versions';
+    expect(() =>
+      normalizeSourceVersionFeed(
+        {
+          feed: {
+            entry: {
+              id: '00000',
+              link: {
+                href: '/sap/bc/adt/textelements/programs/ZTEXTPOOLCASE/source/symbols/versions/00000/content',
+                rel: 'http://www.sap.com/adt/relations/content',
+                type: 'text/plain',
+              },
+            },
+          },
+        },
+        feedUri,
+      ),
+    ).toThrowError(
+      expect.objectContaining<Partial<SourceHistoryProtocolError>>({
+        code: 'SOURCE_HISTORY_URI_UNSAFE',
+      }),
+    );
+  });
+
   it('accepts a single parsed Atom entry and de-duplicates transport links', () => {
     const result = normalizeSourceVersionFeed(
       {
@@ -240,6 +314,8 @@ describe('assertAdtUri', () => {
     '/sap/opu/odata/source',
     '../source',
     '/sap/bc/adt/source#fragment',
+    '/sap/bc/adt/versions/..%2F..%2Fother/00000/content',
+    '/sap/bc/adt/versions/%2e%2e%2fother/00000/content',
     ' /sap/bc/adt/source',
   ])('rejects unsafe or non-ADT URI %s', (uri) => {
     expect(() => assertAdtUri(uri)).toThrowError(
@@ -379,6 +455,30 @@ describe('SourceHistoryService', () => {
       'REPORT z_example.',
     );
     expect(get).toHaveBeenCalledWith({ sourceUri });
+  });
+
+  it('passes the immutable content media type to bounded reads', async () => {
+    const sourceUri = `${versionsUri}/00000/content`;
+    const readBounded = vi.fn().mockResolvedValue('payload');
+    const service = createSourceHistoryService(
+      {
+        repository: { sourceversions: { list: vi.fn(), get: vi.fn() } },
+      } as unknown as AdtClientType,
+      readBounded,
+    );
+
+    await expect(
+      service.readVersionSourceBounded(
+        sourceUri,
+        10,
+        'application/vnd.sap.adt.textelements.symbols.v1',
+      ),
+    ).resolves.toBe('payload');
+    expect(readBounded).toHaveBeenCalledWith(
+      sourceUri,
+      10,
+      'application/vnd.sap.adt.textelements.symbols.v1',
+    );
   });
 
   it('surfaces a source-free typed error when a bounded read is too large', async () => {

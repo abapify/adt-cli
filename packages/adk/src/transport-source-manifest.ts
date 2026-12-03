@@ -33,7 +33,9 @@ export type SourceHistoryDiagnosticCode =
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
+  | 'REPT_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
+  | 'SOURCE_COMPONENT_CONFLICT'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENT_SCOPE_DERIVED'
   | 'SOURCE_COMPONENTS_UNAVAILABLE'
@@ -244,6 +246,7 @@ export interface BuildTransportSourceManifestOptions {
 interface RuntimeLink {
   href?: unknown;
   rel?: unknown;
+  type?: unknown;
 }
 
 interface DiscoveredComponent extends TransportSourceManifestComponent {
@@ -382,39 +385,250 @@ function discoverComponent(
   };
 }
 
-function discoverSourceComponents(
+const TEXT_POOL_PARTS = new Set(['symbols', 'selections', 'headings']);
+const SOURCE_RELATION = 'http://www.sap.com/adt/relations/source';
+
+function componentDiagnostic(
+  id: string,
+  code: TransportSourceDiagnostic['code'],
+  message: string,
+): DiscoveredComponent {
+  return { id, diagnostic: { code, message } };
+}
+
+function sourceNotFoundComponent(id: string): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_NOT_FOUND',
+    'The text-pool subobject exposes no usable source link.',
+  );
+}
+
+function conflictingSourceComponent(id: string): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_CONFLICT',
+    'The text-pool subobject exposes conflicting source links.',
+  );
+}
+
+function unsafeSourceComponent(id: string): DiscoveredComponent {
+  return componentDiagnostic(
+    id,
+    'SOURCE_COMPONENT_URI_UNSAFE',
+    'The source component exposes an unsafe ADT URI.',
+  );
+}
+
+/**
+ * Resolve source-link spellings before dedupe. Vendor-media and HTML links may
+ * use different relative/absolute URI forms for the same immutable resource;
+ * distinct resolved targets remain conflicting evidence.
+ */
+function resolvedTextPoolSourceTargets(
+  links: readonly RuntimeLink[],
+  objectUri: string,
+): { targets: string[]; unsafe: boolean } {
+  const targets = new Set<string>();
+  let unsafe = false;
+  for (const link of links) {
+    if (nonEmptyString(link.rel) !== SOURCE_RELATION) continue;
+    const href = nonEmptyString(link.href);
+    if (!href) continue;
+    const resolved = resolveAdtRelativeUri(href, objectUri);
+    if (!resolved) unsafe = true;
+    else targets.add(canonicalizeUriEncodingCase(resolved));
+  }
+  return { targets: [...targets], unsafe };
+}
+
+function versionsLinkHrefs(links: readonly RuntimeLink[]): string[] {
+  return [
+    ...new Set(
+      links
+        .filter((link) => link.rel === VERSIONS_RELATION)
+        .map((link) => nonEmptyString(link.href))
+        .filter((href): href is string => Boolean(href)),
+    ),
+  ];
+}
+
+function objectResourceUri(objectUri: string): string | undefined {
+  try {
+    return canonicalizeUriEncodingCase(assertAdtUri(objectUri)).replace(
+      /\/+$/,
+      '',
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Percent-encoding hexadecimal digits are case-insensitive in URIs. Keep the
+ * rest of the URI byte-for-byte case-sensitive while comparing exact paths.
+ */
+function canonicalizeUriEncodingCase(uri: string): string {
+  return uri.replace(/%[0-9a-fA-F]{2}/g, (digits) => digits.toUpperCase());
+}
+
+function textPoolSourceDiagnostic(
+  id: string,
+  code: TransportSourceDiagnostic['code'],
+  message: string,
+): DiscoveredComponent {
+  return componentDiagnostic(id, code, message);
+}
+
+function textPoolComponentId(
+  value: Record<string, unknown>,
+): string | undefined {
+  const id = nonEmptyString(value['name'])?.toLowerCase();
+  return id && TEXT_POOL_PARTS.has(id) ? id : undefined;
+}
+
+function discoverTextPoolComponent(
+  value: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent | undefined {
+  const id = textPoolComponentId(value);
+  if (!id) return undefined;
+
+  const links = runtimeLinks(value);
+  const sourceTargets = resolvedTextPoolSourceTargets(links, objectUri);
+  if (sourceTargets.unsafe) return unsafeSourceComponent(id);
+  if (sourceTargets.targets.length > 1) {
+    return conflictingSourceComponent(id);
+  }
+  if (sourceTargets.targets.length !== 1) {
+    return sourceNotFoundComponent(id);
+  }
+
+  const canonicalSourceUri = sourceTargets.targets[0];
+  const resourceUri = objectResourceUri(objectUri);
+  const expectedSourceUri = resourceUri
+    ? `${resourceUri}/source/${id}`
+    : undefined;
+  if (!canonicalSourceUri || canonicalSourceUri !== expectedSourceUri) {
+    return unsafeSourceComponent(id);
+  }
+
+  const versionsHrefs = versionsLinkHrefs(links);
+  const versionsUris = [
+    ...new Set(
+      versionsHrefs
+        .map((href) => resolveAdtRelativeUri(href, objectUri))
+        .map((uri) => (uri ? canonicalizeUriEncodingCase(uri) : undefined)),
+    ),
+  ];
+  if (versionsUris.some((uri) => uri === undefined)) {
+    return unsafeSourceComponent(id);
+  }
+  if (versionsUris.length > 1) {
+    return textPoolSourceDiagnostic(
+      id,
+      'SOURCE_COMPONENT_VERSIONS_UNAVAILABLE',
+      'The text-pool subobject exposes conflicting versions links.',
+    );
+  }
+  const versionsUri = versionsUris[0];
+  if (versionsUri && versionsUri !== `${expectedSourceUri}/versions`) {
+    return unsafeSourceComponent(id);
+  }
+  return {
+    id,
+    sourceUri: canonicalSourceUri,
+    ...(versionsUri ? { versionsUri } : {}),
+  };
+}
+
+function discoverIncludeComponent(
+  rawInclude: unknown,
+  index: number,
+  objectUri: string,
+): DiscoveredComponent | undefined {
+  const include = asRecord(rawInclude);
+  if (!include) return undefined;
+  const id =
+    nonEmptyString(include['includeType']) ??
+    nonEmptyString(include['name']) ??
+    `include-${index + 1}`;
+  return discoverComponent(include, id, objectUri);
+}
+
+function discoverIncludeComponents(
   metadata: Record<string, unknown>,
   objectUri: string,
 ): DiscoveredComponent[] {
-  const candidates: DiscoveredComponent[] = [];
-  const root = discoverComponent(metadata, 'main', objectUri);
-  if (root) candidates.push(root);
+  return asArray(metadata['include'])
+    .map((rawInclude, index) =>
+      discoverIncludeComponent(rawInclude, index, objectUri),
+    )
+    .filter(
+      (component): component is DiscoveredComponent => component !== undefined,
+    );
+}
 
-  for (const [index, rawInclude] of asArray(metadata['include']).entries()) {
-    const include = asRecord(rawInclude);
-    if (!include) continue;
-    const id =
-      nonEmptyString(include['includeType']) ??
-      nonEmptyString(include['name']) ??
-      `include-${index + 1}`;
-    const component = discoverComponent(include, id, objectUri);
-    if (component) candidates.push(component);
-  }
+function discoverTextPoolComponents(
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent[] {
+  return asArray(metadata['subobject'])
+    .map((rawSubobject) => {
+      const subobject = asRecord(rawSubobject);
+      return subobject
+        ? discoverTextPoolComponent(subobject, objectUri)
+        : undefined;
+    })
+    .filter(
+      (component): component is DiscoveredComponent => component !== undefined,
+    );
+}
 
-  candidates.sort(
-    (left, right) =>
-      compareText(left.id, right.id) ||
-      compareText(left.sourceUri ?? '', right.sourceUri ?? '') ||
-      compareText(left.versionsUri ?? '', right.versionsUri ?? ''),
+function compareComponents(
+  left: DiscoveredComponent,
+  right: DiscoveredComponent,
+): number {
+  return (
+    compareText(left.id, right.id) ||
+    compareText(left.sourceUri ?? '', right.sourceUri ?? '') ||
+    compareText(left.versionsUri ?? '', right.versionsUri ?? '')
   );
+}
 
+function componentIdentityKey(component: DiscoveredComponent): string {
+  // Encode the tuple instead of concatenating URI strings; concatenation is ambiguous.
+  return JSON.stringify([
+    component.id,
+    component.sourceUri ?? '',
+    component.versionsUri ?? '',
+  ]);
+}
+
+function dedupeComponents(
+  candidates: readonly DiscoveredComponent[],
+): DiscoveredComponent[] {
   const seen = new Set<string>();
   return candidates.filter((candidate) => {
-    const key = `${candidate.sourceUri ?? ''}\u0000${candidate.versionsUri ?? ''}`;
+    const key = componentIdentityKey(candidate);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+function discoverSourceComponents(
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent[] {
+  const root = discoverComponent(metadata, 'main', objectUri);
+  const candidates = [
+    ...(root ? [root] : []),
+    ...discoverIncludeComponents(metadata, objectUri),
+    ...discoverTextPoolComponents(metadata, objectUri),
+  ];
+  candidates.sort(compareComponents);
+  return dedupeComponents(candidates);
 }
 
 /**
@@ -1356,6 +1570,95 @@ function resolveMessReference(
   });
 }
 
+function unresolvedReptOwnership(
+  reference: TransportObjectReference,
+  message: string,
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'REPT_SOURCE_OWNER_UNRESOLVED',
+    message,
+  });
+}
+
+function programTextPoolNameFromUri(
+  uri: string | undefined,
+): string | undefined {
+  if (!uri) return undefined;
+  const match =
+    /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(
+      uri.trim(),
+    );
+  const encodedProgramName = match?.[1];
+  if (!encodedProgramName) return undefined;
+  try {
+    return (
+      decodeURIComponent(encodedProgramName).trim().toUpperCase() || undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolve program text pools only from explicit same-name structural evidence. */
+function resolveReptReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'REPT') return undefined;
+  const leafName = reference.name.trim().toUpperCase();
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const uriName = programTextPoolNameFromUri(reference.uri);
+  const fail = (message: string) => unresolvedReptOwnership(reference, message);
+
+  if (reference.isDeleted) {
+    return fail(
+      'Deleted LIMU/REPT rows have no validated historical text-pool boundary semantics.',
+    );
+  }
+  const validProgramName =
+    /^[A-Z0-9_$]{1,30}$/.test(leafName) ||
+    /^\/[A-Z0-9_]{1,10}\/[A-Z0-9_$]{1,30}$/.test(leafName);
+  if (!validProgramName) {
+    return fail(
+      'The LIMU/REPT leaf name is absent, invalid, or composite; composite parsing is intentionally unsupported.',
+    );
+  }
+  if (wbtype?.split('/')[0] === 'CLAS' || wbtype?.split('/')[0] === 'FUGR') {
+    return fail(
+      'The LIMU/REPT row is not owned by a program text pool; class and function-group pools are outside this slice.',
+    );
+  }
+  if (reference.uri && !uriName) {
+    return fail(
+      'The LIMU/REPT URI is not a program textelements resource for the leaf name.',
+    );
+  }
+  if (uriName && uriName !== leafName) {
+    return fail(
+      'The LIMU/REPT program textelements URI does not match the leaf name.',
+    );
+  }
+
+  const hasWbtypeEvidence = wbtype === 'PROG/PX';
+  if (!hasWbtypeEvidence && !uriName) {
+    return fail(
+      'The LIMU/REPT row does not carry explicit same-name PROG/PX ownership evidence.',
+    );
+  }
+  if (wbtype && !hasWbtypeEvidence && uriName) {
+    return fail(
+      'The LIMU/REPT wbtype contradicts program textelements URI ownership evidence.',
+    );
+  }
+  return {
+    pgmid: 'R3TR',
+    type: 'PROG/PX',
+    name: leafName,
+    isDeleted: false,
+  };
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
@@ -1423,6 +1726,7 @@ async function repositoryObjectReference(
     resolveFuncGroupReference(reference, rawType) ??
     (await resolveFuncGroupBySearch(reference, context)) ??
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
+    resolveReptReference(reference, pgmid, rawType) ??
     resolveLimuReference(reference, pgmid, rawType) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );
@@ -1914,6 +2218,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   for (const candidate of deferred) {
     const selection =
       derived &&
+      repository.type.trim().toUpperCase() !== 'PROG/PX' &&
       candidate.selection.diagnostic?.code ===
         'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
         ? selectTransportSourceVersions(

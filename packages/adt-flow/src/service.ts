@@ -15,6 +15,10 @@ import type { FormatPlugin, MaterializedFormatFile } from '@abapify/adt-plugin';
 import { compareStrings, digest, sha256, stableJson } from './deterministic';
 import { preserveUnselectedClassComponents } from './class-component-preservation';
 import {
+  isProgTextPoolFilename,
+  parseOwnedProgTextPoolFilename,
+} from './prog-text-pool';
+import {
   createTombstoneDescriptor,
   objectDescriptorPath,
   objectIdentity,
@@ -176,6 +180,10 @@ function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
   return entry.diagnostic?.code === 'SOURCE_COMPONENT_SCOPE_DERIVED';
 }
 
+function isProgramTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
+  return materializedObject(entry).type.trim().toUpperCase() === 'PROG/PX';
+}
+
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
   // Owner-resolved entries (e.g. an explicit-evidence LIMU/MESS row resolved
   // to its R3TR/MSAG owner) must be classified by the materialized repository
@@ -230,7 +238,10 @@ function selectedVersion(
   entry: TransportSourceManifestEntry,
   mode: 'base' | 'head',
 ): SourceVersionRef | undefined {
-  if (!entry.exact && !isDerivedEntry(entry)) {
+  if (
+    !entry.exact &&
+    (!isDerivedEntry(entry) || isProgramTextPoolEntry(entry))
+  ) {
     throw new AdtFlowError(
       'manifest_inexact',
       'Source history did not prove an exact transport boundary.',
@@ -481,26 +492,60 @@ function buildObjectFileIndex(
   return index;
 }
 
-function filterOwnedFiles(
-  files: readonly OwnedFile[],
+/**
+ * abapGit/AFF payload files for a PROG/PX text pool use the `.prog` filename
+ * family, while the ADT object identity remains PROG/PX. Keep that filename
+ * ownership projection separate from repository object identity and from the
+ * metadata-only `.adt` descriptor identity.
+ */
+function formatFileOwnershipType(identity: FlowObjectIdentity): string {
+  const type = repositoryType(identity.pgmid, identity.type).toUpperCase();
+  return type === 'PROG/PX' ? 'PROG' : type;
+}
+
+function formatFileOwnershipKey(identity: FlowObjectIdentity): string {
+  return `${formatFileOwnershipType(identity)}/${identity.name.toUpperCase()}`;
+}
+
+function isOwnedRepositoryPath(
+  path: string,
   identity: FlowObjectIdentity,
   format: FormatPlugin,
-): OwnedFile[] {
+): boolean {
   const parseFilename = format.parseFilename;
-  if (!parseFilename) return [...files];
+  if (!parseFilename) return true;
+  const parsed = parseFilename(basename(path));
+  if (!parsed) return true;
   const expectedType = repositoryType(
     identity.pgmid,
     identity.type,
   ).toUpperCase();
   const expectedName = identity.name.toUpperCase();
-  return files.filter((file) => {
-    const parsed = parseFilename(basename(file.path));
-    return (
-      !parsed ||
-      (parsed.type.toUpperCase() === expectedType &&
-        parsed.name.toUpperCase() === expectedName)
-    );
-  });
+  const matchesName = parsed.name.toUpperCase() === expectedName;
+  const isTextPoolFile = isProgTextPoolFilename(parsed);
+  if (expectedType === 'PROG/PX') {
+    return matchesName && isTextPoolFile;
+  }
+  if (expectedType === 'PROG' && isTextPoolFile) return false;
+  return parsed.type.toUpperCase() === expectedType && matchesName;
+}
+
+function filterOwnedFiles(
+  files: readonly OwnedFile[],
+  identity: FlowObjectIdentity,
+  format: FormatPlugin,
+): OwnedFile[] {
+  return files.filter((file) =>
+    isOwnedRepositoryPath(file.path, identity, format),
+  );
+}
+
+function filterOwnedPaths(
+  paths: readonly string[],
+  identity: FlowObjectIdentity,
+  format: FormatPlugin,
+): string[] {
+  return paths.filter((path) => isOwnedRepositoryPath(path, identity, format));
 }
 
 async function reuseIndexedGroup(
@@ -792,22 +837,21 @@ function descriptorSnapshotCaveats(
   return caveats.length > 0 ? caveats : undefined;
 }
 
-async function buildMaterializedResult(
+interface MaterializedResultInput {
+  packagePath: string[];
+  presentSelections: GroupSelections['presentSelections'];
+  reusedIndexedSource: boolean;
+}
+
+async function buildResultFromMaterializedFiles(
   ctx: ProcessGroupContext,
-  input: MaterializedInput,
+  input: MaterializedResultInput,
+  materializedFiles: readonly MaterializedFormatFile[],
 ): Promise<GroupResult> {
-  const { model, sources, presentSelections, reusedIndexedSource } = input;
-  const { group, config, configDigest, formatDigest, pending, materialize } =
-    ctx;
+  const { packagePath, presentSelections, reusedIndexedSource } = input;
+  const { group, configDigest, formatDigest, pending } = ctx;
   const { identity } = group;
   const descriptorPath = objectDescriptorPath(identity);
-  const materialized = await materialize({
-    object: model.object,
-    objectType: repositoryType(identity.pgmid, identity.type),
-    packagePath: model.packagePath,
-    sources,
-    formatOptions: config.format.options,
-  });
   const preserved = await preserveUnselectedClassComponents({
     root: ctx.root,
     identity,
@@ -816,7 +860,7 @@ async function buildMaterializedResult(
       group.entries.map((entry) => entry.component.id),
     ),
     existingPaths: pending.ownedPaths,
-    files: materialized.files,
+    files: [...materializedFiles],
     previous: pending.previous,
   });
   preserved.files.sort((left, right) => compareStrings(left.path, right.path));
@@ -839,7 +883,7 @@ async function buildMaterializedResult(
       name: identity.name,
     },
     state: 'present',
-    packagePath: model.packagePath,
+    packagePath,
     selections: [
       ...presentSelections.map(({ entry, version }) => ({
         component: entry.component.id,
@@ -866,6 +910,31 @@ async function buildMaterializedResult(
     reusedIndexedComponent: reusedIndexedSource,
     hasPresentObject: true,
   };
+}
+
+async function buildMaterializedResult(
+  ctx: ProcessGroupContext,
+  input: MaterializedInput,
+): Promise<GroupResult> {
+  const { model, sources } = input;
+  const { group, config, materialize } = ctx;
+  const { identity } = group;
+  const materialized = await materialize({
+    object: model.object,
+    objectType: repositoryType(identity.pgmid, identity.type),
+    packagePath: model.packagePath,
+    sources,
+    formatOptions: config.format.options,
+  });
+  return buildResultFromMaterializedFiles(
+    ctx,
+    {
+      packagePath: model.packagePath,
+      presentSelections: input.presentSelections,
+      reusedIndexedSource: input.reusedIndexedSource,
+    },
+    materialized.files,
+  );
 }
 
 async function maybeSkipByAppComponent(
@@ -912,28 +981,71 @@ async function handleBaseEmptyGroup(
   return buildTombstoneResult(ctx, identity, descriptorPath);
 }
 
-function isClassComponentAbsence(ctx: ProcessGroupContext): boolean {
+const PROG_TEXT_POOL_COMPONENTS = new Set([
+  'headings',
+  'selections',
+  'symbols',
+]);
+
+function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
   const absentKind = ctx.mode === 'head' ? 'deleted' : 'added';
-  return (
-    ctx.group.identity.type === 'CLAS' &&
-    ctx.group.entries.every(
+  const type = ctx.group.identity.type.toUpperCase();
+  if (type === 'CLAS') {
+    return ctx.group.entries.every(
       (entry) =>
         entry.component.id !== 'main' && entry.changeKind === absentKind,
-    )
-  );
+    );
+  }
+  if (type === 'PROG/PX') {
+    // LIMU/REPT evidence is component-scoped. A group containing only those
+    // part deletions is not whole-object evidence and must not tombstone
+    // unrelated text-pool parts.
+    return ctx.group.entries.every(
+      (entry) =>
+        PROG_TEXT_POOL_COMPONENTS.has(entry.component.id) &&
+        entry.changeKind === absentKind,
+    );
+  }
+  return false;
 }
 
-function hasPresentClassOwner(ctx: ProcessGroupContext): boolean {
+function hasPresentOwnedComponent(ctx: ProcessGroupContext): boolean {
   if (ctx.pending.previous?.state === 'present') return true;
+  const type = ctx.group.identity.type.toUpperCase();
   return ctx.pending.ownedPaths.some((path) => {
+    if (type === 'PROG/PX') {
+      return (
+        parseOwnedProgTextPoolFilename(
+          ctx.dependencies.format,
+          path,
+          ctx.group.identity.name,
+        ) !== undefined
+      );
+    }
     const parsed = ctx.dependencies.format.parseFilename?.(basename(path));
     return parsed?.extension === 'abap';
   });
 }
 
-async function buildClassComponentAbsenceResult(
+async function buildComponentAbsenceResult(
   ctx: ProcessGroupContext,
 ): Promise<GroupResult> {
+  if (ctx.group.identity.type.toUpperCase() === 'PROG/PX') {
+    // Text-pool AFF materialization intentionally rejects an empty explicit
+    // source map: no payload may be invented. Component-only absence instead
+    // reuses the indexed package location and lets preservation retain exactly
+    // the owned parts for which the transport carries no deletion evidence.
+    return buildResultFromMaterializedFiles(
+      ctx,
+      {
+        packagePath: ctx.pending.previous?.packagePath ?? [],
+        presentSelections: [],
+        reusedIndexedSource: false,
+      },
+      [],
+    );
+  }
+
   const model = await ctx.limiters.metadata.run(() =>
     ctx.dependencies.loadObject(ctx.group.identity),
   );
@@ -975,8 +1087,8 @@ async function handleEmptyGroup(
 ): Promise<GroupResult> {
   const appComponentResult = await maybeSkipByAppComponent(ctx);
   if (appComponentResult) return appComponentResult;
-  if (isClassComponentAbsence(ctx) && hasPresentClassOwner(ctx)) {
-    return buildClassComponentAbsenceResult(ctx);
+  if (isOwnedComponentAbsence(ctx) && hasPresentOwnedComponent(ctx)) {
+    return buildComponentAbsenceResult(ctx);
   }
 
   return resolveEmptyGroup(
@@ -1385,7 +1497,7 @@ function inexactEntries(
     (entry) =>
       !entry.exact &&
       !isUnsupportedEntry(entry) &&
-      !isDerivedEntry(entry) &&
+      !(isDerivedEntry(entry) && !isProgramTextPoolEntry(entry)) &&
       !(
         materializeMetadataSnapshots &&
         mode === 'head' &&
@@ -1509,23 +1621,19 @@ async function unsupportedEntries(
   );
 }
 
-async function buildManifestAndGroups(
+interface ScopedEntryClassification {
+  skipped: FlowCheckoutResult['skipped'];
+  inexact: TransportSourceManifestEntry[];
+  materializable: TransportSourceManifestEntry[];
+}
+
+async function classifyScopedEntries(
+  scopedEntries: readonly TransportSourceManifestEntry[],
   ctx: FlowContext,
-  materializeMetadataSnapshots = true,
-): Promise<ManifestContext> {
-  ctx.calls.manifest += 1;
-  const manifest = await ctx.dependencies.buildManifest(
-    ctx.requested,
-    buildManifestRequestOptions(ctx.config),
-  );
-  const scopedEntries = manifest.entries.filter((entry) =>
-    packageMatches(entry.object.packageName, ctx.config.include?.packages),
-  );
-  const metadataLimiter = new Limiter(
-    ctx.config.concurrency?.metadata ?? DEFAULT_METADATA_CONCURRENCY,
-  );
-  const hasApplicationComponentFilter =
-    (ctx.config.include?.applicationComponents?.length ?? 0) > 0;
+  metadataLimiter: Limiter,
+  hasApplicationComponentFilter: boolean,
+  materializeMetadataSnapshots: boolean,
+): Promise<ScopedEntryClassification> {
   const skipped = await unsupportedEntries(
     scopedEntries,
     ctx,
@@ -1546,56 +1654,125 @@ async function buildManifestAndGroups(
       hasApplicationComponentFilter,
     )),
   );
-  const entries = scopedEntries.filter(
-    (entry) => !isUnsupportedEntry(entry) && !inexact.includes(entry),
-  );
+  const inexactSet = new Set(inexact);
+  return {
+    skipped,
+    inexact,
+    materializable: scopedEntries.filter(
+      (entry) => !isUnsupportedEntry(entry) && !inexactSet.has(entry),
+    ),
+  };
+}
 
-  // Class companion guard: when an object's `main` component entry exists but
-  // is not materializable, materializing sibling include fragments would leave
-  // an orphaned partial class in the tree. Skip the whole object instead and
-  // report each dropped component with the main component's diagnostic.
-  const materializableComponents = new Map<string, Set<string>>();
-  for (const entry of entries) {
-    const canonical = objectIdentity(materializedObject(entry)).canonical;
-    const components = materializableComponents.get(canonical) ?? new Set();
-    components.add(entry.component.id);
-    materializableComponents.set(canonical, components);
-  }
-  const unavailableMainComponents = new Map<
-    string,
-    TransportSourceManifestEntry
-  >();
+function unavailableMainComponentIndex(
+  scopedEntries: readonly TransportSourceManifestEntry[],
+  inexact: readonly TransportSourceManifestEntry[],
+): Map<string, TransportSourceManifestEntry> {
+  const inexactSet = new Set(inexact);
+  const unavailable = new Map<string, TransportSourceManifestEntry>();
   for (const entry of scopedEntries) {
     if (entry.component.id !== 'main') continue;
-    if (isUnsupportedEntry(entry) || inexact.includes(entry)) {
-      unavailableMainComponents.set(
-        objectIdentity(materializedObject(entry)).canonical,
-        entry,
-      );
-    }
+    if (!isUnsupportedEntry(entry) && !inexactSet.has(entry)) continue;
+    unavailable.set(objectIdentity(materializedObject(entry)).canonical, entry);
   }
+  return unavailable;
+}
+
+function companionSkip(
+  entry: TransportSourceManifestEntry,
+  unavailableMain: TransportSourceManifestEntry,
+): FlowSkippedObject {
+  return {
+    object: `${entry.object.type}/${entry.object.name}`,
+    component: entry.component.id,
+    diagnostic:
+      unavailableMain.diagnostic?.code ?? omissionDiagnostic(unavailableMain),
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+  };
+}
+
+function assertNotDerivedProgramTextPool(
+  entry: TransportSourceManifestEntry,
+): void {
+  if (!isDerivedEntry(entry) || !isProgramTextPoolEntry(entry)) return;
+  throw new AdtFlowError(
+    'manifest_inexact',
+    'PROG/PX text-pool boundaries must be exact per part; derived boundaries are impossible by construction.',
+    {
+      object: `${entry.object.type}/${entry.object.name}`,
+      component: entry.component.id,
+      diagnostic: entry.diagnostic?.code,
+    },
+  );
+}
+
+/**
+ * Apply object-level companion and provenance guards without dropping rows.
+ * Class companion fragments are reported when main is unavailable; derived
+ * non-program components are materialized with an explicit caveat; a derived
+ * PROG/PX row violates the manifest invariant and fails closed.
+ */
+function guardMaterializableEntries(
+  entries: readonly TransportSourceManifestEntry[],
+  unavailableMainComponents: ReadonlyMap<string, TransportSourceManifestEntry>,
+  skipped: FlowCheckoutResult['skipped'],
+): {
+  entries: TransportSourceManifestEntry[];
+  derived: FlowCheckoutResult['skipped'];
+} {
   const derived: FlowCheckoutResult['skipped'] = [];
-  const guardedEntries = entries.filter((entry) => {
+  const guarded: TransportSourceManifestEntry[] = [];
+  for (const entry of entries) {
     const canonical = objectIdentity(materializedObject(entry)).canonical;
     const unavailableMain = unavailableMainComponents.get(canonical);
     if (unavailableMain) {
-      skipped.push({
-        object: `${entry.object.type}/${entry.object.name}`,
-        component: entry.component.id,
-        diagnostic:
-          unavailableMain.diagnostic?.code ??
-          omissionDiagnostic(unavailableMain),
-        ...(entry.sourceTransport
-          ? { sourceTransport: entry.sourceTransport }
-          : {}),
-      });
-      return false;
+      skipped.push(companionSkip(entry, unavailableMain));
+      continue;
     }
-    if (isDerivedEntry(entry)) {
-      derived.push(toSkipped(entry));
-    }
-    return true;
-  });
+
+    assertNotDerivedProgramTextPool(entry);
+    if (isDerivedEntry(entry)) derived.push(toSkipped(entry));
+    guarded.push(entry);
+  }
+  return { entries: guarded, derived };
+}
+
+async function buildManifestAndGroups(
+  ctx: FlowContext,
+  materializeMetadataSnapshots = true,
+): Promise<ManifestContext> {
+  ctx.calls.manifest += 1;
+  const manifest = await ctx.dependencies.buildManifest(
+    ctx.requested,
+    buildManifestRequestOptions(ctx.config),
+  );
+  const scopedEntries = manifest.entries.filter((entry) =>
+    packageMatches(entry.object.packageName, ctx.config.include?.packages),
+  );
+  const metadataLimiter = new Limiter(
+    ctx.config.concurrency?.metadata ?? DEFAULT_METADATA_CONCURRENCY,
+  );
+  const hasApplicationComponentFilter =
+    (ctx.config.include?.applicationComponents?.length ?? 0) > 0;
+  const classification = await classifyScopedEntries(
+    scopedEntries,
+    ctx,
+    metadataLimiter,
+    hasApplicationComponentFilter,
+    materializeMetadataSnapshots,
+  );
+
+  const unavailableMainComponents = unavailableMainComponentIndex(
+    scopedEntries,
+    classification.inexact,
+  );
+  const guarded = guardMaterializableEntries(
+    classification.materializable,
+    unavailableMainComponents,
+    classification.skipped,
+  );
   const sourceLimiter = new Limiter(
     ctx.config.concurrency?.sources ?? DEFAULT_SOURCE_CONCURRENCY,
   );
@@ -1606,13 +1783,13 @@ async function buildManifestAndGroups(
     allSrcFiles,
     ctx.dependencies.format,
   );
-  const groups = prepareGroups(guardedEntries, ctx.mode);
+  const groups = prepareGroups(guarded.entries, ctx.mode);
 
   return {
     manifest,
-    entries: guardedEntries,
-    skipped,
-    derived,
+    entries: guarded.entries,
+    skipped: classification.skipped,
+    derived: guarded.derived,
     metadataLimiter,
     sourceLimiter,
     maxSourceBytes,
@@ -1690,15 +1867,21 @@ async function buildPendingOwnership(
         // SDK-owned metadata without an unowned-collision rejection.
         owned.push(descriptorPath);
         unownedMatching.push(
-          ...(srcFilesByObject.get(
-            `${repositoryType(identity.pgmid, identity.type)}/${identity.name}`,
-          ) ?? []),
+          ...filterOwnedPaths(
+            srcFilesByObject.get(formatFileOwnershipKey(identity)) ?? [],
+            identity,
+            ctx.dependencies.format,
+          ),
         );
       } else {
         // No descriptor at all: fresh-object semantics adopt matching
         // pre-existing files, exactly like the historical behavior.
-        const key = `${repositoryType(identity.pgmid, identity.type)}/${identity.name}`;
-        const files = srcFilesByObject.get(key) ?? [];
+        const key = formatFileOwnershipKey(identity);
+        const files = filterOwnedPaths(
+          srcFilesByObject.get(key) ?? [],
+          identity,
+          ctx.dependencies.format,
+        );
         for (const path of files) owned.push(path);
         owned.push(descriptorPath);
       }
@@ -2136,8 +2319,13 @@ async function isIndexedBaseObjectAbsent(
     return false;
   }
 
-  const key = `${repositoryType(identity.pgmid, identity.type).toUpperCase()}/${identity.name.toUpperCase()}`;
-  if (manifestContext.srcFilesByObject.get(key)?.length) return false;
+  const key = formatFileOwnershipKey(identity);
+  const ownedMatches = filterOwnedPaths(
+    manifestContext.srcFilesByObject.get(key) ?? [],
+    identity,
+    ctx.dependencies.format,
+  );
+  if (ownedMatches.length > 0) return false;
 
   if ((ctx.config.include?.applicationComponents?.length ?? 0) === 0) {
     return true;

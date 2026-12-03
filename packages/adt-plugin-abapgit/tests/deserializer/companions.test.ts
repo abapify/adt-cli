@@ -5,7 +5,10 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { deserialize } from '../../src/lib/deserializer.ts';
+import {
+  AbapGitUnsupportedTextPoolImportError,
+  deserialize,
+} from '../../src/lib/deserializer.ts';
 import { unwrapData } from '../../src/lib/handlers/base.ts';
 import type { FileTree } from '@abapify/adt-plugin';
 import * as fs from 'node:fs';
@@ -125,5 +128,34 @@ describe('companion file deserialization', () => {
     const data = unwrapData<Record<string, unknown>>(objects[0]);
     assert.strictEqual(objects[0].name, 'ZTEST_TPL');
     assert.ok((data.html as string).includes('<h1>Test template</h1>'));
+  });
+
+  it('SMIM: restores a binary companion for an AFF-encoded namespaced object', async () => {
+    const objects = await collect(
+      createMockFileTree(path.join(fixturesDir, 'smim-namespaced')),
+    );
+
+    assert.strictEqual(objects.length, 1);
+    assert.strictEqual(objects[0].name, '/NMSPC/ZMIME');
+    const data = unwrapData<Record<string, unknown>>(objects[0]);
+    assert.strictEqual(typeof data.content, 'string');
+    assert.ok(Buffer.from(data.content as string, 'base64').length > 0);
+  });
+
+  it('PROG/PX: fails loudly instead of silently dropping .properties payloads', async () => {
+    await assert.rejects(
+      collect(
+        createMockFileTree(
+          path.join(
+            import.meta.dirname,
+            'fixtures',
+            'prog-textpool-properties',
+          ),
+        ),
+      ),
+      (error: unknown) =>
+        error instanceof AbapGitUnsupportedTextPoolImportError &&
+        error.code === 'ABAPGIT_PROG_TEXTPOOL_IMPORT_UNSUPPORTED',
+    );
   });
 });

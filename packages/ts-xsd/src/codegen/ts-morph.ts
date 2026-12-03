@@ -1018,22 +1018,113 @@ function resolveElementType(
   return 'string';
 }
 
-/**
- * Find a referenced element definition by name across the current schema and its imports.
- */
-function findRefElement(
+function findLocalElement(
+  schema: Schema,
   refName: string,
-  ctx: GeneratorContext,
 ): LocalElement | undefined {
-  const found = ctx.schema.element?.find((e) => e.name === refName);
-  if (found) return found;
-  if (ctx.schema.$imports) {
-    for (const imported of ctx.schema.$imports) {
-      const fromImport = imported.element?.find((e) => e.name === refName);
-      if (fromImport) return fromImport;
-    }
+  return schema.element?.find((element) => element.name === refName);
+}
+
+interface ElementRefName {
+  localName: string;
+  prefix?: string;
+  /** Undefined namespace means the XSD no-namespace, not an unknown binding. */
+  namespace?: string;
+  namespaceKnown: boolean;
+}
+
+function parseElementRefName(ref: string, schema: Schema): ElementRefName {
+  const separator = ref.indexOf(':');
+  if (separator < 0) {
+    const defaultNamespace = schema.$xmlns?.[''];
+    return {
+      localName: ref,
+      namespace: defaultNamespace || undefined,
+      namespaceKnown: true,
+    };
+  }
+  const prefix = ref.slice(0, separator);
+  const namespace = schema.$xmlns?.[prefix];
+  return {
+    localName: ref.slice(separator + 1),
+    prefix,
+    namespace: namespace || undefined,
+    namespaceKnown: typeof namespace === 'string' && namespace.length > 0,
+  };
+}
+
+function schemaNamespace(schema: Schema): string | undefined {
+  return schema.targetNamespace || undefined;
+}
+
+function refNamespaceMatches(ref: ElementRefName, schema: Schema): boolean {
+  return ref.namespaceKnown && schemaNamespace(schema) === ref.namespace;
+}
+
+function findDirectImportElement(
+  imports: readonly Schema[],
+  ref: ElementRefName,
+): LocalElement | undefined {
+  for (const imported of imports) {
+    if (!refNamespaceMatches(ref, imported)) continue;
+    const direct = findLocalElement(imported, ref.localName);
+    if (direct) return direct;
   }
   return undefined;
+}
+
+function findTransitiveImportElement(
+  imports: readonly Schema[],
+  ref: ElementRefName,
+  seen: Set<Schema>,
+): LocalElement | undefined {
+  for (const imported of imports) {
+    const transitive = findRefElementInSchema(ref, imported, seen);
+    if (transitive) return transitive;
+  }
+  return undefined;
+}
+
+function findRefElementInSchema(
+  ref: ElementRefName,
+  schema: Schema,
+  seen: Set<Schema>,
+): LocalElement | undefined {
+  if (seen.has(schema)) return undefined;
+  seen.add(schema);
+
+  // Check every direct import before descending transitively, while accepting
+  // only declarations in the namespace named by the element reference.
+  const imports = schema.$imports ?? [];
+  const own = refNamespaceMatches(ref, schema)
+    ? findLocalElement(schema, ref.localName)
+    : undefined;
+  return (
+    own ??
+    findDirectImportElement(imports, ref) ??
+    findTransitiveImportElement(imports, ref, seen)
+  );
+}
+
+/**
+ * Find a referenced element definition by qualified name across the current
+ * schema and its transitive imports. XSD imports commonly form a chain (for
+ * example a document schema imports a core schema which itself imports
+ * atom:link); the reference target is not always a direct import of the
+ * document schema. Namespace-unresolvable references fail closed rather than
+ * binding a same-named element from a foreign namespace.
+ */
+function findRefElement(
+  ref: string,
+  ctx: GeneratorContext,
+): LocalElement | undefined {
+  const parsedRef = parseElementRefName(ref, ctx.schema);
+  if (!parsedRef.namespaceKnown) {
+    throw new Error(
+      `Cannot generate TypeScript interfaces: element reference "${ref}" uses unbound namespace prefix "${parsedRef.prefix}". Declare the prefix in schema $xmlns.`,
+    );
+  }
+  return findRefElementInSchema(parsedRef, ctx.schema, new Set());
 }
 
 function addElementProperty(
@@ -1044,8 +1135,7 @@ function addElementProperty(
 ): void {
   // Handle element reference
   if (element.ref) {
-    const refName = stripNsPrefix(element.ref);
-    const refElement = findRefElement(refName, ctx);
+    const refElement = findRefElement(element.ref, ctx);
     if (refElement) {
       addElementProperty(
         {

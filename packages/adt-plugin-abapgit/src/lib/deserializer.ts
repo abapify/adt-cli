@@ -28,11 +28,23 @@ import { extractFunctionDescriptors } from './handlers/objects/fugr';
  * - AFF source files: {name}.{type}.abdl, {name}.{type}.acds, {name}.{type}.asrvd
  */
 
-import { parseAbapGitFilename } from './filename-parser';
+import { decodeAffObjectName, parseAbapGitFilename } from './filename-parser';
 
 // Re-export for backward compatibility — format-plugin and other modules
 // import parseAbapGitFilename from deserializer.
-export { parseAbapGitFilename };
+export { decodeAffObjectName, parseAbapGitFilename };
+
+/** Narrow fail-closed error for the read-only PROG/PX import slice. */
+export class AbapGitUnsupportedTextPoolImportError extends Error {
+  readonly code = 'ABAPGIT_PROG_TEXTPOOL_IMPORT_UNSUPPORTED' as const;
+
+  constructor(path: string) {
+    super(
+      `PROG/PX text-pool .properties import is not supported in this read-only slice: ${path}`,
+    );
+    this.name = 'AbapGitUnsupportedTextPoolImportError';
+  }
+}
 
 /**
  * Group related files by object (name + type)
@@ -98,6 +110,20 @@ function registerMetadataFile(
 }
 
 /**
+ * PROG/PX `.properties` files are exact immutable checkout outputs in this
+ * slice, but import/write support is intentionally absent. Refuse them loudly
+ * instead of silently dropping owned payload bytes during deserialization.
+ */
+function assertNoUnsupportedTextPoolProperties(allFiles: string[]): void {
+  for (const sourcePath of allFiles) {
+    const filename = sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
+    if (parseAbapGitFilename(filename)?.extension === 'properties') {
+      throw new AbapGitUnsupportedTextPoolImportError(sourcePath);
+    }
+  }
+}
+
+/**
  * Collect all source files and attach them to their objects in the map.
  */
 async function collectSourceFiles(
@@ -126,6 +152,7 @@ async function collectSourceFiles(
     if (obj) obj.sourceFiles.push({ path: sourcePath, suffix: parsed.suffix });
   }
 
+  assertNoUnsupportedTextPoolProperties(allFiles);
   collectXmlCompanions(xmlFiles, objectMap);
   collectBinaryCompanions(allFiles, objectMap);
 }
@@ -159,7 +186,8 @@ function collectBinaryCompanions(
     const filename = sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
     const match = /^([^.]+)\.([^.]+)\..+$/.exec(filename);
     if (!match) continue;
-    const key = `${match[1].toUpperCase()}:${match[2].toUpperCase()}`;
+    const objectName = decodeAffObjectName(match[1]).toUpperCase();
+    const key = `${objectName}:${match[2].toUpperCase()}`;
     const obj = objectMap.get(key);
     if (!obj) continue;
     if (parseAbapGitFilename(filename)) continue; // already handled above

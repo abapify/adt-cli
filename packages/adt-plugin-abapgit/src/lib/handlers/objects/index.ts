@@ -8,6 +8,7 @@ export { classHandler } from './clas';
 export { interfaceHandler } from './intf';
 export { packageHandler } from './devc';
 export { programHandler } from './prog';
+export { programTextPoolHandler } from './rept';
 export { functionGroupHandler } from './fugr';
 export { domainHandler } from './doma';
 export { dataElementHandler } from './dtel';

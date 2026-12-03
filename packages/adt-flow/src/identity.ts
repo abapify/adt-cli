@@ -13,7 +13,10 @@ export function objectIdentity(
 ): FlowObjectIdentity {
   const pgmid = normalized(object.pgmid);
   const normalizedType = normalized(object.type);
-  const type = normalizedType.split('/')[0];
+  const type =
+    normalizedType === 'PROG/PX'
+      ? normalizedType
+      : normalizedType.split('/')[0];
   const name = normalized(object.name);
   return {
     ...object,
@@ -34,11 +37,12 @@ export function encodeObjectName(name: string): string {
 
 export function objectDescriptorPath(identity: FlowObjectIdentity): string {
   const type = identity.type.toUpperCase();
+  const pathType = type.replaceAll('/', '%2F');
   return posix.join(
     '.adt',
     'objects',
-    type,
-    `${encodeObjectName(identity.name)}.${type.toLowerCase()}.adt.json`,
+    pathType,
+    `${encodeObjectName(identity.name)}.${pathType.toLowerCase()}.adt.json`,
   );
 }
 

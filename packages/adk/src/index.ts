@@ -110,6 +110,10 @@ export type {
   ProgramXml, // Raw API response type
 } from './objects/repository/prog';
 export { AdkProgram } from './objects/repository/prog';
+export {
+  AdkProgramTextPool,
+  type ProgramTextPoolData,
+} from './objects/repository/rept';
 export { AdkMessageClass } from './objects/repository/msag/msag.model';
 
 // Include types and class

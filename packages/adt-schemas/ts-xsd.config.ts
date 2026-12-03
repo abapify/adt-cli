@@ -63,6 +63,7 @@ const targetSchemas = [
   'sap/quickfixes',
   'sap/log',
   'sap/templatelink',
+  'sap/textelements', // Program/class/function-group text element metadata
   // Data Dictionary
   'sap/domain',
   'sap/dataelements',

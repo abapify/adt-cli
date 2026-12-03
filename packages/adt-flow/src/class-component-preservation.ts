@@ -2,6 +2,7 @@ import { basename, dirname, posix } from 'node:path';
 import type { FormatPlugin, MaterializedFormatFile } from '@abapify/adt-plugin';
 import type { ObjectDescriptor } from './schemas';
 import { readRegularText } from './repository';
+import { parseOwnedProgTextPoolFilename } from './prog-text-pool';
 import { AdtFlowError, type FlowObjectIdentity } from './types';
 
 interface PreservationInput {
@@ -22,13 +23,47 @@ function classFilename(input: PreservationInput, path: string) {
     : undefined;
 }
 
-function unselectedComponent(input: PreservationInput, path: string) {
+function textPoolFilename(input: PreservationInput, path: string) {
+  return parseOwnedProgTextPoolFilename(
+    input.format,
+    path,
+    input.identity.name,
+  );
+}
+
+function ownedComponentFilename(input: PreservationInput, path: string) {
+  return input.identity.type.toUpperCase() === 'PROG/PX'
+    ? textPoolFilename(input, path)
+    : classFilename(input, path);
+}
+
+function unselectedClassComponent(input: PreservationInput, path: string) {
   const parsed = classFilename(input, path);
   if (parsed?.extension !== 'abap') return undefined;
   const sourceKeys = input.format.getHandler('CLAS')?.suffixToSourceKey;
   const suffix = parsed.suffix?.toLowerCase();
   const component = suffix ? (sourceKeys?.[suffix] ?? suffix) : 'main';
   return input.selectedComponents.has(component) ? undefined : component;
+}
+
+function unselectedTextPoolComponent(input: PreservationInput, path: string) {
+  const parsed = textPoolFilename(input, path);
+  const segment = parsed?.suffix?.split('.')[0]?.toLowerCase();
+  const component = segment === 'texts' ? 'symbols' : segment;
+  if (
+    component !== 'symbols' &&
+    component !== 'selections' &&
+    component !== 'headings'
+  ) {
+    return undefined;
+  }
+  return input.selectedComponents.has(component) ? undefined : component;
+}
+
+function unselectedComponent(input: PreservationInput, path: string) {
+  return input.identity.type.toUpperCase() === 'PROG/PX'
+    ? unselectedTextPoolComponent(input, path)
+    : unselectedClassComponent(input, path);
 }
 
 async function retainedSource(
@@ -41,7 +76,7 @@ async function retainedSource(
   if (content === undefined) {
     throw new AdtFlowError(
       'working_tree_diverged',
-      'An unselected class component disappeared before preservation.',
+      'An unselected owned component disappeared before preservation.',
       { object: input.identity.canonical, path },
     );
   }
@@ -63,7 +98,7 @@ function retainedSelections(
   );
 }
 
-/** Keep baseline class parts which this transport did not select or delete. */
+/** Keep baseline owned parts which this transport did not select or delete. */
 export async function preserveUnselectedClassComponents(
   input: PreservationInput,
 ): Promise<{
@@ -71,11 +106,14 @@ export async function preserveUnselectedClassComponents(
   selections: ObjectDescriptor['selections'];
 }> {
   const files = [...input.files];
-  if (input.identity.type !== 'CLAS') return { files, selections: [] };
+  const supportedOwner = ['CLAS', 'PROG/PX'].includes(
+    input.identity.type.toUpperCase(),
+  );
+  if (!supportedOwner) return { files, selections: [] };
 
-  const anchor = files.find((file) => classFilename(input, file.path));
+  const anchor = files.find((file) => ownedComponentFilename(input, file.path));
   const existingAnchor = input.existingPaths.find((path) =>
-    classFilename(input, path),
+    ownedComponentFilename(input, path),
   );
   const targetDirectory = anchor
     ? dirname(anchor.path)
@@ -100,7 +138,7 @@ export async function preserveUnselectedClassComponents(
     if (retainedPaths.has(targetPath)) {
       throw new AdtFlowError(
         'path_collision',
-        'Legacy class components have an ambiguous destination.',
+        'Legacy object components have an ambiguous destination.',
         { object: input.identity.canonical, path: targetPath },
       );
     }

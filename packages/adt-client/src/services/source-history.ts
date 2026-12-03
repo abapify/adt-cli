@@ -35,6 +35,7 @@ export type SourceVersionReference = SourceVersionRef;
 export type BoundedSourceReader = (
   sourceUri: string,
   maxBytes: number,
+  accept?: string,
 ) => Promise<string>;
 
 /**
@@ -84,6 +85,24 @@ function asArray<T>(value: T | T[] | undefined): T[] {
 }
 
 /**
+ * Decode the URI path once for traversal validation. Encoded slashes do not
+ * become separators for WHATWG URL parsing, but server-side routing may decode
+ * them; treating `..%2F..%2F` as ordinary characters would hide traversal.
+ */
+function hasDecodedTraversal(uri: string): boolean {
+  const path = uri.split(/[?#]/, 1)[0] ?? '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return decoded
+    .split('/')
+    .some((segment) => segment === '.' || segment === '..');
+}
+
+/**
  * Validate a server-relative ADT URI before it reaches the authenticated
  * adapter. This deliberately rejects absolute and protocol-relative URLs so a
  * source-history link cannot redirect credentials to another origin.
@@ -94,7 +113,8 @@ function isUnsafeAdtUri(uri: string): boolean {
   if (uri.startsWith('//')) return true;
   if (uri.includes('#')) return true;
   if (uri.includes('\\')) return true;
-  return TRAVERSAL_SEGMENT.test(uri);
+  if (TRAVERSAL_SEGMENT.test(uri)) return true;
+  return hasDecodedTraversal(uri);
 }
 
 export function assertAdtUri(uri: string): string {
@@ -285,6 +305,14 @@ function extractEntryTransports(links: AtomLink[]): string[] {
   ];
 }
 
+/**
+ * Percent-encoding hexadecimal digits are case-insensitive in URIs. Ordinary
+ * path characters remain case-sensitive and are intentionally not normalized.
+ */
+function canonicalizeUriEncodingCase(uri: string): string {
+  return uri.replace(/%[0-9a-fA-F]{2}/g, (digits) => digits.toUpperCase());
+}
+
 function sourceVersionRefFromEntry(
   entry: AtomEntry,
   ordinal: number,
@@ -299,11 +327,23 @@ function sourceVersionRefFromEntry(
     );
   }
   const contentLink = extractContentLink(entry, ordinal);
+  const sourceUri = resolveAdtUri(contentLink.href, versionsUri);
+  const versionsPath = canonicalizeUriEncodingCase(
+    assertAdtUri(versionsUri),
+  ).replace(/\/+$/, '');
+  const containedSourceUri = canonicalizeUriEncodingCase(sourceUri);
+  if (!containedSourceUri.startsWith(`${versionsPath}/`)) {
+    throw new SourceHistoryProtocolError(
+      'SOURCE_HISTORY_URI_UNSAFE',
+      'Source-history content links must remain within their versions feed.',
+      ordinal,
+    );
+  }
   return {
     id,
     ordinal,
     title: asOptionalString(entry.title),
-    sourceUri: resolveAdtUri(contentLink.href, versionsUri),
+    sourceUri,
     contentType: asOptionalString(contentLink.type),
     etag: asOptionalString(contentLink.etag),
     updatedAt: asOptionalString(entry.updated),
@@ -350,13 +390,14 @@ export class SourceHistoryService {
   async readVersionSourceBounded(
     sourceUri: string,
     maxBytes: number,
+    accept?: string,
   ): Promise<string> {
     assertAdtUri(sourceUri);
     if (!this.boundedSourceReader) {
       throw new Error('Bounded source reads are not configured.');
     }
     try {
-      return await this.boundedSourceReader(sourceUri, maxBytes);
+      return await this.boundedSourceReader(sourceUri, maxBytes, accept);
     } catch (error) {
       if (error instanceof AdtResponseTooLargeError) {
         throw new SourceVersionTooLargeError(

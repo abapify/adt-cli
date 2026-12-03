@@ -117,6 +117,35 @@ describe('parseAbapGitFilename', () => {
     });
   });
 
+  describe('PROG text-pool properties files', () => {
+    it('parses a validated text-pool AFF filename', () => {
+      const result = parseAbapGitFilename('ztextpool.prog.texts.en.properties');
+      assert.ok(result);
+      assert.strictEqual(result.name, 'ZTEXTPOOL');
+      assert.strictEqual(result.type, 'PROG');
+      assert.strictEqual(result.suffix, 'texts.en');
+      assert.strictEqual(result.extension, 'properties');
+    });
+
+    it('decodes the AFF namespace filename form', () => {
+      const result = parseAbapGitFilename(
+        '(nmspc)ztextpool.prog.headings.en.properties',
+      );
+      assert.ok(result);
+      assert.strictEqual(result.name, '/NMSPC/ZTEXTPOOL');
+    });
+
+    for (const filename of [
+      'zmime.smim.image.properties',
+      'ztextpool.prog.texts.english.properties',
+      'ztextpool.prog.other.en.properties',
+    ]) {
+      it(`returns null for non-text-pool or invalid properties filename ${filename}`, () => {
+        assert.strictEqual(parseAbapGitFilename(filename), null);
+      });
+    }
+  });
+
   describe('invalid filenames', () => {
     it('returns null for .abapgit.xml', () => {
       // .abapgit.xml has 4 parts but "abapgit" is not a valid type
