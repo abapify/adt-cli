@@ -1,3 +1,14 @@
+## 0.4.68 (2026-12-03)
+
+### 🩹 Fixes
+
+- **adt-flow:** materialize metadata-only dictionary snapshots ([#393](https://github.com/abapify/adt-cli/pull/393))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.67 (2026-12-03)
 
 This was a version bump only for adt-server to align it with other projects, there were no code changes.
