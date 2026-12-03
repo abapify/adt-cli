@@ -11,7 +11,7 @@ import {
   deriveRootTypeName,
   generateInterfaces,
 } from '../../src/codegen/interface-generator';
-import type { Schema } from '../../src/xsd/types';
+import type { Schema, TopLevelComplexType } from '../../src/xsd/types';
 
 describe('codegen/ts-morph', () => {
   describe('deriveRootTypeName', () => {
@@ -431,7 +431,7 @@ describe('codegen/ts-morph', () => {
         $filename: 'core.xsd',
         $imports: [atomSchema],
       };
-      const objectType = {
+      const objectType: TopLevelComplexType = {
         name: 'Object',
         sequence: {
           element: [
@@ -439,7 +439,7 @@ describe('codegen/ts-morph', () => {
           ],
         },
         attribute: [{ name: 'name', type: 'xs:string', use: 'required' }],
-      } as const;
+      };
       const documentSchema: Schema = {
         $filename: 'document.xsd',
         $imports: [coreSchema],
