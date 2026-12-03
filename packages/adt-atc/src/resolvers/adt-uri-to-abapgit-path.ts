@@ -17,9 +17,21 @@ function applyNamespace(raw: string): string {
   return raw.toLowerCase();
 }
 
-function stripFragment(uri: string): string {
+/**
+ * Strip the query string and fragment from an ADT URI.
+ *
+ * ATC findings append query/fragment suffixes to source URIs, e.g.
+ * `…/source/main?context=%2fsap%2fbc%2fadt%2f…#start=79,0`. Neither suffix
+ * is part of the object path. The fragment is cut first: it follows the
+ * query in a URI, so a '?' inside it must not anchor the query cut.
+ */
+function stripSuffixes(uri: string): string {
   const hashIndex = uri.indexOf('#');
-  return hashIndex >= 0 ? uri.slice(0, hashIndex) : uri;
+  const withoutFragment = hashIndex >= 0 ? uri.slice(0, hashIndex) : uri;
+  const queryIndex = withoutFragment.indexOf('?');
+  return queryIndex >= 0
+    ? withoutFragment.slice(0, queryIndex)
+    : withoutFragment;
 }
 
 // Class include → abapGit suffix. Kept here so the built-in ATC package does
@@ -73,6 +85,14 @@ const RULES: Rule[] = [
   // Programs
   {
     test: /^\/sap\/bc\/adt\/programs\/programs\/([^/]+?)(?:\/source\/main)?$/,
+    build: (match) =>
+      `src/${applyNamespace(decodeURIComponent(match[1]))}.prog.abap`,
+  },
+
+  // Program includes (PROG/I) resolve to their own .prog.abap file, same
+  // file type as the containing program.
+  {
+    test: /^\/sap\/bc\/adt\/programs\/includes\/([^/]+?)(?:\/source\/main)?$/,
     build: (match) =>
       `src/${applyNamespace(decodeURIComponent(match[1]))}.prog.abap`,
   },
@@ -166,7 +186,7 @@ const RULES: Rule[] = [
  */
 export function adtUriToAbapGitPath(uri: string): string | null {
   if (!uri) return null;
-  const clean = stripFragment(uri).trim();
+  const clean = stripSuffixes(uri).trim();
   for (const rule of RULES) {
     const match = rule.test.exec(clean);
     if (match) {
