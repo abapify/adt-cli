@@ -2,6 +2,7 @@ import { basename, dirname, posix } from 'node:path';
 import type { FormatPlugin, MaterializedFormatFile } from '@abapify/adt-plugin';
 import type { ObjectDescriptor } from './schemas';
 import { readRegularText } from './repository';
+import { parseOwnedProgTextPoolFilename } from './prog-text-pool';
 import { AdtFlowError, type FlowObjectIdentity } from './types';
 
 interface PreservationInput {
@@ -23,16 +24,11 @@ function classFilename(input: PreservationInput, path: string) {
 }
 
 function textPoolFilename(input: PreservationInput, path: string) {
-  const parsed = input.format.parseFilename?.(basename(path));
-  if (parsed?.type.toUpperCase() !== 'PROG') return undefined;
-  if (parsed.name.toUpperCase() !== input.identity.name.toUpperCase()) {
-    return undefined;
-  }
-  if (parsed.extension !== 'properties') return undefined;
-  if (!/^(texts|selections|headings)\.[a-z]{2}$/i.test(parsed.suffix ?? '')) {
-    return undefined;
-  }
-  return parsed;
+  return parseOwnedProgTextPoolFilename(
+    input.format,
+    path,
+    input.identity.name,
+  );
 }
 
 function ownedComponentFilename(input: PreservationInput, path: string) {

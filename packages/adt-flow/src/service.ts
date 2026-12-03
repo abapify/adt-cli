@@ -15,6 +15,10 @@ import type { FormatPlugin, MaterializedFormatFile } from '@abapify/adt-plugin';
 import { compareStrings, digest, sha256, stableJson } from './deterministic';
 import { preserveUnselectedClassComponents } from './class-component-preservation';
 import {
+  isProgTextPoolFilename,
+  parseOwnedProgTextPoolFilename,
+} from './prog-text-pool';
+import {
   createTombstoneDescriptor,
   objectDescriptorPath,
   objectIdentity,
@@ -518,13 +522,9 @@ function isOwnedRepositoryPath(
   ).toUpperCase();
   const expectedName = identity.name.toUpperCase();
   const matchesName = parsed.name.toUpperCase() === expectedName;
-  const isTextPoolFile =
-    parsed.extension === 'properties' &&
-    /^(texts|selections|headings)\.[a-z]{2}$/i.test(parsed.suffix ?? '');
+  const isTextPoolFile = isProgTextPoolFilename(parsed);
   if (expectedType === 'PROG/PX') {
-    return (
-      parsed.type.toUpperCase() === 'PROG' && matchesName && isTextPoolFile
-    );
+    return matchesName && isTextPoolFile;
   }
   if (expectedType === 'PROG' && isTextPoolFile) return false;
   return parsed.type.toUpperCase() === expectedType && matchesName;
@@ -957,26 +957,53 @@ async function handleBaseEmptyGroup(
   return buildTombstoneResult(ctx, identity, descriptorPath);
 }
 
-function isClassComponentAbsence(ctx: ProcessGroupContext): boolean {
+const PROG_TEXT_POOL_COMPONENTS = new Set([
+  'headings',
+  'selections',
+  'symbols',
+]);
+
+function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
   const absentKind = ctx.mode === 'head' ? 'deleted' : 'added';
-  return (
-    ctx.group.identity.type === 'CLAS' &&
-    ctx.group.entries.every(
+  const type = ctx.group.identity.type.toUpperCase();
+  if (type === 'CLAS') {
+    return ctx.group.entries.every(
       (entry) =>
         entry.component.id !== 'main' && entry.changeKind === absentKind,
-    )
-  );
+    );
+  }
+  if (type === 'PROG/PX') {
+    // LIMU/REPT evidence is component-scoped. A group containing only those
+    // part deletions is not whole-object evidence and must not tombstone
+    // unrelated text-pool parts.
+    return ctx.group.entries.every(
+      (entry) =>
+        PROG_TEXT_POOL_COMPONENTS.has(entry.component.id) &&
+        entry.changeKind === absentKind,
+    );
+  }
+  return false;
 }
 
-function hasPresentClassOwner(ctx: ProcessGroupContext): boolean {
+function hasPresentOwnedComponent(ctx: ProcessGroupContext): boolean {
   if (ctx.pending.previous?.state === 'present') return true;
+  const type = ctx.group.identity.type.toUpperCase();
   return ctx.pending.ownedPaths.some((path) => {
+    if (type === 'PROG/PX') {
+      return (
+        parseOwnedProgTextPoolFilename(
+          ctx.dependencies.format,
+          path,
+          ctx.group.identity.name,
+        ) !== undefined
+      );
+    }
     const parsed = ctx.dependencies.format.parseFilename?.(basename(path));
     return parsed?.extension === 'abap';
   });
 }
 
-async function buildClassComponentAbsenceResult(
+async function buildComponentAbsenceResult(
   ctx: ProcessGroupContext,
 ): Promise<GroupResult> {
   const model = await ctx.limiters.metadata.run(() =>
@@ -1020,8 +1047,8 @@ async function handleEmptyGroup(
 ): Promise<GroupResult> {
   const appComponentResult = await maybeSkipByAppComponent(ctx);
   if (appComponentResult) return appComponentResult;
-  if (isClassComponentAbsence(ctx) && hasPresentClassOwner(ctx)) {
-    return buildClassComponentAbsenceResult(ctx);
+  if (isOwnedComponentAbsence(ctx) && hasPresentOwnedComponent(ctx)) {
+    return buildComponentAbsenceResult(ctx);
   }
 
   return resolveEmptyGroup(

@@ -71,7 +71,7 @@ Legacy abapGit output SHALL reject selected text-pool source components with a t
 
 ### Requirement: Partial text-pool checkouts preserve unselected components
 
-Exact `PROG/PX` checkout SHALL preserve previously owned `symbols`, `selections`, and `headings` files that the current transport neither selects nor deletes. Indexed preserved files SHALL retain their immutable version references. Explicit per-part deletion SHALL remove only that part; deletion-only or whole-object boundaries SHALL follow the existing tombstone rules.
+Exact `PROG/PX` checkout SHALL preserve previously owned `symbols`, `selections`, and `headings` files that the current transport neither selects nor deletes. Indexed preserved files SHALL retain their immutable version references. Explicit per-part deletion SHALL remove only that part, even when no other part has a present version selection. Component-scoped `LIMU/REPT` deletions SHALL NOT trigger whole-object tombstones.
 
 #### Scenario: Symbols-only update retains companions
 
@@ -86,6 +86,14 @@ Exact `PROG/PX` checkout SHALL preserve previously owned `symbols`, `selections`
 - **WHEN** an exact transport deletes headings and selects symbols
 - **THEN** only the headings file is removed
 - **THEN** the symbols file is materialized from the selected immutable version
+
+#### Scenario: Deletion-only part evidence preserves companions
+
+- **GIVEN** indexed `PROG/PX` symbols, selections, and headings files
+- **WHEN** an exact transport contains only a component-scoped headings deletion
+- **THEN** only the headings file is removed
+- **THEN** symbols and selections remain byte-identical
+- **THEN** the descriptor remains present and retains only the immutable selections of the non-deleted parts
 
 ### Requirement: Program file ownership is partitioned by repository object family
 

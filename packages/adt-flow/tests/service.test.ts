@@ -716,6 +716,99 @@ describe('transport checkout', () => {
         'utf8',
       ),
     ).resolves.toContain('symbols-head-v2');
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/ztextpool_delete.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor.selections).toEqual([
+      expect.objectContaining({
+        component: 'symbols',
+        versionId: 'symbols-head-v2',
+      }),
+    ]);
+    expect(
+      descriptor.ownedFiles.map((file: { path: string }) => file.path),
+    ).toEqual(['src/feature/ztextpool_delete.prog.texts.en.properties']);
+  });
+
+  it('preserves non-deleted PROG/PX parts when the transport deletes only one part', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_PART_DELETE';
+    let current = progPxManifest([
+      progPxEntry(name, 'headings'),
+      progPxEntry(name, 'selections'),
+      progPxEntry(name, 'symbols'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+    const selectionsPath =
+      'src/feature/ztextpool_part_delete.prog.selections.en.properties';
+    const symbolsPath =
+      'src/feature/ztextpool_part_delete.prog.texts.en.properties';
+    const oldSelections = await readFile(
+      join(workspace, selectionsPath),
+      'utf8',
+    );
+    const oldSymbols = await readFile(join(workspace, symbolsPath), 'utf8');
+
+    current = progPxManifest([progPxEntry(name, 'headings', 'deleted', 'v2')]);
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([
+      'src/feature/ztextpool_part_delete.prog.headings.en.properties',
+    ]);
+    expect(await readFile(join(workspace, selectionsPath), 'utf8')).toBe(
+      oldSelections,
+    );
+    expect(await readFile(join(workspace, symbolsPath), 'utf8')).toBe(
+      oldSymbols,
+    );
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/ztextpool_part_delete.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor.state).toBe('present');
+    expect(descriptor.selections).toEqual([
+      expect.objectContaining({
+        component: 'selections',
+        versionId: 'selections-head-v1',
+      }),
+      expect.objectContaining({
+        component: 'symbols',
+        versionId: 'symbols-head-v1',
+      }),
+    ]);
+    expect(
+      descriptor.ownedFiles.map((file: { path: string }) => file.path),
+    ).toEqual([selectionsPath, symbolsPath]);
   });
 
   it('does not let a fresh PROG/PX checkout claim or delete ordinary PROG sources', async () => {
@@ -750,6 +843,18 @@ describe('transport checkout', () => {
         'utf8',
       ),
     ).toBe('REPORT zcross_family.\n');
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zcross_family.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(
+      descriptor.ownedFiles.map((file: { path: string }) => file.path),
+    ).toEqual(['src/feature/zcross_family.prog.texts.en.properties']);
   });
 
   it('does not let a fresh ordinary PROG checkout claim or delete PROG/PX text-pool files', async () => {
@@ -804,6 +909,15 @@ describe('transport checkout', () => {
         'utf8',
       ),
     ).toBe('textpool=keep\n');
+    const descriptor = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/PROG/zcross_program.prog.adt.json'),
+        'utf8',
+      ),
+    );
+    expect(
+      descriptor.ownedFiles.map((file: { path: string }) => file.path),
+    ).toEqual(['src/feature/zcross_program.prog.abap']);
   });
 
   it('fails closed when a PROG/PX row carries impossible derived provenance', async () => {
