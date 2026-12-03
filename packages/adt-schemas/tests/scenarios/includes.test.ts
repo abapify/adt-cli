@@ -54,6 +54,15 @@ class IncludesScenario extends Scenario<typeof includes> {
         (link) => link.rel === 'http://www.sap.com/adt/relations/source',
       ),
     ).toMatchObject({ href: 'source/main', type: 'text/plain' });
+    expect(
+      links?.find(
+        (link) =>
+          link.rel === 'http://www.sap.com/adt/relations/objectstructure',
+      ),
+    ).toMatchObject({
+      href: 'objectstructure',
+      type: 'application/vnd.sap.adt.objectstructure.v2+xml',
+    });
 
     // Package reference
     expect(abapInclude?.packageRef).toMatchObject({

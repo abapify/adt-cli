@@ -493,12 +493,17 @@ async function loadObjectModel(
  * include. Such failures are recoverable: the caller can retry once against
  * the program/includes endpoint before surfacing the load failure. The
  * classified ObjectSourceHistoryError keeps the raw failure as its cause,
- * so the cause chain is walked for the status.
+ * so the cause chain is walked for the status. Mirroring
+ * classifyMetadataLoadFailure, the first numeric status in the chain is the
+ * reported HTTP outcome — a nested 400/404 under a 500 must not trigger the
+ * include retry.
  */
 function isMetadataLoadRecoverable(error: unknown): boolean {
   for (const level of errorChain(error)) {
     const status = (level as { status?: unknown }).status;
-    if (status === 404 || status === 400) return true;
+    if (typeof status === 'number') {
+      return status === 404 || status === 400;
+    }
   }
   return false;
 }
@@ -1491,6 +1496,52 @@ function isDirectMsagRepositoryRow(
   );
 }
 
+type TransportObjectResolution = {
+  original: TransportObjectReference;
+  repository: RepositoryObjectReference;
+  sourceTransport: string;
+};
+
+/**
+ * Collapse two PROG-family resolutions that share one dedup key. The
+ * explicit subtype (PROG/I, PROG/P) dominates a bare PROG reference of the
+ * same name; deletion evidence from either side is preserved on the winning
+ * reference, and the losing bare reference is reconciled to the winning
+ * subtype so the inventory-resolutions audit list reports the same resolved
+ * object identity for both rows. Two bare or two explicit-subtype
+ * references keep the first match unchanged: two bare rows are plain
+ * duplicates, and two different explicit subtypes of one name cannot
+ * describe two real objects (programs and includes share the R3TR PROG
+ * namespace), so the contradiction keeps the first row deterministically.
+ * Returns the resolution to store, or undefined to keep the stored one.
+ */
+function collapseProgFamilyResolutions(
+  existing: TransportObjectResolution,
+  candidate: TransportObjectResolution,
+): TransportObjectResolution | undefined {
+  const candidateType = candidate.repository.type.trim().toUpperCase();
+  const existingType = existing.repository.type.trim().toUpperCase();
+  const candidateHasSubtype = candidateType.includes('/');
+  const existingHasSubtype = existingType.includes('/');
+  if (candidateHasSubtype === existingHasSubtype) return undefined;
+  const winner = candidateHasSubtype ? candidate : existing;
+  const loser = candidateHasSubtype ? existing : candidate;
+  // Reconcile the collapsed bare reference to the winning subtype so the
+  // inventory-resolutions audit list reports the resolved identity.
+  loser.repository.type = winner.repository.type;
+  return {
+    ...winner,
+    repository: {
+      ...winner.repository,
+      // Deletion evidence from the collapsed side stays on the winner: a
+      // deleted REPS leaf already maps to the whole-program deletion of its
+      // owner, and a deleted direct row must not lose its deletion to a
+      // subtype merge.
+      isDeleted: winner.repository.isDeleted || loser.repository.isDeleted,
+    },
+  };
+}
+
 function inventoryEntry(
   reference: TransportObjectReference,
   sourceTransport: string,
@@ -2017,15 +2068,13 @@ export async function buildTransportSourceManifest(
     ]);
     const existing = objectsByRepositoryKey.get(key);
     if (collapseToMainType) {
-      // Within the PROG family the explicit subtype dominates: an entry
-      // whose repository reference is PROG/I or PROG/P describes the
-      // object more precisely than a bare PROG reference of the same name.
-      const candidateHasSubtype = repositoryMainType.includes('/');
-      const existingHasSubtype =
-        existing?.repository.type.trim().toUpperCase().includes('/') ?? false;
-      if (!existing || (candidateHasSubtype && !existingHasSubtype)) {
-        objectsByRepositoryKey.set(key, resolution);
-      }
+      // Within the PROG family the explicit subtype dominates a bare PROG
+      // reference of the same name; the collapse preserves deletion
+      // evidence and reconciles the collapsed loser's subtype.
+      const merged = existing
+        ? collapseProgFamilyResolutions(existing, resolution)
+        : resolution;
+      if (merged) objectsByRepositoryKey.set(key, merged);
       continue;
     }
     // Keep first-match deduplication for ordinary collisions. The one scoped

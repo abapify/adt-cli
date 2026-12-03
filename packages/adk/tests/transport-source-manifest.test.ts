@@ -346,7 +346,17 @@ describe('listObjectSourceVersions', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -615,7 +625,17 @@ describe('buildTransportSourceManifest', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -1147,14 +1167,16 @@ describe('buildTransportSourceManifest', () => {
       exact: true,
     });
     // inventoryResolutions is sorted deterministically: LIMU sorts
-    // before R3TR at equal source transports.
+    // before R3TR at equal source transports. The collapsed bare PROG
+    // reference is reconciled to the winning PROG/I subtype so both audit
+    // rows report the same resolved object identity.
     expect(
       manifest.inventoryResolutions?.map((resolution) =>
         resolution.outcome === 'resolved'
           ? resolution.repositoryObject.type
           : undefined,
       ),
-    ).toEqual(['PROG/I', 'PROG']);
+    ).toEqual(['PROG/I', 'PROG/I']);
   });
 
   it.each([404, 400])(
@@ -1169,13 +1191,21 @@ describe('buildTransportSourceManifest', () => {
         // repository owner, whose metadata load then misses: the object is
         // really an ABAP include.
         objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
-        // The mock factory resolves by name, so the generic PROG load and
-        // the PROG/I retry hit the same model: fail once, then load.
-        load: vi
-          .fn()
-          .mockRejectedValueOnce({ status })
-          .mockResolvedValue(undefined),
-        metadata: rootSourceMetadata(),
+      });
+      // Type-keyed models prove the endpoints: the generic PROG model is
+      // registered under the programs endpoint and always rejects, while
+      // the PROG/I retry loads the include model at the includes endpoint.
+      const programLoad = vi.fn().mockRejectedValue({ status });
+      const includeLoad = vi.fn().mockResolvedValue(undefined);
+      factoryObjects.set('PROG/ZDEMO_INCL_01', {
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
+        metadataSnapshot: () => ({}),
+        load: programLoad,
+      });
+      factoryObjects.set('PROG/I/ZDEMO_INCL_01', {
+        objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+        metadataSnapshot: () => rootSourceMetadata(),
+        load: includeLoad,
       });
       mockResolution([object], ['DEVK900101']);
       const head = version('00002', 0, ['DEVK900101']);
@@ -1192,6 +1222,8 @@ describe('buildTransportSourceManifest', () => {
 
       expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG');
       expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+      expect(programLoad).toHaveBeenCalledTimes(1);
+      expect(includeLoad).toHaveBeenCalledTimes(1);
       expect(manifest.entries).toHaveLength(1);
       expect(manifest.entries[0]).toMatchObject({
         object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
@@ -1201,7 +1233,12 @@ describe('buildTransportSourceManifest', () => {
           name: 'ZDEMO_INCL_01',
           packageName: 'ZPACKAGE',
         },
-        component: expect.objectContaining({ id: 'main' }),
+        component: {
+          id: 'main',
+          sourceUri: '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main',
+          versionsUri:
+            '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main/versions',
+        },
         changeKind: 'modified',
         exact: true,
         base,
@@ -1257,13 +1294,21 @@ describe('buildTransportSourceManifest', () => {
         pgmid: 'R3TR',
         wbtype: 'PROG',
         objectUri: '/sap/bc/adt/programs/programs/zdemo_fallback_prog',
-        // The mock factory resolves by name, so the generic PROG load and
-        // the PROG/I retry hit the same model: fail once, then load.
-        load: vi
-          .fn()
-          .mockRejectedValueOnce({ status })
-          .mockResolvedValue(undefined),
-        metadata: rootSourceMetadata(),
+      });
+      // Type-keyed models prove the endpoints: the generic PROG model is
+      // registered under the programs endpoint and always rejects, while
+      // the PROG/I retry loads the include model at the includes endpoint.
+      const programLoad = vi.fn().mockRejectedValue({ status });
+      const includeLoad = vi.fn().mockResolvedValue(undefined);
+      factoryObjects.set('PROG/ZDEMO_FALLBACK_PROG', {
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_fallback_prog',
+        metadataSnapshot: () => ({}),
+        load: programLoad,
+      });
+      factoryObjects.set('PROG/I/ZDEMO_FALLBACK_PROG', {
+        objectUri: '/sap/bc/adt/programs/includes/zdemo_fallback_prog',
+        metadataSnapshot: () => rootSourceMetadata(),
+        load: includeLoad,
       });
       mockResolution([object], ['DEVK900101']);
       const head = version('00002', 0, ['DEVK900101']);
@@ -1280,6 +1325,8 @@ describe('buildTransportSourceManifest', () => {
 
       expect(factoryGet).toHaveBeenCalledWith('ZDEMO_FALLBACK_PROG', 'PROG');
       expect(factoryGet).toHaveBeenCalledWith('ZDEMO_FALLBACK_PROG', 'PROG/I');
+      expect(programLoad).toHaveBeenCalledTimes(1);
+      expect(includeLoad).toHaveBeenCalledTimes(1);
       expect(manifest.entries).toHaveLength(1);
       expect(manifest.entries[0]?.repositoryObject).toEqual({
         pgmid: 'R3TR',
@@ -1287,8 +1334,50 @@ describe('buildTransportSourceManifest', () => {
         name: 'ZDEMO_FALLBACK_PROG',
         packageName: 'ZPACKAGE',
       });
+      expect(manifest.entries[0]?.component).toMatchObject({
+        sourceUri:
+          '/sap/bc/adt/programs/includes/zdemo_fallback_prog/source/main',
+        versionsUri:
+          '/sap/bc/adt/programs/includes/zdemo_fallback_prog/source/main/versions',
+      });
     },
   );
+
+  it('loads an explicit R3TR PROG/P main program through the registered program model', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_MAIN_PROG',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The ADK registry registers the program model under PROG; PROG/P
+    // resolves through the registry's main-type fallback, so the explicit
+    // main-program subtype must not surface as unsupported.
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG/P');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/P',
+        name: 'ZDEMO_MAIN_PROG',
+        packageName: 'ZPACKAGE',
+      },
+      changeKind: 'modified',
+      exact: true,
+    });
+  });
 
   it('keeps a function group and its same-named function module as distinct entries', async () => {
     const group = transportObject({
@@ -3067,7 +3156,17 @@ describe('metadata load failure classification', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
@@ -3155,7 +3254,17 @@ describe('function group metadata failure attribution', () => {
     createAdkFactoryMock.mockReset();
     factoryGet.mockReset();
     factoryObjects.clear();
-    factoryGet.mockImplementation((name: string) => factoryObjects.get(name));
+    // Factory resolution is type-aware with a bare-name fallback: models
+    // registered under `${type}/${name}` win for that exact type (letting a
+    // test provide distinct PROG and PROG/I models for one name), and the
+    // bare-name registration models the registry's main-type fallback.
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
     createAdkFactoryMock.mockReturnValue({
       get: factoryGet,
     });
