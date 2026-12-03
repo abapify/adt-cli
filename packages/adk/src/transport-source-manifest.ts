@@ -416,28 +416,26 @@ function unsafeSourceComponent(id: string): DiscoveredComponent {
   );
 }
 
-/** Prefer vendor/media payload evidence over an HTML rendering of the same href. */
-function preferredTextPoolSourceLink(
-  existing: RuntimeLink | undefined,
-  candidate: RuntimeLink,
-): RuntimeLink {
-  if (!existing) return candidate;
-  const existingType = nonEmptyString(existing.type)?.toLowerCase() ?? '';
-  const candidateType = nonEmptyString(candidate.type)?.toLowerCase() ?? '';
-  return existingType === 'text/html' && candidateType !== 'text/html'
-    ? candidate
-    : existing;
-}
-
-function uniqueTextPoolSourceHrefs(links: readonly RuntimeLink[]): string[] {
-  const byHref = new Map<string, RuntimeLink>();
+/**
+ * Resolve source-link spellings before dedupe. Vendor-media and HTML links may
+ * use different relative/absolute URI forms for the same immutable resource;
+ * distinct resolved targets remain conflicting evidence.
+ */
+function resolvedTextPoolSourceTargets(
+  links: readonly RuntimeLink[],
+  objectUri: string,
+): { targets: string[]; unsafe: boolean } {
+  const targets = new Set<string>();
+  let unsafe = false;
   for (const link of links) {
     if (nonEmptyString(link.rel) !== SOURCE_RELATION) continue;
     const href = nonEmptyString(link.href);
     if (!href) continue;
-    byHref.set(href, preferredTextPoolSourceLink(byHref.get(href), link));
+    const resolved = resolveAdtRelativeUri(href, objectUri);
+    if (!resolved) unsafe = true;
+    else targets.add(canonicalizeUriEncodingCase(resolved));
   }
-  return [...byHref.keys()];
+  return { targets: [...targets], unsafe };
 }
 
 function versionsLinkHrefs(links: readonly RuntimeLink[]): string[] {
@@ -493,18 +491,14 @@ function discoverTextPoolComponent(
   if (!id) return undefined;
 
   const links = runtimeLinks(value);
-  const sourceHrefs = uniqueTextPoolSourceHrefs(links);
-  if (sourceHrefs.length !== 1) {
-    return sourceNotFoundComponent(id, sourceHrefs.length > 0);
+  const sourceTargets = resolvedTextPoolSourceTargets(links, objectUri);
+  if (sourceTargets.unsafe) return unsafeSourceComponent(id);
+  if (sourceTargets.targets.length !== 1) {
+    return sourceNotFoundComponent(id, sourceTargets.targets.length > 0);
   }
 
-  const sourceHref = sourceHrefs[0];
-  if (!sourceHref) return sourceNotFoundComponent(id, false);
+  const canonicalSourceUri = sourceTargets.targets[0];
   const resourceUri = objectResourceUri(objectUri);
-  const sourceUri = resolveAdtRelativeUri(sourceHref, objectUri);
-  const canonicalSourceUri = sourceUri
-    ? canonicalizeUriEncodingCase(sourceUri)
-    : undefined;
   const expectedSourceUri = resourceUri
     ? `${resourceUri}/source/${id}`
     : undefined;
@@ -534,7 +528,11 @@ function discoverTextPoolComponent(
   if (versionsUri && versionsUri !== `${expectedSourceUri}/versions`) {
     return unsafeSourceComponent(id);
   }
-  return { id, sourceUri, ...(versionsUri ? { versionsUri } : {}) };
+  return {
+    id,
+    sourceUri: canonicalSourceUri,
+    ...(versionsUri ? { versionsUri } : {}),
+  };
 }
 
 function discoverIncludeComponent(

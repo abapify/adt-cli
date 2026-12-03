@@ -780,7 +780,7 @@ describe('buildTransportSourceManifest', () => {
               },
               {
                 rel: 'http://www.sap.com/adt/relations/source',
-                href: 'source/symbols',
+                href: '/sap/bc/adt/textelements/programs/ztextpool_sample/source/symbols',
                 type: 'text/html',
               },
               { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
@@ -953,6 +953,55 @@ describe('buildTransportSourceManifest', () => {
           entry.diagnostic?.code === 'SOURCE_COMPONENT_URI_UNSAFE',
       ),
     ).toBe(true);
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('rejects distinct resolved text-pool source targets as conflicting evidence', async () => {
+    const object = transportObject({
+      name: 'ZTEXTPOOL_SRC_CONFLICT',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_src_conflict',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: '/sap/bc/adt/textelements/programs/ztextpool_src_conflict/source/selections',
+                type: 'text/html',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        diagnostic: expect.objectContaining({
+          code: 'SOURCE_COMPONENT_NOT_FOUND',
+        }),
+      }),
+    ]);
     expect(listVersions).not.toHaveBeenCalled();
   });
 

@@ -2,7 +2,7 @@
 
 ### Requirement: AFF text-pool files are byte-faithful immutable payloads
 
-In AFF output mode, exact `PROG/PX` text-pool parts SHALL materialize byte-faithfully with the AFF part filenames and namespace encoding described by the scenarios. Language evidence SHALL use `language`, then `masterLanguage`; absent or unrepresentable language evidence fails typed without writing a file. Payload bytes SHALL NOT be translated, normalized, or copied into `.adt` descriptors.
+In AFF output mode, exact `PROG/PX` text-pool parts SHALL materialize byte-faithfully with the AFF part filenames and namespace encoding described by the scenarios. Language evidence SHALL use `language`, then `masterLanguage`; absent or unrepresentable language evidence fails typed without writing a file.
 
 #### Scenario: Exact symbols payload materializes
 
@@ -18,6 +18,13 @@ In AFF output mode, exact `PROG/PX` text-pool parts SHALL materialize byte-faith
 - **WHEN** head checkout materializes in AFF mode
 - **THEN** the repository contains `<name>.prog.selections.en.properties` and `<name>.prog.headings.en.properties`
 - **THEN** their contents equal their immutable payloads byte-for-byte
+
+#### Scenario: Namespaced object names use AFF filename encoding
+
+- **GIVEN** an exact immutable text-pool selection for namespaced object `/NMSPC/ZPOOL`
+- **WHEN** head checkout materializes in AFF mode
+- **THEN** the repository filename uses the AFF encoded object form `(nmspc)zpool`
+- **THEN** the slash-separated namespace form is not used as a filename
 
 #### Scenario: Master language is the fallback filename language
 
@@ -38,6 +45,18 @@ In AFF output mode, exact `PROG/PX` text-pool parts SHALL materialize byte-faith
 - **WHEN** partial checkout runs in AFF mode
 - **THEN** the row is reported as a typed gap
 - **THEN** no active-head or guessed text-pool file is written
+
+### Requirement: Text-pool payloads are not transformed or fanned out
+
+Payload bytes SHALL NOT be translated, normalized, parsed for payload semantics, or copied into `.adt` descriptors. The checkout SHALL NOT fan out translations or write additional language files beyond the single evidenced language.
+
+#### Scenario: Single evidenced language only
+
+- **GIVEN** an exact immutable text-pool payload and metadata exposing only language `EN`
+- **WHEN** head checkout materializes in AFF mode
+- **THEN** only the `.en.properties` file for the evidenced language is written
+- **THEN** no additional translation file is created
+- **THEN** the payload bytes are copied without parsing or semantic transformation
 
 ### Requirement: Legacy text-pool serialization fails closed
 
