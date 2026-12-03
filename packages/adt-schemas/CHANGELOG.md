@@ -1,3 +1,13 @@
+## 0.4.70 (2026-12-03)
+
+### 🩹 Fixes
+
+- **adk:** resolve PROG/I includes in transport source manifest ([#397](https://github.com/abapify/adt-cli/pull/397))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.69 (2026-12-03)
 
 This was a version bump only for adt-schemas to align it with other projects, there were no code changes.
