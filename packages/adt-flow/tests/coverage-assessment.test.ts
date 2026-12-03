@@ -258,6 +258,103 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
   });
 
+  it('accepts unresolved inventory resolutions and classifies them as typed omissions', () => {
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZPROG_F01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'REPS',
+              name: 'ZPROG_F01',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic: {
+              code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+              message: 'The source owner cannot be established.',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'LIMU/REPS/ZPROG_F01',
+        component: 'object',
+        diagnostic: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('does not duplicate an unresolved omission already carried by the report', () => {
+    const diagnostic = {
+      code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+      message: 'The source owner cannot be established.',
+    } as const;
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZPROG_F01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'REPS',
+              name: 'ZPROG_F01',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic,
+          },
+        ],
+        skipped: [
+          {
+            object: 'REPS/ZPROG_F01',
+            component: 'object',
+            diagnostic: diagnostic.code,
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'REPS/ZPROG_F01',
+        component: 'object',
+        diagnostic: diagnostic.code,
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
   it('keeps true omissions partial while derived rows remain visible caveats', () => {
     const derived = [
       {

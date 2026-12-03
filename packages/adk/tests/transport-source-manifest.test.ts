@@ -146,16 +146,18 @@ function contextWithVersions(
 ) {
   const readVersionSource = vi.fn();
   const quickSearch = vi.fn();
+  const fetch = vi.fn();
   const ctx = {
     client: {
       adt: { repository: { informationsystem: { search: { quickSearch } } } },
       services: {
         sourceHistory: { listVersions, readVersionSource },
       },
+      fetch,
     },
   } as unknown as AdkContext;
 
-  return { ctx, readVersionSource, quickSearch };
+  return { ctx, readVersionSource, quickSearch, fetch };
 }
 
 describe('selectTransportSourceVersions', () => {
@@ -717,6 +719,8 @@ describe('buildTransportSourceManifest', () => {
       name: 'ZTEST_GCTS_PROGRAM',
       type: 'REPS',
       pgmid: 'LIMU',
+      wbtype: 'PROG/P',
+      includeReferenceUri: false,
       metadata: rootSourceMetadata(),
     });
     mockResolution([object], ['TRLK900236'], ['TRLK900103', 'TRLK900236']);
@@ -746,6 +750,271 @@ describe('buildTransportSourceManifest', () => {
         exact: true,
         base,
         head,
+      }),
+    ]);
+  });
+
+  it('resolves a standalone REPS include through its contextRef owner without querying a same-named program', async () => {
+    const object = transportObject({
+      name: 'ZPROG_TOP',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zprog_top',
+      includeReferenceUri: false,
+      metadata: {
+        ...rootSourceMetadata(),
+        contextRef: {
+          name: 'ZPROG',
+          type: 'PROG/P',
+          uri: '/sap/bc/adt/programs/programs/zprog',
+        },
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZPROG_TOP', 'PROG/I');
+    expect(factoryGet).not.toHaveBeenCalledWith('ZPROG_TOP', 'PROG');
+    expect(factoryGet).not.toHaveBeenCalledWith('ZPROG', 'PROG');
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZPROG_TOP',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZPROG',
+        }),
+        component: expect.objectContaining({
+          id: 'zprog_top',
+          sourceUri: '/sap/bc/adt/programs/includes/zprog_top/source/main',
+          versionsUri:
+            '/sap/bc/adt/programs/includes/zprog_top/source/main/versions',
+        }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('keeps a function-group embedded REPS include typed instead of substituting group main source', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx, fetch } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(functionModuleGetMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'LZFGT01',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('keeps a FUGR/I leaf with a group-level URI unresolved instead of using group source', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx, fetch } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(functionModuleGetMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'LZFGT01',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('matches a context-owned standalone include against its PROG/I source type selector', async () => {
+    const object = transportObject({
+      name: 'ZPROG_TOP',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zprog_top',
+      includeReferenceUri: false,
+      metadata: {
+        ...rootSourceMetadata(),
+        contextRef: {
+          name: 'ZPROG',
+          type: 'PROG/P',
+          uri: '/sap/bc/adt/programs/programs/zprog',
+        },
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      { selector: { type: 'PROG/I' } },
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZPROG_TOP',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZPROG',
+        }),
+        exact: true,
+        head,
+      }),
+    ]);
+  });
+
+  it('returns a typed diagnostic for a REPS leaf whose owner cannot be established', async () => {
+    const object = transportObject({
+      name: 'ZPROG_F01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZPROG_F01',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'unresolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZPROG_F01' },
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('keeps the unresolved REPS inventory identity identical to the input reference', async () => {
+    const object = transportObject({
+      name: 'ZPROG_F02',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZPROG_F02' },
+        changeKind: 'unsupported',
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+    // The unresolved leaf must not gain a divergent repository identity:
+    // its inventory identity is the input reference itself.
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'unresolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'ZPROG_F02' },
       }),
     ]);
   });
