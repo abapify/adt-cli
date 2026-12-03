@@ -288,8 +288,13 @@ function groupByCanonicalIdentity(
     group.entries.push(entry);
     // Preserve the more specific ADT subtype when any entry in the group
     // carries one (e.g. 'PROG/I' wins over undefined) so loadObject routes
-    // includes to AdkInclude instead of the default AdkProgram.
-    if (identity.adtType && !group.identity.adtType) {
+    // includes to AdkInclude instead of the default AdkProgram. When entries
+    // disagree on the subtype, pick the lexicographic minimum so the routed
+    // factory type never depends on manifest entry order.
+    if (
+      identity.adtType &&
+      (!group.identity.adtType || identity.adtType < group.identity.adtType)
+    ) {
       group.identity = { ...group.identity, adtType: identity.adtType };
     }
     grouped.set(identity.canonical, group);

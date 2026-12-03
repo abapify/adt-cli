@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { compareStrings } from './deterministic';
+import { objectIdentity } from './identity';
 import {
   objectDescriptorSchema,
   transportObjectInventoryEntrySchema,
@@ -157,20 +158,6 @@ function canonicalIdentity(identity: {
   return `${identity.pgmid}/${identity.type}/${identity.name}`;
 }
 
-/**
- * Repository owners in a raw ADK report can carry a subtype suffix
- * (e.g. 'PROG/I' for an include). Descriptor identities are canonical main
- * types ('R3TR/PROG/<NAME>'), so the owner key folds to its main type
- * defensively; manifest-object keys (LIMU leaves etc.) stay exact.
- */
-function ownerCanonical(owner: {
-  pgmid: string;
-  type: string;
-  name: string;
-}): string {
-  return `${owner.pgmid}/${owner.type.split('/')[0]}/${owner.name}`;
-}
-
 const hashEvidenceValueSchema = z
   .string()
   .regex(/^[a-f0-9]{64}$/)
@@ -319,7 +306,11 @@ function resolvedOwnership(
   if (lookup.byIdentity.has(identity)) return identity;
   const owner = lookup.resolutions.get(identity);
   if (owner === undefined) return undefined;
-  const ownerIdentity = ownerCanonical(owner);
+  // Normalize the raw report owner through objectIdentity: a raw ADK report
+  // can carry a subtype suffix (e.g. 'PROG/I') or unnormalized casing, while
+  // descriptor identities are canonical main types ('R3TR/PROG/<NAME>').
+  // Manifest-object keys (LIMU leaves etc.) above stay exact.
+  const ownerIdentity = objectIdentity(owner).canonical;
   return lookup.byIdentity.has(ownerIdentity) ? ownerIdentity : undefined;
 }
 
@@ -362,7 +353,7 @@ function mapInventory(
     }
     claimed.add(canonicalIdentity(entry));
     const owner = lookup.resolutions.get(canonicalIdentity(entry));
-    if (owner) claimed.add(ownerCanonical(owner));
+    if (owner) claimed.add(objectIdentity(owner).canonical);
     mapped += 1;
   }
   return { counts: { entries: inventory.length, mapped }, unmapped, claimed };

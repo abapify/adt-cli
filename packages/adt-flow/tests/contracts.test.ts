@@ -46,6 +46,39 @@ describe('flow contracts', () => {
     ).toBe('.adt/objects/CLAS/zcl_sample.clas.adt.json');
   });
 
+  it('preserves the ADT subtype on the identity while normalizing the main type', () => {
+    const identity = objectIdentity({
+      pgmid: 'R3TR',
+      type: 'PROG/I',
+      name: 'ZDEMO_INCL_01',
+    });
+    expect(identity).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_INCL_01',
+      canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+      adtType: 'PROG/I',
+    });
+    expect(objectDescriptorPath(identity)).toBe(
+      '.adt/objects/PROG/zdemo_incl_01.prog.adt.json',
+    );
+  });
+
+  it('omits adtType for plain main types without a subtype', () => {
+    const identity = objectIdentity({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_PROG_01',
+    });
+    expect(identity).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_PROG_01',
+      canonical: 'R3TR/PROG/ZDEMO_PROG_01',
+    });
+    expect(identity.adtType).toBeUndefined();
+  });
+
   it('rejects unknown descriptor schema versions and unsafe paths', () => {
     expect(objectDescriptorSchema.safeParse({ schemaVersion: 2 }).success).toBe(
       false,

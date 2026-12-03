@@ -2396,7 +2396,7 @@ function includeManifest(
 }
 
 function multiEntryIncludeManifest(
-  types: readonly ('PROG' | 'PROG/I')[],
+  types: readonly ('PROG' | 'PROG/I' | 'PROG/FF')[],
   base: SourceVersionRef | undefined,
   head: SourceVersionRef | undefined,
   transport = 'DEVK900101',
@@ -2823,5 +2823,49 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
     expect(createFlowCheckoutReport(result).inventoryResolutions).toEqual(
       result.inventoryResolutions,
     );
+  });
+
+  it('resolves conflicting subtypes deterministically regardless of entry order', async () => {
+    for (const types of [
+      ['PROG/FF', 'PROG/I'] as const,
+      ['PROG/I', 'PROG/FF'] as const,
+    ]) {
+      const workspace = await root();
+      const loadObject = vi.fn(async (_identity: FlowObjectIdentity) => ({
+        object: { name: 'ZDEMO_INCL_01' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+        metadataCalls: 1,
+      }));
+      const ports: FlowCheckoutDependencies = {
+        format: progFormat,
+        buildManifest: vi.fn(async () =>
+          multiEntryIncludeManifest(
+            [...types],
+            version('before'),
+            version('after'),
+          ),
+        ),
+        readSource: vi.fn(
+          async (selected: SourceVersionRef) => `source ${selected.id}\n`,
+        ),
+        loadObject,
+      };
+      const flow = createAdtFlowService(ports);
+
+      await flow.checkout({
+        root: workspace,
+        transports: ['DEVK900101'],
+        config: includeConfig,
+      });
+
+      // The lexicographic minimum subtype wins in both orders, so the routed
+      // factory type never depends on manifest entry order.
+      expect(loadObject).toHaveBeenCalledTimes(1);
+      expect(loadObject.mock.calls[0]?.[0]).toMatchObject({
+        type: 'PROG',
+        canonical: 'R3TR/PROG/ZDEMO_INCL_01',
+        adtType: 'PROG/FF',
+      });
+    }
   });
 });
