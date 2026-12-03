@@ -55,9 +55,11 @@ boundaries.
 
 Library consumers can use `createFlowCheckoutReport(result)` for the same
 version-one JSON contract as `--report`, or `createFlowPartialReport(result)`
-for `--partial-report`. Both are pure builders with deterministic omission order.
-They do not write files or assess overall completeness: absent inventory remains
-unavailable, and an empty skipped list alone is not evidence of a full snapshot.
+for `--partial-report`. Both are pure builders with deterministic omission and
+caveat order; the partial report includes explicit inexact caveat evidence when
+the checkout result carries it. They do not write files or assess overall
+completeness: absent inventory remains unavailable, and an empty skipped list
+alone is not evidence of a full snapshot.
 
 ## Coverage assessment (library API)
 

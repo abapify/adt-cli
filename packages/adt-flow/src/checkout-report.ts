@@ -5,6 +5,8 @@ export interface FlowPartialReport {
   schemaVersion: 1;
   requestedTransports: string[];
   skipped: FlowSkippedObject[];
+  /** Successfully materialized explicit inexact evidence, when present. */
+  caveats?: FlowSkippedObject[];
 }
 
 export type FlowCheckoutReport = FlowPartialReport &
@@ -17,6 +19,7 @@ export type FlowCheckoutReport = FlowPartialReport &
     | 'descriptors'
     | 'absentObjects'
     | 'derived'
+    | 'caveats'
   > & {
     coverageVersion: 1;
     indexedOnly: boolean;
@@ -38,6 +41,22 @@ export function createFlowPartialReport(
           compareStrings(a.diagnostic, b.diagnostic) ||
           compareStrings(a.sourceTransport ?? '', b.sourceTransport ?? ''),
       ),
+    ...(result.caveats === undefined
+      ? {}
+      : {
+          caveats: result.caveats
+            .map((entry) => ({ ...entry }))
+            .sort(
+              (a, b) =>
+                compareStrings(a.object, b.object) ||
+                compareStrings(a.component, b.component) ||
+                compareStrings(a.diagnostic, b.diagnostic) ||
+                compareStrings(
+                  a.sourceTransport ?? '',
+                  b.sourceTransport ?? '',
+                ),
+            ),
+        }),
   };
 }
 
@@ -68,6 +87,17 @@ export function createFlowCheckoutReport(
       ? {}
       : {
           derived: [...result.derived].sort(
+            (a, b) =>
+              compareStrings(a.object, b.object) ||
+              compareStrings(a.component, b.component) ||
+              compareStrings(a.diagnostic, b.diagnostic) ||
+              compareStrings(a.sourceTransport ?? '', b.sourceTransport ?? ''),
+          ),
+        }),
+    ...(result.caveats === undefined
+      ? {}
+      : {
+          caveats: [...result.caveats].sort(
             (a, b) =>
               compareStrings(a.object, b.object) ||
               compareStrings(a.component, b.component) ||

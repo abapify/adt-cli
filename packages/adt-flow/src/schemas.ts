@@ -126,6 +126,8 @@ export const objectDescriptorSchema = z
     selections: z.array(sourceSelectionSchema),
     ownedFiles: z.array(ownedFileSchema),
     omissions: z.array(objectOmissionSchema).optional(),
+    /** Typed inexact evidence used for the present object; never a payload copy. */
+    caveats: z.array(objectOmissionSchema).optional(),
     configDigest: z.string().regex(/^[a-f0-9]{64}$/),
     formatDigest: z.string().regex(/^[a-f0-9]{64}$/),
   })
@@ -149,6 +151,13 @@ export const objectDescriptorSchema = z
         message:
           'Deleted and omitted descriptors must have empty selections and ownedFiles.',
         path: ['state'],
+      });
+    }
+    if (value.state !== 'present' && value.caveats !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Only present descriptors may carry caveat evidence.',
+        path: ['caveats'],
       });
     }
     if (value.state === 'omitted' && (value.omissions?.length ?? 0) === 0) {

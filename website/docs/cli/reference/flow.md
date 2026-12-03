@@ -57,7 +57,7 @@ adt flow checkout tr [options] <transport>
 | ------------------------- | -------------------------------------------------------------------------- | ------- |
 | `--base`                  | Checkout the version immediately before the scope                          |         |
 | `--partial`               | Materialize only objects with exact source-history boundaries              |         |
-| `--partial-report <file>` | Write skipped-object JSON after a successful partial checkout              |         |
+| `--partial-report <file>` | Write skipped-object and caveat JSON after a successful partial checkout   |         |
 | `--report <file>`         | Write inventory and materialization evidence after a successful checkout   |         |
 | `--index-on-inexact`      | Persist source-free inventory when an exact source boundary is unavailable |         |
 

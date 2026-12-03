@@ -112,6 +112,12 @@ export interface FlowCheckoutResult {
    * Present so derived coverage cannot be mistaken for scope provenance.
    */
   derived?: FlowSkippedObject[];
+  /**
+   * Objects materialized successfully from explicit inexact evidence, such as
+   * active metadata-only dictionary snapshots. Caveats are not omissions, but
+   * they are never exact transport-boundary provenance.
+   */
+  caveats?: FlowSkippedObject[];
   sapCalls: { manifest: number; metadata: number; source: number };
   fastPath: 'exact-head' | 'indexed-components' | 'none';
 }

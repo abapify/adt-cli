@@ -13,16 +13,24 @@ import {
 } from './objects/cts';
 
 export type TransportSourceChangeKind =
-  'added' | 'modified' | 'deleted' | 'ambiguous' | 'unsupported' | 'failed';
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'metadata-snapshot'
+  | 'ambiguous'
+  | 'unsupported'
+  | 'failed';
 
 export type SourceHistoryDiagnosticCode =
   | 'DELETED_SOURCE_BASE_UNAVAILABLE'
+  | 'METADATA_SNAPSHOT_ACTIVE_HEAD'
   | 'OBJECT_METADATA_HTTP_ERROR'
   | 'OBJECT_METADATA_LOAD_FAILED'
   | 'OBJECT_METADATA_NOT_FOUND'
   | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
+  | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SOURCE_COMPONENT_NOT_FOUND'
@@ -621,6 +629,93 @@ function unavailableEntry(
     exact: false,
     diagnostic,
   };
+}
+
+const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'TTYP']);
+
+/**
+ * Read-only view of the snapshot-capable object-type policy. The backing set
+ * stays private so one consumer cannot change manifest or flow behavior for
+ * every other consumer by mutating the exported object.
+ */
+export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
+  Object.freeze({
+    get size() {
+      return metadataSnapshotObjectTypes.size;
+    },
+    has: (value: string) => metadataSnapshotObjectTypes.has(value),
+    entries: () => metadataSnapshotObjectTypes.entries(),
+    keys: () => metadataSnapshotObjectTypes.keys(),
+    values: () => metadataSnapshotObjectTypes.values(),
+    forEach: (
+      callbackfn: (
+        value: string,
+        value2: string,
+        set: ReadonlySet<string>,
+      ) => void,
+      thisArg?: unknown,
+    ) => {
+      metadataSnapshotObjectTypes.forEach((value) => {
+        callbackfn.call(thisArg, value, value, METADATA_SNAPSHOT_OBJECT_TYPES);
+      });
+    },
+    [Symbol.iterator]: () => metadataSnapshotObjectTypes.values(),
+  });
+
+function mainObjectType(type: string): string {
+  return type.trim().toUpperCase().split('/')[0] ?? '';
+}
+
+function metadataSnapshotEntry(
+  object: TransportSourceManifestObject,
+  sourceTransport: string,
+): TransportSourceManifestEntry {
+  return {
+    object,
+    component: { id: 'metadata' },
+    sourceTransport,
+    changeKind: 'metadata-snapshot',
+    exact: false,
+    diagnostic: {
+      code: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      message:
+        'The object exposes no immutable source versions; only active head metadata can be materialized as an inexact snapshot.',
+    },
+  };
+}
+
+function packageBoundaryEntry(
+  object: TransportSourceManifestObject,
+  sourceTransport: string,
+): TransportSourceManifestEntry {
+  return unavailableEntry(
+    object,
+    { id: 'object' },
+    sourceTransport,
+    'unsupported',
+    {
+      code: 'PACKAGE_BOUNDARY_UNSUPPORTED',
+      message:
+        'Package materialization requires package-boundary semantics and is not supported by metadata-only dictionary snapshots.',
+    },
+  );
+}
+
+function deletedMetadataEntry(
+  object: TransportSourceManifestObject,
+  sourceTransport: string,
+): TransportSourceManifestEntry {
+  return unavailableEntry(
+    object,
+    { id: 'object' },
+    sourceTransport,
+    'unsupported',
+    {
+      code: 'DELETED_SOURCE_BASE_UNAVAILABLE',
+      message:
+        'The deleted metadata-only object has no recoverable historical source.',
+    },
+  );
 }
 
 function selectedRangeDiagnostic(
@@ -1367,6 +1462,9 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ),
     ];
   }
+  const repositoryMainType = mainObjectType(repository.type);
+  const isMetadataSnapshotType =
+    METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType);
   try {
     discovery =
       repository.sourceDiscovery ??
@@ -1385,6 +1483,34 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         ? { packageName: error.object.packageName }
         : {}),
     };
+    if (repositoryMainType === 'DEVC') {
+      return [
+        withRepositoryOwner(
+          packageBoundaryEntry(failureIdentity, sourceTransport),
+        ),
+      ];
+    }
+    if (
+      isMetadataSnapshotType &&
+      repository.isDeleted &&
+      (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE' ||
+        error.code === 'OBJECT_METADATA_NOT_FOUND')
+    ) {
+      return [
+        withRepositoryOwner(
+          deletedMetadataEntry(failureIdentity, sourceTransport),
+        ),
+      ];
+    }
+    if (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE') {
+      if (isMetadataSnapshotType) {
+        return [
+          withRepositoryOwner(
+            metadataSnapshotEntry(failureIdentity, sourceTransport),
+          ),
+        ];
+      }
+    }
     return [
       withRepositoryOwner(
         unavailableEntry(
@@ -1424,6 +1550,33 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
           : component,
       )
     : discovery.components;
+
+  if (repositoryMainType === 'DEVC') {
+    return [
+      withRepositoryOwner(packageBoundaryEntry(identity, sourceTransport)),
+    ];
+  }
+
+  // A source-like component without a versions relation still provides no
+  // immutable boundary for these metadata-only types. Use the explicitly
+  // inexact active-head snapshot rather than misclassifying the object as a
+  // component-level omission; unsafe or mixed component shapes retain their
+  // ordinary diagnostics below.
+  if (
+    isMetadataSnapshotType &&
+    manifestComponents.length > 0 &&
+    manifestComponents.every(
+      (component) => !component.diagnostic && !component.versionsUri,
+    )
+  ) {
+    return [
+      withRepositoryOwner(
+        repository.isDeleted
+          ? deletedMetadataEntry(identity, sourceTransport)
+          : metadataSnapshotEntry(identity, sourceTransport),
+      ),
+    ];
+  }
 
   const entries: TransportSourceManifestEntry[] = [];
   const deferred: Array<{

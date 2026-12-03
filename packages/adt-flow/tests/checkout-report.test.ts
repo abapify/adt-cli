@@ -138,6 +138,41 @@ describe('public checkout reports', () => {
     ]);
   });
 
+  it('includes metadata snapshot caveats only when the result carries them', () => {
+    expect('caveats' in createFlowCheckoutReport(result())).toBe(false);
+    const report = createFlowCheckoutReport({
+      ...result(),
+      caveats: [
+        {
+          object: 'TTYP/ZTTYP_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+        {
+          object: 'DOMA/ZDOMA_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+      ],
+    });
+    expect(report.caveats).toEqual([
+      {
+        object: 'DOMA/ZDOMA_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'TTYP/ZTTYP_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
   it('keeps the partial report compatible without adding coverage fields', () => {
     expect(
       createFlowPartialReport({
@@ -149,6 +184,46 @@ describe('public checkout reports', () => {
       schemaVersion: 1,
       requestedTransports: ['DEVK900001'],
       skipped: [],
+    });
+  });
+
+  it('preserves sorted caveat evidence in partial reports', () => {
+    expect(
+      createFlowPartialReport({
+        ...result(),
+        caveats: [
+          {
+            object: 'TTYP/ZTTYP_SNAPSHOT',
+            component: 'metadata',
+            diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            object: 'DOMA/ZDOMA_SNAPSHOT',
+            component: 'metadata',
+            diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+    ).toEqual({
+      schemaVersion: 1,
+      requestedTransports: ['DEVK900001'],
+      skipped: [],
+      caveats: [
+        {
+          object: 'DOMA/ZDOMA_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+        {
+          object: 'TTYP/ZTTYP_SNAPSHOT',
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+      ],
     });
   });
 

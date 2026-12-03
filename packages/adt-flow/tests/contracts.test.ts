@@ -54,6 +54,50 @@ describe('flow contracts', () => {
     expect(() => safeRelativePath('src\\outside')).toThrow();
   });
 
+  it('accepts caveat evidence only on present object descriptors', () => {
+    const descriptor = {
+      schemaVersion: 1,
+      formatVersion: 1,
+      identity: {
+        canonical: 'R3TR/DOMA/ZDOMA_SNAPSHOT',
+        pgmid: 'R3TR',
+        type: 'DOMA',
+        name: 'ZDOMA_SNAPSHOT',
+      },
+      state: 'present',
+      packagePath: ['ZPACKAGE'],
+      selections: [],
+      ownedFiles: [],
+      caveats: [
+        {
+          component: 'metadata',
+          diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+          sourceTransport: 'DEVK900001',
+        },
+      ],
+      configDigest: '0'.repeat(64),
+      formatDigest: '0'.repeat(64),
+    } as const;
+
+    expect(objectDescriptorSchema.safeParse(descriptor).success).toBe(true);
+    expect(
+      objectDescriptorSchema.safeParse({ ...descriptor, state: 'deleted' })
+        .success,
+    ).toBe(false);
+    expect(
+      objectDescriptorSchema.safeParse({
+        ...descriptor,
+        state: 'omitted',
+        omissions: [
+          {
+            component: 'metadata',
+            diagnostic: 'SOURCE_COMPONENTS_UNAVAILABLE',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
   it('rejects portable case collisions before writes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'adt-flow-contract-'));
     try {

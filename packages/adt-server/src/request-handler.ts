@@ -69,6 +69,7 @@ export type RawTransportSourceManifest = {
       sourceUri?: string;
       versionsUri?: string;
     };
+    changeKind?: unknown;
     base?: RawSourceVersion;
     head?: RawSourceVersion;
   }>;
@@ -282,6 +283,20 @@ function toRestTransportSourceManifest(
     scopeTransports: manifest.scopeTransports,
     inventory: manifest.inventory.map(({ uri: _uri, ...entry }) => entry),
     entries: manifest.entries.map((entry) => {
+      // The version-one REST response enum predates metadata-only snapshots.
+      // Preserve the legacy unavailable representation at this boundary until
+      // the REST/generated-client contract is versioned for the new kind.
+      const restCompatibleEntry =
+        entry.changeKind === 'metadata-snapshot'
+          ? {
+              ...entry,
+              changeKind: 'unsupported',
+              diagnostic: {
+                code: 'SOURCE_COMPONENTS_UNAVAILABLE',
+                message: 'The object metadata exposes no source component.',
+              },
+            }
+          : entry;
       const {
         component: {
           sourceUri: _sourceUri,
@@ -291,7 +306,7 @@ function toRestTransportSourceManifest(
         base,
         head,
         ...metadata
-      } = entry;
+      } = restCompatibleEntry;
       return {
         ...metadata,
         component,

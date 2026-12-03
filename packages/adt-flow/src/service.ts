@@ -5,6 +5,7 @@ import {
 } from './cts-deletions';
 import { mkdir, open, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
+import { METADATA_SNAPSHOT_OBJECT_TYPES } from '@abapify/adk';
 import type {
   TransportSourceManifest,
   TransportSourceManifestEntry,
@@ -173,6 +174,36 @@ function isUnsupportedEntry(entry: TransportSourceManifestEntry): boolean {
  */
 function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
   return entry.diagnostic?.code === 'SOURCE_COMPONENT_SCOPE_DERIVED';
+}
+
+function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
+  const objectType = entry.object.type.trim().toUpperCase().split('/')[0] ?? '';
+  return (
+    METADATA_SNAPSHOT_OBJECT_TYPES.has(objectType) &&
+    entry.component.id === 'metadata' &&
+    entry.changeKind === 'metadata-snapshot' &&
+    entry.exact === false &&
+    entry.diagnostic?.code === 'METADATA_SNAPSHOT_ACTIVE_HEAD'
+  );
+}
+
+function isMetadataSnapshotGroup(
+  entries: readonly TransportSourceManifestEntry[],
+): boolean {
+  return entries.length > 0 && entries.every(isMetadataSnapshotEntry);
+}
+
+function metadataSnapshotCaveat(
+  entry: TransportSourceManifestEntry,
+): FlowSkippedObject {
+  return {
+    object: `${entry.object.type}/${entry.object.name}`,
+    component: entry.component.id,
+    diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+  };
 }
 
 function omissionDiagnostic(entry: TransportSourceManifestEntry): string {
@@ -393,6 +424,7 @@ async function exactHeadFastPath(
     const descriptor = await readDescriptor(root, path, objectDescriptorSchema);
     if (
       descriptor?.requiresInventoryRefresh === true ||
+      (descriptor?.caveats?.length ?? 0) > 0 ||
       descriptor?.configDigest !== configDigest ||
       descriptor.formatDigest !== formatDigest ||
       descriptor.selections.some((selection) =>
@@ -539,6 +571,8 @@ interface GroupResult {
   excludedByApplicationComponent?: boolean;
   /** Unowned files a tombstone retry left in place, for typed reporting. */
   skippedUnowned?: FlowSkippedObject[];
+  /** Successfully materialized explicit inexact evidence. */
+  caveats?: FlowSkippedObject[];
 }
 
 function emptyGroupResult(): GroupResult {
@@ -716,6 +750,19 @@ interface MaterializedInput {
   reusedIndexedSource: boolean;
 }
 
+function descriptorSnapshotCaveats(
+  entries: readonly TransportSourceManifestEntry[],
+): ObjectDescriptor['caveats'] {
+  const caveats = entries.filter(isMetadataSnapshotEntry).map((entry) => ({
+    component: entry.component.id,
+    diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+  }));
+  return caveats.length > 0 ? caveats : undefined;
+}
+
 async function buildMaterializedResult(
   ctx: ProcessGroupContext,
   input: MaterializedInput,
@@ -752,6 +799,7 @@ async function buildMaterializedResult(
   const ownedFiles = files
     .map(ownedFile)
     .sort((left, right) => compareStrings(left.path, right.path));
+  const snapshotCaveats = descriptorSnapshotCaveats(group.entries);
   const descriptor: ObjectDescriptor = {
     schemaVersion: 1,
     formatVersion: 1,
@@ -772,6 +820,7 @@ async function buildMaterializedResult(
       ...preserved.selections,
     ].sort((left, right) => compareStrings(left.component, right.component)),
     ownedFiles,
+    ...(snapshotCaveats ? { caveats: snapshotCaveats } : {}),
     configDigest,
     formatDigest,
   };
@@ -909,10 +958,42 @@ async function handleEmptyGroup(
   );
 }
 
+async function processMetadataSnapshotGroup(
+  ctx: ProcessGroupContext,
+): Promise<GroupResult> {
+  const { group, dependencies, limiters, calls } = ctx;
+  const model = await limiters.metadata.run(() =>
+    dependencies.loadObject(group.identity),
+  );
+  calls.metadata += model.metadataCalls ?? 1;
+
+  if (isApplicationComponentExcluded(ctx.config, model)) {
+    return {
+      ...emptyGroupResult(),
+      excludedByApplicationComponent: true,
+    };
+  }
+
+  const result = await buildMaterializedResult(ctx, {
+    model,
+    sources: {},
+    presentSelections: [],
+    reusedIndexedSource: false,
+  });
+  return {
+    ...result,
+    caveats: group.entries.map(metadataSnapshotCaveat),
+  };
+}
+
 async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
   const { group, mode, dependencies, limiters, pending, calls } = ctx;
   const { identity } = group;
   const descriptorPath = objectDescriptorPath(identity);
+
+  if (mode === 'head' && isMetadataSnapshotGroup(group.entries)) {
+    return processMetadataSnapshotGroup(ctx);
+  }
 
   const { presentSelections, exactIndexedSelection, hasDeletions } =
     buildGroupSelections(
@@ -1252,6 +1333,7 @@ function prepareGroups(
 ): ReturnType<typeof groupEntries> {
   const groups = groupEntries(entries);
   for (const group of groups) {
+    if (mode === 'head' && isMetadataSnapshotGroup(group.entries)) continue;
     for (const entry of group.entries) selectedVersion(entry, mode);
   }
   return groups;
@@ -1260,10 +1342,19 @@ function prepareGroups(
 function inexactEntries(
   entries: readonly TransportSourceManifestEntry[],
   partial: boolean,
+  mode: 'base' | 'head',
+  materializeMetadataSnapshots: boolean,
 ): TransportSourceManifestEntry[] {
   const inexact = entries.filter(
     (entry) =>
-      !entry.exact && !isUnsupportedEntry(entry) && !isDerivedEntry(entry),
+      !entry.exact &&
+      !isUnsupportedEntry(entry) &&
+      !isDerivedEntry(entry) &&
+      !(
+        materializeMetadataSnapshots &&
+        mode === 'head' &&
+        isMetadataSnapshotEntry(entry)
+      ),
   );
   if (inexact.length > 0 && !partial) {
     // Preserve the original all-or-nothing safety contract for every caller
@@ -1384,6 +1475,7 @@ async function unsupportedEntries(
 
 async function buildManifestAndGroups(
   ctx: FlowContext,
+  materializeMetadataSnapshots = true,
 ): Promise<ManifestContext> {
   ctx.calls.manifest += 1;
   const manifest = await ctx.dependencies.buildManifest(
@@ -1404,7 +1496,12 @@ async function buildManifestAndGroups(
     metadataLimiter,
     hasApplicationComponentFilter,
   );
-  const inexact = inexactEntries(scopedEntries, ctx.partial);
+  const inexact = inexactEntries(
+    scopedEntries,
+    ctx.partial,
+    ctx.mode,
+    materializeMetadataSnapshots,
+  );
   skipped.push(
     ...(await skippedInexactEntries(
       inexact,
@@ -1590,6 +1687,7 @@ type ProcessedGroups = CheckoutAccumulator & {
   reusedIndexedComponent: boolean;
   absentObjects: string[];
   skippedUnowned: FlowSkippedObject[];
+  caveats: FlowSkippedObject[];
 };
 
 async function processAllGroups(
@@ -1610,6 +1708,7 @@ async function processAllGroups(
   const descriptorPaths: string[] = [];
   const absentObjects = new Set<string>();
   const skippedUnowned: FlowSkippedObject[] = [];
+  const caveats: FlowSkippedObject[] = [];
   let reusedIndexedComponent = false;
   await Promise.all(
     groups.map(async (group) => {
@@ -1643,6 +1742,7 @@ async function processAllGroups(
         ownedOwners.set(path, group.identity.canonical);
       }
       if (result.skippedUnowned) skippedUnowned.push(...result.skippedUnowned);
+      if (result.caveats) caveats.push(...result.caveats);
       if (result.reusedIndexedComponent) reusedIndexedComponent = true;
       if (
         ctx.mode === 'base' &&
@@ -1664,6 +1764,7 @@ async function processAllGroups(
     reusedIndexedComponent,
     absentObjects: [...absentObjects].sort(compareStrings),
     skippedUnowned,
+    caveats,
   };
 }
 
@@ -1898,6 +1999,20 @@ function buildCheckoutResult(
     descriptors: [...descriptorSet].sort((a, b) => compareStrings(a, b)),
     skipped,
     derived,
+    ...(processed.caveats.length > 0
+      ? {
+          caveats: [...processed.caveats].sort(
+            (left, right) =>
+              compareStrings(left.object, right.object) ||
+              compareStrings(left.component, right.component) ||
+              compareStrings(left.diagnostic, right.diagnostic) ||
+              compareStrings(
+                left.sourceTransport ?? '',
+                right.sourceTransport ?? '',
+              ),
+          ),
+        }
+      : {}),
     inventory: manifest.inventory,
     inventoryResolutions: manifest.inventoryResolutions,
     absentObjects: processed.absentObjects,
@@ -2036,7 +2151,7 @@ async function indexFlow(
     { ...input, mode: input.mode ?? 'head', partial: true },
     dependencies,
   );
-  const manifestContext = await buildManifestAndGroups(ctx);
+  const manifestContext = await buildManifestAndGroups(ctx, false);
   const indexed: ProcessedGroups = {
     desired: [],
     descriptorPaths: [],
@@ -2045,6 +2160,7 @@ async function indexFlow(
     reusedIndexedComponent: false,
     absentObjects: [],
     skippedUnowned: [],
+    caveats: [],
   };
   await addOmittedObjectDescriptors(
     ctx,

@@ -211,6 +211,7 @@ export {
 export {
   buildTransportSourceManifest,
   listObjectSourceVersions,
+  METADATA_SNAPSHOT_OBJECT_TYPES,
   ObjectSourceHistoryError,
   selectTransportSourceVersions,
   type BuildTransportSourceManifestOptions,

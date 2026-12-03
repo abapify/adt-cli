@@ -40,12 +40,14 @@ export interface FlowCoverageAssessment {
   requestedTransports: string[];
   scopeTransports: string[];
   indexedOnly: boolean;
-  sourceExactness: 'verified' | 'unverified' | 'indexed-only';
+  sourceExactness: 'verified' | 'inexact' | 'unverified' | 'indexed-only';
   inventory: FlowCoverageInventoryMapping;
   files: FlowCoverageFiles;
   omissions: FlowSkippedObject[];
   /** Materialized immutable-derived provenance caveats; these are not omissions. */
   derived: FlowSkippedObject[];
+  /** Successfully materialized inexact evidence; never exact provenance. */
+  caveats?: FlowSkippedObject[];
 }
 
 export type FlowCoverageUnknownReason = 'missing-report' | 'unsupported-report';
@@ -114,6 +116,7 @@ const reportSchema = z.object({
   inventoryResolutions: z.array(resolutionSchema).optional(),
   absentObjects: z.array(z.string().min(1)).optional(),
   derived: z.array(derivedSchema).optional(),
+  caveats: z.array(skippedSchema).optional(),
 });
 
 type CoverageReport = z.infer<typeof reportSchema>;
@@ -493,6 +496,64 @@ function unknownAssessment(report: unknown): FlowCoverageUnknownAssessment {
   };
 }
 
+/**
+ * Descriptor-level caveats are independent provenance evidence: a stale or
+ * partial report can predate the descriptor that records them, so exactness
+ * and completeness must never depend on report-level caveats alone.
+ */
+function collectDescriptorCaveats(
+  descriptors: readonly Descriptor[],
+): FlowSkippedObject[] {
+  return descriptors.flatMap((descriptor) =>
+    (descriptor.caveats ?? []).map((caveat) => ({
+      object: `${descriptor.identity.type}/${descriptor.identity.name}`,
+      component: caveat.component,
+      diagnostic: caveat.diagnostic,
+      ...(caveat.sourceTransport === undefined
+        ? {}
+        : { sourceTransport: caveat.sourceTransport }),
+    })),
+  );
+}
+
+function compareCaveats(a: FlowSkippedObject, b: FlowSkippedObject): number {
+  return (
+    compareStrings(a.object, b.object) ||
+    compareStrings(a.component, b.component) ||
+    compareStrings(a.diagnostic, b.diagnostic) ||
+    compareStrings(a.sourceTransport ?? '', b.sourceTransport ?? '')
+  );
+}
+
+function caveatKey(row: FlowSkippedObject): string {
+  return JSON.stringify([
+    row.object,
+    row.component,
+    row.diagnostic,
+    row.sourceTransport ?? '',
+  ]);
+}
+
+/**
+ * Merge report-level and descriptor-level caveat rows. Rows already present
+ * as report-level evidence are not duplicated when the descriptor records
+ * the same caveat for the same object, component and diagnostic.
+ */
+function mergeCaveats(
+  reportCaveats: readonly FlowSkippedObject[],
+  descriptorCaveats: readonly FlowSkippedObject[],
+): FlowSkippedObject[] {
+  const seen = new Set(reportCaveats.map(caveatKey));
+  const merged = [...reportCaveats];
+  for (const row of descriptorCaveats) {
+    const key = caveatKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(row);
+  }
+  return merged.sort(compareCaveats);
+}
+
 function assessValidatedReport(
   parsed: CoverageReport,
   input: FlowCoverageAssessmentInput,
@@ -523,14 +584,24 @@ function assessValidatedReport(
     ...divergences,
   ]);
   const derived = sortOmissions([...(parsed.derived ?? [])]);
+  const caveats = mergeCaveats(
+    parsed.caveats ?? [],
+    collectDescriptorCaveats(descriptors),
+  );
+  // Exactness precedence: indexed-only mode never verifies source evidence,
+  // so its label wins first; unverified files outrank inexact caveats;
+  // any caveat evidence (report- or descriptor-level) demotes verified to
+  // inexact. Indexed-only keeps its label but caveats still force partial.
   const sourceExactness = parsed.indexedOnly
     ? ('indexed-only' as const)
     : files.unverified.length
       ? ('unverified' as const)
-      : ('verified' as const);
+      : caveats.length > 0
+        ? ('inexact' as const)
+        : ('verified' as const);
   return {
     schemaVersion: 1,
-    status: coverageStatus(parsed, files, omissions),
+    status: coverageStatus(parsed, files, omissions, caveats.length),
     mode: parsed.mode,
     requestedTransports: [...parsed.requestedTransports],
     scopeTransports: [...parsed.scopeTransports],
@@ -540,6 +611,7 @@ function assessValidatedReport(
     files,
     omissions,
     derived,
+    ...(caveats.length > 0 ? { caveats } : {}),
   };
 }
 
@@ -561,8 +633,10 @@ function coverageStatus(
   parsed: CoverageReport,
   files: FlowCoverageFiles,
   omissions: readonly FlowSkippedObject[],
+  caveatCount: number,
 ): 'complete' | 'partial' {
   return omissions.length === 0 &&
+    caveatCount === 0 &&
     files.diverged.length === 0 &&
     (parsed.indexedOnly || files.unverified.length === 0)
     ? 'complete'
