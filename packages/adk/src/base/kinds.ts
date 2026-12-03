@@ -20,6 +20,7 @@ export const Interface = 'Interface' as const;
 export const FunctionGroup = 'FunctionGroup' as const;
 export const FunctionModule = 'FunctionModule' as const;
 export const Program = 'Program' as const;
+export const ProgramTextPool = 'ProgramTextPool' as const;
 export const Include = 'Include' as const;
 
 // Data Dictionary
@@ -61,6 +62,7 @@ export type AdkKind =
   | typeof FunctionGroup
   | typeof FunctionModule
   | typeof Program
+  | typeof ProgramTextPool
   | typeof Include
   | typeof Table
   | typeof Structure
@@ -94,6 +96,7 @@ import type { AdkClass } from '../objects/repository/clas/clas.model';
 import type { AdkInterface } from '../objects/repository/intf/intf.model';
 import type { AdkPackage } from '../objects/repository/devc/devc.model';
 import type { AdkProgram } from '../objects/repository/prog/prog.model';
+import type { AdkProgramTextPool } from '../objects/repository/rept/rept.model';
 import type { AdkInclude } from '../objects/repository/incl/incl.model';
 import type { AdkMessageClass } from '../objects/repository/msag/msag.model';
 import type { AdkFunctionGroup } from '../objects/repository/fugr/fugr.model';
@@ -192,4 +195,6 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                           ? AdkServiceBinding
                                                           : K extends typeof MessageClass
                                                             ? AdkMessageClass
-                                                            : AdkObject; // fallback
+                                                            : K extends typeof ProgramTextPool
+                                                              ? AdkProgramTextPool
+                                                              : AdkObject; // fallback

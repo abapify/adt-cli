@@ -247,6 +247,67 @@ describe('abapGit format materialization', () => {
     assert.ok(result.files.every(({ path }) => !path.includes('testclasses')));
   });
 
+  it('materializes exact PROG/PX text-pool payloads byte-faithfully in AFF mode', async () => {
+    const symbols = '@MaxLength:20\r\n001=Hello, sanitized world!';
+    const selections = 'P_FLAG =?Sanitized flag\r\n\r\nS_DATE =?Sanitized date';
+    const headings = 'listHeader=Sanitized header\r\n\r\ncolumnHeader_1=One';
+    const result = await abapgitFormatPlugin.materialize!({
+      object: { name: 'ZTEXTPOOL_AFF', textLanguage: 'EN' },
+      objectType: 'PROG/PX',
+      packagePath: ['ZROOT'],
+      sources: { symbols, selections, headings },
+      formatOptions: { folderLogic: 'prefix', format: 'aff' },
+    });
+
+    assert.deepStrictEqual(
+      result.files.map((file) => ({
+        path: file.path,
+        role: file.role,
+        sourceComponent:
+          file.role === 'source' ? file.sourceComponent : undefined,
+      })),
+      [
+        {
+          path: 'src/ztextpool_aff.prog.headings.en.properties',
+          role: 'source',
+          sourceComponent: 'headings',
+        },
+        {
+          path: 'src/ztextpool_aff.prog.selections.en.properties',
+          role: 'source',
+          sourceComponent: 'selections',
+        },
+        {
+          path: 'src/ztextpool_aff.prog.texts.en.properties',
+          role: 'source',
+          sourceComponent: 'symbols',
+        },
+      ],
+    );
+    assert.deepStrictEqual(
+      result.files.map((file) => file.content),
+      [headings, selections, symbols],
+    );
+    assert.ok(result.files.every((file) => file.role === 'source'));
+  });
+
+  it('rejects PROG/PX text pools in legacy mode instead of guessing TPOOL', async () => {
+    await assert.rejects(
+      abapgitFormatPlugin.materialize!({
+        object: { name: 'ZTEXTPOOL_LEGACY', textLanguage: 'EN' },
+        objectType: 'PROG/PX',
+        packagePath: ['ZROOT'],
+        sources: { symbols: '@MaxLength:1\r\n001=X' },
+        formatOptions: { format: 'legacy' },
+      }),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED' &&
+        error.message.includes('legacy TPOOL'),
+    );
+  });
+
   it('rejects unsupported object types without producing a partial tree', async () => {
     await assert.rejects(
       abapgitFormatPlugin.materialize!({

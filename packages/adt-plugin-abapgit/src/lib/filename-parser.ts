@@ -29,7 +29,7 @@ export function parseAbapGitFilename(filename: string): {
   // Match patterns like: name.type.xml, name.type.json, name.type.suffix.abap,
   // name.type.<suffix>.abdl/.acds/.asrvd source files.
   const match =
-    /^([^.]+)\.([^.]+)(?:\.([^.]+))?\.(xml|json|abap|abdl|acds|asrvd)$/.exec(
+    /^([^.]+)\.([^.]+)(?:\.([^.]+(?:\.[^.]+)?))?\.(xml|json|abap|abdl|acds|asrvd|properties)$/.exec(
       filename,
     );
   if (!match) return null;

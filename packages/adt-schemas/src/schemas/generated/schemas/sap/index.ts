@@ -35,6 +35,7 @@ export { default as traces } from './traces';
 export { default as quickfixes } from './quickfixes';
 export { default as log } from './log';
 export { default as templatelink } from './templatelink';
+export { default as textelements } from './textelements';
 export { default as domain } from './domain';
 export { default as dataelements } from './dataelements';
 export { default as tabletype } from './tabletype';

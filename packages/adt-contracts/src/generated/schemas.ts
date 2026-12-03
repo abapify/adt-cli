@@ -17,13 +17,13 @@ export const acoverageStatements = toSpeciSchema(
 );
 export const adtcore = toSpeciSchema(adtSchemas.adtcore);
 export const atc = toSpeciSchema(adtSchemas.atc);
-export const atcRun = toSpeciSchema(adtSchemas.atcRun);
 export const atcexemption = toSpeciSchema(adtSchemas.atcexemption);
 export const atcfinding = toSpeciSchema(adtSchemas.atcfinding);
 export const atcinfo = toSpeciSchema(adtSchemas.atcinfo);
 export const atcobject = toSpeciSchema(adtSchemas.atcobject);
 export const atcresult = toSpeciSchema(adtSchemas.atcresult);
 export const atcresultquery = toSpeciSchema(adtSchemas.atcresultquery);
+export const atcRun = toSpeciSchema(adtSchemas.atcRun);
 export const atctagdescription = toSpeciSchema(adtSchemas.atctagdescription);
 export const atcworklist = toSpeciSchema(adtSchemas.atcworklist);
 export const atom = toSpeciSchema(adtSchemas.atom);
@@ -39,8 +39,8 @@ export const chkvFormTemplate = toSpeciSchema(adtSchemas.chkvFormTemplate);
 export const classes = toSpeciSchema(adtSchemas.classes);
 export const configuration = toSpeciSchema(adtSchemas.configuration);
 export const configurations = toSpeciSchema(adtSchemas.configurations);
-export const dataelementWrapper = toSpeciSchema(adtSchemas.dataelementWrapper);
 export const dataelements = toSpeciSchema(adtSchemas.dataelements);
+export const dataelementWrapper = toSpeciSchema(adtSchemas.dataelementWrapper);
 export const dclSource = toSpeciSchema(adtSchemas.dclSource);
 export const ddlSource = toSpeciSchema(adtSchemas.ddlSource);
 export const ddlxSource = toSpeciSchema(adtSchemas.ddlxSource);
@@ -70,10 +70,8 @@ export const templatelink = toSpeciSchema(adtSchemas.templatelink);
 export const templatelinkExtended = toSpeciSchema(
   adtSchemas.templatelinkExtended,
 );
+export const textelements = toSpeciSchema(adtSchemas.textelements);
 export const traces = toSpeciSchema(adtSchemas.traces);
-export const transportUseraction = toSpeciSchema(
-  adtSchemas.transportUseraction,
-);
 export const transportfind = toSpeciSchema(adtSchemas.transportfind);
 export const transportmanagment = toSpeciSchema(adtSchemas.transportmanagment);
 export const transportmanagmentCreate = toSpeciSchema(
@@ -83,6 +81,9 @@ export const transportmanagmentSingle = toSpeciSchema(
   adtSchemas.transportmanagmentSingle,
 );
 export const transportsearch = toSpeciSchema(adtSchemas.transportsearch);
+export const transportUseraction = toSpeciSchema(
+  adtSchemas.transportUseraction,
+);
 
 // ============================================================================
 // JSON Schemas (re-exported directly - they use zod, not ts-xsd)

@@ -176,6 +176,10 @@ function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
   return entry.diagnostic?.code === 'SOURCE_COMPONENT_SCOPE_DERIVED';
 }
 
+function isProgramTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
+  return materializedObject(entry).type.trim().toUpperCase() === 'PROG/PX';
+}
+
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
   // Owner-resolved entries (e.g. an explicit-evidence LIMU/MESS row resolved
   // to its R3TR/MSAG owner) must be classified by the materialized repository
@@ -230,7 +234,10 @@ function selectedVersion(
   entry: TransportSourceManifestEntry,
   mode: 'base' | 'head',
 ): SourceVersionRef | undefined {
-  if (!entry.exact && !isDerivedEntry(entry)) {
+  if (
+    !entry.exact &&
+    (!isDerivedEntry(entry) || isProgramTextPoolEntry(entry))
+  ) {
     throw new AdtFlowError(
       'manifest_inexact',
       'Source history did not prove an exact transport boundary.',
@@ -495,11 +502,18 @@ function filterOwnedFiles(
   const expectedName = identity.name.toUpperCase();
   return files.filter((file) => {
     const parsed = parseFilename(basename(file.path));
-    return (
-      !parsed ||
-      (parsed.type.toUpperCase() === expectedType &&
-        parsed.name.toUpperCase() === expectedName)
-    );
+    if (!parsed) return true;
+    const matchesName = parsed.name.toUpperCase() === expectedName;
+    const isTextPoolFile =
+      parsed.extension === 'properties' &&
+      /^(texts|selections|headings)\.[a-z]{2}$/i.test(parsed.suffix ?? '');
+    if (expectedType === 'PROG/PX') {
+      return (
+        parsed.type.toUpperCase() === 'PROG' && matchesName && isTextPoolFile
+      );
+    }
+    if (expectedType === 'PROG' && isTextPoolFile) return false;
+    return parsed.type.toUpperCase() === expectedType && matchesName;
   });
 }
 
@@ -1385,7 +1399,7 @@ function inexactEntries(
     (entry) =>
       !entry.exact &&
       !isUnsupportedEntry(entry) &&
-      !isDerivedEntry(entry) &&
+      !(isDerivedEntry(entry) && !isProgramTextPoolEntry(entry)) &&
       !(
         materializeMetadataSnapshots &&
         mode === 'head' &&
@@ -1592,6 +1606,7 @@ async function buildManifestAndGroups(
       return false;
     }
     if (isDerivedEntry(entry)) {
+      if (isProgramTextPoolEntry(entry)) return false;
       derived.push(toSkipped(entry));
     }
     return true;

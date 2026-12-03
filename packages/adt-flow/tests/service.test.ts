@@ -358,6 +358,182 @@ describe('transport checkout', () => {
     ).not.toHaveProperty('fetchedAt');
   });
 
+  it('materializes exact PROG/PX text-pool source coverage and records provenance without payload', async () => {
+    const workspace = await root();
+    const head = version('text-head');
+    const base = version('text-base');
+    const current: TransportSourceManifest = {
+      requestedTransports: ['DEVK900001'],
+      scopeTransports: ['DEVK900001'],
+      inventory: [],
+      entries: [
+        {
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPT',
+            name: 'ZTEXTPOOL_FLOW',
+            packageName: 'ZROOT_FEATURE',
+          },
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/PX',
+            name: 'ZTEXTPOOL_FLOW',
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'symbols' },
+          sourceTransport: 'DEVK900001',
+          changeKind: 'modified',
+          exact: true,
+          base,
+          head,
+        },
+      ],
+    };
+    const textPoolFormat: FormatPlugin = {
+      ...format,
+      supportedTypes: ['PROG/PX'],
+      parseFilename(filename) {
+        const match =
+          /^(?<name>[^.]+)\.prog\.(?<suffix>texts\.[a-z]{2})\.(?<extension>properties)$/.exec(
+            filename,
+          );
+        return match?.groups
+          ? {
+              name: (match.groups['name'] ?? '').toUpperCase(),
+              type: 'PROG',
+              suffix: match.groups['suffix'],
+              extension: match.groups['extension'] ?? '',
+            }
+          : undefined;
+      },
+      async materialize(input) {
+        expect(input.objectType).toBe('PROG/PX');
+        return {
+          files: [
+            {
+              path: 'src/feature/ztextpool_flow.prog.texts.en.properties',
+              content: input.sources?.['symbols'] ?? '',
+              role: 'source',
+              sourceComponent: 'symbols',
+            },
+          ],
+        };
+      },
+    };
+    const ports = {
+      ...dependencies(() => current),
+      format: textPoolFormat,
+      loadObject: vi.fn(async () => ({
+        object: { name: 'ZTEXTPOOL_FLOW', textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    expect(result.changed).toEqual([
+      'src/feature/ztextpool_flow.prog.texts.en.properties',
+    ]);
+    expect(result.skipped).toEqual([]);
+    const payload = '@MaxLength:3\r\n001=flow';
+    expect(
+      await readFile(
+        join(workspace, 'src/feature/ztextpool_flow.prog.texts.en.properties'),
+        'utf8',
+      ),
+    ).toBe('source text-head\n');
+    const descriptorPath =
+      '.adt/objects/PROG%2FPX/ztextpool_flow.prog%2fpx.adt.json';
+    const descriptor: unknown = JSON.parse(
+      await readFile(join(workspace, descriptorPath), 'utf8'),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'present',
+      identity: {
+        canonical: 'R3TR/PROG/PX/ZTEXTPOOL_FLOW',
+        type: 'PROG/PX',
+      },
+      selections: [
+        {
+          component: 'symbols',
+          versionId: 'text-head',
+          sourceUri: head.sourceUri,
+        },
+      ],
+      ownedFiles: [
+        expect.objectContaining({
+          path: 'src/feature/ztextpool_flow.prog.texts.en.properties',
+          role: 'source',
+          sourceComponent: 'symbols',
+        }),
+      ],
+    });
+    expect(JSON.stringify(descriptor)).not.toContain('source text-head');
+    expect(JSON.stringify(descriptor)).not.toContain(payload);
+  });
+
+  it('keeps an unproven PROG/PX row as a typed partial gap without writing payload', async () => {
+    const workspace = await root();
+    const current: TransportSourceManifest = {
+      requestedTransports: ['DEVK900001'],
+      scopeTransports: ['DEVK900001'],
+      inventory: [],
+      entries: [
+        {
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPT',
+            name: 'ZTEXTPOOL_GAP',
+            packageName: 'ZROOT_FEATURE',
+          },
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/PX',
+            name: 'ZTEXTPOOL_GAP',
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'symbols' },
+          sourceTransport: 'DEVK900001',
+          changeKind: 'unsupported',
+          exact: false,
+          diagnostic: {
+            code: 'SOURCE_COMPONENT_VERSIONS_UNAVAILABLE',
+            message: 'The source component has no exact versions relation.',
+          },
+        },
+      ],
+    };
+    const ports = dependencies(() => current);
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+      partial: true,
+    });
+
+    expect(result.changed).toEqual([]);
+    expect(result.skipped).toEqual([
+      expect.objectContaining({
+        object: 'REPT/ZTEXTPOOL_GAP',
+        component: 'symbols',
+        diagnostic: 'SOURCE_COMPONENT_VERSIONS_UNAVAILABLE',
+      }),
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).not.toHaveBeenCalled();
+    await expect(
+      readFile(
+        join(workspace, 'src/feature/ztextpool_gap.prog.texts.en.properties'),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('repeats an exact released head with zero SAP calls and zero writes', async () => {
     const workspace = await root();
     const ports = dependencies(() =>

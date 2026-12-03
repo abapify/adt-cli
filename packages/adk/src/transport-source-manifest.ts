@@ -33,6 +33,7 @@ export type SourceHistoryDiagnosticCode =
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
+  | 'REPT_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENT_SCOPE_DERIVED'
@@ -244,6 +245,7 @@ export interface BuildTransportSourceManifestOptions {
 interface RuntimeLink {
   href?: unknown;
   rel?: unknown;
+  type?: unknown;
 }
 
 interface DiscoveredComponent extends TransportSourceManifestComponent {
@@ -382,6 +384,76 @@ function discoverComponent(
   };
 }
 
+const TEXT_POOL_PARTS = new Set(['symbols', 'selections', 'headings']);
+const SOURCE_RELATION = 'http://www.sap.com/adt/relations/source';
+
+function discoverTextPoolComponent(
+  value: Record<string, unknown>,
+  objectUri: string,
+): DiscoveredComponent | undefined {
+  const id = nonEmptyString(value['name'])?.toLowerCase();
+  if (!id || !TEXT_POOL_PARTS.has(id)) return undefined;
+
+  const links = runtimeLinks(value);
+  const sourceLinks = links.filter(
+    (link) => nonEmptyString(link.rel) === SOURCE_RELATION,
+  );
+  const byHref = new Map<string, RuntimeLink>();
+  for (const link of sourceLinks) {
+    const href = nonEmptyString(link.href);
+    if (!href) continue;
+    const existing = byHref.get(href);
+    const type = nonEmptyString(link.type)?.toLowerCase() ?? '';
+    const existingType = nonEmptyString(existing?.type)?.toLowerCase() ?? '';
+    // SAP may expose the same payload once as vendor media and once as
+    // text/html. Keep one logical component; prefer the vendor media evidence.
+    if (!existing || (existingType === 'text/html' && type !== 'text/html')) {
+      byHref.set(href, link);
+    }
+  }
+  if (byHref.size !== 1) {
+    return {
+      id,
+      diagnostic: {
+        code: 'SOURCE_COMPONENT_NOT_FOUND',
+        message:
+          byHref.size === 0
+            ? 'The text-pool subobject exposes no usable source link.'
+            : 'The text-pool subobject exposes conflicting source links.',
+      },
+    };
+  }
+  const [sourceHref] = [...byHref.keys()];
+  if (!sourceHref) {
+    return {
+      id,
+      diagnostic: {
+        code: 'SOURCE_COMPONENT_NOT_FOUND',
+        message: 'The text-pool subobject exposes no usable source link.',
+      },
+    };
+  }
+  const sourceUri = resolveAdtRelativeUri(sourceHref, objectUri);
+  const versionsHref = links
+    .filter((link) => link.rel === VERSIONS_RELATION)
+    .map((link) => nonEmptyString(link.href))
+    .find((href): href is string => Boolean(href));
+  const versionsUri = versionsHref
+    ? resolveAdtRelativeUri(versionsHref, objectUri)
+    : undefined;
+
+  if (!sourceUri || (versionsHref && !versionsUri)) {
+    return {
+      id,
+      diagnostic: {
+        code: 'SOURCE_COMPONENT_URI_UNSAFE',
+        message: 'The source component exposes an unsafe ADT URI.',
+      },
+    };
+  }
+  return { id, sourceUri, ...(versionsUri ? { versionsUri } : {}) };
+}
+
 function discoverSourceComponents(
   metadata: Record<string, unknown>,
   objectUri: string,
@@ -398,6 +470,13 @@ function discoverSourceComponents(
       nonEmptyString(include['name']) ??
       `include-${index + 1}`;
     const component = discoverComponent(include, id, objectUri);
+    if (component) candidates.push(component);
+  }
+
+  for (const rawSubobject of asArray(metadata['subobject'])) {
+    const subobject = asRecord(rawSubobject);
+    if (!subobject) continue;
+    const component = discoverTextPoolComponent(subobject, objectUri);
     if (component) candidates.push(component);
   }
 
@@ -1295,6 +1374,89 @@ function resolveMessReference(
   });
 }
 
+function unresolvedReptOwnership(
+  reference: TransportObjectReference,
+  message: string,
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'REPT_SOURCE_OWNER_UNRESOLVED',
+    message,
+  });
+}
+
+function programTextPoolNameFromUri(
+  uri: string | undefined,
+): string | undefined {
+  if (!uri) return undefined;
+  const match =
+    /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(
+      uri.trim(),
+    );
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]!).trim().toUpperCase() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolve program text pools only from explicit same-name structural evidence. */
+function resolveReptReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'REPT') return undefined;
+  const leafName = reference.name.trim().toUpperCase();
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const uriName = programTextPoolNameFromUri(reference.uri);
+  const fail = (message: string) => unresolvedReptOwnership(reference, message);
+
+  if (reference.isDeleted) {
+    return fail(
+      'Deleted LIMU/REPT rows have no validated historical text-pool boundary semantics.',
+    );
+  }
+  if (!leafName || /\s/.test(leafName)) {
+    return fail(
+      'The LIMU/REPT leaf name is absent or composite; composite parsing is intentionally unsupported.',
+    );
+  }
+  if (wbtype?.split('/')[0] === 'CLAS' || wbtype?.split('/')[0] === 'FUGR') {
+    return fail(
+      'The LIMU/REPT row is not owned by a program text pool; class and function-group pools are outside this slice.',
+    );
+  }
+  if (reference.uri && !uriName) {
+    return fail(
+      'The LIMU/REPT URI is not a program textelements resource for the leaf name.',
+    );
+  }
+  if (uriName && uriName !== leafName) {
+    return fail(
+      'The LIMU/REPT program textelements URI does not match the leaf name.',
+    );
+  }
+
+  const hasWbtypeEvidence = wbtype === 'PROG/PX';
+  if (!hasWbtypeEvidence && !uriName) {
+    return fail(
+      'The LIMU/REPT row does not carry explicit same-name PROG/PX ownership evidence.',
+    );
+  }
+  if (wbtype && !hasWbtypeEvidence && uriName) {
+    return fail(
+      'The LIMU/REPT wbtype contradicts program textelements URI ownership evidence.',
+    );
+  }
+  return {
+    pgmid: 'R3TR',
+    type: 'PROG/PX',
+    name: leafName,
+    isDeleted: false,
+  };
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
@@ -1350,6 +1512,7 @@ async function repositoryObjectReference(
     resolveFuncGroupReference(reference, rawType) ??
     (await resolveFuncGroupBySearch(reference, context)) ??
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
+    resolveReptReference(reference, pgmid, rawType) ??
     resolveLimuReference(reference, pgmid, rawType) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );
@@ -1761,6 +1924,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   for (const candidate of deferred) {
     const selection =
       derived &&
+      repository.type.trim().toUpperCase() !== 'PROG/PX' &&
       candidate.selection.diagnostic?.code ===
         'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
         ? selectTransportSourceVersions(

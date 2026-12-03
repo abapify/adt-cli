@@ -1,0 +1,84 @@
+## Context
+
+The official SAP `textelements.xsd` defines `rept:textElement` as an
+`adtcore:AdtMainObject` with zero or more `rept:subobject` children. Real
+discovery evidence exposes `/sap/bc/adt/textelements/programs`; faithful public
+ADT evidence shows program metadata whose subobjects are `symbols`,
+`selections`, and `headings`, with relative `source/<part>` links using
+`application/vnd.sap.adt.textelements.<part>.v1` and optional
+`source/<part>/versions` links. Public read-only probes provide faithful part
+payload bytes for all three media types.
+
+This slice does not need to interpret properties syntax. AFF uses the same
+payload shape in `.properties` files, so the correct serialization is a
+byte-faithful copy of the selected immutable body into the standard filename.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Typed read-only schema/contract/model chain for `PROG/PX` text pools.
+- Explicit-evidence-only `LIMU/REPT` ownership resolution.
+- Exact immutable selection per text-pool part; unsupported typed gaps otherwise.
+- AFF-only output filenames for the language exposed by the loaded metadata.
+
+**Non-goals:**
+
+- Writes, locks, activation, deletion, translation fanout, active-head fallback,
+  legacy TPOOL serialization, CLAS/FUGR pools, or heuristic ownership.
+- Copying payload into `.adt` descriptors.
+
+## Decisions
+
+### 1. PROG/PX is a precise read-only ADK type
+
+`PROG/PX` is registered to a loadable text-pool model whose object URI is
+`/sap/bc/adt/textelements/programs/<lowercase-name>`. The model implements the
+loaded-metadata contract by storing the parsed inner `rept:textElement` object.
+No main `PROG` registration is widened and no write-capable contract helper is
+used.
+
+### 2. LIMU/REPT ownership evidence must be same-name and non-deleted
+
+A row resolves only when it is not a deletion row and either its wbtype is
+`PROG/PX` or its URI is exactly the program textelements resource for the same
+decoded object name. If both are present they must not contradict one another.
+`CLAS/OCX`, FUGR forms, missing evidence, mismatched names, composite names,
+and deletion rows produce typed unsupported ownership diagnostics. The leaf
+name is never suffix-stripped or parsed as a composite.
+
+### 3. rept:subobject discovery is narrow
+
+Manifest discovery reads only `rept:subobject` entries named `symbols`,
+`selections`, or `headings`. For each subobject, source links are selected by
+the ADT source relation; duplicate links for the same href (including vendor
+media plus `text/html` duplicates) collapse to one component. Relative URIs use
+the existing safe ADT-relative resolver. A missing versions relation is a typed
+unsupported component. Other subobjects are ignored rather than guessed.
+
+### 4. Exactness is never derived for text pools
+
+There is no evidence that version ids are comparable across text-pool part
+feeds. Therefore the sibling-derived boundary mechanism is not applied to
+`PROG/PX`. A part materializes only when its own feed has contiguous in-scope
+provenance and the ordinary selection returns `exact: true`. Otherwise the row
+stays ambiguous/unsupported and becomes a typed gap. Active head content is
+never a substitute.
+
+### 5. AFF serialization copies payload bytes, not semantics
+
+In AFF mode, `symbols` maps to `texts`, while `selections` and `headings` map
+to their same-named AFF segments. The language is the lowercase single language
+exposed by loaded metadata (`language` when present, otherwise
+`masterLanguage`); absent language evidence is a typed format failure. The raw
+selected string is not newline-normalized, parsed, escaped, or copied into any
+metadata descriptor. Legacy output has no validated TPOOL mapping and raises
+`FORMAT_SOURCE_COMPONENT_UNSUPPORTED`.
+
+## Risks / Trade-offs
+
+- Public evidence is faithful but sanitized; live SAP validation is not claimed.
+- AFF output for this slice emits the text-pool payload files for explicitly
+  selected components. It does not implement full PROG AFF metadata.
+- Separate PROG/PX identity is needed so text-pool exactness is not mixed with
+  program main-source history or unjustified sibling derivation.

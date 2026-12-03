@@ -46,6 +46,17 @@ function classifyFile(
     return { role: 'source', sourceComponent: 'main' };
   }
 
+  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(
+    parsed.suffix,
+  );
+  if (parsed.extension === 'properties' && textPoolMatch) {
+    const segment = textPoolMatch[1]!.toLowerCase();
+    return {
+      role: 'source',
+      sourceComponent: segment === 'texts' ? 'symbols' : segment,
+    };
+  }
+
   const sourceComponent =
     handler.suffixToSourceKey?.[parsed.suffix] ?? parsed.suffix;
   return { role: 'source', sourceComponent };
