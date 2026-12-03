@@ -15,6 +15,7 @@ import {
   getGlobalContext,
   createAdkFactory,
   resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
 } from '@abapify/adk';
 import type { AdkTransportObjectRef } from '@abapify/adk';
 import { Readable } from 'node:stream';
@@ -26,11 +27,60 @@ import { selectSearchObject, type SearchObject } from './object-selection';
 /** Default number of concurrent SAP requests during import */
 const IMPORT_CONCURRENCY = 5;
 
+type MissingDeleteObject = { pgmid: string; type: string; name: string };
+
 interface ImportObjectBatch {
   objects: AdkTransportObjectRef[];
   pluginObjectType: string;
-  classOwnerName?: string;
+  ownerDeleteRef?: MissingDeleteObject;
   loadRef?: AdkTransportObjectRef;
+  fallbackLoadRef?: AdkTransportObjectRef;
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { status?: unknown }).status === 404
+  );
+}
+
+function isProgramRepresentation(object: AdkTransportObjectRef): boolean {
+  const pgmid = object.pgmid.trim().toUpperCase();
+  const type = object.type.trim().toUpperCase();
+  return (
+    (pgmid === 'R3TR' && type === 'PROG') ||
+    resolveProgramRepresentationType(object.raw) !== undefined
+  );
+}
+
+function programRepresentationName(object: AdkTransportObjectRef): string {
+  return object.name.trim().toUpperCase();
+}
+
+function isSpecificProgramInclude(object: AdkTransportObjectRef): boolean {
+  return resolveProgramRepresentationType(object.raw) === 'PROG/I';
+}
+
+function preferProgramLoadRef(
+  candidate: AdkTransportObjectRef,
+  current: AdkTransportObjectRef,
+): boolean {
+  if (
+    isSpecificProgramInclude(candidate) !== isSpecificProgramInclude(current)
+  ) {
+    return isSpecificProgramInclude(candidate);
+  }
+  const candidateIsOwner = isRepositoryProgramOwner(candidate);
+  const currentIsOwner = isRepositoryProgramOwner(current);
+  return candidateIsOwner && !currentIsOwner;
+}
+
+function isRepositoryProgramOwner(object: AdkTransportObjectRef): boolean {
+  return (
+    object.pgmid.trim().toUpperCase() === 'R3TR' &&
+    object.type.trim().toUpperCase() === 'PROG'
+  );
 }
 
 type MissingObjectDelete = (
@@ -56,8 +106,6 @@ interface MissingObjectCleanupContext {
   total: number;
   debug?: boolean;
 }
-
-type MissingDeleteObject = { pgmid: string; type: string; name: string };
 
 type LoadedAdkObject = NonNullable<
   Awaited<ReturnType<AdkTransportObjectRef['load']>>
@@ -103,7 +151,7 @@ async function removeMissingObject(
     console.log(`  ❌ ${deleteRef.type} ${deleteRef.name}: cleanup failed`);
     return;
   }
-  if (context.batch.classOwnerName && delResult.filesRemoved.length === 0) {
+  if (context.batch.ownerDeleteRef && delResult.filesRemoved.length === 0) {
     result.skipped += representedObjectCount;
     return;
   }
@@ -117,10 +165,8 @@ async function cleanupMissingObjectBatch(
   const { batch, fallbackObject } = context;
   // AdkTransportObjectRef.load() maps confirmed HTTP 404 responses to undefined.
   // Transient read errors propagate so ImportService records a failed acquisition.
-  const deleteObjects: MissingDeleteObject[] = batch.classOwnerName
-    ? [{ pgmid: 'R3TR', type: 'CLAS', name: batch.classOwnerName }]
-    : [fallbackObject];
-  const representedObjectCount = batch.classOwnerName
+  const deleteObjects = [batch.ownerDeleteRef ?? fallbackObject];
+  const representedObjectCount = batch.ownerDeleteRef
     ? batch.objects.length
     : 1;
   const result: MissingObjectCleanupResult = {
@@ -131,9 +177,12 @@ async function cleanupMissingObjectBatch(
   };
 
   for (const deleteObject of deleteObjects) {
-    const deleteReason = batch.classOwnerName
-      ? 'class owner metadata confirmed not found in SAP'
-      : 'not found in SAP';
+    let deleteReason = 'not found in SAP';
+    if (batch.ownerDeleteRef?.type === 'CLAS') {
+      deleteReason = 'class owner metadata confirmed not found in SAP';
+    } else if (batch.ownerDeleteRef?.type === 'PROG') {
+      deleteReason = 'program owner metadata confirmed not found in SAP';
+    }
     await removeMissingObject(
       context,
       deleteObject,
@@ -160,33 +209,69 @@ function getClassOwnerName(object: AdkTransportObjectRef): string | undefined {
   return resolveClassComponentOwnerName(object.raw);
 }
 
-/** Load and serialize a class once when a transport lists several class leaves. */
+function addProgramImportObject(
+  object: AdkTransportObjectRef,
+  programBatches: Map<string, ImportObjectBatch>,
+  batches: ImportObjectBatch[],
+): void {
+  const name = programRepresentationName(object);
+  let batch = programBatches.get(name);
+  if (!batch) {
+    batch = {
+      objects: [],
+      pluginObjectType: 'PROG',
+      ownerDeleteRef: { pgmid: 'R3TR', type: 'PROG', name },
+    };
+    programBatches.set(name, batch);
+    batches.push(batch);
+  }
+  batch.objects.push(object);
+  if (isRepositoryProgramOwner(object)) batch.fallbackLoadRef = object;
+  if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
+    batch.loadRef = object;
+  }
+}
+
+function addClassOrStandaloneImportObject(
+  object: AdkTransportObjectRef,
+  classBatches: Map<string, ImportObjectBatch>,
+  batches: ImportObjectBatch[],
+): void {
+  const ownerName = getClassOwnerName(object);
+  if (!ownerName) {
+    batches.push({ objects: [object], pluginObjectType: object.type });
+    return;
+  }
+
+  let batch = classBatches.get(ownerName);
+  if (!batch) {
+    batch = {
+      objects: [],
+      pluginObjectType: 'CLAS',
+      ownerDeleteRef: { pgmid: 'R3TR', type: 'CLAS', name: ownerName },
+    };
+    classBatches.set(ownerName, batch);
+    batches.push(batch);
+  }
+  batch.objects.push(object);
+  if (!batch.loadRef || isRepositoryClassOwner(object)) {
+    batch.loadRef = object;
+  }
+}
+
+/** Group repository object references by the names used by their own formats. */
 function groupImportObjectsByClassOwner(
   objects: AdkTransportObjectRef[],
 ): ImportObjectBatch[] {
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
+  const programBatches = new Map<string, ImportObjectBatch>();
 
   for (const object of objects) {
-    const ownerName = getClassOwnerName(object);
-    if (!ownerName) {
-      batches.push({ objects: [object], pluginObjectType: object.type });
-      continue;
-    }
-
-    let batch = classBatches.get(ownerName);
-    if (!batch) {
-      batch = {
-        objects: [],
-        pluginObjectType: 'CLAS',
-        classOwnerName: ownerName,
-      };
-      classBatches.set(ownerName, batch);
-      batches.push(batch);
-    }
-    batch.objects.push(object);
-    if (!batch.loadRef || isRepositoryClassOwner(object)) {
-      batch.loadRef = object;
+    if (isProgramRepresentation(object)) {
+      addProgramImportObject(object, programBatches, batches);
+    } else {
+      addClassOrStandaloneImportObject(object, classBatches, batches);
     }
   }
 
@@ -625,11 +710,17 @@ function filterActiveObjects(
     return activeObjects;
   }
   const types = options.objectTypes.map((t) => t.toUpperCase());
-  const objectsToImport = activeObjects.filter(
-    (o) =>
-      types.includes(o.type.toUpperCase()) ||
-      (getClassOwnerName(o) !== undefined && types.includes('CLAS')),
-  );
+  const objectsToImport = activeObjects.filter((object) => {
+    if (types.includes(object.type.toUpperCase())) return true;
+    const programType = resolveProgramRepresentationType(object.raw);
+    if (
+      programType &&
+      (types.includes(programType) || types.includes('PROG'))
+    ) {
+      return true;
+    }
+    return getClassOwnerName(object) !== undefined && types.includes('CLAS');
+  });
   if (options.debug) {
     console.log(
       `🔍 Filtered to ${objectsToImport.length} active objects by type: ${types.join(', ')}`,
@@ -1028,10 +1119,15 @@ class TransportImportProcessor {
   }
 
   private async processBatch(batch: ImportObjectBatch): Promise<void> {
-    const { objects: batchObjects, pluginObjectType, loadRef } = batch;
+    const {
+      objects: batchObjects,
+      pluginObjectType,
+      loadRef,
+      fallbackLoadRef,
+    } = batch;
     const firstProgress = this.processed + 1;
     this.processed += batchObjects.length;
-    const objRef = loadRef ?? batchObjects[0];
+    let objRef = loadRef ?? batchObjects[0];
     if (!objRef) return;
 
     try {
@@ -1048,7 +1144,24 @@ class TransportImportProcessor {
         ),
       );
 
-      const adkObject = await objRef.load();
+      let adkObject: unknown;
+      try {
+        adkObject = await objRef.load();
+      } catch (error) {
+        if (
+          !isNotFoundError(error) ||
+          !fallbackLoadRef ||
+          fallbackLoadRef === objRef
+        ) {
+          throw error;
+        }
+        objRef = fallbackLoadRef;
+        adkObject = await fallbackLoadRef.load();
+      }
+      if (!adkObject && fallbackLoadRef && fallbackLoadRef !== objRef) {
+        objRef = fallbackLoadRef;
+        adkObject = await fallbackLoadRef.load();
+      }
       if (!adkObject) {
         await this.handleMissingBatch(batch, objRef, firstProgress);
         return;

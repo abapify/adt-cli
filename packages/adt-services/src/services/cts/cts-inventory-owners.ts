@@ -1,5 +1,7 @@
 import {
   resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
+  type TransportInventoryResolution,
   type TransportObjectInventoryEntry,
 } from '@abapify/adk';
 
@@ -22,12 +24,21 @@ interface GroupBuilder {
   leaves: IndexedEntry[];
 }
 
-function canonicalKey(entry: TransportObjectInventoryEntry): string {
+function canonicalKey(
+  entry: Pick<TransportObjectInventoryEntry, 'pgmid' | 'type' | 'name'>,
+): string {
   return [
     entry.pgmid.trim().toUpperCase(),
     entry.type.trim().toUpperCase(),
     entry.name.trim().toUpperCase(),
   ].join('/');
+}
+
+function inventoryIdentityKey(
+  entry: Pick<TransportObjectInventoryEntry, 'pgmid' | 'type' | 'name'>,
+  sourceTransport: string,
+): string {
+  return `${sourceTransport.trim().toUpperCase()}\u0000${canonicalKey(entry)}`;
 }
 
 function isR3tr(entry: TransportObjectInventoryEntry): boolean {
@@ -57,6 +68,7 @@ function promoteOwner(
  */
 function componentOwnerKey(
   entry: TransportObjectInventoryEntry,
+  resolvedOwner?: { pgmid: string; type: string; name: string },
 ): string | undefined {
   const classOwner = resolveClassComponentOwnerName({
     pgmid: entry.pgmid,
@@ -67,6 +79,23 @@ function componentOwnerKey(
   });
   if (classOwner) {
     return `R3TR/CLAS/${classOwner}`;
+  }
+  if (resolvedOwner) {
+    const pgmid = resolvedOwner.pgmid.trim().toUpperCase();
+    const type = resolvedOwner.type.trim().toUpperCase();
+    const name = resolvedOwner.name.trim().toUpperCase();
+    if (pgmid === 'R3TR' && type.split('/')[0] === 'PROG') {
+      return `R3TR/PROG/${name}`;
+    }
+    if (pgmid === 'R3TR' && type === 'FUGR') {
+      return `R3TR/FUGR/${name}`;
+    }
+    if (pgmid === 'R3TR' && type === 'CLAS') {
+      return `R3TR/CLAS/${name}`;
+    }
+  }
+  if (resolveProgramRepresentationType(entry) === 'PROG') {
+    return `R3TR/PROG/${entry.name.trim().toUpperCase()}`;
   }
   const wbtype = entry.wbtype?.trim().toUpperCase();
   if (wbtype?.startsWith('FUGR/') && wbtype.length > 'FUGR/'.length) {
@@ -96,14 +125,27 @@ function collectGroups(
  * Fold component groups into the owner group referenced by any of their
  * leaves. Ownerless groups keep their identity.
  */
-function foldComponentGroups(groups: Map<string, GroupBuilder>): void {
+function foldComponentGroups(
+  groups: Map<string, GroupBuilder>,
+  resolvedOwners: ReadonlyMap<
+    string,
+    { pgmid: string; type: string; name: string }
+  >,
+): void {
   for (const [key, group] of groups) {
     if (group.owner !== undefined) {
       continue;
     }
     const byIndex = [...group.leaves].sort((a, b) => a.index - b.index);
     const target = byIndex
-      .map(({ entry }) => componentOwnerKey(entry))
+      .map(({ entry }) =>
+        componentOwnerKey(
+          entry,
+          resolvedOwners.get(
+            inventoryIdentityKey(entry, entry.sourceTransport),
+          ),
+        ),
+      )
       .find((candidate) => candidate !== undefined && candidate !== key);
     if (!target || !groups.has(target)) {
       continue;
@@ -127,9 +169,21 @@ function foldComponentGroups(groups: Map<string, GroupBuilder>): void {
  */
 export function dedupeCtsInventoryToOwners(
   entries: ReadonlyArray<TransportObjectInventoryEntry>,
+  inventoryResolutions: ReadonlyArray<TransportInventoryResolution> = [],
 ): CtsInventoryOwnerGroup[] {
   const groups = collectGroups(entries);
-  foldComponentGroups(groups);
+  const resolvedOwners = new Map<
+    string,
+    { pgmid: string; type: string; name: string }
+  >();
+  for (const resolution of inventoryResolutions) {
+    if (resolution.outcome !== 'resolved') continue;
+    resolvedOwners.set(
+      inventoryIdentityKey(resolution.object, resolution.sourceTransport),
+      resolution.repositoryObject,
+    );
+  }
+  foldComponentGroups(groups, resolvedOwners);
   return [...groups.values()].map((group) => ({
     owner:
       group.owner ??

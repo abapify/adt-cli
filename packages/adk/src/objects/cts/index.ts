@@ -3,8 +3,16 @@
  */
 
 export * from './transport';
-export { resolveClassComponentOwnerName } from './transport-object-owner';
-export type { TransportObjectOwnerReference } from './transport-object-owner';
+export {
+  isClassOwnedRepsReference,
+  isFunctionGroupRepsReference,
+  resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
+} from './transport-object-owner';
+export type {
+  ProgramRepresentationType,
+  TransportObjectOwnerReference,
+} from './transport-object-owner';
 
 // New simplified transport for import operations
 export {

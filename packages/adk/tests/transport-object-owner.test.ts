@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveClassComponentOwnerName } from '../src/objects/cts/transport-object-owner';
+import {
+  isFunctionGroupRepsReference,
+  resolveClassComponentOwnerName,
+  resolveProgramRepresentationType,
+} from '../src/objects/cts/transport-object-owner';
 
 describe('resolveClassComponentOwnerName', () => {
   it.each([
@@ -77,6 +81,70 @@ describe('resolveClassComponentOwnerName', () => {
         type: 'CINC',
         wbtype: 'CLAS/OSI',
         name: `${'ZCL_VIM_DI3_UTILS'.padEnd(30)}CCIMP`,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('resolves class-owned REPS from a class URI', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      }),
+    ).toBe('ZCL_OWNER');
+  });
+});
+
+describe('resolveProgramRepresentationType', () => {
+  it.each([
+    { wbtype: 'PROG/I', expected: 'PROG/I' },
+    { wbtype: 'INCL', expected: 'PROG/I' },
+    { wbtype: 'PROG/P', expected: 'PROG' },
+    { wbtype: 'PROG', expected: 'PROG' },
+    { wbtype: undefined, expected: 'PROG' },
+  ])('classifies LIMU/REPS with wbtype $wbtype', ({ wbtype, expected }) => {
+    expect(
+      resolveProgramRepresentationType({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype,
+      }),
+    ).toBe(expected);
+  });
+
+  it('preserves function-group identity from either wbtype or URI', () => {
+    expect(
+      resolveProgramRepresentationType({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'FUGR/I',
+      }),
+    ).toBeUndefined();
+    const uriOnly = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      uri: '/sap/bc/adt/functions/groups/zfg/includes/zfgf01',
+    };
+    expect(isFunctionGroupRepsReference(uriOnly)).toBe(true);
+    expect(resolveProgramRepresentationType(uriOnly)).toBeUndefined();
+  });
+
+  it('leaves class-owned and unrecognized REPS subtypes unclassified', () => {
+    expect(
+      resolveProgramRepresentationType({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveProgramRepresentationType({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'TABL/DS',
       }),
     ).toBeUndefined();
   });

@@ -75,6 +75,198 @@ describe('dedupeCtsInventoryToOwners', () => {
     expect(groups[0].leaves).toHaveLength(2);
   });
 
+  it('folds a resolved function leaf into its FUGR repository owner', () => {
+    const functionLeaf = entry({
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      name: 'ZFG_RUN',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [entry({ type: 'FUGR', name: 'ZFG' }), functionLeaf],
+      [
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type: 'FUNC', name: 'ZFG_RUN' },
+          sourceTransport: 'DEVK900001',
+          repositoryObject: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG' },
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({ pgmid: 'R3TR', type: 'FUGR' });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('folds a resolved LIMU REPS include into its PROG owner', () => {
+    const include = entry({
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZDEMO_PROG_01',
+      wbtype: 'PROG/I',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [entry({ type: 'PROG', name: 'ZDEMO_PROG_01' }), include],
+      [
+        {
+          outcome: 'resolved',
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZDEMO_PROG_01',
+          },
+          sourceTransport: include.sourceTransport,
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZDEMO_PROG_01',
+          },
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_PROG_01',
+    });
+    expect(groups[0].leaves).toHaveLength(2);
+    expect(groups[0].unresolved).toBe(false);
+  });
+
+  it('keeps unresolved PROG/I leaves separate from same-named programs', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZDEMO_INCLUDE' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_INCLUDE',
+        wbtype: 'PROG/I',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
+  });
+
+  it('does not fold a FUGR LIMU REPS leaf into a PROG owner', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZDEMO_PROG_02' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_PROG_02',
+        wbtype: 'FUGR/I',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    const program = groups.find((group) => group.owner.type === 'PROG');
+    const functionGroupInclude = groups.find(
+      (group) => group.owner.pgmid === 'LIMU',
+    );
+    expect(program?.leaves).toHaveLength(1);
+    expect(program?.unresolved).toBe(false);
+    expect(functionGroupInclude?.leaves).toHaveLength(1);
+    expect(functionGroupInclude?.unresolved).toBe(true);
+  });
+
+  it('does not fold a URI-only function-group REPS leaf into a PROG owner', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZFG_INCLUDE' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZFG_INCLUDE',
+        uri: '/sap/bc/adt/functions/groups/zfg/includes/zfg_include',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
+  });
+
+  it('folds a class-owned REPS leaf into the class named by its URI', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'CLAS', name: 'ZCL_OWNER' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZCL_OWNER======CCDEF',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({ pgmid: 'R3TR', type: 'CLAS' });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('uses the resolved program context name when normalizing include inventory', () => {
+    const include = entry({
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZMAIN_INCLUDE',
+      wbtype: 'PROG/I',
+      sourceTransport: 'DEVK900010',
+    });
+    const owner = entry({
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+      sourceTransport: 'DEVK900010',
+    });
+    const groups = dedupeCtsInventoryToOwners(
+      [include, owner],
+      [
+        {
+          outcome: 'resolved',
+          object: {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZMAIN_INCLUDE',
+          },
+          sourceTransport: 'DEVK900010',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZMAIN_PROGRAM',
+          },
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].owner).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+    });
+    expect(groups[0].leaves).toHaveLength(2);
+  });
+
+  it('preserves unrecognized LIMU REPS subtypes as unresolved leaves', () => {
+    const groups = dedupeCtsInventoryToOwners([
+      entry({ type: 'PROG', name: 'ZUNKNOWN' }),
+      entry({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZUNKNOWN',
+        wbtype: 'TABL/DS',
+      }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(
+      groups.find((group) => group.owner.pgmid === 'LIMU')?.unresolved,
+    ).toBe(true);
+  });
+
   it('keeps namespaced classes distinct from unprefixed names', () => {
     const groups = dedupeCtsInventoryToOwners([
       entry({ name: '/NS1/ZCL_SAMPLE' }),
