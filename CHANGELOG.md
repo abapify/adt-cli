@@ -1,3 +1,14 @@
+## 0.4.69 (2026-12-03)
+
+### 🩹 Fixes
+
+- **adk:** materialize direct MSAG metadata snapshots ([#394](https://github.com/abapify/adt-cli/pull/394))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.68 (2026-12-03)
 
 ### 🩹 Fixes
