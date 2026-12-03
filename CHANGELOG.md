@@ -1,3 +1,15 @@
+## 0.4.67 (2026-12-03)
+
+### 🩹 Fixes
+
+- **adk:** expose typed loaded metadata for CDS discovery ([#392](https://github.com/abapify/adt-cli/pull/392))
+- **flow:** count materialized derived coverage as caveats ([#391](https://github.com/abapify/adt-cli/pull/391))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.66 (2026-12-03)
 
 ### 🩹 Fixes
