@@ -1,3 +1,14 @@
+## 0.4.66 (2026-12-03)
+
+### 🩹 Fixes
+
+- **adk:** resolve REPS ownership from explicit evidence ([#390](https://github.com/abapify/adt-cli/pull/390))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.65 (2026-12-02)
 
 ### 🩹 Fixes

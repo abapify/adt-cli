@@ -30,6 +30,12 @@ export {
   type AdkMainObjectData,
 } from './base/model';
 
+// Typed loaded-metadata contract shared by all ADK model families
+export {
+  isAdkLoadedMetadataProvider,
+  type AdkLoadedMetadataProvider,
+} from './base/loaded-metadata';
+
 // Object Set - bulk operations service
 export {
   AdkObjectSet,

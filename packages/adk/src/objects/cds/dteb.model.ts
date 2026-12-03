@@ -6,6 +6,9 @@ export class AdkEntityBuffer extends AdkCdsSourceObject {
   static readonly kind = EntityBuffer;
   readonly kind = AdkEntityBuffer.kind;
   protected readonly endpoint = 'ddic/dteb/sources';
+  protected getMetadataKey(): 'dtebSource' {
+    return 'dtebSource';
+  }
   protected get contract(): AdkCdsSourceContract {
     return this.ctx.client.adt.ddic.dteb.sources as AdkCdsSourceContract;
   }

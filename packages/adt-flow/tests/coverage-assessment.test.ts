@@ -104,7 +104,68 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.files.deleted).toEqual([]);
     expect(assessment.files.unverified).toEqual([]);
     expect(assessment.omissions).toEqual([]);
+    expect(assessment.derived).toEqual([]);
     expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+  });
+
+  it('assesses derived-only materialization as complete with visible caveats', () => {
+    const caveat = {
+      object: 'CLAS/ZCL_SAMPLE',
+      component: 'locals-imp',
+      diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+      sourceTransport: 'DEVK900001',
+    };
+    const assessment = assess(report({ derived: [caveat] }));
+    expect(assessment.status).toBe('complete');
+    expect(assessment.sourceExactness).toBe('verified');
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.derived).toEqual([caveat]);
+  });
+
+  it('rejects non-derived diagnostics in the derived caveat report channel', () => {
+    const assessment = assessFlowCheckoutCoverage({
+      report: report({
+        derived: [
+          {
+            object: 'CLAS/ZCL_SAMPLE',
+            component: 'locals-imp',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+      descriptors: [descriptor()],
+      fileEvidence: evidence(),
+    });
+    expect(assessment.status).toBe('unknown');
+    if (assessment.status !== 'unknown') throw new Error('narrowing');
+    expect(assessment.reason).toBe('unsupported-report');
+  });
+
+  it('does not let a derived caveat substitute for descriptor ownership', () => {
+    const assessment = assess(
+      report({
+        derived: [
+          {
+            object: 'CLAS/ZCL_SAMPLE',
+            component: 'locals-imp',
+            diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+    expect(assessment.status).toBe('partial');
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
   });
 
   it('maps namespaced ownership through encoded abapGit paths', () => {
@@ -197,7 +258,112 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
   });
 
-  it('keeps skipped, derived, absent and unmapped objects as typed omissions', () => {
+  it('accepts unresolved inventory resolutions and classifies them as typed omissions', () => {
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZPROG_F01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'REPS',
+              name: 'ZPROG_F01',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic: {
+              code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+              message: 'The source owner cannot be established.',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'LIMU/REPS/ZPROG_F01',
+        component: 'object',
+        diagnostic: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('does not duplicate an unresolved omission already carried by the report', () => {
+    const diagnostic = {
+      code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+      message: 'The source owner cannot be established.',
+    } as const;
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZPROG_F01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'REPS',
+              name: 'ZPROG_F01',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic,
+          },
+        ],
+        skipped: [
+          {
+            object: 'REPS/ZPROG_F01',
+            component: 'object',
+            diagnostic: diagnostic.code,
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'REPS/ZPROG_F01',
+        component: 'object',
+        diagnostic: diagnostic.code,
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('keeps true omissions partial while derived rows remain visible caveats', () => {
+    const derived = [
+      {
+        object: 'CLAS/ZCL_OTHER',
+        component: 'macros',
+        diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
+        sourceTransport: 'DEVK900001',
+      },
+    ];
     const assessment = assess(
       report({
         skipped: [
@@ -208,14 +374,7 @@ describe('flow checkout coverage assessment', () => {
             sourceTransport: 'DEVK900001',
           },
         ],
-        derived: [
-          {
-            object: 'CLAS/ZCL_OTHER',
-            component: 'macros',
-            diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
-            sourceTransport: 'DEVK900001',
-          },
-        ],
+        derived,
         absentObjects: ['R3TR/CLAS/Z_ABSENT'],
         inventory: [
           {
@@ -233,6 +392,12 @@ describe('flow checkout coverage assessment', () => {
             sourceTransport: 'DEVK900001',
           },
         ],
+      }),
+      [descriptor()],
+      evidence({
+        [source]: hashA,
+        [metadata]: hashA,
+        [companion]: hashB,
       }),
     );
     expect(assessment.status).toBe('partial');
@@ -255,12 +420,12 @@ describe('flow checkout coverage assessment', () => {
         sourceTransport: 'DEVK900001',
       },
       {
-        object: 'CLAS/ZCL_OTHER',
-        component: 'macros',
-        diagnostic: 'SOURCE_COMPONENT_SCOPE_DERIVED',
-        sourceTransport: 'DEVK900001',
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'locals-imp',
+        diagnostic: 'COVERAGE_FILE_DIVERGED',
       },
     ]);
+    expect(assessment.derived).toEqual(derived);
   });
 
   it('exposes metadata snapshot caveats separately while preventing complete exact coverage', () => {
@@ -460,6 +625,27 @@ describe('flow checkout coverage assessment', () => {
     }
   });
 
+  it('keeps verified absence partial as a typed file divergence omission', () => {
+    const assessment = assess(
+      report(),
+      [descriptor()],
+      evidence({
+        [source]: hashA,
+        [metadata]: null,
+        [companion]: hashA,
+      }),
+    );
+    expect(assessment.status).toBe('partial');
+    expect(assessment.files.deleted).toEqual([metadata]);
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'metadata',
+        diagnostic: 'COVERAGE_FILE_DIVERGED',
+      },
+    ]);
+  });
+
   it('classifies verified absence and divergence instead of failing the assessment', () => {
     const assessment = assess(
       report(),
@@ -479,6 +665,11 @@ describe('flow checkout coverage assessment', () => {
       {
         object: 'R3TR/CLAS/ZCL_SAMPLE',
         component: 'locals-imp',
+        diagnostic: 'COVERAGE_FILE_DIVERGED',
+      },
+      {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'metadata',
         diagnostic: 'COVERAGE_FILE_DIVERGED',
       },
     ]);

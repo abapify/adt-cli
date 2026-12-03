@@ -20,14 +20,19 @@ import type { AdkContext } from '../../../base/context';
 import { ServiceBinding } from '../../../base/kinds';
 import { registerObjectType } from '../../../base/registry';
 import { asText } from '../../../base/text';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../../base/loaded-metadata';
 
-export class AdkServiceBinding {
+export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   /** Static ADK kind marker — used by abapGit handler registry if needed. */
   static readonly kind = ServiceBinding;
   readonly kind = AdkServiceBinding.kind;
 
   readonly name: string;
   protected readonly ctx: AdkContext;
+  private metadata?: Record<string, unknown>;
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
@@ -67,8 +72,24 @@ export class AdkServiceBinding {
   }
 
   async load(): Promise<this> {
-    await this.getMetadata();
+    const metadata: unknown = await this.getMetadata();
+    this.metadata =
+      metadata !== null && typeof metadata === 'object'
+        ? (metadata as Record<string, unknown>)
+        : undefined;
     return this;
+  }
+
+  /**
+   * Typed metadata contract: the loaded inner ADT metadata document below
+   * the `serviceBinding` envelope, or undefined before {@link load}.
+   *
+   * SRVB is metadata-only by design — the binding document carries service
+   * and protocol references but no source component, so source discovery
+   * legitimately reports a no-source diagnostic for it.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    return asLoadedMetadataDocument(this.metadata?.['serviceBinding']);
   }
 
   // ─── Lock / Unlock ─────────────────────────────────────────────────────────
@@ -136,7 +157,7 @@ export class AdkServiceBinding {
   static async get(name: string, ctx?: AdkContext): Promise<AdkServiceBinding> {
     const context = ctx ?? getGlobalContext();
     const obj = new AdkServiceBinding(context, name);
-    await obj.getMetadata();
+    await obj.load();
     return obj;
   }
 

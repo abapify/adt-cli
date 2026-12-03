@@ -6,6 +6,9 @@ export class AdkScalarFunctionDefinition extends AdkCdsSourceObject {
   static readonly kind = ScalarFunctionDefinition;
   readonly kind = AdkScalarFunctionDefinition.kind;
   protected readonly endpoint = 'ddic/dsfd/sources';
+  protected getMetadataKey(): 'blueSource' {
+    return 'blueSource';
+  }
   protected get contract(): AdkCdsSourceContract {
     return this.ctx.client.adt.ddic.dsfd.sources as AdkCdsSourceContract;
   }

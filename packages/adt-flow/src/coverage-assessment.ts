@@ -44,6 +44,8 @@ export interface FlowCoverageAssessment {
   inventory: FlowCoverageInventoryMapping;
   files: FlowCoverageFiles;
   omissions: FlowSkippedObject[];
+  /** Materialized immutable-derived provenance caveats; these are not omissions. */
+  derived: FlowSkippedObject[];
   /** Successfully materialized inexact evidence; never exact provenance. */
   caveats?: FlowSkippedObject[];
 }
@@ -65,6 +67,11 @@ const identitySchema = z.object({
   name: z.string().min(1),
 });
 
+const diagnosticSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+});
+
 const resolutionSchema = z.discriminatedUnion('outcome', [
   z.object({
     outcome: z.literal('resolved'),
@@ -77,6 +84,12 @@ const resolutionSchema = z.discriminatedUnion('outcome', [
     object: identitySchema,
     sourceTransport: z.string().min(1),
   }),
+  z.object({
+    outcome: z.literal('unresolved'),
+    object: identitySchema,
+    sourceTransport: z.string().min(1),
+    diagnostic: diagnosticSchema,
+  }),
 ]);
 
 const skippedSchema = z.object({
@@ -84,6 +97,10 @@ const skippedSchema = z.object({
   component: z.string().min(1),
   diagnostic: z.string().min(1),
   sourceTransport: z.string().min(1).optional(),
+});
+
+const derivedSchema = skippedSchema.extend({
+  diagnostic: z.literal('SOURCE_COMPONENT_SCOPE_DERIVED'),
 });
 
 const reportSchema = z.object({
@@ -98,13 +115,19 @@ const reportSchema = z.object({
   inventory: z.array(transportObjectInventoryEntrySchema).optional(),
   inventoryResolutions: z.array(resolutionSchema).optional(),
   absentObjects: z.array(z.string().min(1)).optional(),
-  derived: z.array(skippedSchema).optional(),
+  derived: z.array(derivedSchema).optional(),
   caveats: z.array(skippedSchema).optional(),
 });
 
 type CoverageReport = z.infer<typeof reportSchema>;
 
 type Descriptor = z.infer<typeof objectDescriptorSchema>;
+type OwnedFile = Descriptor['ownedFiles'][number];
+
+interface FileClassification {
+  bucket: keyof FlowCoverageFiles;
+  divergence?: FlowSkippedObject;
+}
 
 const omitted = (
   object: string,
@@ -134,21 +157,46 @@ function canonicalIdentity(identity: {
   return `${identity.pgmid}/${identity.type}/${identity.name}`;
 }
 
-const FILE_HASH = /^[a-f0-9]{64}$/;
+const hashEvidenceValueSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable();
+
+type HashEvidence =
+  | { readonly state: 'missing' }
+  | { readonly state: 'deleted' }
+  | { readonly state: 'present'; readonly hash: string };
 
 function requireHashEvidence(
   evidence: ReadonlyMap<string, string | null>,
   path: string,
-): string | null | undefined {
-  if (!evidence.has(path)) return undefined;
-  const hash = evidence.get(path);
-  if (hash === null) return null;
-  if (typeof hash !== 'string' || !FILE_HASH.test(hash)) {
+): HashEvidence {
+  if (!evidence.has(path)) return { state: 'missing' };
+  const parsed = hashEvidenceValueSchema.safeParse(evidence.get(path));
+  if (!parsed.success) {
     throw new AdtFlowError('invalid_input', 'Invalid coverage file hash.', {
       path,
     });
   }
-  return hash;
+  if (typeof parsed.data === 'string') {
+    return { state: 'present', hash: parsed.data };
+  }
+  return { state: 'deleted' };
+}
+
+/**
+ * Equality for equal-length sha256 hex digests with bounded XOR accumulation:
+ * the comparison does not exit early on the first differing byte, so the
+ * running time does not depend on where digests diverge. Lengths are public
+ * knowledge for fixed-width digests, so unequal input rejects up front.
+ */
+function sha256HexEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return difference === 0;
 }
 
 function assertUniqueOwnedPaths(descriptor: Descriptor): void {
@@ -188,6 +236,39 @@ function parseReport(report: unknown): CoverageReport | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+type InventoryResolution = NonNullable<
+  CoverageReport['inventoryResolutions']
+>[number];
+type UnresolvedInventoryResolution = Extract<
+  InventoryResolution,
+  { outcome: 'unresolved' }
+>;
+
+function unresolvedResolutions(
+  report: CoverageReport,
+): UnresolvedInventoryResolution[] {
+  return (report.inventoryResolutions ?? []).filter(
+    (row): row is UnresolvedInventoryResolution => row.outcome === 'unresolved',
+  );
+}
+
+function skippedMatchesResolution(
+  row: FlowSkippedObject,
+  resolution: UnresolvedInventoryResolution,
+): boolean {
+  const object = row.object.toUpperCase();
+  const sameObject =
+    object ===
+      `${resolution.object.type}/${resolution.object.name}`.toUpperCase() ||
+    object === canonicalIdentity(resolution.object).toUpperCase();
+  return (
+    sameObject &&
+    row.component === 'object' &&
+    row.diagnostic === resolution.diagnostic.code &&
+    row.sourceTransport === resolution.sourceTransport
+  );
+}
+
 function ownerLookup(
   report: CoverageReport,
   descriptors: readonly Descriptor[],
@@ -201,8 +282,11 @@ function ownerLookup(
         .filter((row) => row.outcome === 'resolved')
         .map((row) => [canonicalIdentity(row.object), row.repositoryObject]),
     ),
+    unresolved: new Set(
+      unresolvedResolutions(report).map((row) => canonicalIdentity(row.object)),
+    ),
     skippedKeys: new Set(
-      [...report.skipped, ...(report.derived ?? [])].flatMap((row) => [
+      report.skipped.flatMap((row) => [
         row.object.toUpperCase(),
         `R3TR/${row.object.toUpperCase()}`,
       ]),
@@ -230,6 +314,7 @@ function inventoryCoverage(
   lookup: OwnerLookup,
 ): 'claimed' | 'absent' | 'skipped' | 'unmapped' {
   const identity = canonicalIdentity(entry);
+  if (lookup.unresolved.has(identity)) return 'skipped';
   if (resolvedOwnership(entry, lookup) !== undefined) return 'claimed';
   if (lookup.absent.has(identity)) return 'absent';
   if (lookup.skippedKeys.has(identity.toUpperCase())) return 'skipped';
@@ -284,6 +369,48 @@ function uninventoriedDescriptors(
     );
 }
 
+function fileDivergence(
+  descriptor: Descriptor,
+  file: OwnedFile,
+): FlowSkippedObject {
+  return omitted(
+    descriptor.identity.canonical,
+    file.role === 'source' ? file.sourceComponent : file.role,
+    'COVERAGE_FILE_DIVERGED',
+  );
+}
+
+function classifyOwnedFile(
+  descriptor: Descriptor,
+  file: OwnedFile,
+  evidence: ReadonlyMap<string, string | null>,
+): FileClassification {
+  const evidenceState = requireHashEvidence(evidence, file.path);
+  switch (evidenceState.state) {
+    case 'missing':
+      return { bucket: 'unverified' };
+    case 'deleted':
+      return {
+        bucket: 'deleted',
+        divergence: fileDivergence(descriptor, file),
+      };
+    case 'present':
+      return sha256HexEqual(evidenceState.hash, file.hash)
+        ? { bucket: 'acquired' }
+        : { bucket: 'diverged', divergence: fileDivergence(descriptor, file) };
+  }
+}
+
+function recordClassifiedFile(
+  files: FlowCoverageFiles,
+  divergences: FlowSkippedObject[],
+  file: OwnedFile,
+  classification: FileClassification,
+): void {
+  files[classification.bucket].push(file.path);
+  if (classification.divergence) divergences.push(classification.divergence);
+}
+
 function classifyFiles(
   descriptors: readonly Descriptor[],
   evidence: ReadonlyMap<string, string | null>,
@@ -297,26 +424,11 @@ function classifyFiles(
   const divergences: FlowSkippedObject[] = [];
   for (const descriptor of descriptors) {
     for (const file of descriptor.ownedFiles) {
-      const hash = requireHashEvidence(evidence, file.path);
-      if (hash === undefined) {
-        files.unverified.push(file.path);
-        continue;
-      }
-      if (hash === null) {
-        files.deleted.push(file.path);
-        continue;
-      }
-      if (hash === file.hash) {
-        files.acquired.push(file.path);
-        continue;
-      }
-      files.diverged.push(file.path);
-      divergences.push(
-        omitted(
-          descriptor.identity.canonical,
-          file.role === 'source' ? file.sourceComponent : file.role,
-          'COVERAGE_FILE_DIVERGED',
-        ),
+      recordClassifiedFile(
+        files,
+        divergences,
+        file,
+        classifyOwnedFile(descriptor, file, evidence),
       );
     }
   }
@@ -449,16 +561,29 @@ function assessValidatedReport(
   const descriptors = parseDescriptors(input.descriptors);
   const mapping = mapInventory(parsed, descriptors);
   const { files, divergences } = coverageFiles(parsed, descriptors, input);
+  const unresolved = unresolvedResolutions(parsed);
+  const unresolvedWithoutSkippedOmission = unresolved.filter(
+    (resolution) =>
+      !parsed.skipped.some((row) => skippedMatchesResolution(row, resolution)),
+  );
   const omissions = sortOmissions([
     ...(parsed.absentObjects ?? []).map((object) =>
       omitted(object, 'object', 'COVERAGE_ABSENT_OBJECT'),
     ),
     ...parsed.skipped,
+    ...unresolvedWithoutSkippedOmission.map((resolution) =>
+      omitted(
+        canonicalIdentity(resolution.object),
+        'object',
+        resolution.diagnostic.code,
+        resolution.sourceTransport,
+      ),
+    ),
     ...mapping.unmapped,
     ...uninventoriedDescriptors(descriptors, mapping.claimed),
-    ...(parsed.derived ?? []),
     ...divergences,
   ]);
+  const derived = sortOmissions([...(parsed.derived ?? [])]);
   const caveats = mergeCaveats(
     parsed.caveats ?? [],
     collectDescriptorCaveats(descriptors),
@@ -485,6 +610,7 @@ function assessValidatedReport(
     inventory: mapping.counts,
     files,
     omissions,
+    derived,
     ...(caveats.length > 0 ? { caveats } : {}),
   };
 }

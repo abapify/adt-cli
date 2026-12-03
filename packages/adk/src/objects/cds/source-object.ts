@@ -1,6 +1,10 @@
 import type { AdkContext } from '../../base/context';
 import { toText } from '../../base/fetch-utils';
 import { asText } from '../../base/text';
+import {
+  asLoadedMetadataDocument,
+  type AdkLoadedMetadataProvider,
+} from '../../base/loaded-metadata';
 
 /**
  * Structural type for the ADT source contract used by CDS source objects.
@@ -63,19 +67,24 @@ export async function loadCdsMetadataAndSource<TMetadata, TSource>(
   return [metadata, source.value];
 }
 
+interface AdkCdsSourceMetadataInner {
+  description?: string;
+  masterLanguage?: string;
+  abapLanguageVersion?: string;
+  packageRef?: { name?: string };
+}
+
+interface AdkCdsSourceMetadataEnvelope {
+  blueSource?: AdkCdsSourceMetadataInner;
+  dtebSource?: AdkCdsSourceMetadataInner;
+}
+
 /** Minimal shared implementation for CDS source objects used by import. */
-export abstract class AdkCdsSourceObject {
+export abstract class AdkCdsSourceObject implements AdkLoadedMetadataProvider {
   readonly name: string;
   protected readonly ctx: AdkContext;
   protected abstract readonly endpoint: string;
-  private metadata?: {
-    blueSource?: {
-      description?: string;
-      masterLanguage?: string;
-      abapLanguageVersion?: string;
-      packageRef?: { name?: string };
-    };
-  };
+  private metadata?: AdkCdsSourceMetadataEnvelope;
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
@@ -90,20 +99,35 @@ export abstract class AdkCdsSourceObject {
     return `/sap/bc/adt/${this.endpoint}/${encodeURIComponent(this.name.toLowerCase())}`;
   }
 
+  protected abstract getMetadataKey(): keyof AdkCdsSourceMetadataEnvelope;
+
+  private get metadataInner(): AdkCdsSourceMetadataInner | undefined {
+    return this.metadata?.[this.getMetadataKey()];
+  }
+
+  /**
+   * Typed metadata contract: the loaded inner ADT metadata document below
+   * this family's metadata envelope, or undefined before {@link load}. Same
+   * shape as `AdkObject.dataSync` — see {@link AdkLoadedMetadataProvider}.
+   */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    return asLoadedMetadataDocument(this.metadataInner);
+  }
+
   get description(): string {
-    return this.metadata?.blueSource?.description ?? this.name;
+    return this.metadataInner?.description ?? this.name;
   }
 
   get originalLanguage(): string | undefined {
-    return this.metadata?.blueSource?.masterLanguage;
+    return this.metadataInner?.masterLanguage;
   }
 
   get abapLanguageVersion(): string | undefined {
-    return this.metadata?.blueSource?.abapLanguageVersion;
+    return this.metadataInner?.abapLanguageVersion;
   }
 
   get package(): string | undefined {
-    return this.metadata?.blueSource?.packageRef?.name;
+    return this.metadataInner?.packageRef?.name;
   }
 
   protected abstract get contract(): AdkCdsSourceContract;
@@ -117,14 +141,7 @@ export abstract class AdkCdsSourceObject {
       () => this.contract.get(this.name),
       () => this.getSource(),
     );
-    this.metadata = metadata as {
-      blueSource?: {
-        description?: string;
-        masterLanguage?: string;
-        abapLanguageVersion?: string;
-        packageRef?: { name?: string };
-      };
-    };
+    this.metadata = metadata as AdkCdsSourceMetadataEnvelope;
     return this;
   }
 }
