@@ -1,3 +1,13 @@
+## 0.4.71 (2026-12-03)
+
+### 🩹 Fixes
+
+- **flow:** preserve ADT subtype for object metadata loading and normalize inventory owners ([#398](https://github.com/abapify/adt-cli/pull/398))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.70 (2026-12-03)
 
 ### 🩹 Fixes

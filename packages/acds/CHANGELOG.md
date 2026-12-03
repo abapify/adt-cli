@@ -1,3 +1,7 @@
+## 0.4.71 (2026-12-03)
+
+This was a version bump only for @abapify/acds to align it with other projects, there were no code changes.
+
 ## 0.4.70 (2026-12-03)
 
 This was a version bump only for @abapify/acds to align it with other projects, there were no code changes.
