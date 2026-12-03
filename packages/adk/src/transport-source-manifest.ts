@@ -487,6 +487,22 @@ async function loadObjectModel(
   }
 }
 
+/**
+ * A generic PROG metadata load may fail with HTTP 404 or 400 when the CTS
+ * entry omitted the PROG/I workbench subtype — the object is really an ABAP
+ * include. Such failures are recoverable: the caller can retry once against
+ * the program/includes endpoint before surfacing the load failure. The
+ * classified ObjectSourceHistoryError keeps the raw failure as its cause,
+ * so the cause chain is walked for the status.
+ */
+function isMetadataLoadRecoverable(error: unknown): boolean {
+  for (const level of errorChain(error)) {
+    const status = (level as { status?: unknown }).status;
+    if (status === 404 || status === 400) return true;
+  }
+  return false;
+}
+
 function ensureObjectMetadata(
   model: unknown,
   object: ObjectSourceHistoryIdentity,
@@ -548,7 +564,33 @@ async function discoverObjectSourceHistory(
   } else {
     model = createAdkFactory(ctx).get(object.name, object.type);
     const load = ensureObjectLoadable(asRecord(model), object);
-    await loadObjectModel(model, load, object);
+    try {
+      await loadObjectModel(model, load, object);
+    } catch (error) {
+      // A generic PROG metadata load may fail with 404/400 when the CTS
+      // entry omitted the PROG/I workbench subtype — the object is really
+      // an ABAP include. Fall back once to the program/includes endpoint
+      // before surfacing the load failure.
+      if (object.type === 'PROG' && isMetadataLoadRecoverable(error)) {
+        const includeObject: ObjectSourceHistoryIdentity = {
+          name: object.name,
+          type: 'PROG/I',
+        };
+        const includeModel = createAdkFactory(ctx).get(
+          includeObject.name,
+          includeObject.type,
+        );
+        const includeLoad = ensureObjectLoadable(
+          asRecord(includeModel),
+          includeObject,
+        );
+        await loadObjectModel(includeModel, includeLoad, includeObject);
+        model = includeModel;
+        object.type = 'PROG/I';
+      } else {
+        throw error;
+      }
+    }
   }
 
   const { metadata, objectUri } = ensureObjectMetadata(model, object);
@@ -1330,9 +1372,21 @@ function fallbackReference(
   pgmid: string,
   rawTypeFull: string,
 ): RepositoryObjectReference {
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  // An R3TR PROG entry with an explicit CTS workbench subtype keeps it:
+  // PROG/I is an ABAP include routed through the program/includes
+  // endpoint, PROG/P is a main program whose explicit subtype must also
+  // disable the generic-PROG include fallback (the discovery fallback
+  // only triggers for the bare PROG type).
+  const type =
+    pgmid === 'R3TR' &&
+    rawTypeFull === 'PROG' &&
+    (wbtype === 'PROG/I' || wbtype === 'PROG/P')
+      ? wbtype
+      : rawTypeFull;
   return {
     pgmid,
-    type: rawTypeFull,
+    type,
     name: reference.name.trim().toUpperCase(),
     isDeleted: reference.isDeleted,
   };
@@ -1466,15 +1520,19 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     type: original.type,
     name: original.name,
   };
-  const hasRepositoryOwner =
-    repository.pgmid !== baseIdentity.pgmid ||
-    repository.type !== baseIdentity.type ||
-    repository.name !== baseIdentity.name;
   const withRepositoryOwner = (
     entry: TransportSourceManifestEntry,
     packageName?: string,
-  ): TransportSourceManifestEntry =>
-    hasRepositoryOwner
+  ): TransportSourceManifestEntry => {
+    // Recomputed on every call: a generic PROG entry may fall back to a
+    // PROG/I include during discovery, which mutates repository.type after
+    // this function was created. A precomputed constant would then wrongly
+    // report "no repository owner" and drop the repositoryObject field.
+    const hasRepositoryOwner =
+      repository.pgmid !== baseIdentity.pgmid ||
+      repository.type !== baseIdentity.type ||
+      repository.name !== baseIdentity.name;
+    return hasRepositoryOwner
       ? {
           ...entry,
           repositoryObject: {
@@ -1485,6 +1543,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
           },
         }
       : entry;
+  };
   let discovery: ObjectSourceDiscovery;
   if (repository.resolutionDiagnostic) {
     return [
@@ -1582,6 +1641,23 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         ),
       ),
     ];
+  }
+
+  // When the generic PROG metadata load fell back to a PROG/I include,
+  // preserve the resolved subtype on the repository owner so the manifest
+  // entry's repositoryObject.type reflects the actual ADT object. The
+  // mutation is intentional: the same repository reference feeds the
+  // inventory-resolutions audit list, which must report the resolved
+  // subtype too. A repository that already carries a sourceDiscovery is a
+  // context-owned include whose owner program is the repository object —
+  // its discovery object describes the include source, not the owner, so
+  // the owner type must stay PROG.
+  if (
+    repository.sourceDiscovery === undefined &&
+    repository.type === 'PROG' &&
+    discovery.object.type === 'PROG/I'
+  ) {
+    repository.type = 'PROG/I';
   }
 
   const identity: TransportSourceManifestObject = {
@@ -1906,14 +1982,38 @@ export async function buildTransportSourceManifest(
   >();
   for (const resolution of selectedResolutions) {
     const { repository } = resolution;
+    // Collapse only within the PROG family: a generic R3TR PROG entry (no
+    // wbtype) and a LIMU REPS leaf whose wbtype is PROG/I describe the same
+    // repository include. FUGR (the group) and FUGR/FF (a function module)
+    // are different objects and must keep distinct keys, so the main-type
+    // collapse is limited to PROG and skipped whenever a function-group
+    // owner is recorded. The source-object fields stay in the key so a
+    // context-owned include leaf keeps its own include source next to its
+    // owner program's source.
+    const repositoryMainType = repository.type.trim().toUpperCase();
+    const mainType = repositoryMainType.split('/')[0] ?? '';
+    const collapseToMainType =
+      mainType === 'PROG' && repository.functionGroupName === undefined;
     const key = JSON.stringify([
       repository.pgmid,
-      repository.type,
+      collapseToMainType ? mainType : repository.type,
       repository.name,
       repository.sourceObjectType ?? '',
       repository.sourceObjectName ?? '',
     ]);
     const existing = objectsByRepositoryKey.get(key);
+    if (collapseToMainType) {
+      // Within the PROG family the explicit subtype dominates: an entry
+      // whose repository reference is PROG/I or PROG/P describes the
+      // object more precisely than a bare PROG reference of the same name.
+      const candidateHasSubtype = repositoryMainType.includes('/');
+      const existingHasSubtype =
+        existing?.repository.type.trim().toUpperCase().includes('/') ?? false;
+      if (!existing || (candidateHasSubtype && !existingHasSubtype)) {
+        objectsByRepositoryKey.set(key, resolution);
+      }
+      continue;
+    }
     // Keep first-match deduplication for ordinary collisions. The one scoped
     // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
     // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
