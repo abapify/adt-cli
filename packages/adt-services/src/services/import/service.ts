@@ -35,13 +35,6 @@ interface ImportObjectBatch {
   ownerDeleteRef?: MissingDeleteObject;
   loadRef?: AdkTransportObjectRef;
   fallbackLoadRef?: AdkTransportObjectRef;
-  preloadedLoad?: PreloadedProgramInclude;
-}
-
-interface PreloadedProgramInclude {
-  value?: LoadedAdkObject;
-  error?: unknown;
-  ownerName?: string;
 }
 
 function isNotFoundError(error: unknown): boolean {
@@ -61,11 +54,8 @@ function isProgramRepresentation(object: AdkTransportObjectRef): boolean {
   );
 }
 
-function programRepresentationName(
-  object: AdkTransportObjectRef,
-  resolvedOwnerName?: string,
-): string {
-  return (resolvedOwnerName ?? object.name).trim().toUpperCase();
+function programRepresentationName(object: AdkTransportObjectRef): string {
+  return object.name.trim().toUpperCase();
 }
 
 function isSpecificProgramInclude(object: AdkTransportObjectRef): boolean {
@@ -91,42 +81,6 @@ function isRepositoryProgramOwner(object: AdkTransportObjectRef): boolean {
     object.pgmid.trim().toUpperCase() === 'R3TR' &&
     object.type.trim().toUpperCase() === 'PROG'
   );
-}
-
-async function resolvedProgramContextName(
-  value: unknown,
-): Promise<string | undefined> {
-  const loaded = asRecord(value);
-  if (!loaded || typeof loaded.data !== 'function') return undefined;
-
-  const metadata = asRecord(await loaded.data.call(value));
-  const contextRef = asRecord(metadata?.contextRef);
-  if (!contextRef) return undefined;
-
-  const type =
-    typeof contextRef.type === 'string'
-      ? contextRef.type.trim().toUpperCase()
-      : undefined;
-  if (type !== undefined && type !== 'PROG' && type !== 'PROG/P') {
-    return undefined;
-  }
-  return typeof contextRef.name === 'string'
-    ? contextRef.name.trim().toUpperCase() || undefined
-    : undefined;
-}
-
-async function preloadProgramInclude(
-  object: AdkTransportObjectRef,
-): Promise<PreloadedProgramInclude> {
-  try {
-    const value = (await object.load()) as LoadedAdkObject | undefined;
-    return {
-      value,
-      ownerName: value ? await resolvedProgramContextName(value) : undefined,
-    };
-  } catch (error) {
-    return { error };
-  }
 }
 
 type MissingObjectDelete = (
@@ -255,46 +209,12 @@ function getClassOwnerName(object: AdkTransportObjectRef): string | undefined {
   return resolveClassComponentOwnerName(object.raw);
 }
 
-/** Load include metadata in bounded parallel batches. */
-async function preloadProgramIncludes(
-  objects: AdkTransportObjectRef[],
-  shouldResolve: boolean,
-): Promise<Map<AdkTransportObjectRef, PreloadedProgramInclude>> {
-  if (!shouldResolve) return new Map();
-  const includeRefs = objects.filter(
-    (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
-  );
-  const batches = Array.from(
-    { length: Math.ceil(includeRefs.length / IMPORT_CONCURRENCY) },
-    (_, index) =>
-      includeRefs.slice(
-        index * IMPORT_CONCURRENCY,
-        (index + 1) * IMPORT_CONCURRENCY,
-      ),
-  );
-  return batches.reduce(
-    (loaded, batch) =>
-      loaded.then(async (results) => {
-        const batchResults = await Promise.all(
-          batch.map(
-            async (object) =>
-              [object, await preloadProgramInclude(object)] as const,
-          ),
-        );
-        batchResults.forEach(([object, result]) => results.set(object, result));
-        return results;
-      }),
-    Promise.resolve(new Map<AdkTransportObjectRef, PreloadedProgramInclude>()),
-  );
-}
-
 function addProgramImportObject(
   object: AdkTransportObjectRef,
-  preloadedLoad: PreloadedProgramInclude | undefined,
   programBatches: Map<string, ImportObjectBatch>,
   batches: ImportObjectBatch[],
 ): void {
-  const name = programRepresentationName(object, preloadedLoad?.ownerName);
+  const name = programRepresentationName(object);
   let batch = programBatches.get(name);
   if (!batch) {
     batch = {
@@ -309,7 +229,6 @@ function addProgramImportObject(
   if (isRepositoryProgramOwner(object)) batch.fallbackLoadRef = object;
   if (!batch.loadRef || preferProgramLoadRef(object, batch.loadRef)) {
     batch.loadRef = object;
-    batch.preloadedLoad = preloadedLoad;
   }
 }
 
@@ -340,27 +259,17 @@ function addClassOrStandaloneImportObject(
   }
 }
 
-/** Load and serialize each repository owner once when a transport lists leaves. */
-async function groupImportObjectsByClassOwner(
+/** Group repository object references by the names used by their own formats. */
+function groupImportObjectsByClassOwner(
   objects: AdkTransportObjectRef[],
-  resolveProgramIncludes: boolean,
-): Promise<ImportObjectBatch[]> {
+): ImportObjectBatch[] {
   const batches: ImportObjectBatch[] = [];
   const classBatches = new Map<string, ImportObjectBatch>();
   const programBatches = new Map<string, ImportObjectBatch>();
-  const preloadedIncludes = await preloadProgramIncludes(
-    objects,
-    resolveProgramIncludes,
-  );
 
   for (const object of objects) {
     if (isProgramRepresentation(object)) {
-      addProgramImportObject(
-        object,
-        preloadedIncludes.get(object),
-        programBatches,
-        batches,
-      );
+      addProgramImportObject(object, programBatches, batches);
     } else {
       addClassOrStandaloneImportObject(object, classBatches, batches);
     }
@@ -998,10 +907,6 @@ async function prepareTransportImport(
     applyDeletions,
   );
   const objectsToImport = filterActiveObjects(activeObjects, options);
-  const resolveProgramIncludes =
-    objectsToImport.some(
-      (object) => resolveProgramRepresentationType(object.raw) === 'PROG/I',
-    ) && plugin.instance.registry.isSupported('PROG');
 
   return {
     options,
@@ -1012,10 +917,7 @@ async function prepareTransportImport(
     allObjects,
     deletionObjects,
     objectsToImport,
-    importBatches: await groupImportObjectsByClassOwner(
-      objectsToImport,
-      resolveProgramIncludes,
-    ),
+    importBatches: groupImportObjectsByClassOwner(objectsToImport),
     importContext: {
       resolvePackagePath,
       formatOptions: options.formatOptions,
@@ -1222,7 +1124,6 @@ class TransportImportProcessor {
       pluginObjectType,
       loadRef,
       fallbackLoadRef,
-      preloadedLoad,
     } = batch;
     const firstProgress = this.processed + 1;
     this.processed += batchObjects.length;
@@ -1244,18 +1145,18 @@ class TransportImportProcessor {
       );
 
       let adkObject: unknown;
-      if (preloadedLoad?.error) {
+      try {
+        adkObject = await objRef.load();
+      } catch (error) {
         if (
-          !isNotFoundError(preloadedLoad.error) ||
+          !isNotFoundError(error) ||
           !fallbackLoadRef ||
           fallbackLoadRef === objRef
         ) {
-          throw preloadedLoad.error;
+          throw error;
         }
         objRef = fallbackLoadRef;
         adkObject = await fallbackLoadRef.load();
-      } else {
-        adkObject = preloadedLoad ? preloadedLoad.value : await objRef.load();
       }
       if (!adkObject && fallbackLoadRef && fallbackLoadRef !== objRef) {
         objRef = fallbackLoadRef;

@@ -321,87 +321,18 @@ describe('ImportService.importTransport()', () => {
     expect(result.totalObjects).toBe(mockTR1.objects.length);
   });
 
-  it('imports LIMU REPS as PROG and prefers a PROG/I ref when deduplicating', async () => {
-    const includeLoad = vi.fn(async () => ({ type: 'PROG/I' }));
-    const programLoad = vi.fn(async () => ({ type: 'PROG' }));
-    const include = {
-      pgmid: 'LIMU',
-      type: 'REPS',
-      name: 'ZDEMO_PROG_01',
-      wbtype: 'PROG/I',
-      objFunc: '',
-      key: 'LIMU/REPS/ZDEMO_PROG_01',
-      isDeleted: false,
-      raw: {
-        pgmid: 'LIMU',
-        type: 'REPS',
-        name: 'ZDEMO_PROG_01',
-        wbtype: 'PROG/I',
-      },
-      load: includeLoad,
-    };
-    const program = {
-      pgmid: 'R3TR',
-      type: 'PROG',
-      name: 'ZDEMO_PROG_01',
-      objFunc: '',
-      key: 'R3TR/PROG/ZDEMO_PROG_01',
-      isDeleted: false,
-      raw: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_PROG_01' },
-      load: programLoad,
-    };
-    const mainProgram = {
-      pgmid: 'LIMU',
-      type: 'REPS',
-      name: 'ZDEMO_MAIN_01',
-      wbtype: 'PROG/P',
-      objFunc: '',
-      key: 'LIMU/REPS/ZDEMO_MAIN_01',
-      isDeleted: false,
-      raw: {
-        pgmid: 'LIMU',
-        type: 'REPS',
-        name: 'ZDEMO_MAIN_01',
-        wbtype: 'PROG/P',
-      },
-      load: programLoad,
-    };
-    const mockTransport = makeMockTransport('DEVK900010', [
-      program,
-      include,
-      mainProgram,
-    ] as typeof mockTaskObjects);
-    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
-    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
-
-    try {
-      const result = await runImport({
-        transportNumber: 'DEVK900010',
-        outputPath: tmpDir,
-        format: 'mock',
-        objectTypes: ['PROG'],
-      });
-
-      expect(result.totalObjects).toBe(5);
-      expect(mockPlugin.instance.registry.isSupported).toHaveBeenCalledWith(
-        'PROG',
-      );
-      expect(includeLoad).toHaveBeenCalledOnce();
-      expect(programLoad).toHaveBeenCalledOnce();
-      expect(mockPlugin.instance.format.import).toHaveBeenCalledTimes(2);
-    } finally {
-      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
-    }
-  });
-
-  it('groups an include with its context program instead of its leaf name', async () => {
+  it('imports a program and differently named include separately despite shared contextRef', async () => {
     const includeLoad = vi.fn(async () => ({
       type: 'PROG/I',
+      name: 'ZMAIN_INCLUDE',
       data: async () => ({
         contextRef: { type: 'PROG', name: 'ZMAIN_PROGRAM' },
       }),
     }));
-    const programLoad = vi.fn(async () => ({ type: 'PROG' }));
+    const programLoad = vi.fn(async () => ({
+      type: 'PROG',
+      name: 'ZMAIN_PROGRAM',
+    }));
     const include = {
       pgmid: 'LIMU',
       type: 'REPS',
@@ -428,9 +359,64 @@ describe('ImportService.importTransport()', () => {
       raw: { pgmid: 'R3TR', type: 'PROG', name: 'ZMAIN_PROGRAM' },
       load: programLoad,
     };
-    const mockTransport = makeMockTransport('DEVK900014', [
+    const mockTransport = makeMockTransport('DEVK900010', [
       program,
       include,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900010',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
+      expect(includeLoad).toHaveBeenCalledOnce();
+      expect(programLoad).toHaveBeenCalledOnce();
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledTimes(2);
+      expect(
+        mockPlugin.instance.format.import.mock.calls.map(
+          ([object]) => object.name,
+        ),
+      ).toEqual(['ZMAIN_PROGRAM', 'ZMAIN_INCLUDE']);
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
+  it('imports sibling includes separately when they share a contextRef', async () => {
+    const makeInclude = (name: string) => {
+      const load = vi.fn(async () => ({
+        type: 'PROG/I',
+        name,
+        data: async () => ({
+          contextRef: { type: 'PROG', name: 'ZMAIN_PROGRAM' },
+        }),
+      }));
+      return {
+        object: {
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name,
+          wbtype: 'PROG/I',
+          objFunc: '',
+          key: `LIMU/REPS/${name}`,
+          isDeleted: false,
+          raw: { pgmid: 'LIMU', type: 'REPS', name, wbtype: 'PROG/I' },
+          load,
+        },
+        load,
+      };
+    };
+    const top = makeInclude('ZMAIN_TOP');
+    const functionInclude = makeInclude('ZMAIN_F01');
+    const mockTransport = makeMockTransport('DEVK900014', [
+      top.object,
+      functionInclude.object,
     ] as typeof mockTaskObjects);
     vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
     mockPlugin.instance.registry.isSupported.mockReturnValue(true);
@@ -444,9 +430,79 @@ describe('ImportService.importTransport()', () => {
         applyDeletions: false,
       });
 
+      expect(top.load).toHaveBeenCalledOnce();
+      expect(functionInclude.load).toHaveBeenCalledOnce();
+      expect(mockPlugin.instance.format.import).toHaveBeenCalledTimes(2);
+      expect(
+        mockPlugin.instance.format.import.mock.calls.map(
+          ([object]) => object.name,
+        ),
+      ).toEqual(['ZMAIN_TOP', 'ZMAIN_F01']);
+    } finally {
+      mockPlugin.instance.registry.isSupported.mockReturnValue(false);
+    }
+  });
+
+  it('deduplicates same-named PROG and PROG/I refs by representation name despite contextRef', async () => {
+    const includeLoad = vi.fn(async () => ({
+      type: 'PROG/I',
+      name: 'ZDEMO_INCL',
+      data: async () => ({
+        contextRef: { type: 'PROG', name: 'ZMAIN_PROGRAM' },
+      }),
+    }));
+    const programLoad = vi.fn(async () => ({
+      type: 'PROG',
+      name: 'ZDEMO_INCL',
+    }));
+    const include = {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name: 'ZDEMO_INCL',
+      wbtype: 'PROG/I',
+      objFunc: '',
+      key: 'LIMU/REPS/ZDEMO_INCL',
+      isDeleted: false,
+      raw: {
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_INCL',
+        wbtype: 'PROG/I',
+      },
+      load: includeLoad,
+    };
+    const program = {
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_INCL',
+      objFunc: '',
+      key: 'R3TR/PROG/ZDEMO_INCL',
+      isDeleted: false,
+      raw: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_INCL' },
+      load: programLoad,
+    };
+    const mockTransport = makeMockTransport('DEVK900015', [
+      program,
+      include,
+    ] as typeof mockTaskObjects);
+    vi.mocked(AdkTransport.get).mockResolvedValueOnce(mockTransport as any);
+    mockPlugin.instance.registry.isSupported.mockReturnValue(true);
+
+    try {
+      await runImport({
+        transportNumber: 'DEVK900015',
+        outputPath: tmpDir,
+        format: 'mock',
+        objectTypes: ['PROG'],
+        applyDeletions: false,
+      });
+
       expect(includeLoad).toHaveBeenCalledOnce();
       expect(programLoad).not.toHaveBeenCalled();
       expect(mockPlugin.instance.format.import).toHaveBeenCalledOnce();
+      expect(
+        mockPlugin.instance.format.import.mock.calls[0]?.[0],
+      ).toMatchObject({ type: 'PROG/I', name: 'ZDEMO_INCL' });
     } finally {
       mockPlugin.instance.registry.isSupported.mockReturnValue(false);
     }
@@ -493,7 +549,7 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
-  it('does not preload PROG/I entries when the format does not support PROG', async () => {
+  it('does not load PROG/I entries when the format does not support PROG', async () => {
     const load = vi.fn(async () => ({ type: 'PROG/I' }));
     const include = {
       pgmid: 'LIMU',
@@ -536,7 +592,7 @@ describe('ImportService.importTransport()', () => {
     }
   });
 
-  it('limits concurrent PROG/I metadata loads to the import concurrency', async () => {
+  it('limits concurrent PROG/I loads to the import concurrency', async () => {
     let active = 0;
     let maxActive = 0;
     const includes = Array.from({ length: 7 }, (_, index) => {
