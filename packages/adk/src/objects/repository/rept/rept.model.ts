@@ -25,6 +25,34 @@ export class AdkProgramTextPool extends AdkMainObject<
     return `/sap/bc/adt/${endpoint}/${encodeURIComponent(this.name.toLowerCase())}`;
   }
 
+  private readOnlyUnsupported(): Error {
+    return new Error('PROG/PX program text pools are read-only in this slice.');
+  }
+
+  override async lock(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async unlock(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async save(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async saveMainSource(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async setSource(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async activate(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
   override async load(): Promise<this> {
     const response = await this.ctx.client.adt.textelements.programs.get(
       this.name,

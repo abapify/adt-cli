@@ -43,8 +43,10 @@ therefore narrow: exact immutable materialization of program-owned
 - In abapGit AFF mode, write selected raw part bodies byte-faithfully to
   `<name>.prog.texts.<lang>.properties`,
   `<name>.prog.selections.<lang>.properties`, and
-  `<name>.prog.headings.<lang>.properties`. In legacy mode, fail with a typed
-  documented unsupported error rather than guessing TPOOL serialization.
+  `<name>.prog.headings.<lang>.properties`; namespaced object names use AFF
+  filename encoding (`/NMSPC/NAME` → `(nmspc)name`). In legacy mode, fail
+  with a typed `FORMAT_SOURCE_COMPONENT_UNSUPPORTED` error rather than
+  guessing TPOOL serialization.
 - Treat materialized exact text-pool files as source coverage and unproven
   rows as typed gaps; `.adt` descriptors carry ownership, provenance, caveats,
   hashes, and file roles only, never copied payload text.

@@ -10,6 +10,7 @@ import type { AdkProgramTextPool } from '../adk';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { prog } from '../../../schemas/generated';
 import { createHandler } from '../base';
+import { encodeAffObjectName } from '../../filename-parser';
 
 function affSegmentForTextPoolPart(part: string): string {
   switch (part) {
@@ -69,7 +70,13 @@ export const programTextPoolHandler = createHandler<
       );
     }
     const language = rawLanguage.toLowerCase();
-    const objectName = ctx.getObjectName(object);
+    if (!/^[a-z]{2}$/.test(language)) {
+      throw new FormatMaterializationError(
+        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        'Program text-pool metadata language cannot be represented in the validated AFF filename shape.',
+      );
+    }
+    const objectName = encodeAffObjectName(ctx.getObjectName(object));
     const files = [];
     for (const [key, source] of Object.entries(sources).sort(
       ([left], [right]) => left.localeCompare(right, 'en-US'),

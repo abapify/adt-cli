@@ -437,6 +437,8 @@ describe('transport checkout', () => {
         packagePath: ['ZROOT', 'ZROOT_FEATURE'],
       })),
     };
+    const payload = '@MaxLength:3\r\n001=flow';
+    ports.readSource.mockResolvedValue(payload);
 
     const result = await createAdtFlowService(ports).checkout({
       root: workspace,
@@ -448,13 +450,12 @@ describe('transport checkout', () => {
       'src/feature/ztextpool_flow.prog.texts.en.properties',
     ]);
     expect(result.skipped).toEqual([]);
-    const payload = '@MaxLength:3\r\n001=flow';
     expect(
       await readFile(
         join(workspace, 'src/feature/ztextpool_flow.prog.texts.en.properties'),
         'utf8',
       ),
-    ).toBe('source text-head\n');
+    ).toBe(payload);
     const descriptorPath =
       '.adt/objects/PROG%2FPX/ztextpool_flow.prog%2fpx.adt.json';
     const descriptor: unknown = JSON.parse(

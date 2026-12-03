@@ -41,7 +41,8 @@ byte-faithful copy of the selected immutable body into the standard filename.
 ### 1. PROG/PX is a precise read-only ADK type
 
 `PROG/PX` is registered to a loadable text-pool model whose object URI is
-`/sap/bc/adt/textelements/programs/<lowercase-name>`. The model implements the
+`/sap/bc/adt/textelements/programs/<percent-encoded lowercase name>` (for
+example `%2Ffix%2Fztextpool_model` for `/FIX/ZTEXTPOOL_MODEL`). The model implements the
 loaded-metadata contract by storing the parsed inner `rept:textElement` object.
 No main `PROG` registration is widened and no write-capable contract helper is
 used.
@@ -76,11 +77,13 @@ never a substitute.
 ### 5. AFF serialization copies payload bytes, not semantics
 
 In AFF mode, `symbols` maps to `texts`, while `selections` and `headings` map
-to their same-named AFF segments. The language is the lowercase single language
-exposed by loaded metadata (`language` when present, otherwise
-`masterLanguage`); absent language evidence is a typed format failure. The raw
-selected string is not newline-normalized, parsed, escaped, or copied into any
-metadata descriptor. Legacy output has no validated TPOOL mapping and raises
+to their same-named AFF segments. Namespaced object names use AFF filename
+encoding (`/NMSPC/NAME` → `(nmspc)name`). The language is the lowercase single
+language exposed by loaded metadata (`language` when present, otherwise
+`masterLanguage`); absent language evidence or a value outside the validated
+two-letter AFF filename shape is a typed format failure. The raw selected
+string is not newline-normalized, parsed, escaped, or copied into any metadata
+descriptor. Legacy output has no validated TPOOL mapping and raises
 `FORMAT_SOURCE_COMPONENT_UNSUPPORTED`.
 
 ### 6. Runtime link types are generated soundly

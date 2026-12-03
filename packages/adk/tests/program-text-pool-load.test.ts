@@ -3,12 +3,13 @@ import { textelements as textelementsSchema } from '@abapify/adt-schemas';
 import type { AdkContext } from '../src/base/context';
 import { AdkProgramTextPool } from '../src/objects/repository/rept/rept.model';
 
-function response(name: string) {
+function response(name: string, type = 'PROG/PX', language?: string) {
+  const languageAttribute = language ? ` adtcore:language="${language}"` : '';
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rept:textElement xmlns:rept="http://www.sap.com/adt/textelements"
   xmlns:adtcore="http://www.sap.com/adt/core"
   xmlns:atom="http://www.w3.org/2005/Atom"
-  adtcore:name="${name}" adtcore:type="PROG/PX" adtcore:masterLanguage="EN">
+  adtcore:name="${name}" adtcore:type="${type}" adtcore:masterLanguage="EN"${languageAttribute}>
   <adtcore:packageRef adtcore:name="ZTEXTPOOL_PACKAGE"/>
   <rept:subobject adtcore:name="symbols">
     <atom:link href="source/symbols" rel="http://www.sap.com/adt/relations/source" type="application/vnd.sap.adt.textelements.symbols.v1"/>
@@ -46,7 +47,19 @@ describe('program text-pool model', () => {
     });
   });
 
-  it('fails closed on mismatched or non-PROG/PX metadata', async () => {
+  it('prefers language over masterLanguage for the AFF filename language', async () => {
+    const get = vi.fn(async () => response('ZTEXTPOOL_MODEL', 'PROG/PX', 'DE'));
+    const object = new AdkProgramTextPool(
+      usingContract(get),
+      'ZTEXTPOOL_MODEL',
+    );
+
+    await object.load();
+
+    expect(object.textLanguage).toBe('DE');
+  });
+
+  it('fails closed on mismatched-name metadata', async () => {
     const get = vi.fn(async () => response('ZOTHER_TEXTPOOL'));
     const object = new AdkProgramTextPool(
       usingContract(get),
@@ -57,5 +70,44 @@ describe('program text-pool model', () => {
       'incomplete or mismatched metadata',
     );
     expect(object.isLoaded).toBe(false);
+  });
+
+  it('fails closed on same-name non-PROG/PX metadata', async () => {
+    const get = vi.fn(async () => response('ZTEXTPOOL_MODEL', 'CLAS/OCX'));
+    const object = new AdkProgramTextPool(
+      usingContract(get),
+      'ZTEXTPOOL_MODEL',
+    );
+
+    await expect(object.load()).rejects.toThrow(
+      'incomplete or mismatched metadata',
+    );
+    expect(object.isLoaded).toBe(false);
+  });
+
+  it('rejects inherited write, lock, source, and activation APIs before network access', async () => {
+    const fetch = vi.fn();
+    const lockService = {
+      lock: vi.fn(),
+      unlock: vi.fn(),
+    };
+    const ctx = {
+      ...usingContract(vi.fn()),
+      fetch,
+      lockService,
+    } as unknown as AdkContext;
+    const object = new AdkProgramTextPool(ctx, 'ZTEXTPOOL_MODEL');
+
+    await expect(object.lock()).rejects.toThrow('read-only');
+    await expect(object.unlock()).rejects.toThrow('read-only');
+    await expect(object.save()).rejects.toThrow('read-only');
+    await expect(object.saveMainSource('x')).rejects.toThrow('read-only');
+    await expect(object.setSource('/source/main', 'x')).rejects.toThrow(
+      'read-only',
+    );
+    await expect(object.activate()).rejects.toThrow('read-only');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(lockService.lock).not.toHaveBeenCalled();
+    expect(lockService.unlock).not.toHaveBeenCalled();
   });
 });

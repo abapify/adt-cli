@@ -291,6 +291,37 @@ describe('abapGit format materialization', () => {
     assert.ok(result.files.every((file) => file.role === 'source'));
   });
 
+  it('encodes namespaced PROG/PX object names in AFF filename form', async () => {
+    const result = await abapgitFormatPlugin.materialize!({
+      object: { name: '/NMSPC/ZTEXTPOOL', textLanguage: 'EN' },
+      objectType: 'PROG/PX',
+      packagePath: ['ZROOT'],
+      sources: { symbols: '@MaxLength:1\r\n001=X' },
+      formatOptions: { folderLogic: 'prefix', format: 'aff' },
+    });
+
+    assert.deepStrictEqual(
+      result.files.map((file) => file.path),
+      ['src/(nmspc)ztextpool.prog.texts.en.properties'],
+    );
+  });
+
+  it('rejects metadata languages outside the validated AFF two-letter filename shape', async () => {
+    await assert.rejects(
+      abapgitFormatPlugin.materialize!({
+        object: { name: 'ZTEXTPOOL_LANG', textLanguage: 'ENG' },
+        objectType: 'PROG/PX',
+        packagePath: ['ZROOT'],
+        sources: { symbols: '@MaxLength:1\r\n001=X' },
+        formatOptions: { folderLogic: 'prefix', format: 'aff' },
+      }),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    );
+  });
+
   it('rejects PROG/PX text pools in legacy mode instead of guessing TPOOL', async () => {
     await assert.rejects(
       abapgitFormatPlugin.materialize!({

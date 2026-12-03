@@ -2,7 +2,7 @@
 
 ### Requirement: AFF text-pool files are byte-faithful immutable payloads
 
-In abapGit AFF output mode, exact selected `PROG/PX` text-pool parts SHALL be materialized byte-faithfully as `<name>.prog.texts.<lang>.properties`, `<name>.prog.selections.<lang>.properties`, and `<name>.prog.headings.<lang>.properties`. The language SHALL be the single language exposed by the selected object metadata, lowercased for the AFF filename. The implementation SHALL NOT fan out translations, newline-normalize, parse, or copy payload text into `.adt` descriptors.
+In AFF output mode, exact `PROG/PX` text-pool parts SHALL materialize byte-faithfully with the AFF part filenames and namespace encoding described by the scenarios. Language evidence SHALL use `language`, then `masterLanguage`; absent or unrepresentable language evidence fails typed without writing a file. Payload bytes SHALL NOT be translated, normalized, or copied into `.adt` descriptors.
 
 #### Scenario: Exact symbols payload materializes
 
@@ -11,6 +11,26 @@ In abapGit AFF output mode, exact selected `PROG/PX` text-pool parts SHALL be ma
 - **THEN** the repository contains `<name>.prog.texts.en.properties`
 - **THEN** its content equals the immutable payload byte-for-byte
 - **THEN** the `.adt` descriptor records provenance, hash, role, and ownership only
+
+#### Scenario: Exact selections and headings payloads materialize
+
+- **GIVEN** exact immutable `selections` and `headings` selections and metadata exposing language `EN`
+- **WHEN** head checkout materializes in AFF mode
+- **THEN** the repository contains `<name>.prog.selections.en.properties` and `<name>.prog.headings.en.properties`
+- **THEN** their contents equal their immutable payloads byte-for-byte
+
+#### Scenario: Master language is the fallback filename language
+
+- **GIVEN** metadata exposes master language `EN` and no language field
+- **WHEN** an exact immutable text-pool part materializes in AFF mode
+- **THEN** the filename language is `en`
+
+#### Scenario: Missing or unrepresentable language fails closed
+
+- **GIVEN** metadata exposes neither language nor master language, or exposes a language outside the validated two-letter filename shape
+- **WHEN** materialization is requested in AFF mode
+- **THEN** a typed format error is raised
+- **THEN** no text-pool file is written
 
 #### Scenario: Unproven text-pool row is a typed gap
 
@@ -21,11 +41,11 @@ In abapGit AFF output mode, exact selected `PROG/PX` text-pool parts SHALL be ma
 
 ### Requirement: Legacy text-pool serialization fails closed
 
-Legacy abapGit output SHALL reject selected text-pool source components with a typed documented unsupported format error rather than guessing a TPOOL mapping.
+Legacy abapGit output SHALL reject selected text-pool source components with a typed `FORMAT_SOURCE_COMPONENT_UNSUPPORTED` error rather than guessing a TPOOL mapping.
 
 #### Scenario: Legacy mode selected
 
 - **GIVEN** an exact immutable text-pool selection
 - **WHEN** materialization is requested in legacy mode
-- **THEN** a typed unsupported format error identifies the unmapped text-pool component
+- **THEN** a typed `FORMAT_SOURCE_COMPONENT_UNSUPPORTED` error identifies the unmapped text-pool component
 - **THEN** no synthetic TPOOL payload is written
