@@ -31,6 +31,7 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
+  | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SOURCE_COMPONENT_NOT_FOUND'
@@ -631,7 +632,7 @@ function unavailableEntry(
   };
 }
 
-const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'TTYP']);
+const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'MSAG', 'TTYP']);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -1260,12 +1261,47 @@ async function resolveRepsReference(
   return unresolvedRepsOwnership(reference);
 }
 
+/**
+ * Resolve LIMU/MESS ownership only from explicit structural CTS evidence: a
+ * wbtype whose main type is MSAG (accepting subtype forms such as MSAG/MS)
+ * plus a URI under the messageclass endpoint from which the owner class name
+ * is extracted. The composite MESS object name is never parsed. Rows missing
+ * either evidence part fail closed as typed unsupported through the existing
+ * resolution-diagnostic mechanism — absence of live SAP validation means "do
+ * not infer", never "ignore explicit runtime evidence".
+ */
+function resolveMessReference(
+  reference: TransportObjectReference,
+): RepositoryObjectReference {
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const hasMsagWbtypeEvidence = wbtype?.split('/')[0] === 'MSAG';
+  const ownerName = hasMsagWbtypeEvidence
+    ? repositoryNameFromUri(reference.uri, 'MSAG')
+    : undefined;
+  if (hasMsagWbtypeEvidence && ownerName) {
+    return {
+      pgmid: 'R3TR',
+      type: 'MSAG',
+      name: ownerName,
+      // A deleted message leaf does not delete its owning message class,
+      // so the owner object is never treated as deleted from this evidence.
+      isDeleted: false,
+    };
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'MESS_SOURCE_OWNER_UNRESOLVED',
+    message:
+      'The LIMU/MESS row does not carry enough explicit structural evidence (an MSAG wbtype and a messageclass URI) to identify its owning message class; ownership is never inferred from the composite message object name.',
+  });
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
   if (pgmid !== 'LIMU') return undefined;
+  if (rawType === 'MESS') return resolveMessReference(reference);
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate
   // repository objects. Resolve their owner consistently with legacy imports.
@@ -1365,6 +1401,25 @@ function manifestSelectorMatches(
       ],
       selector.type,
     )
+  );
+}
+
+/**
+ * A direct repository-object row carries stronger ownership evidence than an
+ * indirect leaf passthrough to the same repository object. This predicate is
+ * deliberately MSAG-scoped: it exists to keep direct deleted message classes
+ * fail-closed when a LIMU/MESS row for the same owner is also present.
+ */
+function isDirectMsagRepositoryRow(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+): boolean {
+  return (
+    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
+    repository.type.trim().toUpperCase() === 'MSAG' &&
+    original.pgmid.trim().toUpperCase() === 'R3TR' &&
+    original.type.trim().toUpperCase() === 'MSAG' &&
+    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
   );
 }
 
@@ -1499,6 +1554,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       return [
         withRepositoryOwner(
           deletedMetadataEntry(failureIdentity, sourceTransport),
+          failureIdentity.packageName,
         ),
       ];
     }
@@ -1507,6 +1563,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         return [
           withRepositoryOwner(
             metadataSnapshotEntry(failureIdentity, sourceTransport),
+            failureIdentity.packageName,
           ),
         ];
       }
@@ -1574,6 +1631,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         repository.isDeleted
           ? deletedMetadataEntry(identity, sourceTransport)
           : metadataSnapshotEntry(identity, sourceTransport),
+        discovery.object.packageName,
       ),
     ];
   }
@@ -1829,7 +1887,6 @@ export async function buildTransportSourceManifest(
         compareText(left.type, right.type) ||
         compareText(left.name, right.name),
     );
-  const seenRepositoryObjects = new Set<string>();
   const resolutions = await mapOrdered(
     resolved.objects.filter((reference) => !isNonSourceCtsObject(reference)),
     normalizeConcurrency(options.concurrency),
@@ -1840,28 +1897,42 @@ export async function buildTransportSourceManifest(
         resolved.sourceTransportMap.get(original.key) ?? requested[0] ?? '',
     }),
   );
-  const objects = resolutions
-    .filter(({ original, repository }) =>
-      manifestSelectorMatches(original, repository, options.selector),
-    )
-    .filter(({ repository }) => {
-      const key = JSON.stringify([
-        repository.pgmid,
-        repository.type,
-        repository.name,
-        repository.sourceObjectType ?? '',
-        repository.sourceObjectName ?? '',
-      ]);
-      if (seenRepositoryObjects.has(key)) return false;
-      seenRepositoryObjects.add(key);
-      return true;
-    })
-    .sort(
-      (left, right) =>
-        compareText(left.repository.pgmid, right.repository.pgmid) ||
-        compareText(left.repository.type, right.repository.type) ||
-        compareText(left.repository.name, right.repository.name),
-    );
+  const selectedResolutions = resolutions.filter(({ original, repository }) =>
+    manifestSelectorMatches(original, repository, options.selector),
+  );
+  const objectsByRepositoryKey = new Map<
+    string,
+    (typeof selectedResolutions)[number]
+  >();
+  for (const resolution of selectedResolutions) {
+    const { repository } = resolution;
+    const key = JSON.stringify([
+      repository.pgmid,
+      repository.type,
+      repository.name,
+      repository.sourceObjectType ?? '',
+      repository.sourceObjectName ?? '',
+    ]);
+    const existing = objectsByRepositoryKey.get(key);
+    // Keep first-match deduplication for ordinary collisions. The one scoped
+    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
+    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
+    // a direct deleted MSAG must not lose to the non-deleted owner reference
+    // synthesized for a message leaf.
+    if (
+      !existing ||
+      (isDirectMsagRepositoryRow(resolution.original, repository) &&
+        !isDirectMsagRepositoryRow(existing.original, existing.repository))
+    ) {
+      objectsByRepositoryKey.set(key, resolution);
+    }
+  }
+  const objects = [...objectsByRepositoryKey.values()].sort(
+    (left, right) =>
+      compareText(left.repository.pgmid, right.repository.pgmid) ||
+      compareText(left.repository.type, right.repository.type) ||
+      compareText(left.repository.name, right.repository.name),
+  );
 
   const perObjectEntries = await mapOrdered(
     objects,

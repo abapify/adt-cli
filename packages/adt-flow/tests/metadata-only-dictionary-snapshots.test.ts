@@ -29,9 +29,9 @@ async function workspace(): Promise<string> {
   return root;
 }
 
-type DictionaryType = 'DOMA' | 'DTEL' | 'TTYP';
+type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'TTYP';
 
-function entry(type: DictionaryType, name: string) {
+function entry(type: MetadataSnapshotType, name: string) {
   return {
     object: { pgmid: 'R3TR', type, name, packageName: PACKAGE },
     component: { id: 'metadata' },
@@ -46,8 +46,8 @@ function entry(type: DictionaryType, name: string) {
   };
 }
 
-function dictionaryManifest(
-  objects: readonly { type: DictionaryType; name: string }[],
+function snapshotManifest(
+  objects: readonly { type: MetadataSnapshotType; name: string }[],
 ): TransportSourceManifest {
   return {
     requestedTransports: [TRANSPORT],
@@ -70,7 +70,7 @@ function dictionaryManifest(
   };
 }
 
-function dictionaryObject(type: string, name: string): Record<string, unknown> {
+function snapshotObject(type: string, name: string): Record<string, unknown> {
   if (type === 'DOMA') {
     return {
       name,
@@ -113,6 +113,21 @@ function dictionaryObject(type: string, name: string): Record<string, unknown> {
       },
     };
   }
+  if (type === 'MSAG') {
+    return {
+      name,
+      description: 'Message class snapshot',
+      language: 'EN',
+      masterLanguage: 'EN',
+      messages: [
+        {
+          number: '001',
+          text: 'Message snapshot text',
+          language: 'EN',
+        },
+      ],
+    };
+  }
   return {
     name,
     description: 'Table type snapshot',
@@ -136,7 +151,7 @@ function dependencies(manifest: TransportSourceManifest) {
       throw new Error('metadata snapshots must not read immutable source');
     }),
     loadObject: vi.fn(async (identity: { type: string; name: string }) => ({
-      object: dictionaryObject(identity.type, identity.name),
+      object: snapshotObject(identity.type, identity.name),
       packagePath: [PACKAGE],
       metadataCalls: 1,
     })),
@@ -150,7 +165,7 @@ const config = {
 describe('metadata-only dictionary snapshots', () => {
   it('materializes DOMA, DTEL, and TTYP through abapGit serializers with explicit caveats', async () => {
     const root = await workspace();
-    const manifest = dictionaryManifest([
+    const manifest = snapshotManifest([
       { type: 'DOMA', name: 'ZDOMA_SNAPSHOT' },
       { type: 'DTEL', name: 'ZDTEL_SNAPSHOT' },
       { type: 'TTYP', name: 'ZTTYP_SNAPSHOT' },
@@ -257,9 +272,196 @@ describe('metadata-only dictionary snapshots', () => {
     expect(second.caveats).toEqual(result.caveats);
   });
 
+  it('materializes direct R3TR MSAG through the abapGit plugin without payload duplication in .adt', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'MSAG', name: 'ZMSAG_SNAPSHOT' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'MSAG/ZMSAG_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MSAG', name: 'ZMSAG_SNAPSHOT' }),
+    );
+
+    const content = await readFile(
+      join(root, 'src/zmsag_snapshot.msag.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_MSAG');
+    expect(content).toContain('<ARBGB>ZMSAG_SNAPSHOT</ARBGB>');
+    expect(content).toContain('<MSGNR>001</MSGNR>');
+    expect(content).toContain('<TEXT>Message snapshot text</TEXT>');
+    expect(content).toContain('<abapGit');
+    expect(content).not.toContain('adtcore:');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/MSAG/zmsag_snapshot.msag.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: Record<string, unknown>[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(descriptor.ownedFiles).toHaveLength(1);
+    expect(Object.keys(descriptor.ownedFiles[0]!).sort()).toEqual([
+      'hash',
+      'path',
+      'role',
+    ]);
+    expect(descriptorText).not.toContain('Message snapshot text');
+    expect(descriptorText).not.toContain('asx:abap');
+    expect(descriptorText).not.toContain('adtcore:');
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(ports.buildManifest).toHaveBeenCalledTimes(2);
+    expect(ports.loadObject).toHaveBeenCalledTimes(2);
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
+  });
+
+  it('materializes an owner-resolved LIMU MESS row as one MSAG snapshot with MSAG caveat evidence', async () => {
+    const root = await workspace();
+    const leafEntry = (messageName: string) => ({
+      object: {
+        pgmid: 'LIMU',
+        type: 'MESS',
+        name: messageName,
+        packageName: PACKAGE,
+      },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+        packageName: PACKAGE,
+      },
+      component: { id: 'metadata' },
+      sourceTransport: TRANSPORT,
+      changeKind: 'metadata-snapshot' as const,
+      exact: false,
+      diagnostic: {
+        code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' as const,
+        message:
+          'The object exposes no immutable source versions; only active head metadata can be materialized as an inexact snapshot.',
+      },
+    });
+    const manifest: TransportSourceManifest = {
+      requestedTransports: [TRANSPORT],
+      scopeTransports: [TRANSPORT],
+      inventory: ['001', '002'].map((suffix) => ({
+        pgmid: 'LIMU',
+        type: 'MESS',
+        name: `ZMSAG_MESSAGES${suffix}`,
+        wbtype: 'MSAG',
+        objFunc: '',
+        sourceTransport: TRANSPORT,
+      })),
+      inventoryResolutions: ['001', '002'].map((suffix) => ({
+        outcome: 'resolved' as const,
+        object: {
+          pgmid: 'LIMU',
+          type: 'MESS',
+          name: `ZMSAG_MESSAGES${suffix}`,
+        },
+        sourceTransport: TRANSPORT,
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'MSAG',
+          name: 'ZMSAG_MESSAGES',
+        },
+      })),
+      entries: [leafEntry('ZMSAG_MESSAGES001'), leafEntry('ZMSAG_MESSAGES002')],
+    };
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    // The owner-resolved rows are not dropped by the metadata-snapshot
+    // guard: the MSAG owner is loaded and materialized once, and the caveat
+    // evidence names the materialized MSAG object rather than the CTS leaf.
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'MSAG/ZMSAG_MESSAGES',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MSAG', name: 'ZMSAG_MESSAGES' }),
+    );
+
+    const content = await readFile(
+      join(root, 'src/zmsag_messages.msag.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_MSAG');
+    expect(content).toContain('<ARBGB>ZMSAG_MESSAGES</ARBGB>');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/MSAG/zmsag_messages.msag.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+  });
+
   it('fails base mode closed and reports a precise omission only with partial opt-in', async () => {
     const root = await workspace();
-    const manifest = dictionaryManifest([
+    const manifest = snapshotManifest([
       { type: 'DTEL', name: 'ZDTEL_SNAPSHOT' },
     ]);
     const ports = dependencies(manifest);
@@ -302,7 +504,7 @@ describe('metadata-only dictionary snapshots', () => {
 
   it('indexes metadata snapshots as explicit omissions rather than materialized state', async () => {
     const root = await workspace();
-    const manifest = dictionaryManifest([
+    const manifest = snapshotManifest([
       { type: 'TTYP', name: 'ZTTYP_SNAPSHOT' },
     ]);
     const ports = dependencies(manifest);
