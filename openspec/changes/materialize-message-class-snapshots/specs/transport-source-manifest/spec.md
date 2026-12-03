@@ -44,13 +44,12 @@ not implement deletion tombstones for metadata-only objects.
 
 ### Requirement: Explicit-evidence message rows resolve to their MSAG owner as a narrow passthrough
 
-`LIMU/MESS` ownership SHALL be resolved only from explicit structural CTS
-evidence on the row: an MSAG-main-type wbtype (`MSAG` or subtype forms such
-as `MSAG/MS`) AND a messageclass-endpoint URI naming the owner class. Rows
-missing either part SHALL fail closed as typed unsupported with
-`MESS_SOURCE_OWNER_UNRESOLVED`. The composite message object name SHALL NOT
-be parsed. There is no live SAP production validation; explicit wbtype+URI
-evidence is structural evidence, not inference.
+`LIMU/MESS` ownership SHALL be resolved only from both explicit structural CTS
+evidence parts on the row: an MSAG-main-type wbtype (`MSAG` or subtype forms
+such as `MSAG/MS`) and a messageclass URI naming the owner class. Rows missing
+either part SHALL fail closed with `MESS_SOURCE_OWNER_UNRESOLVED`. The
+composite message object name SHALL NOT be parsed. There is no live SAP
+production validation; wbtype+URI evidence is structural, not inference.
 
 #### Scenario: Explicit-evidence message row resolves to its MSAG owner
 
@@ -83,3 +82,21 @@ evidence is structural evidence, not inference.
 - **WHEN** the transport source manifest is built
 - **THEN** the manifest reports the ordinary `SOURCE_COMPONENT_VERSIONS_UNAVAILABLE` unsupported entry
 - **THEN** it does not convert the object to a metadata snapshot
+
+### Requirement: Deleted message leaf deletion does not propagate to its MSAG owner
+
+When an explicit-evidence `LIMU/MESS` row is marked deleted, the deletion flag
+SHALL NOT propagate to its resolved MSAG owner: deleting one message leaf does
+not delete the owning message class. This leaf-owner mapping SHALL remain
+distinct from direct deleted `R3TR/MSAG` objects, which fail closed as typed
+unsupported because metadata deletion tombstones and immutable metadata history
+are not implemented.
+
+#### Scenario: Deleted explicit-evidence message leaf still uses a non-deleted owner
+
+- **GIVEN** a transport contains a `LIMU/MESS` object row marked as deleted
+- **AND** the row carries an MSAG wbtype and a messageclass URI naming the owning class
+- **WHEN** the transport source manifest is built
+- **THEN** the row resolves to the `R3TR/MSAG` owner as non-deleted
+- **THEN** the owner metadata-snapshot semantics apply unchanged
+- **THEN** unlike a direct deleted `R3TR/MSAG` object, no `DELETED_SOURCE_BASE_UNAVAILABLE` unsupported entry is produced merely because the message leaf was deleted

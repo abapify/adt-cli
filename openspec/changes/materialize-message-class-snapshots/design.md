@@ -24,10 +24,13 @@ carried by the row itself.
 - Keep base mode safe: active metadata is never presented as the state before
   the transport.
 - Keep unvalidated CTS/object shapes typed unsupported.
+- Resolve `LIMU/MESS` rows only when explicit structural wbtype+URI evidence
+  identifies the MSAG owner.
 
 **Non-goals:**
 
-- Implementing or inferring `LIMU/MESS` ownership.
+- Inferring `LIMU/MESS` ownership from composite message names, message
+  payloads, or heuristic type relationships.
 - Implementing DOCU, PARA, TRAN, or SICF coverage.
 - Reconstructing metadata at the transport boundary or claiming immutable
   exactness.
@@ -60,6 +63,14 @@ carrying both an MSAG-main-type wbtype (`MSAG` or subtype forms such as
 to the `R3TR/MSAG` owner named by that URI as a narrow passthrough; the
 owner's metadata-snapshot semantics then apply unchanged and sibling rows of
 one owner deduplicate onto a single materialized snapshot.
+
+Deletion bits do not propagate from a message leaf to its owner. A deleted
+explicit-evidence `LIMU/MESS` row still resolves to a non-deleted `R3TR/MSAG`
+owner when both structural evidence parts exist, because deleting one message
+leaf does not delete its owning message class. This differs from a direct
+deleted `R3TR/MSAG` object, which remains fail-closed as typed unsupported
+because metadata deletion tombstones and immutable metadata history are not
+implemented.
 
 Rows missing either evidence part fail closed as typed unsupported entries
 with diagnostic `MESS_SOURCE_OWNER_UNRESOLVED` through the existing
@@ -109,8 +120,9 @@ omissions rather than fabricated base state.
 ## Verification Strategy
 
 - ADK manifest fixtures/mocks for direct `R3TR/MSAG` snapshot entries, deleted
-  MSAG fail-closed behavior, `LIMU/MESS` typed unsupported behavior, and
-  unchanged ordinary unsupported behavior.
+  MSAG fail-closed behavior, deleted `LIMU/MESS` leaf owner non-propagation,
+  `LIMU/MESS` typed unsupported behavior, and unchanged ordinary unsupported
+  behavior.
 - Flow tests for head materialization, caveat reporting, descriptor contents,
   and `.adt` payload boundaries.
 - Focused `adk` and `adt-flow` tests plus formatting/lint/typecheck gates.

@@ -1951,6 +1951,52 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('does not propagate deletion from an explicit-evidence MESS leaf to its MSAG owner', async () => {
+    const object = transportObject({
+      name: 'ZMSAG_MESSAGES001',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MSAG',
+      deleted: true,
+      objectUri: '/sap/bc/adt/messageclass/zmsag_messages',
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    // A deleted message leaf does not delete its owning message class. If the
+    // leaf deletion flag propagated, this would fail closed as
+    // DELETED_SOURCE_BASE_UNAVAILABLE instead of producing the owner snapshot.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'LIMU',
+        type: 'MESS',
+        name: 'ZMSAG_MESSAGES001',
+      },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(factoryGet).toHaveBeenCalledWith('ZMSAG_MESSAGES', 'MSAG');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('deduplicates multiple explicit-evidence MESS rows onto one MSAG owner snapshot', async () => {
     const first = transportObject({
       name: 'ZMSAG_MESSAGES001',

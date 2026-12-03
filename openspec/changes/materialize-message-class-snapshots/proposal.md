@@ -8,10 +8,11 @@ active-head evidence.
 
 This is the first narrow validated slice of message-class checkout coverage.
 There is no live SAP production validation for the CTS shape and ownership of
-`LIMU/MESS` rows, so this slice never infers message ownership — but rows
-carrying explicit structural CTS evidence (MSAG wbtype plus messageclass URI)
-resolve to their MSAG owner as a narrow passthrough, while unevidenced rows
-remain typed unsupported.
+`LIMU/MESS` rows. Ownership is therefore never inferred from composite message
+names or payload content. It is resolved only when a row carries explicit
+structural CTS evidence — an MSAG wbtype plus a messageclass URI naming the
+owner — and that resolution is a narrow passthrough to the MSAG owner. Rows
+without both evidence parts remain typed unsupported.
 
 ## What Changes
 
