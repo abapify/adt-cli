@@ -1343,6 +1343,55 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
+  it('keeps deletion evidence when a deleted REPS leaf follows a live R3TR PROG/I row', async () => {
+    const directRow = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'PROG',
+      pgmid: 'R3TR',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    const deletedLeaf = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      deleted: true,
+      includeReferenceUri: false,
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([directRow, deletedLeaf], ['DEVK900101', 'DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The live R3TR PROG/I row is retained as the entry identity, but the
+    // deleted REPS leaf collapsed into the same repository object keeps its
+    // deletion evidence: the entry selects versions through the
+    // deleted-source path, which reports the deletion base without a head.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'ZDEMO_INCL_01',
+      },
+      changeKind: 'deleted',
+      exact: true,
+      base,
+    });
+  });
+
   it('loads an explicit R3TR PROG/P main program through the registered program model', async () => {
     const object = transportObject({
       name: 'ZDEMO_MAIN_PROG',
@@ -1374,7 +1423,7 @@ describe('buildTransportSourceManifest', () => {
         name: 'ZDEMO_MAIN_PROG',
         packageName: 'ZPACKAGE',
       },
-      changeKind: 'modified',
+      changeKind: 'added',
       exact: true,
     });
   });

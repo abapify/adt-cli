@@ -1523,7 +1523,19 @@ function collapseProgFamilyResolutions(
   const existingType = existing.repository.type.trim().toUpperCase();
   const candidateHasSubtype = candidateType.includes('/');
   const existingHasSubtype = existingType.includes('/');
-  if (candidateHasSubtype === existingHasSubtype) return undefined;
+  if (candidateHasSubtype === existingHasSubtype) {
+    // Same specificity: keep the first match, but deletion evidence stays
+    // sticky — a deleted REPS leaf maps to the whole-program deletion of
+    // its owner, so a deleted duplicate must not be silently dropped by an
+    // earlier non-deleted reference of the same object.
+    if (candidate.repository.isDeleted && !existing.repository.isDeleted) {
+      return {
+        ...existing,
+        repository: { ...existing.repository, isDeleted: true },
+      };
+    }
+    return undefined;
+  }
   const winner = candidateHasSubtype ? candidate : existing;
   const loser = candidateHasSubtype ? existing : candidate;
   // Reconcile the collapsed bare reference to the winning subtype so the
