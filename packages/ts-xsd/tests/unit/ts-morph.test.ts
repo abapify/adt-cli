@@ -12,6 +12,7 @@ import {
   generateInterfaces,
 } from '../../src/codegen/interface-generator';
 import type { Schema, TopLevelComplexType } from '../../src/xsd/types';
+import { resolveSchema } from '../../src/xsd/resolve';
 
 describe('codegen/ts-morph', () => {
   describe('deriveRootTypeName', () => {
@@ -419,6 +420,7 @@ describe('codegen/ts-morph', () => {
     it('resolves element references through transitive imports when flattening', () => {
       const atomSchema: Schema = {
         $filename: 'atom.xsd',
+        targetNamespace: 'urn:atom',
         element: [{ name: 'link', type: 'atom:Link' }],
         complexType: [
           {
@@ -426,10 +428,6 @@ describe('codegen/ts-morph', () => {
             attribute: [{ name: 'href', type: 'xs:string', use: 'required' }],
           },
         ],
-      };
-      const coreSchema: Schema = {
-        $filename: 'core.xsd',
-        $imports: [atomSchema],
       };
       const objectType: TopLevelComplexType = {
         name: 'Object',
@@ -440,15 +438,17 @@ describe('codegen/ts-morph', () => {
         },
         attribute: [{ name: 'name', type: 'xs:string', use: 'required' }],
       };
-      const documentSchema: Schema = {
+      const coreSchema: Schema = {
+        $filename: 'core.xsd',
+        targetNamespace: 'urn:core',
+        $imports: [atomSchema],
+        complexType: [objectType],
+      };
+      const unresolvedDocumentSchema: Schema = {
         $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
         $imports: [coreSchema],
         complexType: [
-          {
-            name: 'Link',
-            attribute: [{ name: 'href', type: 'xs:string', use: 'required' }],
-          },
-          objectType,
           {
             name: 'Document',
             sequence: {
@@ -465,6 +465,9 @@ describe('codegen/ts-morph', () => {
         ],
         element: [{ name: 'document', type: 'Document' }],
       };
+      const documentSchema = resolveSchema(unresolvedDocumentSchema, {
+        keepImportsRef: true,
+      });
 
       const { code } = generateInterfaces(documentSchema, { flatten: true });
 
