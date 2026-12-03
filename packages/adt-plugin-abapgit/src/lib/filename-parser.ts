@@ -24,7 +24,7 @@
 const AFF_NAMESPACED_NAME = /^\(([^)]+)\)(.+)$/;
 
 /** Decode the AFF filename namespace form `(nmspc)name` to `/NMSPC/NAME`. */
-function decodeAffObjectName(name: string): string {
+export function decodeAffObjectName(name: string): string {
   const match = AFF_NAMESPACED_NAME.exec(name);
   return match ? `/${match[1]}/${match[2]}` : name;
 }
