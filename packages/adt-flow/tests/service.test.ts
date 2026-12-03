@@ -2825,46 +2825,37 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
     );
   });
 
-  it('resolves conflicting subtypes deterministically regardless of entry order', async () => {
+  it('rejects conflicting explicit subtypes regardless of entry order', async () => {
     for (const types of [
       ['PROG/FF', 'PROG/I'] as const,
       ['PROG/I', 'PROG/FF'] as const,
     ]) {
       const workspace = await root();
-      const loadObject = vi.fn(async (_identity: FlowObjectIdentity) => ({
-        object: { name: 'ZDEMO_INCL_01' },
-        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
-        metadataCalls: 1,
-      }));
-      const ports: FlowCheckoutDependencies = {
-        format: progFormat,
-        buildManifest: vi.fn(async () =>
-          multiEntryIncludeManifest(
-            [...types],
-            version('before'),
-            version('after'),
-          ),
+      const ports = includeDependencies(() =>
+        multiEntryIncludeManifest(
+          [...types],
+          version('before'),
+          version('after'),
         ),
-        readSource: vi.fn(
-          async (selected: SourceVersionRef) => `source ${selected.id}\n`,
-        ),
-        loadObject,
-      };
+      );
       const flow = createAdtFlowService(ports);
 
-      await flow.checkout({
-        root: workspace,
-        transports: ['DEVK900101'],
-        config: includeConfig,
-      });
-
-      // The lexicographic minimum subtype wins in both orders, so the routed
-      // factory type never depends on manifest entry order.
-      expect(loadObject).toHaveBeenCalledTimes(1);
-      expect(loadObject.mock.calls[0]?.[0]).toMatchObject({
-        type: 'PROG',
-        canonical: 'R3TR/PROG/ZDEMO_INCL_01',
-        adtType: 'PROG/FF',
+      // One canonical materializes one object, so contradictory explicit
+      // subtypes fail loudly in both orders; the reported subtypes are
+      // sorted so even the error details are order-independent.
+      await expect(
+        flow.checkout({
+          root: workspace,
+          transports: ['DEVK900101'],
+          config: includeConfig,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid_input',
+        message: 'Manifest entries disagree on the ADT subtype for one object.',
+        details: {
+          object: 'R3TR/PROG/ZDEMO_INCL_01',
+          subtypes: ['PROG/FF', 'PROG/I'],
+        },
       });
     }
   });
