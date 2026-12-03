@@ -631,7 +631,7 @@ function unavailableEntry(
   };
 }
 
-const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'TTYP']);
+const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'MSAG', 'TTYP']);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -1265,7 +1265,10 @@ function resolveLimuReference(
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  if (pgmid !== 'LIMU') return undefined;
+  // Real SAP CTS evidence for LIMU/MESS row shape and ownership is not
+  // available. Do not let the generic wbtype/URI owner fallback infer an MSAG
+  // object from an unvalidated message row.
+  if (pgmid !== 'LIMU' || rawType === 'MESS') return undefined;
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate
   // repository objects. Resolve their owner consistently with legacy imports.
