@@ -22,6 +22,7 @@ import {
   objectDescriptorSchema,
   sha256,
   type FlowCheckoutDependencies,
+  type FlowObjectIdentity,
 } from '../src';
 import { applyRepositoryPlan, planRepositoryChanges } from '../src/repository';
 import { filterSkippedByApplicationComponent } from '../src/service';
@@ -2404,6 +2405,7 @@ function multiEntryIncludeManifest(
   return {
     requestedTransports: [transport],
     scopeTransports: [transport],
+    inventory: [],
     entries: types.map((type, index) => ({
       object: {
         pgmid: 'R3TR',
@@ -2494,15 +2496,15 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
         'utf8',
       ),
     ) as Record<string, unknown>;
-    expect(descriptor.state).toBe('present');
-    expect(descriptor.identity).toMatchObject({
+    expect(descriptor['state']).toBe('present');
+    expect(descriptor['identity']).toMatchObject({
       canonical: 'R3TR/PROG/ZDEMO_INCL_01',
       pgmid: 'R3TR',
       type: 'PROG',
       name: 'ZDEMO_INCL_01',
     });
     // The persisted descriptor identity must not carry the ADT subtype.
-    expect((descriptor.identity as Record<string, unknown>).adtType).toBe(
+    expect((descriptor['identity'] as Record<string, unknown>)['adtType']).toBe(
       undefined,
     );
   });
@@ -2592,8 +2594,8 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
     const descriptor = JSON.parse(
       await readFile(join(workspace, descriptorPath), 'utf8'),
     ) as Record<string, unknown>;
-    expect(descriptor.state).toBe('present');
-    expect((descriptor.identity as Record<string, unknown>).adtType).toBe(
+    expect(descriptor['state']).toBe('present');
+    expect((descriptor['identity'] as Record<string, unknown>)['adtType']).toBe(
       undefined,
     );
   });
@@ -2694,6 +2696,7 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
       buildManifest: vi.fn(async () => ({
         requestedTransports: ['DEVK900101'],
         scopeTransports: ['DEVK900101'],
+        inventory: [],
         entries: [inexactEntry('PROG'), inexactEntry('PROG/I')],
       })),
       readSource: vi.fn(),
@@ -2809,10 +2812,11 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
         sourceTransport: 'DEVK900101',
       },
     ]);
+    const firstResolution = result.inventoryResolutions?.[0];
     expect(
-      Object.keys(
-        result.inventoryResolutions?.[0]?.repositoryObject ?? {},
-      ).sort(),
+      firstResolution && firstResolution.outcome === 'resolved'
+        ? Object.keys(firstResolution.repositoryObject).sort()
+        : [],
     ).toEqual(['name', 'packageName', 'pgmid', 'type']);
 
     // The checkout report carries the same normalized owners.
