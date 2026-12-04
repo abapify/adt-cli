@@ -1,4 +1,12 @@
 import { assertAdtUri, type SourceVersionRef } from '@abapify/adt-client';
+import {
+  classifyMetadataLoadFailure,
+  errorChain,
+  type ObjectSourceHistoryErrorCode,
+} from './metadata-load-failure';
+
+export { classifyMetadataLoadFailure } from './metadata-load-failure';
+export type { ObjectSourceHistoryErrorCode } from './metadata-load-failure';
 import type { AdkContext } from './base/context';
 import { isAdkLoadedMetadataProvider } from './base/loaded-metadata';
 import { getGlobalContext } from './base/global-context';
@@ -79,16 +87,6 @@ export interface ObjectSourceVersionsResult {
   components: ObjectSourceVersionsComponent[];
 }
 
-export type ObjectSourceHistoryErrorCode =
-  | 'OBJECT_METADATA_HTTP_ERROR'
-  | 'OBJECT_METADATA_LOAD_FAILED'
-  | 'OBJECT_METADATA_NOT_FOUND'
-  | 'OBJECT_METADATA_TRANSPORT_ERROR'
-  | 'OBJECT_METADATA_UNAVAILABLE'
-  | 'OBJECT_TYPE_UNSUPPORTED'
-  | 'SOURCE_COMPONENT_NOT_FOUND'
-  | 'SOURCE_COMPONENTS_UNAVAILABLE';
-
 /** Stable public failure for errors that occur before a component result exists. */
 export class ObjectSourceHistoryError extends Error {
   override readonly name = 'ObjectSourceHistoryError';
@@ -101,75 +99,6 @@ export class ObjectSourceHistoryError extends Error {
   ) {
     super(message, options);
   }
-}
-
-/** Node.js / undici system codes that identify transport-level failures.
- * Filesystem permission codes are deliberately absent: metadata loads are
- * network operations, and a local permission failure is not transient. */
-const TRANSPORT_CODES = new Set([
-  'ABORT_ERR',
-  'EAI_AGAIN',
-  'ECONNABORTED',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'ETIMEDOUT',
-  'EPIPE',
-  'UND_ERR_ABORTED',
-  'UND_ERR_BODY_TIMEOUT',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_SOCKET',
-]);
-
-/** Walk an error and its cause chain (bounded depth). */
-function errorChain(error: unknown): Record<string, unknown>[] {
-  const chain: Record<string, unknown>[] = [];
-  let current: unknown = error;
-  while (typeof current === 'object' && current !== null && chain.length < 3) {
-    chain.push(current as Record<string, unknown>);
-    current = (current as { cause?: unknown }).cause;
-  }
-  return chain;
-}
-
-/**
- * Classify an unknown ADT metadata load failure into a bounded, causal
- * diagnostic code. The rendered detail is only `HTTP <status>` or a known
- * transport system code — server text, URLs, bodies and arbitrary codes
- * never reach manifest diagnostics. Node's fetch reports network failures
- * as a `TypeError` with the system code on `cause`, so the chain is walked.
- */
-export function classifyMetadataLoadFailure(error: unknown): {
-  code: ObjectSourceHistoryErrorCode;
-  detail: string;
-} {
-  for (const level of errorChain(error)) {
-    const status = (level as { status?: unknown }).status;
-    if (typeof status === 'number') {
-      if (status === 404) {
-        return { code: 'OBJECT_METADATA_NOT_FOUND', detail: 'HTTP 404' };
-      }
-      return { code: 'OBJECT_METADATA_HTTP_ERROR', detail: `HTTP ${status}` };
-    }
-    const code = (level as { code?: unknown }).code;
-    if (typeof code === 'string' && TRANSPORT_CODES.has(code.toUpperCase())) {
-      return {
-        code: 'OBJECT_METADATA_TRANSPORT_ERROR',
-        detail: code.toUpperCase(),
-      };
-    }
-    if (
-      code === 'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING' ||
-      code === 'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS' ||
-      code === 'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE'
-    ) {
-      return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
-    }
-  }
-  return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
 }
 
 export interface TransportSourceVersionSelection {
@@ -962,11 +891,11 @@ function mainObjectType(type: string): string {
  * repository object may enter the active-head snapshot path. Other rows fail
  * closed through the ordinary unsupported/resolution diagnostics.
  */
-function isMetadataSnapshotEligibleRow(
-  repositoryMainType: string,
+function isMetadataSnapshotRow(
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
 ): boolean {
+  const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
   if (repositoryMainType !== 'PARA') return true;
   return (
@@ -1994,11 +1923,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
   const repositoryMainType = mainObjectType(repository.type);
-  const isMetadataSnapshotType = isMetadataSnapshotEligibleRow(
-    repositoryMainType,
-    original,
-    repository,
-  );
+  const snapshotEligible = isMetadataSnapshotRow(original, repository);
   try {
     discovery =
       repository.sourceDiscovery ??
@@ -2025,7 +1950,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ];
     }
     if (
-      isMetadataSnapshotType &&
+      snapshotEligible &&
       repository.isDeleted &&
       (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE' ||
         error.code === 'OBJECT_METADATA_NOT_FOUND')
@@ -2038,7 +1963,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ];
     }
     if (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE') {
-      if (isMetadataSnapshotType) {
+      if (snapshotEligible) {
         return [
           withRepositoryOwner(
             metadataSnapshotEntry(failureIdentity, sourceTransport),
@@ -2116,7 +2041,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // component-level omission; unsafe or mixed component shapes retain their
   // ordinary diagnostics below.
   if (
-    isMetadataSnapshotType &&
+    snapshotEligible &&
     manifestComponents.length > 0 &&
     manifestComponents.every(
       (component) => !component.diagnostic && !component.versionsUri,
