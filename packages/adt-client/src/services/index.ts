@@ -47,3 +47,12 @@ export {
   type SetGetParameterReadResult,
   type SetGetParameterUnsupportedErrorCode,
 } from './setgetparameters';
+
+export {
+  AuthorizationObjectsService,
+  AuthorizationObjectUnsupportedError,
+  createAuthorizationObjectsService,
+  validateAuthorizationObjectCollectionHref,
+  type AuthorizationObjectReadResult,
+  type AuthorizationObjectUnsupportedErrorCode,
+} from './suso';
