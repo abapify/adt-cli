@@ -105,12 +105,14 @@ function hasUnsafeDecodedHrefPath(href: string): boolean {
  * no-query/no-whitespace policy and trims trailing slashes before the caller
  * appends exactly one object-name segment.
  */
+function isSafeCollectionHref(href: unknown): href is string {
+  if (typeof href !== 'string') return false;
+  if (hasInvalidHrefShape(href)) return false;
+  return !hasUnsafeDecodedHrefPath(href);
+}
+
 export function validateSetGetParameterCollectionHref(href: unknown): string {
-  if (
-    typeof href !== 'string' ||
-    hasInvalidHrefShape(href) ||
-    hasUnsafeDecodedHrefPath(href)
-  ) {
+  if (!isSafeCollectionHref(href)) {
     unsupportedHref();
   }
 
