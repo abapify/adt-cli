@@ -92,7 +92,7 @@ export type AuthObjectSchema =
                   activityField: boolean;
                   searchHelp: string;
                   disable: boolean;
-                };
+                }[];
           };
           activities: {
             activity?:

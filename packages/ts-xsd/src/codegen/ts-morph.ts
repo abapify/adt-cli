@@ -1153,9 +1153,15 @@ function addElementProperty(
 
   if (!element.name) return;
 
+  const maxOccurs = element.maxOccurs;
+  const numericMaxOccurs =
+    typeof maxOccurs === 'string' && maxOccurs.length <= 10
+      ? Number(maxOccurs)
+      : Number.NaN;
   const isArray =
-    element.maxOccurs === 'unbounded' ||
-    (typeof element.maxOccurs === 'number' && element.maxOccurs > 1);
+    maxOccurs === 'unbounded' ||
+    (typeof maxOccurs === 'number' && maxOccurs > 1) ||
+    (Number.isSafeInteger(numericMaxOccurs) && numericMaxOccurs > 1);
   const isOptional =
     forceOptional || element.minOccurs === '0' || element.minOccurs === 0;
 
