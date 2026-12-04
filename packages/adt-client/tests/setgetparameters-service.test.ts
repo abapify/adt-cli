@@ -132,7 +132,7 @@ describe('SET/GET parameter discovery service', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it.each(['   ', '.', '..'])(
+  it.each(['   ', '.', '..', '../foo', 'foo/../bar', 'foo\\bar'])(
     'rejects invalid object name %s before discovery resolution',
     async (name) => {
       const { adt, getDiscovery, get } = clientDouble([

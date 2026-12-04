@@ -162,8 +162,9 @@ export function classifyMetadataLoadFailure(error: unknown): {
       };
     }
     if (
-      typeof code === 'string' &&
-      code.startsWith('SETGETPARAMETERS_DISCOVERY_')
+      code === 'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING' ||
+      code === 'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS' ||
+      code === 'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE'
     ) {
       return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
     }

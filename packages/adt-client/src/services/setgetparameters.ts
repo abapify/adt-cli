@@ -58,6 +58,13 @@ function unsupportedHref(): never {
   );
 }
 
+function unsupportedObjectName(): never {
+  throw new SetGetParameterUnsupportedError(
+    'SETGETPARAMETERS_OBJECT_NAME_INVALID',
+    'SET/GET parameter object name must be a non-empty object name without dot segments or backslashes.',
+  );
+}
+
 function decodedPathForValidation(uri: string): string | undefined {
   const path = uri.split(/[?#]/, 1)[0] ?? '';
   try {
@@ -65,6 +72,27 @@ function decodedPathForValidation(uri: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function hasInvalidHrefShape(href: string): boolean {
+  return (
+    typeof href !== 'string' ||
+    href.length === 0 ||
+    href !== href.trim() ||
+    hasWhitespaceOrControl(href) ||
+    href.includes('?')
+  );
+}
+
+function hasUnsafeDecodedHrefPath(href: string): boolean {
+  const decodedPath = decodedPathForValidation(href);
+  return (
+    decodedPath === undefined ||
+    decodedPath.includes('?') ||
+    decodedPath.includes('#') ||
+    decodedPath.includes('\\') ||
+    hasWhitespaceOrControl(decodedPath)
+  );
 }
 
 /**
@@ -76,28 +104,12 @@ function decodedPathForValidation(uri: string): string | undefined {
  * appends exactly one object-name segment.
  */
 export function validateSetGetParameterCollectionHref(href: string): string {
-  if (
-    typeof href !== 'string' ||
-    href.length === 0 ||
-    href !== href.trim() ||
-    hasWhitespaceOrControl(href) ||
-    href.includes('?')
-  ) {
+  if (hasInvalidHrefShape(href) || hasUnsafeDecodedHrefPath(href)) {
     unsupportedHref();
   }
 
   try {
     assertAdtUri(href);
-    const decodedPath = decodedPathForValidation(href);
-    if (
-      decodedPath === undefined ||
-      decodedPath.includes('?') ||
-      decodedPath.includes('#') ||
-      decodedPath.includes('\\') ||
-      hasWhitespaceOrControl(decodedPath)
-    ) {
-      unsupportedHref();
-    }
     return assertAdtUri(trimTrailingPathSlashes(href));
   } catch {
     unsupportedHref();
@@ -114,6 +126,18 @@ function categoryMatches(collection: {
   );
 }
 
+function hasInvalidObjectName(name: string): boolean {
+  if (
+    typeof name !== 'string' ||
+    name.trim().length === 0 ||
+    name.includes('\\') ||
+    hasWhitespaceOrControl(name)
+  ) {
+    return true;
+  }
+  return name.split('/').some((segment) => segment === '.' || segment === '..');
+}
+
 /**
  * Discovery-mediated read service for SET/GET parameters.
  *
@@ -127,13 +151,14 @@ export class SetGetParametersService {
 
   async resolveCollectionUri(): Promise<string> {
     const discovery = await this.adt.discovery.getDiscovery();
-    const matches = new Set<string>();
-
-    for (const workspace of discovery.service.workspace ?? []) {
-      for (const collection of workspace.collection ?? []) {
-        if (categoryMatches(collection)) matches.add(collection.href);
-      }
-    }
+    const collections = (discovery.service.workspace ?? []).flatMap(
+      (workspace) => workspace.collection ?? [],
+    );
+    const matches = new Set(
+      collections
+        .filter((collection) => categoryMatches(collection))
+        .map((collection) => collection.href),
+    );
 
     if (matches.size === 0) {
       throw new SetGetParameterUnsupportedError(
@@ -148,27 +173,12 @@ export class SetGetParametersService {
       );
     }
 
-    const href = [...matches][0];
-    if (href === undefined) {
-      throw new SetGetParameterUnsupportedError(
-        'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
-        'ADT discovery does not expose a usable SET/GET parameter collection href.',
-      );
-    }
-    return validateSetGetParameterCollectionHref(href);
+    return validateSetGetParameterCollectionHref([...matches][0]);
   }
 
   async get(name: string): Promise<SetGetParameterReadResult> {
-    if (
-      typeof name !== 'string' ||
-      name.trim().length === 0 ||
-      name === '.' ||
-      name === '..'
-    ) {
-      throw new SetGetParameterUnsupportedError(
-        'SETGETPARAMETERS_OBJECT_NAME_INVALID',
-        'SET/GET parameter object name must be a non-empty object name, not a dot segment.',
-      );
+    if (hasInvalidObjectName(name)) {
+      unsupportedObjectName();
     }
 
     const collectionUri = await this.resolveCollectionUri();
