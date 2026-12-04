@@ -239,7 +239,9 @@ function assertReportPathNotManaged(
     segments[0] === 'src' ||
     segments[0] === '.git' ||
     (segments[0] === '.adt' &&
-      (segments[1] === 'tr' || segments[1] === 'objects'));
+      (segments[1] === 'tr' ||
+        segments[1] === 'objects' ||
+        segments[1] === 'notes'));
   if (reserved) {
     throw new AdtFlowError(
       'invalid_input',
