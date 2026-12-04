@@ -85,8 +85,12 @@ function unsupportedObjectName(): never {
  * no-query/no-whitespace policy and trims trailing slashes before the caller
  * appends exactly one object-name segment.
  */
-function decodedPathForValidation(href: string): string | undefined {
-  const path = href.split(/[?#]/, 1)[0] ?? '';
+interface HrefEvidence {
+  raw: string;
+}
+
+function decodedPathForValidation(evidence: HrefEvidence): string | undefined {
+  const path = evidence.raw.split(/[?#]/, 1)[0] ?? '';
   try {
     return decodeURIComponent(path);
   } catch {
@@ -94,19 +98,28 @@ function decodedPathForValidation(href: string): string | undefined {
   }
 }
 
+function hasInvalidHrefShape(evidence: HrefEvidence): boolean {
+  const href = evidence.raw;
+  if (href.length === 0) return true;
+  if (href !== href.trim()) return true;
+  if (hasWhitespaceOrControl(href)) return true;
+  return href.includes('?');
+}
+
+function hasUnsafeDecodedHrefPath(evidence: HrefEvidence): boolean {
+  const decodedPath = decodedPathForValidation(evidence);
+  if (decodedPath === undefined) return true;
+  if (decodedPath.includes('?')) return true;
+  if (decodedPath.includes('#')) return true;
+  if (decodedPath.includes('\\')) return true;
+  return hasWhitespaceOrControl(decodedPath);
+}
+
 function isSafeCollectionHref(href: unknown): href is string {
   if (typeof href !== 'string') return false;
-  if (href.length === 0) return false;
-  if (href !== href.trim()) return false;
-  if (href.includes('?')) return false;
-  if (hasWhitespaceOrControl(href)) return false;
-
-  const decodedPath = decodedPathForValidation(href);
-  if (decodedPath === undefined) return false;
-  if (decodedPath.includes('?')) return false;
-  if (decodedPath.includes('#')) return false;
-  if (decodedPath.includes('\\')) return false;
-  return !hasWhitespaceOrControl(decodedPath);
+  const evidence = { raw: href };
+  if (hasInvalidHrefShape(evidence)) return false;
+  return !hasUnsafeDecodedHrefPath(evidence);
 }
 
 export function validateSetGetParameterCollectionHref(href: unknown): string {
