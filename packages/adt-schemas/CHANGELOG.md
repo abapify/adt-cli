@@ -1,3 +1,14 @@
+## 0.4.78 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** materialize read-only SICF metadata snapshots ([#407](https://github.com/abapify/adt-cli/pull/407))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.77 (2026-12-04)
 
 This was a version bump only for adt-schemas to align it with other projects, there were no code changes.

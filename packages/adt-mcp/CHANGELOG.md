@@ -1,3 +1,7 @@
+## 0.4.78 (2026-12-04)
+
+This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
+
 ## 0.4.77 (2026-12-04)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
