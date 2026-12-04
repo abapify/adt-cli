@@ -32,13 +32,7 @@ function enhoxhhObjectNameFromUri(uri: string | undefined): string | undefined {
   }
 }
 
-/**
- * ENHO has incompatible workbench subtypes. A direct row enters the metadata
- * snapshot path only when wbtype and/or the object URI prove the XHH BAdI
- * implementation subtype consistently; absent or contradictory evidence stays
- * unsupported instead of being guessed.
- */
-export function hasDirectEnhoXhhEvidence(
+function hasEnhoRowIdentity(
   original: TransportObjectIdentityEvidence,
   repository: RepositoryObjectIdentityEvidence,
 ): boolean {
@@ -49,20 +43,37 @@ export function hasDirectEnhoXhhEvidence(
     [original.type, 'ENHO'],
     [original.name, repository.name],
   ];
-  if (
-    !expectations.every(([value, expected]) =>
-      sameIdentityValue(value, expected),
-    )
-  ) {
-    return false;
-  }
-  const objectName = repository.name.trim().toUpperCase();
+  return expectations.every(([value, expected]) =>
+    sameIdentityValue(value, expected),
+  );
+}
+
+function hasPositiveEnhoXhhEvidence(
+  original: TransportObjectIdentityEvidence,
+  objectName: string,
+): boolean {
   const wbtype = original.wbtype?.trim().toUpperCase();
   const uriName = enhoxhhObjectNameFromUri(original.uri);
   if (wbtype === undefined && original.uri === undefined) return false;
   const uriProvesXhh = uriName === objectName;
   if (original.uri !== undefined && !uriProvesXhh) return false;
   return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
+}
+
+/**
+ * ENHO has incompatible workbench subtypes. A direct row enters the metadata
+ * snapshot path only when wbtype and/or the object URI prove the XHH BAdI
+ * implementation subtype consistently; absent or contradictory evidence stays
+ * unsupported instead of being guessed.
+ */
+export function hasDirectEnhoXhhEvidence(
+  original: TransportObjectIdentityEvidence,
+  repository: RepositoryObjectIdentityEvidence,
+): boolean {
+  return (
+    hasEnhoRowIdentity(original, repository) &&
+    hasPositiveEnhoXhhEvidence(original, repository.name.trim().toUpperCase())
+  );
 }
 
 /**
