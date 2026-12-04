@@ -35,6 +35,7 @@ import {
   type DesiredFile,
   type RepositoryPlan,
 } from './repository';
+import { addNoteDescriptors, hasNoteInventory } from './note-descriptors';
 import {
   flowConfigSchema,
   objectDescriptorSchema,
@@ -423,7 +424,11 @@ async function exactHeadFastPath(
         // source transports still match — the fast path must skip it
         // rather than silently trusting an unverifiable cache entry.
         descriptor.inventory === undefined ||
-        stableJson(descriptor.requestedTransports) !== stableJson(transports),
+        stableJson(descriptor.requestedTransports) !== stableJson(transports) ||
+        // Note descriptors must be rebuilt and validated on every head
+        // checkout: a deleted or corrupted `.adt/notes/<note>.json` must
+        // never hide behind the descriptor-only fast path.
+        hasNoteInventory(descriptor),
     )
   ) {
     return undefined;
@@ -463,7 +468,11 @@ async function exactHeadFastPath(
           stableJson(scopeTransports) ||
         descriptor.inventory.some(
           (object) => object.sourceTransport !== scopeTransports[index],
-        ),
+        ) ||
+        // A NOTE row carried by any scope member (e.g. a scoped task under
+        // the requested parent transport) forces the full path so note
+        // descriptors are rebuilt and validated too.
+        hasNoteInventory(descriptor),
     )
   ) {
     return undefined;
@@ -1564,6 +1573,11 @@ const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   'OBJECT_METADATA_NOT_FOUND',
   'OBJECT_METADATA_TRANSPORT_ERROR',
   'DOCU_SUBOBJECT_UNSUPPORTED',
+  // SNOTE rows have no repository metadata at all: the manifest already
+  // proves there is no owner model to load for application-component
+  // filtering.
+  'SNOTE_CORRECTION_INSTRUCTION',
+  'SNOTE_SAP_NOTE',
 ]);
 
 export async function filterSkippedByApplicationComponent(
@@ -2334,6 +2348,7 @@ async function checkoutFlow(
     processed,
     manifestContext.skipped.length > 0 && ctx.partial,
   );
+  await addNoteDescriptors(ctx, manifestContext.manifest, processed);
   processed.desired.sort((left, right) =>
     compareStrings(left.path, right.path),
   );
@@ -2454,6 +2469,7 @@ async function indexFlow(
     );
   }
   await addTransportDescriptors(ctx, manifestContext.manifest, indexed, true);
+  await addNoteDescriptors(ctx, manifestContext.manifest, indexed);
   indexed.desired.sort((left, right) => compareStrings(left.path, right.path));
   const plan = await planRepositoryChanges(
     ctx.root,

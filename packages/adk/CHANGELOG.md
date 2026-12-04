@@ -1,3 +1,17 @@
+## 0.4.83 (2026-12-04)
+
+This was a version bump only for adk to align it with other projects, there were no code changes.
+
+## 0.4.82 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** classify R3TR/NOTE explicitly alongside R3TR/CINS in transport source manifest ([#411](https://github.com/abapify/adt-cli/pull/411))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.81 (2026-12-04)
 
 ### 🩹 Fixes

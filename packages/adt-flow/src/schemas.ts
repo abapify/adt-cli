@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { safeRelativePath } from './repository';
+import { sapNoteUrl } from './identity';
 
 const positiveBoundedInt = z.number().int().min(1).max(32);
 
@@ -181,6 +182,60 @@ export const transportDescriptorSchema = z.object({
   incomplete: z.literal(true).optional(),
 });
 
+export const noteTouchedObjectSchema = z
+  .object({
+    pgmid: z.string().min(1),
+    type: z.string().min(1),
+    name: z.string().min(1),
+    wbtype: z.string().min(1).optional(),
+  })
+  .strict();
+
+/**
+ * Metadata-only SAP Note descriptor persisted at `.adt/notes/<note>.json`.
+ * It records which transports carried the note, its correction instructions,
+ * and the objects the note touches — never SAP source bytes.
+ *
+ * SAP CTS E071 inventory links `R3TR/NOTE`, `R3TR/CINS`, and touched objects
+ * only at transport scope (no per-note foreign key exists in the CTS XML),
+ * so a transport carrying several notes contributes its correction
+ * instructions and touched objects to each of those notes.
+ */
+export const noteDescriptorSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    noteNumber: z.string().regex(/^(?!0{10}$)\d{10}$/),
+    url: z.string().regex(/^https:\/\/me\.sap\.com\/notes\/[1-9]\d{0,9}$/),
+    transports: z.array(z.string().min(1)).min(1),
+    correctionInstructions: z.array(z.string().min(1)),
+    touchedObjects: z.array(noteTouchedObjectSchema),
+    configDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    // Cross-field check: the URL must identify the descriptor's own note
+    // number, so a valid-looking URL naming a different note fails here —
+    // matching the consistency check applied when persisted descriptors
+    // are read back for merge. Zod v4 runs checks even when earlier field
+    // issues exist, so an invalid note number must surface its own message
+    // instead of throwing here.
+    let expectedUrl: string;
+    try {
+      expectedUrl = sapNoteUrl(data.noteNumber);
+    } catch {
+      return;
+    }
+    if (data.url !== expectedUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'The URL must identify the descriptor note number.',
+        path: ['url'],
+      });
+    }
+  });
+
 export type ObjectDescriptor = z.infer<typeof objectDescriptorSchema>;
 export type TransportDescriptor = z.infer<typeof transportDescriptorSchema>;
+export type NoteDescriptor = z.infer<typeof noteDescriptorSchema>;
+export type NoteTouchedObject = z.infer<typeof noteTouchedObjectSchema>;
 export type OwnedFile = z.infer<typeof ownedFileSchema>;
