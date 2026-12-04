@@ -52,4 +52,40 @@ describe('ENHO handler subtype-safe metadata serialization', () => {
       /requires typed metadata description/,
     );
   });
+
+  it('rejects conflicting tool evidence for proven XHH objects', async () => {
+    const handler = enhancementImplementationHandler;
+
+    await assert.rejects(
+      () =>
+        handler.serialize(
+          {
+            name: 'ZE_CONFLICT',
+            type: 'ENHO/XHH',
+            tool: 'HOOK_IMPL',
+            description: 'Conflicting enhancement',
+          },
+          { sources: {} },
+        ),
+      /conflicting non-BADI_IMPL tool evidence/,
+    );
+  });
+
+  it('preserves explicit flattened implementation evidence', async () => {
+    const handler = enhancementImplementationHandler;
+
+    const files = await handler.serialize(
+      {
+        name: 'ZE_IMPL',
+        type: 'ENHO/XHH',
+        description: 'Implementation evidence',
+        badiName: 'ZBADI_TEST',
+        implClass: 'ZCL_IMPL_TEST',
+      },
+      { sources: {} },
+    );
+
+    assert.match(files[0]!.content, /<BADI_NAME>ZBADI_TEST<\/BADI_NAME>/);
+    assert.match(files[0]!.content, /<IMPL_CLASS>ZCL_IMPL_TEST<\/IMPL_CLASS>/);
+  });
 });

@@ -46,16 +46,16 @@ describe('enhancement implementation discovery service', () => {
     ]);
     const service = createEnhancementImplementationsService(adt);
 
-    const result = await service.get('ZE_TEST_ENHO');
+    const result = await service.get('/FIX/TEST_ENHO');
 
     expect(getDiscovery).toHaveBeenCalledOnce();
     expect(get).toHaveBeenCalledWith({
       collectionUri: '/sap/bc/adt/discovered/enhoxhh',
-      name: 'ZE_TEST_ENHO',
+      name: '/FIX/TEST_ENHO',
     });
     expect(result.collectionUri).toBe('/sap/bc/adt/discovered/enhoxhh');
     expect(result.objectUri).toBe(
-      '/sap/bc/adt/discovered/enhoxhh/ze_test_enho',
+      '/sap/bc/adt/discovered/enhoxhh/%2Ffix%2Ftest_enho',
     );
     expect(result.response).toEqual({ enhancementImplementation: {} });
   });
@@ -100,12 +100,16 @@ describe('enhancement implementation discovery service', () => {
   });
 
   it('fails malformed runtime input closed with typed unsupported errors', async () => {
-    const { adt } = clientDouble([{ href: '/sap/bc/adt/discovered/enhoxhh/' }]);
+    const { adt, getDiscovery, get } = clientDouble([
+      { href: '/sap/bc/adt/discovered/enhoxhh/' },
+    ]);
     const service = createEnhancementImplementationsService(adt);
 
     await expect(service.get(1 as unknown as string)).rejects.toMatchObject({
       code: 'ENHO_OBJECT_NAME_INVALID',
     });
+    expect(getDiscovery).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
     expect(() =>
       validateEnhancementImplementationCollectionHref(1),
     ).toThrowError(

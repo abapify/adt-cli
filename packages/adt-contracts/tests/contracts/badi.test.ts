@@ -26,11 +26,11 @@ class BadiScenario extends ContractScenario {
       name: 'get discovery-mediated BAdI metadata',
       contract: () =>
         enhoxhhDiscoveryContract.get({
-          collectionUri: '/sap/bc/adt/discovered/enhancements/',
+          collectionUri: '/sap/bc/adt/enhancements/enhoxhh',
           name: 'ZE_MOCK_BADI',
         }),
       method: 'GET',
-      path: '/sap/bc/adt/discovered/enhancements/ze_mock_badi',
+      path: '/sap/bc/adt/enhancements/enhoxhh/ze_mock_badi',
       headers: {
         Accept:
           'application/vnd.sap.adt.enh.enhoxhh.v3+xml, application/vnd.sap.adt.enh.enhoxhh.v2+xml, application/vnd.sap.adt.enh.enhoxhh.v1+xml',
@@ -62,8 +62,23 @@ class BadiScenario extends ContractScenario {
       method: 'POST',
       path: '/sap/bc/adt/enhancements/enhoxhh',
       headers: {
+        Accept: 'application/vnd.sap.adt.enh.enhoxhh.v1+xml',
         'Content-Type': 'application/vnd.sap.adt.enh.enhoxhh.v1+xml',
       },
+      body: { schema: badi },
+      response: { status: 200, schema: badi },
+    },
+    {
+      name: 'update BAdI metadata',
+      contract: () =>
+        enhoxhhContract.put('ZE_MOCK_BADI', { lockHandle: 'LH-UPDATE' }),
+      method: 'PUT',
+      path: '/sap/bc/adt/enhancements/enhoxhh/ze_mock_badi',
+      headers: {
+        Accept: 'application/vnd.sap.adt.enh.enhoxhh.v1+xml',
+        'Content-Type': 'application/vnd.sap.adt.enh.enhoxhh.v1+xml',
+      },
+      query: { lockHandle: 'LH-UPDATE' },
       body: { schema: badi },
       response: { status: 200, schema: badi },
     },

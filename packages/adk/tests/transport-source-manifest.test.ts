@@ -3964,8 +3964,9 @@ describe('buildTransportSourceManifest', () => {
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_METADATA_UNAVAILABLE' },
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
     });
+    expect(factoryGet).not.toHaveBeenCalled();
   });
 
   it('keeps hook implementations and contradictory ENHO evidence outside the metadata snapshot policy', async () => {
@@ -4001,7 +4002,7 @@ describe('buildTransportSourceManifest', () => {
         component: { id: 'object' },
         changeKind: 'unsupported',
         exact: false,
-        diagnostic: { code: 'SOURCE_COMPONENTS_UNAVAILABLE' },
+        diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
       });
     }
   });
@@ -4014,7 +4015,6 @@ describe('buildTransportSourceManifest', () => {
       objectUri: '/sap/bc/adt/enhancements/enhoxhh/ze_enho_uri',
       metadata: { packageRef: { name: 'ZPACKAGE' } },
     });
-    object.wbtype = undefined as unknown as string;
     mockResolution([object], ['DEVK900002']);
     const { ctx } = contextWithVersions(vi.fn());
 
@@ -4030,6 +4030,57 @@ describe('buildTransportSourceManifest', () => {
       changeKind: 'metadata-snapshot',
       diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
     });
+  });
+
+  it('accepts bare ENHO wbtype when the object URI proves XHH', async () => {
+    const object = transportObject({
+      name: 'ZE_ENHO_BARE',
+      type: 'ENHO',
+      wbtype: 'ENHO',
+      objectUri: '/sap/bc/adt/enhancements/enhoxhh/ze_enho_bare',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+  });
+
+  it('keeps exact ENHO version history outside the metadata snapshot slice', async () => {
+    const object = transportObject({
+      name: 'ZE_ENHO_VERSIONED',
+      type: 'ENHO',
+      wbtype: 'ENHO/XHH',
+      objectUri: '/sap/bc/adt/enhancements/enhoxhh/ze_enho_versioned',
+      metadata: rootSourceMetadata('ZPACKAGE'),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
   });
 
   it('does not materialize a deleted direct subtype-proven ENHO object as an active-head snapshot', async () => {

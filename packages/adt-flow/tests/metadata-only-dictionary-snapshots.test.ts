@@ -57,7 +57,7 @@ function snapshotManifest(
       pgmid: 'R3TR',
       type,
       name,
-      wbtype: type,
+      wbtype: type === 'ENHO' ? 'ENHO/XHH' : type,
       objFunc: '',
       sourceTransport: TRANSPORT,
     })),

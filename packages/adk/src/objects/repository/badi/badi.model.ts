@@ -46,7 +46,8 @@ function linksOf(
   payload: EnhancementImplementationPayload,
 ): unknown[] | undefined {
   const value = (payload as unknown as Record<string, unknown>)['link'];
-  return Array.isArray(value) ? [...value] : undefined;
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? [...value] : [value];
 }
 
 function invalidEnhancementImplementationMetadata(): never {
@@ -59,7 +60,7 @@ function toEnhancementImplementationData(
   payload: EnhancementImplementationPayload,
   expectedName: string,
 ): BadiEnhancementImplementationData {
-  if (payload.name?.toUpperCase() !== expectedName.toUpperCase()) {
+  if (!payload || payload.name?.toUpperCase() !== expectedName.toUpperCase()) {
     invalidEnhancementImplementationMetadata();
   }
   if (payload.type !== 'ENHO/XHH') {
@@ -99,6 +100,7 @@ export class AdkBadi {
   private _package?: string;
   private _data?: BadiEnhancementImplementationData;
   private discoveredObjectUri?: string;
+  private loadSequence = 0;
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
@@ -166,14 +168,17 @@ export class AdkBadi {
   }
 
   private async loadMetadataResponse(): Promise<BadiResponse> {
+    const sequence = ++this.loadSequence;
     const result =
       await this.ctx.client.services.enhancementImplementations.get(this.name);
     const payload = result.response.enhancementImplementation;
     const data = toEnhancementImplementationData(payload, this.name);
-    this._data = data;
-    this._description = data.description;
-    this._package = data.packageRef.name;
-    this.discoveredObjectUri = result.objectUri;
+    if (sequence === this.loadSequence) {
+      this._data = data;
+      this._description = data.description;
+      this._package = data.packageRef.name;
+      this.discoveredObjectUri = result.objectUri;
+    }
     return result.response;
   }
 
@@ -203,6 +208,11 @@ export class AdkBadi {
     );
   }
 
+  /** Static write/lock URI used by the pre-existing enhoxhh write surface. */
+  private get writeObjectUri(): string {
+    return `/sap/bc/adt/enhancements/enhoxhh/${encodeURIComponent(this.name.toLowerCase())}`;
+  }
+
   // ─── Lock / Unlock ─────────────────────────────────────────────────────────
 
   lock(transport?: string): Promise<{ handle: string }> {
@@ -214,7 +224,7 @@ export class AdkBadi {
         ),
       );
     }
-    return lockService.lock(this.objectUri, {
+    return lockService.lock(this.writeObjectUri, {
       transport,
       objectName: this.name,
       objectType: 'ENHO',
@@ -228,7 +238,7 @@ export class AdkBadi {
         'Unlock not available: no lockService in context. Did you call initializeAdk()?',
       );
     }
-    await lockService.unlock(this.objectUri, { lockHandle });
+    await lockService.unlock(this.writeObjectUri, { lockHandle });
   }
 
   // ─── Activate ──────────────────────────────────────────────────────────────
@@ -236,7 +246,7 @@ export class AdkBadi {
   async activate(): Promise<this> {
     await this.ctx.client.adt.activation.activate.post({}, {
       objectReferences: {
-        objectReference: [{ uri: this.objectUri, name: this.name }],
+        objectReference: [{ uri: this.writeObjectUri, name: this.name }],
       },
     } as never);
     return this;

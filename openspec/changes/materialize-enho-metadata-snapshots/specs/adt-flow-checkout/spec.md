@@ -21,11 +21,10 @@ SHALL NOT bypass the format plugin.
 ### Requirement: ENHO abapGit payload contains only evidenced metadata fields
 
 The abapGit ENHO serializer SHALL derive `BADI_IMPL` only from explicit
-`ENHO/XHH` evidence or explicit pre-existing tool evidence. It SHALL include
-`SHORTTEXT` only when present in typed object metadata. It SHALL NOT fabricate
-BAdI implementation rows, implementation classes, filters, hook enhancement
-entries, source bodies, or original-object payload data. Missing essential
-metadata SHALL fail closed rather than produce guessed abapGit state.
+`ENHO/XHH` evidence or explicit non-conflicting `BADI_IMPL` tool evidence.
+Conflicting tool evidence or missing essential metadata SHALL fail closed. It
+SHALL NOT fabricate implementation rows, classes, filters, hook enhancement
+entries, source bodies, or original-object payload data.
 
 #### Scenario: Metadata-only enhancement omits implementation payload tables
 

@@ -8,6 +8,18 @@ import assert from 'node:assert';
 import type { BadiResponse } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/index';
 
+type IsAny<T> = 0 extends 1 & T ? true : false;
+type MutuallyAssignable<Actual, Expected> =
+  IsAny<Actual> extends true
+    ? false
+    : IsAny<Expected> extends true
+      ? false
+      : [Actual] extends [Expected]
+        ? [Expected] extends [Actual]
+          ? true
+          : false
+        : false;
+
 describe('ENHO/XHH type inference', () => {
   it('infers the typed GET response without adding write methods', () => {
     const client = createAdtClient({
@@ -21,9 +33,11 @@ describe('ENHO/XHH type inference', () => {
     type Response = Awaited<
       ReturnType<typeof client.adt.enhancements.enhoxhhDiscovery.get>
     >;
-    const responseCheck: Response extends BadiResponse ? true : false = true;
+    const responseCheck: MutuallyAssignable<Response, BadiResponse> = true;
     const responseNotNever: [Response] extends [never] ? false : true = true;
+    const responseNotAny: IsAny<Response> = false;
     type Payload = Response['enhancementImplementation'];
+    const payloadNotAny: IsAny<Payload> = false;
     const metadataCheck: Payload extends {
       name: string;
       type: string;
@@ -51,6 +65,8 @@ describe('ENHO/XHH type inference', () => {
 
     assert.ok(responseCheck);
     assert.ok(responseNotNever);
+    assert.equal(responseNotAny, false);
+    assert.equal(payloadNotAny, false);
     assert.ok(metadataCheck);
     assert.ok(optionalMetadataKeysCheck);
     assert.ok(serviceResponseCheck);
@@ -63,17 +79,9 @@ describe('ENHO/XHH type inference', () => {
       typeof client.services.enhancementImplementations.get,
       'function',
     );
-    assert.equal(
-      (client.adt.enhancements.enhoxhhDiscovery as Record<string, unknown>)[
-        'put'
-      ],
-      undefined,
-    );
-    assert.equal(
-      (client.adt.enhancements.enhoxhhDiscovery as Record<string, unknown>)[
-        'delete'
-      ],
-      undefined,
+    assert.deepEqual(
+      Object.keys(client.adt.enhancements.enhoxhhDiscovery).sort(),
+      ['get'],
     );
   });
 });

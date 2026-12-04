@@ -52,11 +52,14 @@ function hasPositiveEnhoXhhEvidence(
   original: TransportObjectIdentityEvidence,
   objectName: string,
 ): boolean {
-  const wbtype = original.wbtype?.trim().toUpperCase();
-  const uriName = enhoxhhObjectNameFromUri(original.uri);
-  if (wbtype === undefined && original.uri === undefined) return false;
+  const rawWbtype = original.wbtype?.trim().toUpperCase();
+  const wbtype =
+    rawWbtype === '' || rawWbtype === 'ENHO' ? undefined : rawWbtype;
+  const uri = original.uri?.trim() ? original.uri : undefined;
+  const uriName = enhoxhhObjectNameFromUri(uri);
+  if (wbtype === undefined && uri === undefined) return false;
   const uriProvesXhh = uriName === objectName;
-  if (original.uri !== undefined && !uriProvesXhh) return false;
+  if (uri !== undefined && !uriProvesXhh) return false;
   return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
 }
 

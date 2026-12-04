@@ -91,8 +91,18 @@ export const enhancementImplementationHandler = createHandler<
     // ENHO/XHH maps to the abapGit BADI_IMPL serializer variant. Do not
     // default ambiguous objects to that variant: hook, class, and other ENHO
     // subtypes have incompatible payload evidence.
-    const tool =
-      obj.tool ?? (obj.type === 'ENHO/XHH' ? 'BADI_IMPL' : undefined);
+    const explicitTool = obj.tool?.trim() || undefined;
+    let tool: string | undefined;
+    if (obj.type === 'ENHO/XHH') {
+      if (explicitTool !== undefined && explicitTool !== 'BADI_IMPL') {
+        throw new Error(
+          'ENHO/XHH abapGit serialization cannot use conflicting non-BADI_IMPL tool evidence',
+        );
+      }
+      tool = 'BADI_IMPL';
+    } else {
+      tool = explicitTool;
+    }
     if (!tool) {
       throw new Error(
         'ENHO abapGit serialization requires explicit subtype evidence; guessing BADI_IMPL is not supported',
@@ -123,7 +133,27 @@ export const enhancementImplementationHandler = createHandler<
         FILTER_VALUES: i.filterValues,
         FILTERS: i.filters,
       });
-      const impls = obj.impls ?? [];
+      const flattenedImpl =
+        obj.badiName !== undefined ||
+        obj.implName !== undefined ||
+        obj.implClass !== undefined
+          ? [
+              {
+                spotName: obj.spotName,
+                badiName: obj.badiName,
+                implName: obj.implName,
+                implClass: obj.implClass,
+                active: obj.active,
+                implShorttext: obj.implShorttext,
+                implShorttextId: obj.implShorttextId,
+                lockedInCustomizing: obj.lockedInCustomizing,
+                filterRoot: obj.filterRoot,
+                filterValues: obj.filterValues,
+                filters: obj.filters,
+              },
+            ]
+          : [];
+      const impls = obj.impls ?? flattenedImpl;
       if (obj.spotName !== undefined) result.SPOT_NAME = obj.spotName;
       // Emit implementation rows only when implementation evidence exists.
       // Metadata-only ENHO/XHH snapshots intentionally omit the optional IMPL

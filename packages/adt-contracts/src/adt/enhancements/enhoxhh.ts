@@ -30,21 +30,22 @@ import { appendObjectNamePathSegment } from '../object-path';
 /** BAdI (ENHO) GET response shape. */
 export type BadiResponse = InferTypedSchema<typeof badiSchema>;
 
-/**
- * /sap/bc/adt/enhancements/enhoxhh
- *
- * CRUD + lock/unlock + source/main (`/source/main` text body).
- */
 const enhoxhhWriteContentType = 'application/vnd.sap.adt.enh.enhoxhh.v1+xml';
 
 const enhoxhhReadAccept =
   'application/vnd.sap.adt.enh.enhoxhh.v3+xml, application/vnd.sap.adt.enh.enhoxhh.v2+xml, application/vnd.sap.adt.enh.enhoxhh.v1+xml';
 
+/**
+ * /sap/bc/adt/enhancements/enhoxhh
+ *
+ * CRUD + lock/unlock + source/main (`/source/main` text body).
+ */
 export const enhoxhhContract = crud({
   basePath: '/sap/bc/adt/enhancements/enhoxhh',
   schema: badiSchema,
   contentType: enhoxhhWriteContentType,
   accept: enhoxhhReadAccept,
+  writeAccept: enhoxhhWriteContentType,
   sources: ['main'] as const,
 });
 

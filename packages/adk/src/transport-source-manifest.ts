@@ -20,6 +20,7 @@ import {
   type TransportObjectSelector,
 } from './objects/cts';
 import { hasDirectMetadataSnapshotEvidence } from './transport-object-identity';
+import { unsupportedEnhoEntry } from './enho-manifest-entries';
 
 export type TransportSourceChangeKind =
   | 'added'
@@ -904,11 +905,11 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA, SICF, and SUSO are deliberately narrower than MSAG: no indirect ownership
- * evidence is validated for them, so only a direct same-type R3TR row naming
- * the same
- * repository object may enter the active-head snapshot path. Other rows fail
- * closed through the ordinary unsupported/resolution diagnostics.
+ * PARA, SICF, SUSO, and ENHO are deliberately narrower than MSAG: no indirect
+ * ownership evidence is validated for them, so only a direct same-type R3TR row
+ * naming the same repository object may enter the active-head snapshot path.
+ * ENHO additionally requires consistent ENHO/XHH subtype evidence. Other rows
+ * fail closed through the ordinary unsupported/resolution diagnostics.
  */
 function isMetadataSnapshotRow(
   original: TransportObjectReference,
@@ -1919,6 +1920,22 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   }
   const repositoryMainType = mainObjectType(repository.type);
   const snapshotEligible = isMetadataSnapshotRow(original, repository);
+  if (repositoryMainType === 'ENHO' && !snapshotEligible) {
+    return [
+      withRepositoryOwner(
+        unsupportedEnhoEntry(
+          baseIdentity,
+          sourceTransport,
+          'ENHO materialization requires direct consistent ENHO/XHH subtype evidence; unsupported subtypes and evidence-missing rows fail closed.',
+        ),
+      ),
+    ];
+  }
+  if (repositoryMainType === 'ENHO' && repository.isDeleted) {
+    return [
+      withRepositoryOwner(deletedMetadataEntry(baseIdentity, sourceTransport)),
+    ];
+  }
   try {
     discovery =
       repository.sourceDiscovery ??
@@ -2044,6 +2061,19 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         repository.isDeleted
           ? deletedMetadataEntry(identity, sourceTransport)
           : metadataSnapshotEntry(identity, sourceTransport),
+        discovery.object.packageName,
+      ),
+    ];
+  }
+
+  if (repositoryMainType === 'ENHO') {
+    return [
+      withRepositoryOwner(
+        unsupportedEnhoEntry(
+          identity,
+          sourceTransport,
+          'Exact ENHO version history is outside the metadata-snapshot slice; rows with version or mixed component evidence fail closed.',
+        ),
         discovery.object.packageName,
       ),
     ];

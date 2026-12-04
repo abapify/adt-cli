@@ -2,8 +2,9 @@
 
 ### Requirement: Direct BAdI enhancement implementation snapshots are explicitly inexact
 
-For a non-deleted subtype-proven direct `R3TR/ENHO` object without immutable
-versions evidence, the manifest SHALL emit one component `metadata` entry with
+For a non-deleted subtype-proven direct `R3TR/ENHO` object whose safe
+discovery-mediated ADT metadata load succeeds but exposes no immutable versions
+evidence, the manifest SHALL emit one component `metadata` entry with
 change kind `metadata-snapshot`, `exact` false, no base/head reference, and
 diagnostic `METADATA_SNAPSHOT_ACTIVE_HEAD`. It SHALL NOT claim immutable
 transport-boundary exactness.
@@ -17,6 +18,22 @@ transport-boundary exactness.
 - **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`
 - **THEN** the entry is not exact and carries `METADATA_SNAPSHOT_ACTIVE_HEAD`
 - **THEN** the entry has no base or head source reference
+
+### Requirement: ENHO exact version history remains out of scope
+
+When a subtype-proven direct `R3TR/ENHO` object exposes immutable versions
+evidence or mixed component evidence, the manifest SHALL NOT claim exact
+transport-boundary provenance in this slice. It SHALL retain a typed unsupported
+entry because exact ENHO version-history materialization is explicitly out of
+scope.
+
+#### Scenario: Proven enhancement implementation exposes versions evidence
+
+- **GIVEN** a transport contains a non-deleted direct subtype-proven `R3TR/ENHO` object
+- **AND** its ADT metadata exposes an immutable versions relation
+- **WHEN** the transport source manifest is built
+- **THEN** the manifest does not contain a `metadata-snapshot` entry for it
+- **THEN** it reports a typed unsupported entry rather than exact source provenance
 
 ### Requirement: ENHO active metadata loading is discovery-mediated
 
