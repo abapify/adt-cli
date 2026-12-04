@@ -16,4 +16,4 @@ Transport rows can contain direct `R3TR TRAN` identities. SAP Eclipse evidence s
 
 - Eclipse platform `wbobj2` paths are not public REST routes and are not used.
 - Discovery resolution requires exact Atom category scheme `http://www.sap.com/wbobj/trant` plus term `trant`.
-- `/source/main` uses `application/json` according to SAP plugin bytecode and supplies the AFF v1 transaction payload. The object root uses blues v1/v2 XML.
+- `/source/main` uses `application/json` according to SAP plugin bytecode and supplies the AFF v1 transaction payload. The object root uses blue v1/v2 XML.

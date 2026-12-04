@@ -28,8 +28,8 @@ function unsupportedTransactionType(type: string): never {
 
 export interface TransactionData extends AdkMainObjectData {
   type: 'TRAN/T';
-  programName?: string;
-  dynproNumber?: string;
+  programName: string;
+  dynproNumber: string;
   transactionType: 'D' | 'R';
   transactionFamily: 'dialogTransaction' | 'reportTransaction';
   texts?: Array<{ language?: string; text?: string }>;
@@ -106,6 +106,7 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
   }
 
   private validateAffHeader(source: TransactionAffV1): void {
+    if (!source) invalidTransactionMetadata();
     if (source.formatVersion !== '1') invalidTransactionMetadata();
     if (!isPresent(source.header?.description)) invalidTransactionMetadata();
     if (!isPresent(source.header?.originalLanguage)) {
@@ -137,7 +138,11 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
       family === 'dialogTransaction'
         ? dialog?.programDynnr
         : report?.reportDynnr;
-    if (!isPresent(programName) || !isPresent(dynproNumber)) {
+    if (
+      !isPresent(programName) ||
+      !isPresent(dynproNumber) ||
+      !/^\d{4}$/.test(dynproNumber)
+    ) {
       invalidTransactionMetadata();
     }
     return { programName, dynproNumber };

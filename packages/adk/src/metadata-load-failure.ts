@@ -81,7 +81,7 @@ function classifyErrorCode(
       detail: transportCode,
     };
   }
-  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code)) {
+  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code.toUpperCase())) {
     return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
   }
   return undefined;

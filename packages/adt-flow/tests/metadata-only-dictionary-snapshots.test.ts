@@ -1179,4 +1179,7 @@ it('materializes direct R3TR TRAN dialog evidence through abapGit with caveats a
     'utf8',
   );
   expect(descriptor).toContain('METADATA_SNAPSHOT_ACTIVE_HEAD');
+  expect(descriptor).not.toContain('ZTRAN_PROGRAM');
+  expect(descriptor).not.toContain('0100');
+  expect(descriptor).not.toContain('Transaction snapshot');
 });
