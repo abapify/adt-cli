@@ -17,6 +17,7 @@ import {
   buildUsageReferenceRequestXml,
   buildUsageScopeRequestXml,
 } from '@abapify/adt-contracts';
+import type { Element } from '@xmldom/xmldom';
 import { DOMParser } from '@xmldom/xmldom';
 import { assertAdtUri } from './source-history';
 
@@ -41,6 +42,13 @@ export interface FindUsageReferencesOptions {
   uri: string;
   version?: 'active' | 'inactive';
   maxResults?: number;
+  /**
+   * Package-name prefixes (e.g. `['Z', 'Y']`) applied while collecting the
+   * result list, BEFORE the `maxResults` cap — filtering a pre-capped list
+   * would silently drop in-prefix references beyond the first raw hits.
+   * Omit it to keep every reference.
+   */
+  packagePrefixes?: readonly string[];
 }
 
 // XML namespace URIs per SAP ADT / W3C XML Namespaces spec. These are
@@ -66,10 +74,73 @@ function assertMaxResults(maxResults: number | undefined): void {
 }
 
 /**
+ * Validate the where-used target URI with a usage-references-specific
+ * failure. Calling `assertAdtUri` directly would leak a
+ * `SourceHistoryProtocolError` (source-history wording and code) to
+ * where-used callers; wrap it so the whole service reports one clear
+ * `RangeError` instead.
+ */
+function assertUsageReferenceUri(uri: string): string {
+  try {
+    return assertAdtUri(uri);
+  } catch {
+    throw new RangeError(
+      'Usage-references URI must be a safe server-relative /sap/bc/adt/ path.',
+    );
+  }
+}
+
+/** Read one DOM attribute as `string | undefined` (empty → undefined). */
+function attributeValue(element: Element, name: string): string | undefined {
+  return element.getAttribute(name) || undefined;
+}
+
+/** Read one namespaced DOM attribute as `string | undefined`. */
+function namespacedAttributeValue(
+  element: Element,
+  namespace: string,
+  name: string,
+): string | undefined {
+  return element.getAttributeNS(namespace, name) || undefined;
+}
+
+/** Extract one `referencedObject` element into the typed reference shape. */
+function parseReferencedObject(element: Element): UsageReference {
+  const ref: UsageReference = {
+    uri: attributeValue(element, 'uri'),
+    parentUri: attributeValue(element, 'parentUri'),
+    isResult: attributeValue(element, 'isResult'),
+    usageInformation: attributeValue(element, 'usageInformation'),
+  };
+  const adtObject = element
+    .getElementsByTagNameNS(NS_USAGE, 'adtObject')
+    .item(0);
+  if (adtObject) {
+    ref.name = namespacedAttributeValue(adtObject, NS_CORE, 'name');
+    ref.type = namespacedAttributeValue(adtObject, NS_CORE, 'type');
+    ref.responsible = namespacedAttributeValue(
+      adtObject,
+      NS_CORE,
+      'responsible',
+    );
+  }
+  const packageRef = element
+    .getElementsByTagNameNS(NS_CORE, 'packageRef')
+    .item(0);
+  if (packageRef) {
+    ref.packageName = namespacedAttributeValue(packageRef, NS_CORE, 'name');
+  }
+  return ref;
+}
+
+/**
  * Parse a `usagereferences:usageReferenceResult` XML document into a typed
  * result. Uses a real DOM parser (linear, namespace-aware) instead of
  * regexes — this avoids the super-linear backtracking patterns flagged by
  * S5852 / js/polynomial-redos.
+ *
+ * Fatal XML diagnostics throw instead of masquerading as an empty result;
+ * recoverable `warning`/`error` diagnostics stay non-fatal.
  *
  * @param maxResults Optional non-negative integer cap. `0` yields an empty
  *   reference list. Invalid values (non-integer or negative) throw a
@@ -82,39 +153,27 @@ export function parseUsageReferencesResult(
   assertMaxResults(maxResults);
 
   const doc = new DOMParser({
-    onError: () => {
-      /* swallow parse warnings/errors – caller only cares about extracted fields */
+    onError: (level, message) => {
+      if (level === 'fatalError') {
+        throw new Error(`XML parse error: ${message}`);
+      }
     },
   }).parseFromString(xml, 'text/xml');
 
   const root = doc.documentElement;
-  const numberOfResults = root?.getAttribute('numberOfResults') || undefined;
-  const description = root?.getAttribute('resultDescription') || undefined;
+  if (!root) {
+    throw new Error('XML parse produced no document element');
+  }
+  const numberOfResults = attributeValue(root, 'numberOfResults');
+  const description = attributeValue(root, 'resultDescription');
 
   const refs = doc.getElementsByTagNameNS(NS_USAGE, 'referencedObject');
   const references: UsageReference[] = [];
   for (let i = 0; i < refs.length; i++) {
     if (maxResults !== undefined && references.length >= maxResults) break;
-    const el = refs.item(i);
-    if (!el) continue;
-    const ref: UsageReference = {
-      uri: el.getAttribute('uri') || undefined,
-      parentUri: el.getAttribute('parentUri') || undefined,
-      isResult: el.getAttribute('isResult') || undefined,
-      usageInformation: el.getAttribute('usageInformation') || undefined,
-    };
-    const adtObj = el.getElementsByTagNameNS(NS_USAGE, 'adtObject').item(0);
-    if (adtObj) {
-      ref.name = adtObj.getAttributeNS(NS_CORE, 'name') || undefined;
-      ref.type = adtObj.getAttributeNS(NS_CORE, 'type') || undefined;
-      ref.responsible =
-        adtObj.getAttributeNS(NS_CORE, 'responsible') || undefined;
-    }
-    const pkgRef = el.getElementsByTagNameNS(NS_CORE, 'packageRef').item(0);
-    if (pkgRef) {
-      ref.packageName = pkgRef.getAttributeNS(NS_CORE, 'name') || undefined;
-    }
-    references.push(ref);
+    const element = refs.item(i);
+    if (!element) continue;
+    references.push(parseReferencedObject(element));
   }
 
   return { numberOfResults, description, references };
@@ -153,25 +212,46 @@ export class UsageReferencesService {
   async findReferences(
     options: FindUsageReferencesOptions,
   ): Promise<UsageReferencesResult> {
-    assertAdtUri(options.uri);
+    // Capture the validated URI once: a caller mutating `options.uri` while
+    // the scope POST is pending must not redirect the search POST.
+    const uri = assertUsageReferenceUri(options.uri);
     assertMaxResults(options.maxResults);
     const version = options.version ?? 'active';
 
     // Step 1: fetch the default scope
     const scopeXml =
       await this.adt.repository.informationsystem.usageReferences.scope.post(
-        { uri: options.uri, version },
+        { uri, version },
         buildUsageScopeRequestXml(),
       );
 
     // Step 2: run the search, echoing the scope blob back
     const searchXml =
       await this.adt.repository.informationsystem.usageReferences.search.post(
-        { uri: options.uri, version },
+        { uri, version },
         buildUsageReferenceRequestXml(String(scopeXml)),
       );
 
-    return parseUsageReferencesResult(String(searchXml), options.maxResults);
+    // Parse the full result first so package-prefix filtering sees every
+    // raw hit; the maxResults cap is applied after filtering. Without
+    // prefixes this is equivalent to the parser's own early-exit cap.
+    const parsed = parseUsageReferencesResult(String(searchXml));
+    const filtered =
+      options.packagePrefixes === undefined
+        ? parsed.references
+        : filterReferencesByPackagePrefixes(
+            parsed.references,
+            options.packagePrefixes,
+          );
+    const references =
+      options.maxResults === undefined
+        ? filtered
+        : filtered.slice(0, options.maxResults);
+    return {
+      numberOfResults: parsed.numberOfResults,
+      description: parsed.description,
+      references,
+    };
   }
 }
 

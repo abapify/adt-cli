@@ -65,9 +65,12 @@ export const whereUsedCommand = new Command('where-used')
   .action(async (objectName: string, options) => {
     try {
       const adtClient = await getAdtClientV2();
-      const parsedMax = Number.parseInt(options.max, 10);
-      const maxResults =
-        Number.isInteger(parsedMax) && parsedMax >= 0 ? parsedMax : 100;
+      // Strict integer validation: `Number.parseInt` accepts prefixes
+      // ('1.5' → 1, '2x' → 2), which would silently truncate the result
+      // list instead of using the default. Only a complete non-negative
+      // integer passes; anything else falls back to the default 100.
+      const rawMax = String(options.max).trim();
+      const maxResults = /^\d+$/.test(rawMax) ? Number(rawMax) : 100;
 
       let objectUri: string | undefined = options.uri;
       if (!objectUri) {

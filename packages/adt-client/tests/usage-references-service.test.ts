@@ -150,6 +150,18 @@ describe('parseUsageReferencesResult', () => {
       RangeError,
     );
   });
+
+  it('throws on malformed XML instead of reporting zero references', () => {
+    expect(() =>
+      parseUsageReferencesResult(
+        '<usagereferences:usageReferenceResult xmlns:usagereferences="http://www.sap.com/adt/ris/usageReferences"><usagereferences:referencedObjects>',
+      ),
+    ).toThrow(/XML parse error/);
+  });
+
+  it('throws on empty XML input', () => {
+    expect(() => parseUsageReferencesResult('')).toThrow(/XML parse error/);
+  });
 });
 
 describe('UsageReferencesService.findReferences', () => {
@@ -224,14 +236,44 @@ describe('UsageReferencesService.findReferences', () => {
     const { adt, scopePost, searchPost } = clientDouble(RESULT_XML);
     const service = createUsageReferencesService(adt);
 
+    // The failure must be the usage-references-specific RangeError, not a
+    // leaked SourceHistoryProtocolError from the reused source-history guard.
     await expect(
       service.findReferences({ uri: 'https://evil.example/sap/bc/adt/x' }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(RangeError);
     await expect(
       service.findReferences({ uri: '/sap/bc/adt/../etc/passwd' }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      'Usage-references URI must be a safe server-relative /sap/bc/adt/ path.',
+    );
     expect(scopePost).not.toHaveBeenCalled();
     expect(searchPost).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed search responses instead of returning empty results', async () => {
+    const { adt } = clientDouble('<usagereferences:usageReferenceResult');
+    const service = createUsageReferencesService(adt);
+
+    await expect(
+      service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+    ).rejects.toThrow(/XML parse error/);
+  });
+
+  it('applies packagePrefixes before the maxResults cap', async () => {
+    const { adt } = clientDouble(RESULT_XML);
+    const service = createUsageReferencesService(adt);
+
+    // The first raw hit (ZTEST_PKG) is filtered out before the cap, so the
+    // single capped slot goes to the first in-prefix reference. Capping
+    // before filtering would instead have returned zero references.
+    const result = await service.findReferences({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      packagePrefixes: ['SZAD'],
+      maxResults: 1,
+    });
+
+    expect(result.references).toHaveLength(1);
+    expect(result.references[0]?.packageName).toBe('SZAD');
   });
 
   it('rejects invalid maxResults before any network call', async () => {
