@@ -86,6 +86,7 @@ export type {
   StructureResponse,
   TableTypeResponse,
 } from '@abapify/adt-contracts';
+export type { SetGetParameterResponse } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts
 // Note: Transport business logic has moved to @abapify/adk (AdkTransportRequest)

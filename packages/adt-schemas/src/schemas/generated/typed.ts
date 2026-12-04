@@ -51,6 +51,7 @@ import type { DomainSchema } from './types/sap/domain.types';
 import type { DataelementsSchema } from './types/sap/dataelements.types';
 import type { TabletypeSchema } from './types/sap/tabletype.types';
 import type { TablesettingsSchema } from './types/sap/tablesettings.types';
+import type { SetgetparametersSchema } from './types/sap/setgetparameters.types';
 import type { ServicebindingSchema } from './types/sap/servicebinding.types';
 import type { DataelementWrapperSchema } from './types/custom/dataelementWrapper.types';
 import type { BlueSourceSchema } from './types/custom/blueSource.types';
@@ -187,6 +188,9 @@ export const tabletype: TypedSchema<TabletypeSchema> =
 import _tablesettings from './schemas/sap/tablesettings';
 export const tablesettings: TypedSchema<TablesettingsSchema> =
   typedSchema<TablesettingsSchema>(_tablesettings);
+import _setgetparameters from './schemas/sap/setgetparameters';
+export const setgetparameters: TypedSchema<SetgetparametersSchema> =
+  typedSchema<SetgetparametersSchema>(_setgetparameters);
 import _servicebinding from './schemas/sap/servicebinding';
 export const servicebinding: TypedSchema<ServicebindingSchema> =
   typedSchema<ServicebindingSchema>(_servicebinding);

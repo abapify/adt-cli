@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Minimal schema-valid response evidence for
+  GET /sap/bc/adt/setgetparameters/parar/ztest_param
+
+  Derived from the official SAP setgetparameters.xsd bundled with Eclipse ADT
+  plugin com.sap.adt.setgetparameters_3.62.1. This is not a live SAP capture.
+  userValue/currentValue are present because the official wire schema declares
+  those response elements; they are user/session response state, not repository
+  object payload state.
+-->
+<par:setGetParameter xmlns:par="http://www.sap.com/adt/setgetparameters"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZTEST_PARAM"
+  adtcore:type="PARA/R"
+  adtcore:description="Test parameter"
+  adtcore:language="EN"
+  adtcore:masterLanguage="EN"
+  adtcore:responsible="TESTER"
+  adtcore:masterSystem="TST">
+  <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
+  <par:userValue par:value="user-state" par:isVisible="true" par:isEditable="false"/>
+  <par:currentValue par:value="current-state" par:isVisible="true" par:isEditable="false"/>
+</par:setGetParameter>

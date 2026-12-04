@@ -9,6 +9,7 @@ export * from './oo';
 export * from './discovery';
 export * from './packages';
 export * from './messageclass';
+export * from './setgetparameters';
 export * from './core';
 export * from './repository';
 export * from './programs';
@@ -41,6 +42,10 @@ import {
   messageclassContract,
   type MessageclassContract,
 } from './messageclass';
+import {
+  setgetparametersContract,
+  type SetgetparametersContract,
+} from './setgetparameters';
 import { coreContract, type CoreContract } from './core';
 import { repositoryContract, type RepositoryContract } from './repository';
 import {
@@ -86,6 +91,7 @@ export interface AdtContract {
   discovery: DiscoveryContract;
   packages: PackagesContract;
   messageclass: MessageclassContract;
+  setgetparameters: SetgetparametersContract;
   core: CoreContract;
   repository: RepositoryContract;
   programs: ProgramsModuleContract;
@@ -114,6 +120,7 @@ export const adtContract: AdtContract = {
   discovery: discoveryContract,
   packages: packagesContract,
   messageclass: messageclassContract,
+  setgetparameters: setgetparametersContract,
   core: coreContract,
   repository: repositoryContract,
   programs: programsModuleContract,
