@@ -2319,8 +2319,12 @@ export async function buildTransportSourceManifest(
     // the key, so it never collapses into its context main program.
     const repositoryMainType = repository.type.trim().toUpperCase();
     const mainType = repositoryMainType.split('/')[0] ?? '';
+    const isProgSourceType =
+      repositoryMainType === 'PROG' ||
+      repositoryMainType === 'PROG/P' ||
+      repositoryMainType === 'PROG/I';
     const collapseToMainType =
-      mainType === 'PROG' && repository.functionGroupName === undefined;
+      isProgSourceType && repository.functionGroupName === undefined;
     const key = JSON.stringify([
       repository.pgmid,
       collapseToMainType ? mainType : repository.type,

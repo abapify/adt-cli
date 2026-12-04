@@ -1553,6 +1553,79 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
+  it('keeps same-name PROG/I include and PROG/PX text pool as separate manifest entries', async () => {
+    const includeObj = transportObject({
+      name: 'ZDEMO_INCL_TX',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_tx',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    const textPoolObj = transportObject({
+      name: 'ZDEMO_INCL_TX',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/zdemo_incl_tx',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            type: 'REPT',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([includeObj, textPoolObj], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(2);
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_INCL_TX',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_TX',
+        }),
+      }),
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPT',
+          name: 'ZDEMO_INCL_TX',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG/PX',
+          name: 'ZDEMO_INCL_TX',
+        }),
+      }),
+    ]);
+  });
+
   it('returns a typed diagnostic for a REPS leaf whose owner cannot be established', async () => {
     const object = transportObject({
       name: 'ZPROG_F01',
