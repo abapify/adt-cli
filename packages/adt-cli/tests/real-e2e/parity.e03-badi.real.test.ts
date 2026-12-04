@@ -32,7 +32,7 @@ describeReal('E03 BAdI — endpoint reachability', () => {
         {
           method: 'GET',
           headers: {
-            Accept: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+            Accept: 'application/vnd.sap.adt.enh.enhoxhh.v3+xml',
           },
         },
       );

@@ -103,7 +103,7 @@ describe('enhancement implementation discovery service', () => {
     const { adt } = clientDouble([{ href: '/sap/bc/adt/discovered/enhoxhh/' }]);
     const service = createEnhancementImplementationsService(adt);
 
-    await expect(service.get(1 as never)).rejects.toMatchObject({
+    await expect(service.get(1 as unknown as string)).rejects.toMatchObject({
       code: 'ENHO_OBJECT_NAME_INVALID',
     });
     expect(() =>

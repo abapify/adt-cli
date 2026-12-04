@@ -2,7 +2,7 @@
  * BAdI / Enhancement Implementation (ENHO/XHH) contract scenarios
  *
  * Endpoint: /sap/bc/adt/enhancements/enhoxhh
- * Content-Type: application/vnd.sap.adt.enhancements.enhoxhh.v1+xml
+ * Content-Type: application/vnd.sap.adt.enh.enhoxhh.v1+xml
  */
 
 import { describe, it } from 'vitest';
@@ -32,7 +32,8 @@ class BadiScenario extends ContractScenario {
       method: 'GET',
       path: '/sap/bc/adt/discovered/enhancements/ze_mock_badi',
       headers: {
-        Accept: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+        Accept:
+          'application/vnd.sap.adt.enh.enhoxhh.v3+xml, application/vnd.sap.adt.enh.enhoxhh.v2+xml, application/vnd.sap.adt.enh.enhoxhh.v1+xml',
       },
       response: {
         status: 200,
@@ -46,7 +47,8 @@ class BadiScenario extends ContractScenario {
       method: 'GET',
       path: '/sap/bc/adt/enhancements/enhoxhh/ze_mock_badi',
       headers: {
-        Accept: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+        Accept:
+          'application/vnd.sap.adt.enh.enhoxhh.v3+xml, application/vnd.sap.adt.enh.enhoxhh.v2+xml, application/vnd.sap.adt.enh.enhoxhh.v1+xml',
       },
       response: {
         status: 200,
@@ -60,7 +62,7 @@ class BadiScenario extends ContractScenario {
       method: 'POST',
       path: '/sap/bc/adt/enhancements/enhoxhh',
       headers: {
-        'Content-Type': 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+        'Content-Type': 'application/vnd.sap.adt.enh.enhoxhh.v1+xml',
       },
       body: { schema: badi },
       response: { status: 200, schema: badi },

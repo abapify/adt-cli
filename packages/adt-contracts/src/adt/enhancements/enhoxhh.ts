@@ -6,7 +6,7 @@
  *   /sap/bc/adt/enhancements/enhoxhh/{name}/source/main
  *
  * Object type: ENHO/XHH   (enhancement implementation, BAdI container)
- * Content-Type: application/vnd.sap.adt.enhancements.enhoxhh.v1+xml
+ * Content-Type: application/vnd.sap.adt.enh.enhoxhh.v1+xml
  *
  * SAP wraps the enhancement implementation in an
  * `enh:enhancementImplementation` element extending
@@ -35,11 +35,16 @@ export type BadiResponse = InferTypedSchema<typeof badiSchema>;
  *
  * CRUD + lock/unlock + source/main (`/source/main` text body).
  */
+const enhoxhhWriteContentType = 'application/vnd.sap.adt.enh.enhoxhh.v1+xml';
+
+const enhoxhhReadAccept =
+  'application/vnd.sap.adt.enh.enhoxhh.v3+xml, application/vnd.sap.adt.enh.enhoxhh.v2+xml, application/vnd.sap.adt.enh.enhoxhh.v1+xml';
+
 export const enhoxhhContract = crud({
   basePath: '/sap/bc/adt/enhancements/enhoxhh',
   schema: badiSchema,
-  contentType: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
-  accept: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+  contentType: enhoxhhWriteContentType,
+  accept: enhoxhhReadAccept,
   sources: ['main'] as const,
 });
 
@@ -53,9 +58,6 @@ export interface EnhancementImplementationReadParams {
   /** SAP object name; lowercased and encoded as exactly one path segment. */
   name: string;
 }
-
-const enhoxhhContentType =
-  'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml';
 
 /** Build the object path from a validated collection and one object segment. */
 export function enhancementImplementationObjectPath(
@@ -77,7 +79,7 @@ export const enhoxhhDiscoveryContract = contract({
   get: (params: EnhancementImplementationReadParams) =>
     http.get(enhancementImplementationObjectPath(params), {
       responses: { 200: badiSchema },
-      headers: { Accept: enhoxhhContentType },
+      headers: { Accept: enhoxhhReadAccept },
     }),
 });
 

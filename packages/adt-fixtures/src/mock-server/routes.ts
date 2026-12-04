@@ -1213,7 +1213,7 @@ function matchBadiEnhancementImplementationRoutes(
     return {
       status: 200,
       body: f.badiSingle,
-      contentType: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+      contentType: 'application/vnd.sap.adt.enh.enhoxhh.v3+xml',
     };
   }
   if (

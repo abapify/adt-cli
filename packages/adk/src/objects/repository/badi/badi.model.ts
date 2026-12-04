@@ -49,19 +49,27 @@ function linksOf(
   return Array.isArray(value) ? [...value] : undefined;
 }
 
+function invalidEnhancementImplementationMetadata(): never {
+  throw new Error(
+    'ADT enhancement implementation returned incomplete or mismatched ENHO/XHH metadata',
+  );
+}
+
 function toEnhancementImplementationData(
   payload: EnhancementImplementationPayload,
   expectedName: string,
 ): BadiEnhancementImplementationData {
-  if (
-    payload.name?.toUpperCase() !== expectedName.toUpperCase() ||
-    payload.type !== 'ENHO/XHH' ||
-    !isPresent(payload.packageRef?.name) ||
-    !isPresent(payload.description)
-  ) {
-    throw new Error(
-      'ADT enhancement implementation returned incomplete or mismatched ENHO/XHH metadata',
-    );
+  if (payload.name?.toUpperCase() !== expectedName.toUpperCase()) {
+    invalidEnhancementImplementationMetadata();
+  }
+  if (payload.type !== 'ENHO/XHH') {
+    invalidEnhancementImplementationMetadata();
+  }
+  if (!isPresent(payload.packageRef?.name)) {
+    invalidEnhancementImplementationMetadata();
+  }
+  if (!isPresent(payload.description)) {
+    invalidEnhancementImplementationMetadata();
   }
 
   return {

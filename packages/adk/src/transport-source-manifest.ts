@@ -19,6 +19,10 @@ import {
   type ResolvedTransportObjects,
   type TransportObjectSelector,
 } from './objects/cts';
+import {
+  hasDirectEnhoXhhEvidence,
+  sameIdentityValue,
+} from './transport-object-identity';
 
 export type TransportSourceChangeKind =
   | 'added'
@@ -909,57 +913,6 @@ function mainObjectType(type: string): string {
  * repository object may enter the active-head snapshot path. Other rows fail
  * closed through the ordinary unsupported/resolution diagnostics.
  */
-function sameIdentityValue(value: string, expected: string): boolean {
-  return value.trim().toUpperCase() === expected.trim().toUpperCase();
-}
-
-function enhoxhhObjectNameFromUri(uri: string | undefined): string | undefined {
-  if (!uri) return undefined;
-  const prefix = '/sap/bc/adt/enhancements/enhoxhh/';
-  const normalized = uri.trim().toLowerCase();
-  if (!normalized.startsWith(prefix)) return undefined;
-  const rest = normalized.slice(prefix.length);
-  const encodedName = rest.endsWith('/') ? rest.slice(0, -1) : rest;
-  if (!encodedName || encodedName.includes('/')) return undefined;
-  try {
-    return decodeURIComponent(encodedName).toUpperCase() || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * ENHO has incompatible workbench subtypes. A direct row enters the metadata
- * snapshot path only when wbtype and/or the object URI prove the XHH BAdI
- * implementation subtype consistently; absent or contradictory evidence stays
- * unsupported instead of being guessed.
- */
-function hasDirectEnhoXhhEvidence(
-  original: TransportObjectReference,
-  repository: RepositoryObjectReference,
-): boolean {
-  const expectations: readonly (readonly [string, string])[] = [
-    [repository.pgmid, 'R3TR'],
-    [repository.type, 'ENHO'],
-    [original.pgmid, 'R3TR'],
-    [original.type, 'ENHO'],
-    [original.name, repository.name],
-  ];
-  if (
-    !expectations.every(([value, expected]) =>
-      sameIdentityValue(value, expected),
-    )
-  ) {
-    return false;
-  }
-  const objectName = repository.name.trim().toUpperCase();
-  const wbtype = original.wbtype?.trim().toUpperCase();
-  const uriName = enhoxhhObjectNameFromUri(original.uri);
-  const uriProvesXhh = uriName === objectName;
-  if (original.uri !== undefined && !uriProvesXhh) return false;
-  return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
-}
-
 function isMetadataSnapshotRow(
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
