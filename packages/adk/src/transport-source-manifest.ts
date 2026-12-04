@@ -47,6 +47,7 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
+  | 'DOCU_SUBOBJECT_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
@@ -1574,6 +1575,20 @@ function resolveReptReference(
   };
 }
 
+/** Fail closed: DOCU keys are owner documentation parts, not independent objects. */
+function resolveDocuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'DOCU') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'DOCU_SUBOBJECT_UNSUPPORTED',
+    message:
+      'The LIMU/DOCU row is a documentation subobject key, not an independent repository object. No owner-independent ADT DOCU source endpoint or generic owner mapping is evidenced, and owner documentation is not exposed by the supported serializers; ownership is never inferred from the composite object name.',
+  });
+}
+
 function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
@@ -1642,6 +1657,7 @@ async function repositoryObjectReference(
     (await resolveFuncGroupBySearch(reference, context)) ??
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
     resolveReptReference(reference, pgmid, rawType) ??
+    resolveDocuReference(reference, pgmid, rawType) ??
     resolveLimuReference(reference, pgmid, rawType) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );

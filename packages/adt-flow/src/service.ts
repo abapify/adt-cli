@@ -1556,13 +1556,14 @@ function toSkipped(entry: TransportSourceManifestEntry): FlowSkippedObject {
   };
 }
 
-/** Diagnostic codes meaning the object's metadata load already failed in the
- * manifest phase: skip these identities without re-attempting the load. */
-const METADATA_LOAD_FAILURE_CODES = new Set<string>([
+/** Diagnostic codes whose manifest resolution already proves that filtering
+ * must not re-attempt an owner metadata load. */
+const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   'OBJECT_METADATA_HTTP_ERROR',
   'OBJECT_METADATA_LOAD_FAILED',
   'OBJECT_METADATA_NOT_FOUND',
   'OBJECT_METADATA_TRANSPORT_ERROR',
+  'DOCU_SUBOBJECT_UNSUPPORTED',
 ]);
 
 export async function filterSkippedByApplicationComponent(
@@ -1585,7 +1586,9 @@ export async function filterSkippedByApplicationComponent(
       async ({ identity, entries: identityEntries }) => {
         if (
           identityEntries.some((entry) =>
-            METADATA_LOAD_FAILURE_CODES.has(entry.diagnostic?.code as string),
+            PRE_RESOLVED_METADATA_SKIP_CODES.has(
+              entry.diagnostic?.code as string,
+            ),
           )
         ) {
           pushSkipped(identityEntries);
