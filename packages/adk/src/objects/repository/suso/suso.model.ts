@@ -26,7 +26,23 @@ export interface AuthorizationObjectData {
 
 type AuthorizationObjectWire = AuthorizationObjectPayload;
 
-function isPresent(value: string | undefined): boolean {
+interface AuthorizationObjectEvidence {
+  object: AuthorizationObjectWire;
+  expectedName: string;
+}
+
+interface AuthorizationObjectValidationInput extends AuthorizationObjectEvidence {
+  fields: readonly string[] | undefined;
+}
+
+function compactDefined<T extends object>(values: T): Partial<T> {
+  const entries = Object.entries(values).filter(
+    ([, value]) => value !== undefined,
+  );
+  return Object.fromEntries(entries) as Partial<T>;
+}
+
+function isPresent(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
@@ -38,10 +54,9 @@ function authFieldNames(object: AuthorizationObjectWire): string[] | undefined {
 }
 
 function hasValidAuthorizationObjectMetadata(
-  object: AuthorizationObjectWire,
-  expectedName: string,
-  fields: readonly string[] | undefined,
+  input: AuthorizationObjectValidationInput,
 ): boolean {
+  const { object, expectedName, fields } = input;
   return [
     () => object.name?.toUpperCase() === expectedName.toUpperCase(),
     () => object.type?.split('/')[0] === 'SUSO',
@@ -54,37 +69,33 @@ function hasValidAuthorizationObjectMetadata(
 }
 
 function toAuthorizationObjectData(
-  object: AuthorizationObjectWire,
-  expectedName: string,
+  input: AuthorizationObjectEvidence,
 ): AuthorizationObjectData {
+  const { object, expectedName } = input;
   const fields = authFieldNames(object);
-  if (!hasValidAuthorizationObjectMetadata(object, expectedName, fields)) {
+  if (!hasValidAuthorizationObjectMetadata({ object, expectedName, fields })) {
     throw new Error(
       'ADT authorization object returned incomplete or mismatched metadata',
     );
   }
 
+  const optionalMetadata = compactDefined({
+    description: object.description,
+    responsible: object.responsible,
+    masterSystem: object.masterSystem,
+    abapLanguageVersion: object.abapLanguageVersion,
+    fields: fields && fields.length > 0 ? [...fields] : undefined,
+    links: object.link,
+  });
+
   return {
     name: object.name,
     type: object.type,
-    ...(object.description !== undefined
-      ? { description: object.description }
-      : {}),
     language: object.language ?? '',
     masterLanguage: object.masterLanguage ?? '',
-    ...(object.responsible !== undefined
-      ? { responsible: object.responsible }
-      : {}),
-    ...(object.masterSystem !== undefined
-      ? { masterSystem: object.masterSystem }
-      : {}),
-    ...(object.abapLanguageVersion !== undefined
-      ? { abapLanguageVersion: object.abapLanguageVersion }
-      : {}),
     packageRef: { name: object.packageRef?.name ?? '' },
     authClass: object.content.objectClassName,
-    ...(fields && fields.length > 0 ? { fields: [...fields] } : {}),
-    ...(object.link ? { links: object.link } : {}),
+    ...optionalMetadata,
   };
 }
 
@@ -154,7 +165,10 @@ export class AdkAuthorizationObject extends AdkMainObject<
     if (!('suso' in result.response)) {
       throw new Error('ADT authorization object response has no suso root');
     }
-    const data = toAuthorizationObjectData(result.response.suso, this.name);
+    const data = toAuthorizationObjectData({
+      object: result.response.suso,
+      expectedName: this.name,
+    });
     this.setData(data);
     this.resolvedObjectUri = result.objectUri;
     return this;

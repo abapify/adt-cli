@@ -1127,49 +1127,59 @@ function findRefElement(
   return findRefElementInSchema(parsedRef, ctx.schema, new Set());
 }
 
+function boundedNumericMaxOccurs(maxOccurs: LocalElement['maxOccurs']): number {
+  if (typeof maxOccurs !== 'string' || maxOccurs.length > 10) {
+    return Number.NaN;
+  }
+  return Number(maxOccurs);
+}
+
+function hasMultipleOccurrences(element: LocalElement): boolean {
+  const maxOccurs = element.maxOccurs;
+  if (maxOccurs === 'unbounded') return true;
+  if (typeof maxOccurs === 'number') return maxOccurs > 1;
+  const numericMaxOccurs = boundedNumericMaxOccurs(maxOccurs);
+  return Number.isSafeInteger(numericMaxOccurs) && numericMaxOccurs > 1;
+}
+
+function addReferencedElementProperty(
+  element: LocalElement,
+  properties: Array<{ name: string; type: string; hasQuestionToken: boolean }>,
+  ctx: GeneratorContext,
+  forceOptional: boolean,
+): void {
+  if (!element.ref) return;
+  const refElement = findRefElement(element.ref, ctx);
+  if (!refElement) return;
+  addElementProperty(
+    {
+      ...refElement,
+      minOccurs: element.minOccurs,
+      maxOccurs: element.maxOccurs,
+    },
+    properties,
+    ctx,
+    forceOptional,
+  );
+}
+
 function addElementProperty(
   element: LocalElement,
   properties: Array<{ name: string; type: string; hasQuestionToken: boolean }>,
   ctx: GeneratorContext,
   forceOptional: boolean,
 ): void {
-  // Handle element reference
   if (element.ref) {
-    const refElement = findRefElement(element.ref, ctx);
-    if (refElement) {
-      addElementProperty(
-        {
-          ...refElement,
-          minOccurs: element.minOccurs,
-          maxOccurs: element.maxOccurs,
-        },
-        properties,
-        ctx,
-        forceOptional,
-      );
-    }
+    addReferencedElementProperty(element, properties, ctx, forceOptional);
     return;
   }
 
   if (!element.name) return;
 
-  const maxOccurs = element.maxOccurs;
-  const numericMaxOccurs =
-    typeof maxOccurs === 'string' && maxOccurs.length <= 10
-      ? Number(maxOccurs)
-      : Number.NaN;
-  const isArray =
-    maxOccurs === 'unbounded' ||
-    (typeof maxOccurs === 'number' && maxOccurs > 1) ||
-    (Number.isSafeInteger(numericMaxOccurs) && numericMaxOccurs > 1);
+  const baseType = resolveElementType(element, ctx);
+  const tsType = hasMultipleOccurrences(element) ? `${baseType}[]` : baseType;
   const isOptional =
     forceOptional || element.minOccurs === '0' || element.minOccurs === 0;
-
-  let tsType = resolveElementType(element, ctx);
-
-  if (isArray) {
-    tsType = `${tsType}[]`;
-  }
 
   properties.push({
     name: element.name,
