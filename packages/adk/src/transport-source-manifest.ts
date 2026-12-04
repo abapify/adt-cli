@@ -1277,12 +1277,14 @@ async function resolveFuncGroupBySearch(
   reference: TransportObjectReference,
   context: AdkContext,
 ): Promise<RepositoryObjectReference | undefined> {
-  if (
-    reference.pgmid.trim().toUpperCase() !== 'LIMU' ||
-    reference.type.trim().toUpperCase() !== 'FUNC' ||
-    reference.wbtype?.trim().toUpperCase().split('/')[0] !== 'FUGR'
-  )
-    return undefined;
+  const expectedRow: readonly (readonly [string | undefined, string])[] = [
+    [reference.pgmid, 'LIMU'],
+    [reference.type, 'FUNC'],
+    [reference.wbtype?.trim().toUpperCase().split('/')[0], 'FUGR'],
+  ];
+  for (const [value, expected] of expectedRow) {
+    if (value?.trim().toUpperCase() !== expected) return undefined;
+  }
   try {
     const result =
       (await context.client.adt.repository.informationsystem.search.quickSearch(
