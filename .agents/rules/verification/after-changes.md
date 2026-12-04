@@ -24,3 +24,12 @@ bunx nx format:check      # REQUIRED before push — CI runs full-tree check, no
 - Husky does **not** run `package.json` `precommit` (`nx format:check --uncommitted`).
 - Commits that touch only `.toml` or other non-staged files can skip Prettier entirely.
 - **GitHub Copilot Autofix** commits bypass local Husky; after pulling review autofix commits, always run `bunx nx format:check` locally before pushing.
+
+## CI-Fix Pushes
+
+Before pushing a commit whose purpose is fixing a CI-only failure, reproduce the exact failing command from a clean checkout or clean worktree of the pushed head. A pass in the long-lived dirty workspace is not evidence when generated artifacts, `dist/`, or Nx cache state can mask the failure.
+
+- Use CI logs to copy the exact failing target/command, then reproduce it with `--skip-nx-cache` when cache correctness is in question.
+- Inspect sibling producers/consumers before editing; a CI failure usually names an invariant, not a single line.
+- If exact reproduction is impossible, record the concrete reason in the PR and assign the blocker instead of pushing speculative fixes.
+- Never use repeated CI pushes as the probe. Stop unsafe pushing when the same failure repeats, but keep ownership by reproducing, resolving findings when legal, arming a watcher, or explicitly handing off every blocker with an owner.
