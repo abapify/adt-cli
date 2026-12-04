@@ -58,7 +58,7 @@ function hasInvalidHrefShape(evidence: HrefEvidence): boolean {
   if (href.length === 0) return true;
   if (href !== href.trim()) return true;
   if (hasWhitespaceOrControl(href)) return true;
-  return href.includes('?');
+  return href.includes('?') || href.includes('#');
 }
 
 function hasUnsafeDecodedHrefPath(evidence: HrefEvidence): boolean {
