@@ -21,7 +21,8 @@
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/tsdown.config.ts",
         "{projectRoot}/tsconfig.json",
-        "{projectRoot}/package.json"
+        "{projectRoot}/package.json",
+        { "dependentTasksOutputFiles": "**/*", "transitive": true }
       ],
       "dependsOn": ["^build"]
     },
