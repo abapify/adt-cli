@@ -113,19 +113,25 @@ function unsupportedFailure(
   return [repositoryOwner(entry, original, repository)];
 }
 
+interface UnsupportedEnhoInput {
+  original: EnhoObjectReference;
+  repository: EnhoRepositoryReference;
+  sourceTransport: string;
+  message: string;
+  packageName?: string;
+}
+
 function unsupportedEnho(
-  original: EnhoObjectReference,
-  repository: EnhoRepositoryReference,
-  sourceTransport: string,
-  message: string,
-  packageName?: string,
+  input: UnsupportedEnhoInput,
 ): TransportSourceManifestEntry[] {
   const entry = unsupportedEnhoEntry(
-    objectIdentity(original, packageName),
-    sourceTransport,
-    message,
+    objectIdentity(input.original, input.packageName),
+    input.sourceTransport,
+    input.message,
   );
-  return [repositoryOwner(entry, original, repository, packageName)];
+  return [
+    repositoryOwner(entry, input.original, input.repository, input.packageName),
+  ];
 }
 
 async function loadEnhoMetadata(
@@ -144,9 +150,12 @@ async function loadEnhoMetadata(
     throw new Error('ENHO model exposes no metadata snapshot');
   }
   const metadata = model.metadataSnapshot();
-  if (!metadata || typeof model.objectUri !== 'string' || !model.objectUri) {
-    throw new Error('ENHO model exposes incomplete metadata identity');
+  if (!metadata) throw new Error('ENHO model exposes no metadata object');
+  if (typeof model.objectUri !== 'string') {
+    throw new Error('ENHO model exposes no object URI');
   }
+  if (!model.objectUri)
+    throw new Error('ENHO model exposes an empty object URI');
   return metadata;
 }
 
@@ -166,12 +175,13 @@ export async function buildEnhoObjectEntries(
     );
   }
   if (!hasDirectEnhoXhhEvidence(original, repository)) {
-    return unsupportedEnho(
+    return unsupportedEnho({
       original,
       repository,
       sourceTransport,
-      'ENHO materialization requires direct consistent ENHO/XHH subtype evidence; unsupported subtypes and evidence-missing rows fail closed.',
-    );
+      message:
+        'ENHO materialization requires direct consistent ENHO/XHH subtype evidence; unsupported subtypes and evidence-missing rows fail closed.',
+    });
   }
   if (repository.isDeleted) {
     const entry = deletedMetadataEntry(
@@ -194,13 +204,14 @@ export async function buildEnhoObjectEntries(
 
   const packageName = packageNameOf(metadata);
   if (hasVersionsEvidence(metadata)) {
-    return unsupportedEnho(
+    return unsupportedEnho({
       original,
       repository,
       sourceTransport,
-      'Exact ENHO version history is outside the metadata-snapshot slice; rows with version or mixed component evidence fail closed.',
+      message:
+        'Exact ENHO version history is outside the metadata-snapshot slice; rows with version or mixed component evidence fail closed.',
       packageName,
-    );
+    });
   }
 
   const entry = metadataSnapshotEntry(

@@ -2229,6 +2229,30 @@ export async function listObjectSourceVersions(
  * Resolve transport objects and produce immutable source-history references.
  * Source bodies remain lazy and are never read while building the manifest.
  */
+async function buildEntriesForRepositoryObject(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+  sourceTransport: string,
+  scopeTransports: readonly string[],
+  context: AdkContext,
+): Promise<TransportSourceManifestEntry[]> {
+  if (mainObjectType(repository.type) === 'ENHO') {
+    return buildEnhoObjectEntries(
+      original,
+      repository,
+      sourceTransport,
+      context,
+    );
+  }
+  return buildObjectEntries(
+    original,
+    repository,
+    sourceTransport,
+    scopeTransports,
+    context,
+  );
+}
+
 export async function buildTransportSourceManifest(
   requestedTransports: string[],
   options: BuildTransportSourceManifestOptions = {},
@@ -2329,15 +2353,13 @@ export async function buildTransportSourceManifest(
     objects,
     normalizeConcurrency(options.concurrency),
     ({ original, repository, sourceTransport }) =>
-      mainObjectType(repository.type) === 'ENHO'
-        ? buildEnhoObjectEntries(original, repository, sourceTransport, context)
-        : buildObjectEntries(
-            original,
-            repository,
-            sourceTransport,
-            scopeTransports,
-            context,
-          ),
+      buildEntriesForRepositoryObject(
+        original,
+        repository,
+        sourceTransport,
+        scopeTransports,
+        context,
+      ),
   );
 
   return {

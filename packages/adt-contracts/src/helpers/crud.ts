@@ -296,11 +296,13 @@ function createIncludeOperations(
   };
 }
 
-function crudWriteHeaders(
-  writeAccept: string,
-  contentType: string,
-): Record<string, string> {
-  return { Accept: writeAccept, 'Content-Type': contentType };
+interface CrudWriteHeaderInput {
+  writeAccept: string;
+  contentType: string;
+}
+
+function crudWriteHeaders(input: CrudWriteHeaderInput): Record<string, string> {
+  return { Accept: input.writeAccept, 'Content-Type': input.contentType };
 }
 
 /**
@@ -386,7 +388,7 @@ export function crud<
       http.post(basePath, {
         body: schema,
         responses: { 200: schema },
-        headers: crudWriteHeaders(writeAccept, contentType),
+        headers: crudWriteHeaders({ writeAccept, contentType }),
         query: queryOptions?.corrNr
           ? { corrNr: queryOptions.corrNr }
           : undefined,
@@ -403,7 +405,7 @@ export function crud<
       http.put(`${basePath}/${nameTransform(name)}`, {
         body: schema,
         responses: { 200: schema },
-        headers: crudWriteHeaders(writeAccept, contentType),
+        headers: crudWriteHeaders({ writeAccept, contentType }),
         query: {
           ...(queryOptions?.corrNr ? { corrNr: queryOptions.corrNr } : {}),
           ...(queryOptions?.lockHandle

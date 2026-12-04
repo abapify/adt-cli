@@ -97,13 +97,12 @@ function resolveEnhancementTool(obj: EnhancementImplementationLike): string {
 function flattenedImplementation(
   obj: EnhancementImplementationLike,
 ): BadiImplLike[] {
-  if (
-    obj.badiName === undefined &&
-    obj.implName === undefined &&
-    obj.implClass === undefined
-  ) {
-    return [];
-  }
+  const hasImplementationEvidence = [
+    obj.badiName,
+    obj.implName,
+    obj.implClass,
+  ].some((value) => value !== undefined);
+  if (!hasImplementationEvidence) return [];
   return [
     {
       spotName: obj.spotName,
