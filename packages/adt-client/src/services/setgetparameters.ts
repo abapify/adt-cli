@@ -34,11 +34,14 @@ export type SetGetParameterUnsupportedErrorCode =
  * than a cue to guess a route.
  */
 export class SetGetParameterUnsupportedError extends Error {
-  constructor(
-    readonly code: SetGetParameterUnsupportedErrorCode,
-    message: string,
-  ) {
-    super(message);
+  readonly code: SetGetParameterUnsupportedErrorCode;
+
+  constructor(params: {
+    code: SetGetParameterUnsupportedErrorCode;
+    message: string;
+  }) {
+    super(params.message);
+    this.code = params.code;
     this.name = 'SetGetParameterUnsupportedError';
   }
 }
@@ -59,42 +62,19 @@ export interface SetGetParameterReadResult {
 }
 
 function unsupportedHref(): never {
-  throw new SetGetParameterUnsupportedError(
-    'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
-    'ADT discovery PARA collection href is not a safe server-relative SAP ADT path.',
-  );
+  throw new SetGetParameterUnsupportedError({
+    code: 'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+    message:
+      'ADT discovery PARA collection href is not a safe server-relative SAP ADT path.',
+  });
 }
 
 function unsupportedObjectName(): never {
-  throw new SetGetParameterUnsupportedError(
-    'SETGETPARAMETERS_OBJECT_NAME_INVALID',
-    'SET/GET parameter object name must be a non-empty object name without dot segments or backslashes.',
-  );
-}
-
-function decodedPathForValidation(uri: string): string | undefined {
-  const path = uri.split(/[?#]/, 1)[0] ?? '';
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return undefined;
-  }
-}
-
-function hasInvalidHrefShape(href: string): boolean {
-  if (href.length === 0) return true;
-  if (href !== href.trim()) return true;
-  if (hasWhitespaceOrControl(href)) return true;
-  return href.includes('?');
-}
-
-function hasUnsafeDecodedHrefPath(href: string): boolean {
-  const decodedPath = decodedPathForValidation(href);
-  if (decodedPath === undefined) return true;
-  if (decodedPath.includes('?')) return true;
-  if (decodedPath.includes('#')) return true;
-  if (decodedPath.includes('\\')) return true;
-  return hasWhitespaceOrControl(decodedPath);
+  throw new SetGetParameterUnsupportedError({
+    code: 'SETGETPARAMETERS_OBJECT_NAME_INVALID',
+    message:
+      'SET/GET parameter object name must be a non-empty object name without dot segments or backslashes.',
+  });
 }
 
 /**
@@ -105,10 +85,28 @@ function hasUnsafeDecodedHrefPath(href: string): boolean {
  * no-query/no-whitespace policy and trims trailing slashes before the caller
  * appends exactly one object-name segment.
  */
+function decodedPathForValidation(href: string): string | undefined {
+  const path = href.split(/[?#]/, 1)[0] ?? '';
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return undefined;
+  }
+}
+
 function isSafeCollectionHref(href: unknown): href is string {
   if (typeof href !== 'string') return false;
-  if (hasInvalidHrefShape(href)) return false;
-  return !hasUnsafeDecodedHrefPath(href);
+  if (href.length === 0) return false;
+  if (href !== href.trim()) return false;
+  if (href.includes('?')) return false;
+  if (hasWhitespaceOrControl(href)) return false;
+
+  const decodedPath = decodedPathForValidation(href);
+  if (decodedPath === undefined) return false;
+  if (decodedPath.includes('?')) return false;
+  if (decodedPath.includes('#')) return false;
+  if (decodedPath.includes('\\')) return false;
+  return !hasWhitespaceOrControl(decodedPath);
 }
 
 export function validateSetGetParameterCollectionHref(href: unknown): string {
@@ -170,16 +168,18 @@ export class SetGetParametersService {
     );
 
     if (matches.size === 0) {
-      throw new SetGetParameterUnsupportedError(
-        'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
-        'ADT discovery does not expose a SET/GET parameter collection for scheme http://www.sap.com/wbobj/setgetparameters and term parar.',
-      );
+      throw new SetGetParameterUnsupportedError({
+        code: 'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
+        message:
+          'ADT discovery does not expose a SET/GET parameter collection for scheme http://www.sap.com/wbobj/setgetparameters and term parar.',
+      });
     }
     if (matches.size !== 1) {
-      throw new SetGetParameterUnsupportedError(
-        'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
-        'ADT discovery exposes ambiguous SET/GET parameter collection hrefs.',
-      );
+      throw new SetGetParameterUnsupportedError({
+        code: 'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
+        message:
+          'ADT discovery exposes ambiguous SET/GET parameter collection hrefs.',
+      });
     }
 
     return validateSetGetParameterCollectionHref([...matches][0]);
