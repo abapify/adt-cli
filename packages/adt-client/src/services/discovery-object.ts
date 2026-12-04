@@ -1,4 +1,5 @@
 import {
+  hasUnpairedSurrogate,
   trimTrailingPathSlashes,
   type AdtClientType,
 } from '@abapify/adt-contracts';
@@ -113,6 +114,7 @@ function isDotSegment(segment: string): boolean {
 export function hasInvalidDiscoveryObjectName(name: unknown): boolean {
   if (typeof name !== 'string' || name.trim().length === 0) return true;
   if (name.includes('\\')) return true;
+  if (hasUnpairedSurrogate(name)) return true;
   if (hasWhitespaceOrControl(name)) return true;
   return name.split('/').some(isDotSegment);
 }

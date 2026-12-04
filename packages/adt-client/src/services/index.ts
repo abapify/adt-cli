@@ -56,3 +56,11 @@ export {
   type AuthorizationObjectReadResult,
   type AuthorizationObjectUnsupportedErrorCode,
 } from './suso';
+export {
+  HttpServicesService,
+  HttpServiceUnsupportedError,
+  createHttpServicesService,
+  validateHttpServiceCollectionHref,
+  type HttpServiceReadResult,
+  type HttpServiceUnsupportedErrorCode,
+} from './sicf';

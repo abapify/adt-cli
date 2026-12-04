@@ -29,7 +29,8 @@ async function workspace(): Promise<string> {
   return root;
 }
 
-type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'SUSO' | 'TTYP';
+type MetadataSnapshotType =
+  'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'SICF' | 'SUSO' | 'TTYP';
 
 function entry(type: MetadataSnapshotType, name: string) {
   return {
@@ -140,6 +141,26 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         packageRef: { name: PACKAGE },
         authClass: 'ZCLS',
         fields: ['ACTVT', 'OBJECT'],
+      },
+    };
+  }
+  if (type === 'SICF') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'HTTP',
+        description: 'HTTP service snapshot',
+        language: 'E',
+        masterLanguage: 'EN',
+        packageRef: { name: PACKAGE },
+        icfName: 'ZTEST',
+        icfParentGuid: 'PARENTGUID',
+        parent: 'PARENTGUID',
+        url: '/sap/bc/ztest',
+        handlerClass: 'ZCL_TEST_HANDLER',
+        handlerOrder: '7',
+        handlers: [{ handler: 'ZCL_TEST_HANDLER', order: '7' }],
       },
     };
   }
@@ -569,6 +590,126 @@ describe('metadata-only dictionary snapshots', () => {
         sourceTransport: TRANSPORT,
       },
     ]);
+  });
+
+  it('materializes direct R3TR SICF as evidence-bounded abapGit metadata without .adt payload duplication', async () => {
+    const root = await workspace();
+    const objectName = 'ZSICF000000000000000000';
+    const manifest = snapshotManifest([{ type: 'SICF', name: objectName }]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: `SICF/${objectName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+
+    const content = await readFile(
+      join(root, 'src/zsicf000000000000000000.sicf.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_SICF');
+    expect(content).toContain('<URL>/sap/bc/ztest</URL>');
+    expect(content).toContain('<ICF_NAME>ZTEST</ICF_NAME>');
+    expect(content).toContain('<ICF_PARENT>PARENTGUID</ICF_PARENT>');
+    expect(content).toContain('<DESCRIPT>HTTP service snapshot</DESCRIPT>');
+    expect(content).toContain('<LANGU>E</LANGU>');
+    expect(content).toContain('<ICFHANDLER>ZCL_TEST_HANDLER</ICFHANDLER>');
+    expect(content).toContain('<ICFHANDLERORDER>7</ICFHANDLERORDER>');
+    expect(content).not.toMatch(/<ICF_AUTH(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<SOTS(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<SOTS_USE(?:\s|\/|>)/);
+    expect(content).not.toContain('adtcore:');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/SICF/zsicf000000000000000000.sicf.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: Record<string, unknown>[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(descriptor.ownedFiles).toHaveLength(1);
+    expect(Object.keys(descriptor.ownedFiles[0]!).sort()).toEqual([
+      'hash',
+      'path',
+      'role',
+    ]);
+    expect(descriptorText).not.toContain('HTTP service snapshot');
+    expect(descriptorText).not.toContain('asx:abap');
+    expect(descriptorText).not.toContain('adtcore:');
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
+  });
+
+  it('fails SICF base mode closed and reports a precise omission only with partial opt-in', async () => {
+    const root = await workspace();
+    const objectName = 'ZSICF000000000000000000';
+    const manifest = snapshotManifest([{ type: 'SICF', name: objectName }]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT],
+        mode: 'base',
+        verifyInventory: true,
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'manifest_inexact' });
+
+    const partial = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'base',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+    expect(partial.skipped).toEqual([
+      {
+        object: `SICF/${objectName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(partial.caveats).toBeUndefined();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   it('materializes direct R3TR SUSO as evidence-bounded abapGit metadata without .adt payload duplication', async () => {

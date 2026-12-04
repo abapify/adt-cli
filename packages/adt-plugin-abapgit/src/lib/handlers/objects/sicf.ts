@@ -24,6 +24,7 @@ type SicfOtrText = {
 
 type IcfServiceLike = {
   name: string;
+  icfName?: string;
   description?: string;
   url?: string;
   language?: string;
@@ -51,8 +52,8 @@ export const icfServiceHandler = createHandler<IcfServiceLike, typeof sicf>(
 
     toAbapGit: (raw) => {
       const obj = unwrapData<IcfServiceLike>(raw);
-      const name = String(obj.name ?? '').toUpperCase();
-      const lang = isoToSapLang((obj as any).language);
+      const name = String(obj.icfName ?? obj.name ?? '').toUpperCase();
+      const lang = isoToSapLang(obj.language);
       const fallbackHandlers = obj.handlerClass
         ? [{ handler: obj.handlerClass }]
         : [];
@@ -69,7 +70,7 @@ export const icfServiceHandler = createHandler<IcfServiceLike, typeof sicf>(
         ICFDOCU: {
           ICF_NAME: name,
           LANGU: lang,
-          DESCRIPT: (obj as any).description ?? '',
+          DESCRIPT: obj.description ?? '',
         },
         ICFHANDLER_TABLE: handlers.length
           ? {

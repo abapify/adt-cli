@@ -73,6 +73,8 @@ const targetSchemas = [
   'sap/setgetparameters',
   // Authorization objects (SUSO)
   'sap/authObject',
+  // HTTP services backing direct SICF metadata snapshots
+  'sap/httpServiceContentData',
   // Business services
   'sap/servicebinding', // RAP Service Binding (SRVB)
   // Custom schemas

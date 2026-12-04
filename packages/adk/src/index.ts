@@ -63,6 +63,8 @@ export type {
   SetGetParameterResponse,
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  HttpServiceResponse,
+  HttpServicePayload,
 } from './base/adt';
 export { createAdkContract } from './base/adt';
 
@@ -126,6 +128,7 @@ export {
   AdkAuthorizationObject,
   type AuthorizationObjectData,
 } from './objects/repository/suso';
+export { AdkIcfService, type HttpServiceData } from './objects/repository/sicf';
 
 // Include types and class
 export type {
