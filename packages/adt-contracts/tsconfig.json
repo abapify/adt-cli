@@ -11,6 +11,9 @@
   "include": ["src/**/*.ts", "tests/**/*.ts"],
   "references": [
     {
+      "path": "../ts-xsd"
+    },
+    {
       "path": "../speci"
     },
     {

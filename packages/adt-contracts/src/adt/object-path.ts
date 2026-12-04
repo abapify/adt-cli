@@ -39,7 +39,7 @@ function isLowSurrogate(codeUnit: number): boolean {
  * implementation-specific URIError. Valid astral characters are represented by
  * a high surrogate immediately followed by a low surrogate and remain valid.
  */
-function assertWellFormedObjectName(name: string): void {
+function unpairedSurrogateIndex(name: string): number | undefined {
   for (let index = 0; index < name.length; index += 1) {
     const codeUnit = name.charCodeAt(index);
     if (isHighSurrogate(codeUnit)) {
@@ -48,18 +48,27 @@ function assertWellFormedObjectName(name: string): void {
         index += 1;
         continue;
       }
-      throw new ObjectPathEncodingError(
-        `Object name contains an unpaired high surrogate at code unit index ${index} and cannot be encoded as a URI path segment`,
-        index,
-      );
+      return index;
     }
-    if (isLowSurrogate(codeUnit)) {
-      throw new ObjectPathEncodingError(
-        `Object name contains an unpaired low surrogate at code unit index ${index} and cannot be encoded as a URI path segment`,
-        index,
-      );
-    }
+    if (isLowSurrogate(codeUnit)) return index;
   }
+  return undefined;
+}
+
+/** Whether a runtime object name contains malformed UTF-16. */
+export function hasUnpairedSurrogate(name: string): boolean {
+  return unpairedSurrogateIndex(name) !== undefined;
+}
+
+function assertWellFormedObjectName(name: string): void {
+  const index = unpairedSurrogateIndex(name);
+  if (index === undefined) return;
+  const codeUnit = name.charCodeAt(index);
+  const surrogateKind = isHighSurrogate(codeUnit) ? 'high' : 'low';
+  throw new ObjectPathEncodingError(
+    `Object name contains an unpaired ${surrogateKind} surrogate at code unit index ${index} and cannot be encoded as a URI path segment`,
+    index,
+  );
 }
 
 /** Append the lowercase object name as exactly one encoded path segment. */

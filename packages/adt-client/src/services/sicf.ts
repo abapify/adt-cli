@@ -73,28 +73,37 @@ export function validateHttpServiceCollectionHref(href: unknown): string {
  * derives public REST paths from AFF/platform `wbobj2` paths.
  */
 export class HttpServicesService {
+  private collectionUriPromise?: Promise<string>;
+
   constructor(private readonly adt: AdtClientType) {}
 
   async resolveCollectionUri(): Promise<string> {
-    return resolveDiscoveryObjectCollectionUri(this.adt, {
-      categoryScheme: HTTP_SERVICE_CATEGORY_SCHEME,
-      categoryTerm: HTTP_SERVICE_CATEGORY_TERM,
-      missing: () => {
-        throw new HttpServiceUnsupportedError({
-          code: 'SICF_DISCOVERY_COLLECTION_MISSING',
-          message:
-            'ADT discovery does not expose an HTTP-service collection for scheme http://www.sap.com/adt/connectivity and term http.',
-        });
+    this.collectionUriPromise ??= resolveDiscoveryObjectCollectionUri(
+      this.adt,
+      {
+        categoryScheme: HTTP_SERVICE_CATEGORY_SCHEME,
+        categoryTerm: HTTP_SERVICE_CATEGORY_TERM,
+        missing: () => {
+          throw new HttpServiceUnsupportedError({
+            code: 'SICF_DISCOVERY_COLLECTION_MISSING',
+            message:
+              'ADT discovery does not expose an HTTP-service collection for scheme http://www.sap.com/adt/connectivity and term http.',
+          });
+        },
+        ambiguous: () => {
+          throw new HttpServiceUnsupportedError({
+            code: 'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
+            message:
+              'ADT discovery exposes ambiguous HTTP-service collection hrefs.',
+          });
+        },
+        unsafeHref: unsupportedHref,
       },
-      ambiguous: () => {
-        throw new HttpServiceUnsupportedError({
-          code: 'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
-          message:
-            'ADT discovery exposes ambiguous HTTP-service collection hrefs.',
-        });
-      },
-      unsafeHref: unsupportedHref,
+    ).catch((error: unknown) => {
+      this.collectionUriPromise = undefined;
+      throw error;
     });
+    return this.collectionUriPromise;
   }
 
   async get(name: string): Promise<HttpServiceReadResult> {

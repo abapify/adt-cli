@@ -3390,6 +3390,8 @@ describe('buildTransportSourceManifest', () => {
       diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
     });
     expect(factoryGet).toHaveBeenCalledWith('ZSICF000000000000000000', 'SICF');
+    const model = factoryObjects.get(object.name) as { load: unknown };
+    expect(model.load).toHaveBeenCalledTimes(1);
     expect(listVersions).not.toHaveBeenCalled();
   });
 

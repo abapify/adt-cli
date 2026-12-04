@@ -633,6 +633,7 @@ describe('metadata-only dictionary snapshots', () => {
     expect(content).toContain('<ICFHANDLERORDER>7</ICFHANDLERORDER>');
     expect(content).not.toMatch(/<ICF_AUTH(?:\s|\/|>)/);
     expect(content).not.toMatch(/<SOTS(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<SOTS_USE(?:\s|\/|>)/);
     expect(content).not.toContain('adtcore:');
 
     const descriptorText = await readFile(

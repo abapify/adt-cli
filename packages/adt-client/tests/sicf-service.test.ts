@@ -70,6 +70,49 @@ describe('HTTP service discovery service', () => {
     expect(result.response).toEqual({ abap: {} });
   });
 
+  it('reuses the resolved collection across object reads', async () => {
+    const { adt, getDiscovery } = clientDouble([
+      { href: '/sap/bc/adt/ucon/httpservices/' },
+    ]);
+    const service = createHttpServicesService(adt);
+
+    await service.get(objectName);
+    await service.get(`${objectName}_SECOND`);
+
+    expect(getDiscovery).toHaveBeenCalledOnce();
+  });
+
+  it('does not cache a failed collection resolution', async () => {
+    const { adt, getDiscovery } = clientDouble([
+      { href: '/sap/bc/adt/ucon/httpservices/' },
+    ]);
+    getDiscovery
+      .mockRejectedValueOnce(new Error('temporary discovery failure'))
+      .mockResolvedValue({
+        service: {
+          workspace: [
+            {
+              collection: [
+                {
+                  href: '/sap/bc/adt/ucon/httpservices/',
+                  category: [{ scheme, term }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+    const service = createHttpServicesService(adt);
+
+    await expect(service.get(objectName)).rejects.toThrow(
+      'temporary discovery failure',
+    );
+    await expect(service.get(objectName)).resolves.toMatchObject({
+      collectionUri: '/sap/bc/adt/ucon/httpservices',
+    });
+    expect(getDiscovery).toHaveBeenCalledTimes(2);
+  });
+
   it('fails malformed runtime input closed with typed unsupported errors', async () => {
     const { adt } = clientDouble([{ href: '/sap/bc/adt/ucon/httpservices/' }]);
     const service = createHttpServicesService(adt);
@@ -144,7 +187,7 @@ describe('HTTP service discovery service', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it.each(['   ', '.', '..', '../foo', 'foo/../bar', 'foo\\bar'])(
+  it.each(['   ', '.', '..', '../foo', 'foo/../bar', 'foo\\bar', 'Z\uD800'])(
     'rejects invalid object name %s before discovery resolution',
     async (name) => {
       const { adt, getDiscovery, get } = clientDouble([

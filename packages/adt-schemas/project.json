@@ -2,7 +2,7 @@
   "name": "adt-schemas",
   "targets": {
     "download": {
-      "command": "npx p2 download https://tools.hana.ondemand.com/latest -o .cache -f 'com.sap.adt.*' --extract --extract-output .xsd/sap --extract-patterns 'model/*.xsd' && unzip -p .cache/plugins/com.sap.adt.conn.ucon.httpservices.http_3.62.1.jar model/contentData.xsd > .xsd/sap/httpServiceContentData.xsd && npx tsx scripts/normalize-xsd.ts .xsd/sap && cp .xsd/custom/Ecore.xsd .xsd/sap/",
+      "command": "npx p2 download https://tools.hana.ondemand.com/latest -o .cache -f 'com.sap.adt.*' --extract --extract-output .xsd/sap --extract-patterns 'model/*.xsd' && unzip -p \"$(ls .cache/plugins/com.sap.adt.conn.ucon.httpservices.http_*.jar | sort -V | tail -n 1)\" model/contentData.xsd > .xsd/sap/httpServiceContentData.xsd && npx tsx scripts/normalize-xsd.ts .xsd/sap && cp .xsd/custom/Ecore.xsd .xsd/sap/",
       "options": {
         "cwd": "{projectRoot}"
       },

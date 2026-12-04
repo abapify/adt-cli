@@ -38,6 +38,14 @@ describe('HTTP service type inference', () => {
     }
       ? true
       : false = true;
+    const optionalMetadataKeysCheck: [
+      'masterLanguage' extends keyof Payload ? true : false,
+      'responsible' extends keyof Payload ? true : false,
+      'masterSystem' extends keyof Payload ? true : false,
+      'abapLanguageVersion' extends keyof Payload ? true : false,
+    ] extends [true, true, true, true]
+      ? true
+      : false = true;
 
     type ServiceResult = Awaited<
       ReturnType<typeof client.services.httpServices.get>
@@ -53,6 +61,7 @@ describe('HTTP service type inference', () => {
     assert.ok(responseNotNever);
     assert.ok(payloadCheck);
     assert.ok(metadataCheck);
+    assert.ok(optionalMetadataKeysCheck);
     assert.ok(serviceResponseCheck);
     assert.ok(serviceUriCheck);
     assert.equal(typeof client.adt.sicf.get, 'function');

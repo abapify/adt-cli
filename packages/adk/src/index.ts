@@ -63,6 +63,8 @@ export type {
   SetGetParameterResponse,
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  HttpServiceResponse,
+  HttpServicePayload,
 } from './base/adt';
 export { createAdkContract } from './base/adt';
 
