@@ -131,6 +131,10 @@ export class FileStorage {
   // ===========================================================================
 
   private getSessionPath(sid: string): string {
+    if (!sid.trim() || /[/\\\0]/.test(sid)) {
+      throw new Error(`Unsafe session id: ${sid}`);
+    }
+
     const storageDir = resolve(this.storageDir);
     const filePath = resolve(storageDir, `${sid}.json`);
     // Guard against path traversal from attacker-controlled session ids.
