@@ -1,3 +1,13 @@
+## 0.4.75 (2026-12-04)
+
+### 🩹 Fixes
+
+- **adk:** keep standalone PROG/I includes as independent repository owners ([#403](https://github.com/abapify/adt-cli/pull/403))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.74 (2026-12-04)
 
 ### 🚀 Features
