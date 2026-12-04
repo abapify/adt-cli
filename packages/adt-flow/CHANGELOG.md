@@ -1,3 +1,13 @@
+## 0.4.83 (2026-12-04)
+
+### 🚀 Features
+
+- **flow:** persist metadata-only SAP Note descriptors in .adt/notes ([#412](https://github.com/abapify/adt-cli/pull/412))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.82 (2026-12-04)
 
 ### 🚀 Features
