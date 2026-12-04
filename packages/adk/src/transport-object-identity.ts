@@ -59,6 +59,7 @@ export function hasDirectEnhoXhhEvidence(
   const objectName = repository.name.trim().toUpperCase();
   const wbtype = original.wbtype?.trim().toUpperCase();
   const uriName = enhoxhhObjectNameFromUri(original.uri);
+  if (wbtype === undefined && original.uri === undefined) return false;
   const uriProvesXhh = uriName === objectName;
   if (original.uri !== undefined && !uriProvesXhh) return false;
   return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
