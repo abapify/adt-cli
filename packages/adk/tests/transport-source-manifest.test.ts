@@ -2864,6 +2864,133 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('represents direct R3TR PARA as an explicit inexact active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZPARA_SNAPSHOT',
+      type: 'PARA',
+      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_snapshot',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'PARA',
+        name: 'ZPARA_SNAPSHOT',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(manifest.entries[0]?.base).toBeUndefined();
+    expect(manifest.entries[0]?.head).toBeUndefined();
+    expect(factoryGet).toHaveBeenCalledWith('ZPARA_SNAPSHOT', 'PARA');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('represents direct PARA with a versionless source-like component as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZPARA_VERSIONLESS',
+      type: 'PARA',
+      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_versionless',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('does not materialize a deleted direct PARA object as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZPARA_DELETED',
+      type: 'PARA',
+      deleted: true,
+      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_deleted',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'PARA',
+        name: 'ZPARA_DELETED',
+      },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps non-direct PARA rows outside the metadata snapshot policy', async () => {
+    const object = transportObject({
+      name: 'ZPARA_INDIRECT',
+      type: 'PARA',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_indirect',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+    expect(manifest.entries[0]?.component.id).toBe('object');
+    expect(manifest.entries[0]?.diagnostic?.code).toBe(
+      'SOURCE_COMPONENTS_UNAVAILABLE',
+    );
+    expect(manifest.entries[0]?.diagnostic?.code).not.toBe(
+      'METADATA_SNAPSHOT_ACTIVE_HEAD',
+    );
+  });
+
   it('represents direct R3TR MSAG as an explicit inexact active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZMSAG_SNAPSHOT',
@@ -3294,6 +3421,7 @@ describe('buildTransportSourceManifest', () => {
       'DOMA',
       'DTEL',
       'MSAG',
+      'PARA',
       'TTYP',
     ]);
     expect('add' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);

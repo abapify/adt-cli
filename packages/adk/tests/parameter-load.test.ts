@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from 'vitest';
+import { setgetparameters as setgetparametersSchema } from '@abapify/adt-schemas';
+import type { AdkContext } from '../src/base/context';
+import {
+  getKindForType,
+  getObjectUri,
+  resolveType,
+} from '../src/base/registry';
+import { AdkSetGetParameter } from '../src/objects/repository/para';
+
+const parameterXml = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test copy of the minimal official-schema-valid fixture in adt-fixtures. -->
+<par:setGetParameter xmlns:par="http://www.sap.com/adt/setgetparameters"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZTEST_PARAM"
+  adtcore:type="PARA/R"
+  adtcore:description="Test parameter"
+  adtcore:language="EN"
+  adtcore:masterLanguage="EN"
+  adtcore:responsible="TESTER"
+  adtcore:masterSystem="TST">
+  <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
+  <par:userValue par:value="user-state" par:isVisible="true" par:isEditable="false"/>
+  <par:currentValue par:value="current-state" par:isVisible="true" par:isEditable="false"/>
+</par:setGetParameter>
+`;
+
+function parameterResponse(xml: string) {
+  return setgetparametersSchema.parse(xml);
+}
+
+function usingContract(
+  get: (name: string) => Promise<ReturnType<typeof parameterResponse>>,
+) {
+  return {
+    client: { adt: { setgetparameters: { get } } },
+  } as unknown as AdkContext;
+}
+
+describe('SET/GET parameter registration', () => {
+  it('registers PARA as the read-only parameter endpoint', () => {
+    expect(getKindForType('PARA/R')).toBe('SetGetParameter');
+    expect(resolveType('PARA/R')?.constructor).toBe(AdkSetGetParameter);
+    expect(getObjectUri('PARA', '/FIX/TEST_PARAM')).toBe(
+      '/sap/bc/adt/setgetparameters/parar/%2Ffix%2Ftest_param',
+    );
+  });
+});
+
+describe('SET/GET parameter load', () => {
+  it('loads stable metadata and strips user/session response state', async () => {
+    const xml = parameterXml;
+    const get = vi.fn(async (_name: string) => parameterResponse(xml));
+    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+
+    const result = await object.load();
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('ZTEST_PARAM');
+    expect(object.objectUri).toBe(
+      '/sap/bc/adt/setgetparameters/parar/ztest_param',
+    );
+    expect(result.dataSync).toMatchObject({
+      name: 'ZTEST_PARAM',
+      type: 'PARA/R',
+      description: 'Test parameter',
+      language: 'EN',
+      masterLanguage: 'EN',
+      responsible: 'TESTER',
+      masterSystem: 'TST',
+      packageRef: { name: 'ZTEST_PACKAGE' },
+    });
+    expect(result.dataSync).not.toHaveProperty('userValue');
+    expect(result.dataSync).not.toHaveProperty('currentValue');
+    expect(result.metadataSnapshot()).not.toHaveProperty('userValue');
+    expect(result.metadataSnapshot()).not.toHaveProperty('currentValue');
+  });
+
+  it('rejects mismatched object identity before loading data', async () => {
+    const xml = parameterXml.replace('ZTEST_PARAM', 'ZOTHER_PARAM');
+    const get = vi.fn(async () => parameterResponse(xml));
+    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+
+    await expect(object.load()).rejects.toThrow('mismatched metadata');
+    expect(object.isLoaded).toBe(false);
+  });
+
+  it('fails closed when AFF-mandatory original language evidence is absent', async () => {
+    const xml = parameterXml.replace(' adtcore:masterLanguage="EN"', '');
+    const get = vi.fn(async () => parameterResponse(xml));
+    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+
+    await expect(object.load()).rejects.toThrow('incomplete');
+    expect(object.isLoaded).toBe(false);
+  });
+
+  it('propagates a GET failure unchanged', async () => {
+    const missing = Object.assign(new Error('Not found'), { status: 404 });
+    const get = vi.fn(async () => {
+      throw missing;
+    });
+    const object = new AdkSetGetParameter(
+      usingContract(get as never),
+      'ZTEST_PARAM',
+    );
+
+    await expect(object.load()).rejects.toBe(missing);
+    expect(object.isLoaded).toBe(false);
+  });
+});

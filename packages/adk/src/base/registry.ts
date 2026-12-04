@@ -358,6 +358,7 @@ export function getObjectRootUri(uri: string): string {
  * - TTYP → TableType
  *
  * Other:
+ * - PARA → SetGetParameter
  * - MSAG → MessageClass
  * - ENHS → EnhancementSpot
  *
@@ -381,6 +382,7 @@ export const ADT_TYPE_MAPPINGS = {
   TTYP: kinds.TableType,
 
   // Other
+  PARA: kinds.SetGetParameter,
   MSAG: kinds.MessageClass,
   ENHS: kinds.EnhancementSpot,
 } as const;

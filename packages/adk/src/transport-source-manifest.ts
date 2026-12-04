@@ -907,7 +907,13 @@ function unavailableEntry(
   };
 }
 
-const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'MSAG', 'TTYP']);
+const metadataSnapshotObjectTypes = new Set([
+  'DOMA',
+  'DTEL',
+  'MSAG',
+  'PARA',
+  'TTYP',
+]);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -940,6 +946,29 @@ export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
 
 function mainObjectType(type: string): string {
   return type.trim().toUpperCase().split('/')[0] ?? '';
+}
+
+/**
+ * Metadata snapshot eligibility is object-type policy plus row evidence.
+ * PARA is deliberately narrower than MSAG: no indirect ownership evidence is
+ * validated for parameters, so only a direct R3TR/PARA row naming the same
+ * repository object may enter the active-head snapshot path. Other rows fail
+ * closed through the ordinary unsupported/resolution diagnostics.
+ */
+function isMetadataSnapshotEligibleRow(
+  repositoryMainType: string,
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+): boolean {
+  if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
+  if (repositoryMainType !== 'PARA') return true;
+  return (
+    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
+    repository.type.trim().toUpperCase() === 'PARA' &&
+    original.pgmid.trim().toUpperCase() === 'R3TR' &&
+    original.type.trim().toUpperCase() === 'PARA' &&
+    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
+  );
 }
 
 function metadataSnapshotEntry(
@@ -1958,8 +1987,11 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
   const repositoryMainType = mainObjectType(repository.type);
-  const isMetadataSnapshotType =
-    METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType);
+  const isMetadataSnapshotType = isMetadataSnapshotEligibleRow(
+    repositoryMainType,
+    original,
+    repository,
+  );
   try {
     discovery =
       repository.sourceDiscovery ??

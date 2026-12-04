@@ -60,6 +60,7 @@ export type {
   DomainResponse,
   DataElementResponse,
   TableTypeResponse,
+  SetGetParameterResponse,
 } from './base/adt';
 export { createAdkContract } from './base/adt';
 
@@ -115,6 +116,10 @@ export {
   type ProgramTextPoolData,
 } from './objects/repository/rept';
 export { AdkMessageClass } from './objects/repository/msag/msag.model';
+export {
+  AdkSetGetParameter,
+  type SetGetParameterData,
+} from './objects/repository/para';
 
 // Include types and class
 export type {
