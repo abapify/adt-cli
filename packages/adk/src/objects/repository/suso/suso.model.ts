@@ -1,6 +1,6 @@
 import type { AuthorizationObjectPayload } from '../../../base/adt';
 import { AuthorizationObject } from '../../../base/kinds';
-import { AdkMainObject, type SaveOptions } from '../../../base/model';
+import { AdkReadOnlyDiscoveryObject } from '../../../base/read-only-discovery-object';
 import { registerObjectType } from '../../../base/registry';
 
 /**
@@ -100,63 +100,14 @@ function toAuthorizationObjectData(
 }
 
 /** Read-only ADK model for authorization objects (SUSO). */
-export class AdkAuthorizationObject extends AdkMainObject<
+export class AdkAuthorizationObject extends AdkReadOnlyDiscoveryObject<
   typeof AuthorizationObject,
   AuthorizationObjectData
 > {
   static readonly kind = AuthorizationObject;
   readonly kind = AdkAuthorizationObject.kind;
 
-  private resolvedObjectUri?: string;
-
-  /**
-   * SUSO's public object URI is owned by server discovery. It is exposed only
-   * after a successful load proves and uses the resolved URI; before that,
-   * returning a static path would invent an unsupported route.
-   */
-  get objectUri(): string {
-    if (!this.resolvedObjectUri) {
-      throw new Error(
-        'Authorization object URI is discovery-dependent and is available only after load().',
-      );
-    }
-    return this.resolvedObjectUri;
-  }
-
-  private readOnlyUnsupported(): Error {
-    return new Error('Authorization objects are read-only in this slice.');
-  }
-
-  override async lock(): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
-
-  override async unlock(): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
-
-  override async save(): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
-
-  override async saveMainSource(
-    _source: string,
-    _options?: { lockHandle?: string; transport?: string },
-  ): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
-
-  override async setSource(
-    _sourcePath: string,
-    _content: string,
-    _options?: SaveOptions,
-  ): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
-
-  override async activate(): Promise<never> {
-    throw this.readOnlyUnsupported();
-  }
+  protected readonly objectTypeLabel = 'Authorization object';
 
   override async load(): Promise<this> {
     const result = await this.ctx.client.services.authorizationObjects.get(
@@ -170,7 +121,7 @@ export class AdkAuthorizationObject extends AdkMainObject<
       expectedName: this.name,
     });
     this.setData(data);
-    this.resolvedObjectUri = result.objectUri;
+    this.markObjectUriResolved(result.objectUri);
     return this;
   }
 }
