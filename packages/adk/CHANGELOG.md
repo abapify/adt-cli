@@ -1,3 +1,14 @@
+## 0.4.74 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** materialize PARA metadata snapshots ([#402](https://github.com/abapify/adt-cli/pull/402))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.73 (2026-12-04)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.
