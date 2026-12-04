@@ -4495,6 +4495,35 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('classifies lowercase and padded R3TR NOTE rows without discovery', async () => {
+    const object = transportObject({
+      name: '0001234567',
+      pgmid: ' r3tr ',
+      type: ' note ',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: ' r3tr ', type: ' note ', name: '0001234567' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'SNOTE_SAP_NOTE' },
+    });
+    // The dedicated diagnostic must short-circuit before any discovery:
+    // no ADK factory load and no versions feed call.
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('classifies R3TR NOTE alongside CINS and PROG entries in one transport', async () => {
     const note = transportObject({
       name: '0001234567',

@@ -1789,12 +1789,18 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ),
     ];
   }
+  // SNOTE rows may arrive with padded or mixed-case CTS keys; normalize the
+  // key before matching so a lowercase `r3tr/note` row still takes the
+  // dedicated diagnostic instead of falling through to source-history
+  // discovery.
+  const basePgmid = baseIdentity.pgmid.trim().toUpperCase();
+  const baseType = baseIdentity.type.trim().toUpperCase();
   // R3TR CINS entries are SNOTE correction instructions bundled with an
   // R3TR NOTE object. They are not ABAP repository objects: ADT exposes no
   // resource for them and abapGit has no serializer, so there is nothing to
   // discover or materialize. Report them with a dedicated diagnostic instead
   // of the generic unsupported code so completeness reports stay actionable.
-  if (baseIdentity.pgmid === 'R3TR' && baseIdentity.type === 'CINS') {
+  if (basePgmid === 'R3TR' && baseType === 'CINS') {
     return [
       unavailableEntry(
         baseIdentity,
@@ -1814,7 +1820,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // and abapGit has no serializer, so there is nothing to discover or
   // materialize. Report them with a dedicated diagnostic instead of the
   // generic unsupported code so completeness reports stay actionable.
-  if (baseIdentity.pgmid === 'R3TR' && baseIdentity.type === 'NOTE') {
+  if (basePgmid === 'R3TR' && baseType === 'NOTE') {
     return [
       unavailableEntry(
         baseIdentity,
