@@ -122,6 +122,8 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         description: 'Parameter snapshot',
         language: 'EN',
         masterLanguage: 'EN',
+        userValue: 'user-state',
+        currentValue: 'current-state',
         packageRef: { name: PACKAGE },
       },
     };

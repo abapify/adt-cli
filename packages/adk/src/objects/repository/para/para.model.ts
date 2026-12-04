@@ -1,6 +1,6 @@
 import type { SetGetParameterResponse } from '../../../base/adt';
 import { SetGetParameter } from '../../../base/kinds';
-import { AdkMainObject } from '../../../base/model';
+import { AdkMainObject, type SaveOptions } from '../../../base/model';
 import { registerObjectType } from '../../../base/registry';
 
 /**
@@ -35,7 +35,6 @@ function hasValidParameterMetadata(
   return [
     () => parameter.name?.toUpperCase() === expectedName.toUpperCase(),
     () => parameter.type?.split('/')[0] === 'PARA',
-    () => isPresent(parameter.description),
     () => isPresent(parameter.language),
     () => isPresent(parameter.masterLanguage),
     () => isPresent(parameter.packageRef?.name),
@@ -88,6 +87,41 @@ export class AdkSetGetParameter extends AdkMainObject<
       );
     }
     return this.resolvedObjectUri;
+  }
+
+  private readOnlyUnsupported(): Error {
+    return new Error('SET/GET parameters are read-only in this slice.');
+  }
+
+  override async lock(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async unlock(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async save(): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async saveMainSource(
+    _source: string,
+    _options?: { lockHandle?: string; transport?: string },
+  ): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async setSource(
+    _sourcePath: string,
+    _content: string,
+    _options?: SaveOptions,
+  ): Promise<never> {
+    throw this.readOnlyUnsupported();
+  }
+
+  override async activate(): Promise<never> {
+    throw this.readOnlyUnsupported();
   }
 
   override async load(): Promise<this> {

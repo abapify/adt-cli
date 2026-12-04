@@ -2,8 +2,8 @@
 
 ### Requirement: Direct SET/GET parameter snapshots are explicitly inexact
 
-When a loadable direct `R3TR/PARA` object exposes no source component or
-immutable versions relation, the manifest SHALL emit one entry with component
+When a non-deleted loadable direct `R3TR/PARA` object exposes no source
+component or immutable versions relation, the manifest SHALL emit one entry with component
 `metadata`, change kind `metadata-snapshot`, `exact` false, no base/head
 reference, and diagnostic `METADATA_SNAPSHOT_ACTIVE_HEAD`.
 
@@ -12,7 +12,7 @@ immutable transport-boundary exactness or invent version provenance.
 
 #### Scenario: Direct parameter has no source component
 
-- **GIVEN** a transport contains a direct `R3TR/PARA` object
+- **GIVEN** a transport contains a non-deleted direct `R3TR/PARA` object
 - **AND** its ADT metadata is loadable but exposes no source component
 - **WHEN** the transport source manifest is built
 - **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`
@@ -21,7 +21,7 @@ immutable transport-boundary exactness or invent version provenance.
 
 #### Scenario: Parameter metadata has no immutable versions relation
 
-- **GIVEN** a transport contains a direct `R3TR/PARA` object
+- **GIVEN** a transport contains a non-deleted direct `R3TR/PARA` object
 - **AND** its ADT metadata exposes a source-like component without an immutable versions relation
 - **WHEN** the transport source manifest is built
 - **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`

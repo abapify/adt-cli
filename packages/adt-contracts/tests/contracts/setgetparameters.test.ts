@@ -3,7 +3,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { fixtures } from '@abapify/adt-fixtures';
 import { setgetparameters } from '../../src/schemas';
 import {
   setgetparametersContract,
@@ -14,6 +13,13 @@ import {
   checkContractOperation,
   type ContractOperation,
 } from './base';
+
+/**
+ * Schema-derived evidence kept local to tests: this is not represented as a
+ * live SAP capture or centralized response fixture.
+ */
+const schemaDerivedResponseXml =
+  '<?xml version="1.0" encoding="UTF-8"?><par:setGetParameter xmlns:par="http://www.sap.com/adt/setgetparameters" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZTEST_PARAM" adtcore:type="PARA/R" adtcore:description="Test parameter" adtcore:language="EN" adtcore:masterLanguage="EN" adtcore:responsible="TESTER" adtcore:masterSystem="TST"><adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/><par:userValue par:value="user-state" par:isVisible="true" par:isEditable="false"/><par:currentValue par:value="current-state" par:isVisible="true" par:isEditable="false"/></par:setGetParameter>';
 
 class SetGetParametersScenario extends ContractScenario {
   readonly name = 'SET/GET Parameter';
@@ -34,7 +40,6 @@ class SetGetParametersScenario extends ContractScenario {
       response: {
         status: 200,
         schema: setgetparameters,
-        fixture: fixtures.setgetparameters.single,
       },
     },
   ];
@@ -50,7 +55,7 @@ describe('SET/GET Parameter Contract Scenarios', () => {
 
   it('exposes typed stable metadata and session-state fields in parsed responses', async () => {
     const response = setgetparameters.parse(
-      await fixtures.setgetparameters.single.load(),
+      schemaDerivedResponseXml,
     ) as SetGetParameterResponse;
     expect(response.setGetParameter.name).toBe('ZTEST_PARAM');
     expect(response.setGetParameter.userValue.value).toBe('user-state');

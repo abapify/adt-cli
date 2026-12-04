@@ -69,6 +69,22 @@ describe('SET/GET parameter discovery service', () => {
     expect(result.response).toEqual({ setGetParameter: {} });
   });
 
+  it('fails malformed runtime input closed with typed unsupported errors', async () => {
+    const { adt } = clientDouble([
+      { href: '/sap/bc/adt/discovered/parameters/' },
+    ]);
+    const service = createSetGetParametersService(adt);
+
+    await expect(service.get(1 as never)).rejects.toMatchObject({
+      code: 'SETGETPARAMETERS_OBJECT_NAME_INVALID',
+    });
+    expect(() => validateSetGetParameterCollectionHref(1)).toThrowError(
+      expect.objectContaining({
+        code: 'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+      }),
+    );
+  });
+
   it('requires exact category scheme and term matching', async () => {
     const { adt, get } = clientDouble([
       { href: '/sap/bc/adt/discovered/wrong-scheme', scheme: `${scheme}/` },

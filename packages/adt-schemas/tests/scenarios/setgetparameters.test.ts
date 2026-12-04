@@ -1,25 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { fixtures } from '@abapify/adt-fixtures';
-import {
-  Scenario,
-  checkScenarioFixture,
-  type SchemaType,
-} from './base/scenario';
 import { setgetparameters } from '../../src/schemas/index';
 
 /**
- * SET/GET parameter response wire shape. Fixture evidence is minimal XML
- * validated by the official SAP setgetparameters.xsd shape; it is not a live
- * capture and implies no public collection href. userValue/currentValue are
+ * Minimal schema-valid response evidence derived from the official SAP
+ * setgetparameters.xsd. It is deliberately local test evidence, not a live
+ * SAP capture and not centralized fixture evidence. userValue/currentValue are
  * wire response state; schema coverage proves they parse without making them
  * repository state.
  */
-class SetGetParametersScenario extends Scenario<typeof setgetparameters> {
-  readonly schema = setgetparameters;
-  readonly fixtures = [fixtures.setgetparameters.single];
+const schemaDerivedResponseXml =
+  '<?xml version="1.0" encoding="UTF-8"?><par:setGetParameter xmlns:par="http://www.sap.com/adt/setgetparameters" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZTEST_PARAM" adtcore:type="PARA/R" adtcore:description="Test parameter" adtcore:language="EN" adtcore:masterLanguage="EN" adtcore:responsible="TESTER" adtcore:masterSystem="TST"><adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/><par:userValue par:value="user-state" par:isVisible="true" par:isEditable="false"/><par:currentValue par:value="current-state" par:isVisible="true" par:isEditable="false"/></par:setGetParameter>';
 
-  validateParsed(data: SchemaType<typeof setgetparameters>): void {
-    const parameter = data.setGetParameter;
+describe('setgetparameters schema', () => {
+  it('parses, builds, and round-trips the schema-derived wire shape', () => {
+    const parsed = setgetparameters.parse(schemaDerivedResponseXml);
+    const parameter = parsed.setGetParameter;
+
     expect(parameter).toBeDefined();
     expect(parameter.name).toBe('ZTEST_PARAM');
     expect(parameter.type).toBe('PARA/R');
@@ -37,24 +33,15 @@ class SetGetParametersScenario extends Scenario<typeof setgetparameters> {
       isVisible: true,
       isEditable: false,
     });
-  }
 
-  override validateBuilt(xml: string): void {
-    expect(xml).toContain(
+    const built = setgetparameters.build(parsed);
+    expect(built).toContain(
       'xmlns:par="http://www.sap.com/adt/setgetparameters"',
     );
-    expect(xml).toContain('<par:setGetParameter');
-    expect(xml).toContain('name="ZTEST_PARAM"');
-    expect(xml).toContain('<par:userValue');
-    expect(xml).toContain('value="user-state"');
-  }
-}
-
-describe('SetGetParametersScenario', () => {
-  const scenario = new SetGetParametersScenario();
-  for (const fixture of scenario.fixtures) {
-    it(fixture.path.replace('.xml', ''), async () => {
-      await checkScenarioFixture(scenario, fixture);
-    });
-  }
+    expect(built).toContain('<par:setGetParameter');
+    expect(built).toContain('name="ZTEST_PARAM"');
+    expect(built).toContain('<par:userValue');
+    expect(built).toContain('value="user-state"');
+    expect(setgetparameters.build(setgetparameters.parse(built))).toBe(built);
+  });
 });

@@ -9,7 +9,7 @@ import {
 import { AdkSetGetParameter } from '../src/objects/repository/para';
 
 const parameterXml = `<?xml version="1.0" encoding="UTF-8"?>
-<!-- Test copy of the minimal official-schema-valid fixture in adt-fixtures. -->
+<!-- Minimal official-schema-derived test evidence; not a live SAP capture. -->
 <par:setGetParameter xmlns:par="http://www.sap.com/adt/setgetparameters"
   xmlns:adtcore="http://www.sap.com/adt/core"
   adtcore:name="ZTEST_PARAM"
@@ -84,6 +84,45 @@ describe('SET/GET parameter load', () => {
     expect(result.metadataSnapshot()).not.toHaveProperty('userValue');
     expect(result.metadataSnapshot()).not.toHaveProperty('currentValue');
   });
+
+  it('accepts a valid response without optional description', async () => {
+    const xml = parameterXml.replace(
+      ' adtcore:description="Test parameter"',
+      '',
+    );
+    const get = vi.fn(async () => readResult(xml));
+    const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
+
+    await object.load();
+
+    expect(object.dataSync.description).toBeUndefined();
+    expect(object.dataSync.name).toBe('ZTEST_PARAM');
+  });
+
+  it.each([
+    'lock',
+    'unlock',
+    'save',
+    'saveMainSource',
+    'setSource',
+    'activate',
+  ] as const)(
+    'rejects inherited write operation %s without HTTP dispatch',
+    async (operation) => {
+      const get = vi.fn(async () => readResult(parameterXml));
+      const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
+      await object.load();
+
+      const call =
+        operation === 'saveMainSource'
+          ? () => object.saveMainSource('payload')
+          : operation === 'setSource'
+            ? () => object.setSource('/source/main', 'payload')
+            : () => object[operation]();
+
+      await expect(call()).rejects.toThrow('read-only');
+    },
+  );
 
   it('rejects mismatched object identity before loading data', async () => {
     const xml = parameterXml.replace('ZTEST_PARAM', 'ZOTHER_PARAM');

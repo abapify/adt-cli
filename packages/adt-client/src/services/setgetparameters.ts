@@ -44,7 +44,7 @@ export class SetGetParameterUnsupportedError extends Error {
 }
 
 interface DiscoveryCollection {
-  href: string;
+  href: unknown;
   category?: { term?: string; scheme?: string }[];
 }
 
@@ -105,8 +105,12 @@ function hasUnsafeDecodedHrefPath(href: string): boolean {
  * no-query/no-whitespace policy and trims trailing slashes before the caller
  * appends exactly one object-name segment.
  */
-export function validateSetGetParameterCollectionHref(href: string): string {
-  if (hasInvalidHrefShape(href) || hasUnsafeDecodedHrefPath(href)) {
+export function validateSetGetParameterCollectionHref(href: unknown): string {
+  if (
+    typeof href !== 'string' ||
+    hasInvalidHrefShape(href) ||
+    hasUnsafeDecodedHrefPath(href)
+  ) {
     unsupportedHref();
   }
 
@@ -132,8 +136,8 @@ function isDotSegment(segment: string): boolean {
   return segment === '.' || segment === '..';
 }
 
-function hasInvalidObjectName(name: string): boolean {
-  if (name.trim().length === 0) return true;
+function hasInvalidObjectName(name: unknown): boolean {
+  if (typeof name !== 'string' || name.trim().length === 0) return true;
   if (name.includes('\\')) return true;
   if (hasWhitespaceOrControl(name)) return true;
   return name.split('/').some(isDotSegment);

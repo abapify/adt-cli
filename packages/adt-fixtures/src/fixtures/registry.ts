@@ -50,11 +50,6 @@ export const registry = {
     // Shape evidence: public abap-adt-py MSAG response fixture; sanitized.
     single: 'messageclass/single.xml',
   },
-  setgetparameters: {
-    // Minimal official-schema-valid PARA response evidence; not a live capture.
-    // It intentionally implies no public collection href: resolution is ADT-discovery-mediated.
-    single: 'setgetparameters/single.xml',
-  },
   oo: {
     class: 'oo/class.xml',
     interface: 'oo/interface.xml',
