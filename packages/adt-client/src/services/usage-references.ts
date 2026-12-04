@@ -133,19 +133,6 @@ function parseReferencedObject(element: Element): UsageReference {
   return ref;
 }
 
-/**
- * Parse a `usagereferences:usageReferenceResult` XML document into a typed
- * result. Uses a real DOM parser (linear, namespace-aware) instead of
- * regexes — this avoids the super-linear backtracking patterns flagged by
- * S5852 / js/polynomial-redos.
- *
- * Fatal XML diagnostics throw instead of masquerading as an empty result;
- * recoverable `warning`/`error` diagnostics stay non-fatal.
- *
- * @param maxResults Optional non-negative integer cap. `0` yields an empty
- *   reference list. Invalid values (non-integer or negative) throw a
- *   `RangeError`; omit it for the complete result.
- */
 /** Re-throw fatal XML diagnostics; recoverable diagnostics stay non-fatal. */
 function rethrowFatalXmlDiagnostics(
   level: 'warning' | 'error' | 'fatalError',
@@ -171,6 +158,19 @@ function assertUsageResultRoot(root: Element): void {
   }
 }
 
+/**
+ * Parse a `usagereferences:usageReferenceResult` XML document into a typed
+ * result. Uses a real DOM parser (linear, namespace-aware) instead of
+ * regexes — this avoids the super-linear backtracking patterns flagged by
+ * S5852 / js/polynomial-redos.
+ *
+ * Fatal XML diagnostics throw instead of masquerading as an empty result;
+ * recoverable `warning`/`error` diagnostics stay non-fatal.
+ *
+ * @param maxResults Optional non-negative integer cap. `0` yields an empty
+ *   reference list. Invalid values (non-integer or negative) throw a
+ *   `RangeError`; omit it for the complete result.
+ */
 export function parseUsageReferencesResult(
   xml: string,
   maxResults?: number,
