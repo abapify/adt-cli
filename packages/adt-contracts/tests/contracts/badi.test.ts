@@ -13,12 +13,33 @@ import {
   checkContractOperation,
   type ContractOperation,
 } from './base';
-import { enhoxhhContract } from '../../src/adt/enhancements/enhoxhh';
+import {
+  enhoxhhContract,
+  enhoxhhDiscoveryContract,
+} from '../../src/adt/enhancements/enhoxhh';
 
 class BadiScenario extends ContractScenario {
   readonly name = 'BAdI / ENHO Enhancement Implementations';
 
   readonly operations: ContractOperation[] = [
+    {
+      name: 'get discovery-mediated BAdI metadata',
+      contract: () =>
+        enhoxhhDiscoveryContract.get({
+          collectionUri: '/sap/bc/adt/discovered/enhancements/',
+          name: 'ZE_MOCK_BADI',
+        }),
+      method: 'GET',
+      path: '/sap/bc/adt/discovered/enhancements/ze_mock_badi',
+      headers: {
+        Accept: 'application/vnd.sap.adt.enhancements.enhoxhh.v1+xml',
+      },
+      response: {
+        status: 200,
+        schema: badi,
+        fixture: fixtures.enhancements.enhoxhh.single,
+      },
+    },
     {
       name: 'get BAdI metadata',
       contract: () => enhoxhhContract.get('ZE_MOCK_BADI'),

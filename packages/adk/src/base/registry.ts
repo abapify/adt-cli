@@ -361,6 +361,7 @@ export function getObjectRootUri(uri: string): string {
  * - PARA → SetGetParameter
  * - MSAG → MessageClass
  * - ENHS → EnhancementSpot
+ * - ENHO → Badi
  *
  * CTS:
  * - (Transport requests/tasks use different identification)
@@ -385,4 +386,5 @@ export const ADT_TYPE_MAPPINGS = {
   PARA: kinds.SetGetParameter,
   MSAG: kinds.MessageClass,
   ENHS: kinds.EnhancementSpot,
+  ENHO: kinds.Badi,
 } as const;

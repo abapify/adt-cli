@@ -1,4 +1,4 @@
 /**
  * BAdI - Enhancement Implementation (ENHO/XHH)
  */
-export { AdkBadi } from './badi.model';
+export { AdkBadi, type BadiEnhancementImplementationData } from './badi.model';

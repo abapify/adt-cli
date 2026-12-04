@@ -1,34 +1,96 @@
 /**
  * BAdI — Enhancement Implementation (ENHO/XHH) — RAP-era BAdI container.
  *
- * ADK object for ABAP Enhancement Implementations that host BAdI
- * implementations. These live at:
- *
- *   GET    /sap/bc/adt/enhancements/enhoxhh/<name>
- *   PUT    /sap/bc/adt/enhancements/enhoxhh/<name>
- *   DELETE /sap/bc/adt/enhancements/enhoxhh/<name>
- *   GET/PUT /sap/bc/adt/enhancements/enhoxhh/<name>/source/main
- *
- * Mirrors the source-driven pattern used by `AdkBehaviorDefinition`
- * (BDEF): create skeleton → PUT source → activate.
- *
- * sapcli reference: `sap/cli/badi.py` (`_get_enhancement_implementation`).
+ * Write operations intentionally keep the pre-existing static enhoxhh contract
+ * surface. Read-only metadata loading is discovery-mediated: the exact
+ * `http://www.sap.com/wbobj/enhancements` / `enhoxhh` collection is resolved
+ * first, and the loaded object URI is the discovery-resolved URI.
  */
 
 import { getGlobalContext } from '../../../base/global-context';
 import type { AdkContext } from '../../../base/context';
+import type { BadiResponse } from '../../../base/adt';
 import { toText } from '../../../base/fetch-utils';
 import { asText } from '../../../base/text';
+import { Badi } from '../../../base/kinds';
+import { registerObjectType } from '../../../base/registry';
+
+/** Stable repository metadata for an ENHO/XHH BAdI implementation container. */
+export interface BadiEnhancementImplementationData {
+  name: string;
+  type: string;
+  description: string;
+  language?: string;
+  masterLanguage?: string;
+  responsible?: string;
+  masterSystem?: string;
+  abapLanguageVersion?: string;
+  packageRef: { name: string };
+  links?: unknown[];
+}
+
+type EnhancementImplementationPayload =
+  BadiResponse['enhancementImplementation'];
+
+function isPresent(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function compactDefined<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+function linksOf(
+  payload: EnhancementImplementationPayload,
+): unknown[] | undefined {
+  const value = (payload as unknown as Record<string, unknown>)['link'];
+  return Array.isArray(value) ? [...value] : undefined;
+}
+
+function toEnhancementImplementationData(
+  payload: EnhancementImplementationPayload,
+  expectedName: string,
+): BadiEnhancementImplementationData {
+  if (
+    payload.name?.toUpperCase() !== expectedName.toUpperCase() ||
+    payload.type !== 'ENHO/XHH' ||
+    !isPresent(payload.packageRef?.name) ||
+    !isPresent(payload.description)
+  ) {
+    throw new Error(
+      'ADT enhancement implementation returned incomplete or mismatched ENHO/XHH metadata',
+    );
+  }
+
+  return {
+    name: payload.name,
+    type: payload.type,
+    description: payload.description,
+    packageRef: { name: payload.packageRef.name },
+    ...compactDefined({
+      language: payload.language,
+      masterLanguage: payload.masterLanguage,
+      responsible: payload.responsible,
+      masterSystem: payload.masterSystem,
+      abapLanguageVersion: payload.abapLanguageVersion,
+      links: linksOf(payload),
+    }),
+  };
+}
 
 export class AdkBadi {
   /** Static ADK kind marker. */
-  static readonly kind = 'Badi' as const;
+  static readonly kind = Badi;
   readonly kind = AdkBadi.kind;
 
   readonly name: string;
   protected readonly ctx: AdkContext;
   private _description?: string;
   private _package?: string;
+  private _data?: BadiEnhancementImplementationData;
+  private discoveredObjectUri?: string;
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
@@ -39,9 +101,21 @@ export class AdkBadi {
     ).toUpperCase();
   }
 
-  /** ADT URI (lowercase path segment — SAP convention). */
+  /**
+   * ADT URI. Before load this is the legacy static enhoxhh URI used by the
+   * existing write surface; after a successful discovery-mediated load it is
+   * the server-discovery-resolved object URI.
+   */
   get objectUri(): string {
-    return `/sap/bc/adt/enhancements/enhoxhh/${encodeURIComponent(this.name.toLowerCase())}`;
+    return (
+      this.discoveredObjectUri ??
+      `/sap/bc/adt/enhancements/enhoxhh/${encodeURIComponent(this.name.toLowerCase())}`
+    );
+  }
+
+  /** Exact workbench subtype from loaded response evidence. */
+  get type(): string | undefined {
+    return this._data?.type;
   }
 
   /** Description from the ENHO metadata, falling back to the object name. */
@@ -54,18 +128,50 @@ export class AdkBadi {
     return this._package || '';
   }
 
-  private get contract(): any {
+  /** Loaded typed metadata document for manifest/flow discovery consumers. */
+  metadataSnapshot(): Record<string, unknown> | undefined {
+    return this._data
+      ? (this._data as unknown as Record<string, unknown>)
+      : undefined;
+  }
+
+  /** Loaded typed data, mirroring the AdkObject accessor used by serializers. */
+  get dataSync(): BadiEnhancementImplementationData {
+    if (!this._data) {
+      throw new Error(
+        `${this.kind} '${this.name}' not loaded. Call load() first.`,
+      );
+    }
+    return this._data;
+  }
+
+  private get contract(): AdkContext['client']['adt']['enhancements']['enhoxhh'] {
     return this.ctx.client.adt.enhancements.enhoxhh;
   }
 
   // ─── Metadata ──────────────────────────────────────────────────────────────
 
-  async getMetadata(): Promise<unknown> {
-    const data = (await this.contract.get(this.name)) as any;
-    const impl = data?.enhancementImplementation ?? data;
-    this._description = impl?.description ?? '';
-    this._package = impl?.packageRef?.name ?? '';
-    return data;
+  /** Load metadata through the discovery-mediated read-only service. */
+  async load(): Promise<this> {
+    await this.loadMetadataResponse();
+    return this;
+  }
+
+  private async loadMetadataResponse(): Promise<BadiResponse> {
+    const result =
+      await this.ctx.client.services.enhancementImplementations.get(this.name);
+    const payload = result.response.enhancementImplementation;
+    const data = toEnhancementImplementationData(payload, this.name);
+    this._data = data;
+    this._description = data.description;
+    this._package = data.packageRef.name;
+    this.discoveredObjectUri = result.objectUri;
+    return result.response;
+  }
+
+  /** Fetch metadata, validating same-name exact ENHO/XHH evidence. */
+  async getMetadata(): Promise<BadiResponse> {
+    return this.loadMetadataResponse();
   }
 
   // ─── Source ────────────────────────────────────────────────────────────────
@@ -124,13 +230,13 @@ export class AdkBadi {
       objectReferences: {
         objectReference: [{ uri: this.objectUri, name: this.name }],
       },
-    } as any);
+    } as never);
     return this;
   }
 
   // ─── Static Factory Methods ────────────────────────────────────────────────
 
-  /** Fetch a BAdI / ENHO, validating existence via a metadata GET. */
+  /** Fetch a BAdI / ENHO, validating existence via discovery-mediated metadata GET. */
   static async get(name: string, ctx?: AdkContext): Promise<AdkBadi> {
     const context = ctx ?? getGlobalContext();
     const obj = new AdkBadi(context, name);
@@ -180,7 +286,7 @@ export class AdkBadi {
             uri: `/sap/bc/adt/packages/${pkgU.toLowerCase()}`,
           },
         },
-      } as any,
+      } as never,
     );
 
     return new AdkBadi(context, nameU);
@@ -198,3 +304,7 @@ export class AdkBadi {
     });
   }
 }
+
+// `ENHO` is the CTS repository row type. The discovery collection and response
+// subtype evidence decide whether the object is an XHH BAdI implementation.
+registerObjectType('ENHO', Badi, AdkBadi);

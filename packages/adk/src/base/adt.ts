@@ -49,6 +49,7 @@ export type {
   AuthorizationObjectPayload,
   HttpServiceResponse,
   HttpServicePayload,
+  BadiResponse,
 } from '@abapify/adt-client';
 
 // CRUD contract types for typed ADK base model

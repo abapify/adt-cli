@@ -65,6 +65,7 @@ export type {
   AuthorizationObjectPayload,
   HttpServiceResponse,
   HttpServicePayload,
+  BadiResponse,
 } from './base/adt';
 export { createAdkContract } from './base/adt';
 
@@ -182,7 +183,10 @@ export {
 
 // RAP types and classes
 export { AdkBehaviorDefinition } from './objects/repository/bdef';
-export { AdkBadi } from './objects/repository/badi';
+export {
+  AdkBadi,
+  type BadiEnhancementImplementationData,
+} from './objects/repository/badi';
 export {
   AdkClassicBadiDefinition,
   AdkClassicBadiImplementation,

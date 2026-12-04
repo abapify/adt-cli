@@ -54,6 +54,7 @@ export const AuthorizationObject = 'AuthorizationObject' as const;
 export const IcfService = 'IcfService' as const;
 export const MessageClass = 'MessageClass' as const;
 export const EnhancementSpot = 'EnhancementSpot' as const;
+export const Badi = 'Badi' as const;
 
 /** Union type of all ADK kinds */
 export type AdkKind =
@@ -91,7 +92,8 @@ export type AdkKind =
   | typeof AuthorizationObject
   | typeof IcfService
   | typeof MessageClass
-  | typeof EnhancementSpot;
+  | typeof EnhancementSpot
+  | typeof Badi;
 
 // ============================================
 // Type-safe Kind → Object mapping
@@ -134,6 +136,7 @@ import type { AdkExternalSchema } from '../objects/cds/desd.model';
 import type { AdkBehaviorDefinition } from '../objects/repository/bdef/bdef.model';
 import type { AdkServiceDefinition } from '../objects/repository/srvd/srvd.model';
 import type { AdkServiceBinding } from '../objects/repository/srvb/srvb.model';
+import type { AdkBadi } from '../objects/repository/badi/badi.model';
 
 /**
  * Maps ADK kind to concrete object type
@@ -212,4 +215,6 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                                   ? AdkMessageClass
                                                                   : K extends typeof ProgramTextPool
                                                                     ? AdkProgramTextPool
-                                                                    : AdkObject; // fallback
+                                                                    : K extends typeof Badi
+                                                                      ? AdkBadi
+                                                                      : AdkObject; // fallback
