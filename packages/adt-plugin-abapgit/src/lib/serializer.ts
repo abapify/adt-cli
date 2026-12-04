@@ -19,18 +19,20 @@ export class AbapGitSerializationError extends Error {
   }
 }
 
+const invalidRelativePathShapes: readonly ((path: string) => boolean)[] = [
+  (path) => path.length === 0,
+  (path) => isAbsolute(path),
+  (path) => path === '..',
+  (path) => path.startsWith(`..${sep}`),
+];
+
 function writeSerializedFile(
   fullPackageDir: string,
   file: SerializedFile,
 ): string {
   const filePath = join(fullPackageDir, file.path);
   const relativePath = relative(fullPackageDir, filePath);
-  if (
-    !relativePath ||
-    isAbsolute(relativePath) ||
-    relativePath === '..' ||
-    relativePath.startsWith(`..${sep}`)
-  ) {
+  if (invalidRelativePathShapes.some((isInvalid) => isInvalid(relativePath))) {
     throw new Error(`Invalid serialized file path: ${file.path}`);
   }
   mkdirSync(dirname(filePath), { recursive: true });
