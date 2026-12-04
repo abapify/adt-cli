@@ -222,8 +222,8 @@ function uniqueStable(values: readonly string[]): string[] {
   return result;
 }
 
-function compareText(pair: { left: string; right: string }): number {
-  const { left, right } = pair;
+function compareText(pair: readonly [string, string]): number {
+  const [left, right] = pair;
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
@@ -527,12 +527,9 @@ function compareComponents(
   right: DiscoveredComponent,
 ): number {
   return (
-    compareText({ left: left.id, right: right.id }) ||
-    compareText({ left: left.sourceUri ?? '', right: right.sourceUri ?? '' }) ||
-    compareText({
-      left: left.versionsUri ?? '',
-      right: right.versionsUri ?? '',
-    })
+    compareText([left.id, right.id]) ||
+    compareText([left.sourceUri ?? '', right.sourceUri ?? '']) ||
+    compareText([left.versionsUri ?? '', right.versionsUri ?? ''])
   );
 }
 
@@ -2308,13 +2305,10 @@ export async function buildTransportSourceManifest(
     )
     .sort(
       (left, right) =>
-        compareText({
-          left: left.sourceTransport,
-          right: right.sourceTransport,
-        }) ||
-        compareText({ left: left.pgmid, right: right.pgmid }) ||
-        compareText({ left: left.type, right: right.type }) ||
-        compareText({ left: left.name, right: right.name }),
+        compareText([left.sourceTransport, right.sourceTransport]) ||
+        compareText([left.pgmid, right.pgmid]) ||
+        compareText([left.type, right.type]) ||
+        compareText([left.name, right.name]),
     );
   const resolutions = await mapOrdered(
     resolved.objects.filter((reference) => !isNonSourceCtsObject(reference)),
@@ -2380,15 +2374,9 @@ export async function buildTransportSourceManifest(
   }
   const objects = [...objectsByRepositoryKey.values()].sort(
     (left, right) =>
-      compareText({
-        left: left.repository.pgmid,
-        right: right.repository.pgmid,
-      }) ||
-      compareText({
-        left: left.repository.type,
-        right: right.repository.type,
-      }) ||
-      compareText({ left: left.repository.name, right: right.repository.name }),
+      compareText([left.repository.pgmid, right.repository.pgmid]) ||
+      compareText([left.repository.type, right.repository.type]) ||
+      compareText([left.repository.name, right.repository.name]),
   );
 
   const perObjectEntries = await mapOrdered(
@@ -2448,13 +2436,10 @@ export async function buildTransportSourceManifest(
       })),
     ].sort(
       (left, right) =>
-        compareText({
-          left: left.sourceTransport,
-          right: right.sourceTransport,
-        }) ||
-        compareText({ left: left.object.pgmid, right: right.object.pgmid }) ||
-        compareText({ left: left.object.type, right: right.object.type }) ||
-        compareText({ left: left.object.name, right: right.object.name }),
+        compareText([left.sourceTransport, right.sourceTransport]) ||
+        compareText([left.object.pgmid, right.object.pgmid]) ||
+        compareText([left.object.type, right.object.type]) ||
+        compareText([left.object.name, right.object.name]),
     ),
     entries: perObjectEntries.flat(),
   };
