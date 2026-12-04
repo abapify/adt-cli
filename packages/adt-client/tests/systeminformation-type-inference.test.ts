@@ -71,5 +71,9 @@ describe('System Information Type Inference', () => {
     assert.ok(clientCheck);
     assert.ok(userNameCheck);
     assert.ok(languageCheck);
+    assert.equal(
+      typeof client.adt.core.http.systeminformation.getSystemInfo,
+      'function',
+    );
   });
 });
