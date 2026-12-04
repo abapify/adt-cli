@@ -33,21 +33,93 @@ const session = await auth.login('DEV', {
 - File-backed session storage per destination
 - BTP service-key helpers (`readServiceKey`, `resolveServiceKeyFromEnv`)
 
-### Service key from environment
+### BTP service-key authentication
 
-`resolveServiceKeyFromEnv()` reads `ADT_SERVICE_KEY` first and falls back to
-`COPILOT_ADT_SERVICE_KEY` for Copilot-injected secrets. The value may be a
-path to a service-key JSON file or the raw service-key JSON stored in a CI
-secret.
+A BTP service key is created for an ABAP environment service instance in SAP
+BTP Cockpit or with the Cloud Foundry CLI:
 
-```ts
-import { resolveServiceKeyFromEnv } from '@abapify/adt-auth';
+```bash
+cf create-service-key <service-instance> <key-name>
+cf service-key <service-instance> <key-name> > service-key.json
+```
 
-const destination = resolveServiceKeyFromEnv();
-if (destination) {
-  // Pass destination to the service-key auth plugin flow.
+Keep the downloaded JSON unchanged. The required top-level fields are `uaa`,
+`url`, and `systemid`; the OAuth flow uses `uaa.clientid`,
+`uaa.clientsecret`, and `uaa.url`:
+
+```json
+{
+  "uaa": {
+    "clientid": "sb-...",
+    "clientsecret": "...",
+    "url": "https://<subdomain>.authentication.<region>.hana.ondemand.com"
+  },
+  "url": "https://<abap-host>",
+  "systemid": "DEV"
 }
 ```
+
+### Resolve from environment
+
+`resolveServiceKeyFromEnv()` reads canonical `ADT_SERVICE_KEY` first and
+falls back to `COPILOT_ADT_SERVICE_KEY` for Copilot-injected secrets. Blank
+values are treated as unset. Either variable may contain a path to the JSON
+file or the raw JSON itself:
+
+```bash
+export ADT_SERVICE_KEY="$(cat ./service-key.json)"
+```
+
+```ts
+import { AuthManager, resolveServiceKeyFromEnv } from '@abapify/adt-auth';
+
+const destination = resolveServiceKeyFromEnv();
+if (!destination) {
+  throw new Error('Set ADT_SERVICE_KEY or COPILOT_ADT_SERVICE_KEY');
+}
+
+const auth = new AuthManager();
+const session = await auth.login(
+  (destination.options.serviceKey as { systemid: string }).systemid,
+  destination,
+);
+```
+
+### Read a service-key file programmatically
+
+```ts
+import { readServiceKey } from '@abapify/adt-auth';
+
+const serviceKey = readServiceKey('./service-key.json');
+const destination = {
+  type: '@abapify/adt-auth/plugins/service-key',
+  options: {
+    url: serviceKey.url,
+    serviceKey,
+  },
+};
+```
+
+For safety, file paths must stay inside the current working directory after
+both lexical and symlink resolution. Raw JSON is accepted by
+`resolveServiceKeyFromEnv()` because CI secret stores commonly inject JSON
+values directly; `readServiceKey()` itself accepts only file paths.
+
+### Troubleshooting
+
+- **Browser does not open / headless machine**: the plugin uses OAuth PKCE
+  with a local callback and currently requires an interactive browser flow.
+- **Authentication timed out**: complete sign-in within the configured
+  timeout (five minutes by default).
+- **Token exchange failed**: verify that the key belongs to the target ABAP
+  environment and that `uaa.clientid`, `uaa.clientsecret`, and `uaa.url` are
+  intact.
+- **Missing required fields**: use the original downloaded key rather than a
+  manually trimmed copy.
+- **Path traversal error**: keep the key file inside the current working
+  directory and do not use a symlink whose target escapes it.
+- **Session refresh**: successful login stores plugin options in the local
+  auth session for refresh fallback. Treat `~/.adt` as credential material.
 
 ## Documentation
 

@@ -22,6 +22,103 @@ adt checkout package ZMY_PKG ./src   # SAP → abapGit files
 adt checkin ./src                    # files → SAP
 ```
 
+## BTP service-key authentication
+
+Create a service key for the ABAP environment service instance in SAP BTP
+Cockpit, or with the Cloud Foundry CLI:
+
+```bash
+cf create-service-key <service-instance> <key-name>
+cf service-key <service-instance> <key-name> > service-key.json
+```
+
+Keep the downloaded JSON unchanged. A real key contains additional fields;
+the fields consumed by the CLI include:
+
+```json
+{
+  "uaa": {
+    "clientid": "sb-...",
+    "clientsecret": "...",
+    "url": "https://<subdomain>.authentication.<region>.hana.ondemand.com"
+  },
+  "url": "https://<abap-host>",
+  "systemid": "DEV"
+}
+```
+
+### Log in with an explicit file
+
+```bash
+adt auth login --service-key ./service-key.json
+```
+
+Use `--sid` only when the key has no `systemid` or when you intentionally
+want to override it:
+
+```bash
+adt --sid DEV auth login --service-key ./service-key.json
+```
+
+### Log in from environment variables
+
+`ADT_SERVICE_KEY` is the canonical variable. `COPILOT_ADT_SERVICE_KEY` is a
+fallback for Copilot-injected secrets. Either variable may contain a path to
+the JSON file or the raw JSON itself.
+
+```bash
+export ADT_SERVICE_KEY="$(cat ./service-key.json)"
+adt auth login
+```
+
+Precedence is: explicit `--service-key`, matching configured destination,
+then `ADT_SERVICE_KEY` / `COPILOT_ADT_SERVICE_KEY`. Blank environment values
+are treated as unset.
+
+### `adt.config.ts`
+
+The configuration schema can reference the same service-key file for
+config-driven client construction and validation:
+
+```ts
+const config = {
+  auth: {
+    type: 'btp',
+    btp: {
+      serviceKey: process.env.BTP_SERVICE_KEY_PATH || './service-key.json',
+    },
+  },
+  plugins: {
+    formats: [{ name: '@abapify/adt-plugin-abapgit' }],
+  },
+};
+
+export default config;
+```
+
+Do not commit `service-key.json`; pass its location through an environment
+variable or keep it in a local ignored path. This configuration path is for
+config-driven client construction and validation, not the interactive OAuth
+login flow. `adt auth login` currently uses the explicit flag, configured
+destinations, and the two environment variables above; it does not select
+`auth.btp.serviceKey` from `adt.config.ts` as an interactive login source.
+
+### Troubleshooting
+
+- **Browser does not open / headless machine**: the service-key plugin uses
+  OAuth PKCE with a local callback and currently requires an interactive
+  browser flow. Copy the printed URL into a browser, or use `--redirect-uri`
+  in forwarded environments.
+- **Authentication timed out**: the default OAuth wait is five minutes;
+  complete the browser sign-in before it expires.
+- **Service key file not found**: use a path inside the current working
+  directory; sibling-prefix paths and symlinks escaping that directory are
+  rejected.
+- **Missing required fields**: use the original downloaded key. Do not strip
+  `uaa`, `url`, or `systemid`.
+- **`Destination <SID> not found`**: either log in without an explicit SID,
+  configure that destination, or provide a service key.
+
 ## Features
 
 - Repository search, source read/write, activation, and transports
