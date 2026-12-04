@@ -10,6 +10,7 @@ export { abapgitFormatPlugin } from './lib/format-plugin';
 
 // Plugin instance
 export { abapGitPlugin, AbapGitPlugin } from './lib/abapgit';
+export { AbapGitSerializationError } from './lib/serializer';
 
 // Finding resolver for ATC integration
 export { createFindingResolver } from './lib/finding-resolver';

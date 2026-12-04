@@ -5,7 +5,7 @@ import {
   type DeleteResult,
 } from '@abapify/adt-plugin';
 import type { AdtClient } from '@abapify/adk';
-import { AbapGitSerializer } from './serializer';
+import { AbapGitSerializationError, AbapGitSerializer } from './serializer';
 import { getSupportedTypes, isSupported } from './handlers';
 import { deserialize } from './deserializer';
 import {
@@ -254,9 +254,13 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
           filesCreated: files,
         };
       } catch (error) {
+        const filesCreated =
+          error instanceof AbapGitSerializationError
+            ? [...error.writtenFiles]
+            : [];
         return {
           success: false,
-          filesCreated: [],
+          filesCreated,
           errors: [error instanceof Error ? error.message : String(error)],
         };
       } finally {

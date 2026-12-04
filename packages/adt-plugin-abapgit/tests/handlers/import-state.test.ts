@@ -190,18 +190,20 @@ it('invalidates the src index after serialization writes a file and fails', asyn
 
     const originalWriteFileSync = fs.writeFileSync;
     const partiallyWritten: string[] = [];
+    let serializedWriteCount = 0;
     const instrumentedWriteFileSync = ((
       ...args: Parameters<typeof fs.writeFileSync>
     ) => {
-      const result = Reflect.apply(originalWriteFileSync, fs, args);
       const filePath = resolve(String(args[0]));
-      if (
-        partiallyWritten.length === 0 &&
-        filePath.startsWith(`${srcDir}${sep}`)
-      ) {
-        partiallyWritten.push(filePath);
-        throw new Error('fail after first serialized file write');
+      if (filePath.startsWith(`${srcDir}${sep}`)) {
+        serializedWriteCount += 1;
+        if (serializedWriteCount === 2) {
+          throw new Error('fail before second serialized file write');
+        }
       }
+      const result = Reflect.apply(originalWriteFileSync, fs, args);
+      if (filePath.startsWith(`${srcDir}${sep}`))
+        partiallyWritten.push(filePath);
       return result;
     }) as typeof fs.writeFileSync;
     fs.writeFileSync = instrumentedWriteFileSync;
@@ -225,6 +227,7 @@ it('invalidates the src index after serialization writes a file and fails', asyn
     assert.equal(partiallyWritten.length, 1);
     const partialFile = partiallyWritten[0];
     assert.ok(partialFile);
+    assert.deepEqual(failedImport.filesCreated, [partialFile]);
     assert.equal(existsSync(partialFile), true);
 
     const cleanup = await abapGitPlugin.format.delete!(

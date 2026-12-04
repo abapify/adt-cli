@@ -4,6 +4,21 @@ import type { AdkObject } from '@abapify/adk';
 import { getTypeForKind } from '@abapify/adk';
 import { getHandler } from './handlers';
 
+/** Serialization failure after zero or more output files were written. */
+export class AbapGitSerializationError extends Error {
+  readonly writtenFiles: readonly string[];
+
+  constructor(
+    message: string,
+    writtenFiles: readonly string[],
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'AbapGitSerializationError';
+    this.writtenFiles = [...writtenFiles];
+  }
+}
+
 /**
  * Serialize ADK objects to abapGit format
  *
@@ -35,22 +50,34 @@ export class AbapGitSerializer {
     // Serialize using handler
     const serializedFiles = await handler.serialize(obj);
 
-    // Write files to disk
+    // Write files to disk. If a later write fails, preserve evidence of the
+    // files whose writes completed so callers can report or clean up partial
+    // output instead of treating the object as entirely unwritten.
     const writtenFiles: string[] = [];
-    for (const file of serializedFiles) {
-      const filePath = join(fullPackageDir, file.path);
-      const relativePath = relative(fullPackageDir, filePath);
-      if (
-        !relativePath ||
-        isAbsolute(relativePath) ||
-        relativePath === '..' ||
-        relativePath.startsWith(`..${sep}`)
-      ) {
-        throw new Error(`Invalid serialized file path: ${file.path}`);
+    try {
+      for (const file of serializedFiles) {
+        const filePath = join(fullPackageDir, file.path);
+        const relativePath = relative(fullPackageDir, filePath);
+        if (
+          !relativePath ||
+          isAbsolute(relativePath) ||
+          relativePath === '..' ||
+          relativePath.startsWith(`..${sep}`)
+        ) {
+          throw new Error(`Invalid serialized file path: ${file.path}`);
+        }
+        mkdirSync(dirname(filePath), { recursive: true });
+        writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
+        writtenFiles.push(filePath);
       }
-      mkdirSync(dirname(filePath), { recursive: true });
-      writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
-      writtenFiles.push(filePath);
+    } catch (error) {
+      const causeMessage =
+        error instanceof Error ? error.message : String(error);
+      throw new AbapGitSerializationError(
+        `Failed to serialize ${obj.type} after writing ${writtenFiles.length} file(s): ${causeMessage}`,
+        writtenFiles,
+        { cause: error },
+      );
     }
 
     return writtenFiles;
