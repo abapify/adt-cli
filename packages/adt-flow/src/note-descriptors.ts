@@ -155,25 +155,79 @@ function collapseInstructionName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
 }
 
+/** How one non-NOTE inventory row contributes to a note descriptor. */
+type InventoryRowRole = 'correction-instruction' | 'ignored' | 'touched';
+
+function inventoryRowRole(pgmid: string, type: string): InventoryRowRole {
+  if (pgmid === 'R3TR' && type === 'CINS') return 'correction-instruction';
+  if (pgmid === 'CORR') return 'ignored';
+  // Rows without a usable key carry no identity to associate.
+  if (!pgmid || !type) return 'ignored';
+  return 'touched';
+}
+
+/** Build a touched-object entry with its optional normalized subtype. */
+function touchedObjectFrom(
+  row: NoteInventoryRow,
+  pgmid: string,
+  type: string,
+): NoteTouchedObject {
+  const name = row.name.trim().toUpperCase();
+  const wbtype = row.wbtype?.trim();
+  return {
+    pgmid,
+    type,
+    name,
+    ...(wbtype ? { wbtype: wbtype.toUpperCase() } : {}),
+  };
+}
+
 /** Attach one non-NOTE inventory row to a note that shares its transport. */
 function absorbInventoryRow(note: CollectedNote, row: NoteInventoryRow): void {
   const { pgmid, type } = normalizedInventoryType(row);
-  const name = row.name.trim().toUpperCase();
-  const sourceTransport = row.sourceTransport.trim().toUpperCase();
-  if (!sourceTransport) return;
-  if (pgmid === 'R3TR' && type === 'CINS') {
+  const role = inventoryRowRole(pgmid, type);
+  if (role === 'correction-instruction') {
     const instruction = collapseInstructionName(row.name);
     if (instruction) note.correctionInstructions.add(instruction);
     return;
   }
-  if (pgmid === 'CORR') return;
-  if (!pgmid || !type || !name) return;
-  absorbTouchedObject(note.touchedObjects, {
-    pgmid,
-    type,
-    name,
-    ...(row.wbtype?.trim() ? { wbtype: row.wbtype.trim().toUpperCase() } : {}),
-  });
+  if (role !== 'touched') return;
+  const touched = touchedObjectFrom(row, pgmid, type);
+  if (!touched.name) return;
+  absorbTouchedObject(note.touchedObjects, touched);
+}
+
+/** Register one R3TR/NOTE row; malformed note numbers are skipped. */
+function absorbNoteRow(
+  notes: Map<string, CollectedNote>,
+  row: NoteInventoryRow,
+): void {
+  let noteNumber: string;
+  try {
+    noteNumber = normalizeSapNoteNumber(row.name);
+  } catch {
+    // One malformed R3TR/NOTE row must not abort a checkout or index run.
+    return;
+  }
+  const note = notes.get(noteNumber) ?? newCollectedNote();
+  const transport = row.sourceTransport.trim().toUpperCase();
+  if (transport) note.transports.add(transport);
+  notes.set(noteNumber, note);
+}
+
+/** Give every non-NOTE row to each note that shares its transport. */
+function associateInventoryRows(
+  inventory: readonly NoteInventoryRow[],
+  notes: ReadonlyMap<string, CollectedNote>,
+): void {
+  for (const row of inventory) {
+    if (isNoteInventoryRow(row)) continue;
+    const transport = row.sourceTransport.trim().toUpperCase();
+    if (!transport) continue;
+    for (const note of notes.values()) {
+      if (note.transports.has(transport)) absorbInventoryRow(note, row);
+    }
+  }
 }
 
 /**
@@ -186,26 +240,9 @@ function collectNotesFromInventory(
 ): Map<string, CollectedNote> {
   const notes = new Map<string, CollectedNote>();
   for (const row of inventory) {
-    if (!isNoteInventoryRow(row)) continue;
-    let noteNumber: string;
-    try {
-      noteNumber = normalizeSapNoteNumber(row.name);
-    } catch {
-      continue;
-    }
-    const note = notes.get(noteNumber) ?? newCollectedNote();
-    const transport = row.sourceTransport.trim().toUpperCase();
-    if (transport) note.transports.add(transport);
-    notes.set(noteNumber, note);
+    if (isNoteInventoryRow(row)) absorbNoteRow(notes, row);
   }
-  for (const row of inventory) {
-    if (isNoteInventoryRow(row)) continue;
-    for (const note of notes.values()) {
-      const transport = row.sourceTransport.trim().toUpperCase();
-      if (!transport || !note.transports.has(transport)) continue;
-      absorbInventoryRow(note, row);
-    }
-  }
+  associateInventoryRows(inventory, notes);
   return notes;
 }
 
