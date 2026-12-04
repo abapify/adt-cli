@@ -63,3 +63,27 @@ export function hasDirectEnhoXhhEvidence(
   if (original.uri !== undefined && !uriProvesXhh) return false;
   return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
 }
+
+/**
+ * Direct same-type row evidence for metadata snapshots. ENHO has a narrower
+ * subtype rule; other direct-only types use repository row identity only.
+ */
+export function hasDirectMetadataSnapshotEvidence(
+  original: TransportObjectIdentityEvidence,
+  repository: RepositoryObjectIdentityEvidence,
+  repositoryMainType: string,
+): boolean {
+  if (repositoryMainType === 'ENHO') {
+    return hasDirectEnhoXhhEvidence(original, repository);
+  }
+  const expectations: readonly (readonly [string, string])[] = [
+    [repository.pgmid, 'R3TR'],
+    [repository.type, repositoryMainType],
+    [original.pgmid, 'R3TR'],
+    [original.type, repositoryMainType],
+    [original.name, repository.name],
+  ];
+  return expectations.every(([value, expected]) =>
+    sameIdentityValue(value, expected),
+  );
+}

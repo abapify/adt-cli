@@ -19,10 +19,7 @@ import {
   type ResolvedTransportObjects,
   type TransportObjectSelector,
 } from './objects/cts';
-import {
-  hasDirectEnhoXhhEvidence,
-  sameIdentityValue,
-} from './transport-object-identity';
+import { hasDirectMetadataSnapshotEvidence } from './transport-object-identity';
 
 export type TransportSourceChangeKind =
   | 'added'
@@ -920,18 +917,10 @@ function isMetadataSnapshotRow(
   const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
   if (!directOnlyMetadataSnapshotTypes.has(repositoryMainType)) return true;
-  if (repositoryMainType === 'ENHO') {
-    return hasDirectEnhoXhhEvidence(original, repository);
-  }
-  const expectations: readonly (readonly [string, string])[] = [
-    [repository.pgmid, 'R3TR'],
-    [repository.type, repositoryMainType],
-    [original.pgmid, 'R3TR'],
-    [original.type, repositoryMainType],
-    [original.name, repository.name],
-  ];
-  return expectations.every(([value, expected]) =>
-    sameIdentityValue(value, expected),
+  return hasDirectMetadataSnapshotEvidence(
+    original,
+    repository,
+    repositoryMainType,
   );
 }
 
