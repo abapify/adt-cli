@@ -1,3 +1,14 @@
+## 0.4.81 (2026-12-04)
+
+### 🩹 Fixes
+
+- **adk:** fail closed on LIMU DOCU subobjects ([#410](https://github.com/abapify/adt-cli/pull/410))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.80 (2026-12-04)
 
 ### 🚀 Features
