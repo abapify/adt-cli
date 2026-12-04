@@ -134,28 +134,44 @@ function unsupportedEnho(
   ];
 }
 
+interface EnhoLoadableModel {
+  load?: () => Promise<unknown>;
+  objectUri?: string;
+}
+
+function requireLoadable(
+  model: EnhoLoadableModel,
+): asserts model is EnhoLoadableModel & { load: () => Promise<unknown> } {
+  if (typeof model.load !== 'function') {
+    throw new Error('ENHO model is not loadable');
+  }
+}
+
+function requireObjectUri(model: EnhoLoadableModel): void {
+  if (typeof model.objectUri !== 'string') {
+    throw new Error('ENHO model exposes no object URI');
+  }
+  if (!model.objectUri) {
+    throw new Error('ENHO model exposes an empty object URI');
+  }
+}
+
 async function loadEnhoMetadata(
   repository: EnhoRepositoryReference,
   ctx: AdkContext,
 ): Promise<Record<string, unknown>> {
-  const model = createAdkFactory(ctx).get(repository.name, repository.type) as {
-    load?: () => Promise<unknown>;
-    objectUri?: string;
-  };
-  if (typeof model.load !== 'function') {
-    throw new Error('ENHO model is not loadable');
-  }
+  const model = createAdkFactory(ctx).get(
+    repository.name,
+    repository.type,
+  ) as EnhoLoadableModel;
+  requireLoadable(model);
   await model.load();
   if (!isAdkLoadedMetadataProvider(model)) {
     throw new Error('ENHO model exposes no metadata snapshot');
   }
   const metadata = model.metadataSnapshot();
   if (!metadata) throw new Error('ENHO model exposes no metadata object');
-  if (typeof model.objectUri !== 'string') {
-    throw new Error('ENHO model exposes no object URI');
-  }
-  if (!model.objectUri)
-    throw new Error('ENHO model exposes an empty object URI');
+  requireObjectUri(model);
   return metadata;
 }
 

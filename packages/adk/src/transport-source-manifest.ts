@@ -2229,6 +2229,67 @@ export async function listObjectSourceVersions(
  * Resolve transport objects and produce immutable source-history references.
  * Source bodies remain lazy and are never read while building the manifest.
  */
+function dedupeRepositoryResolutions(
+  selectedResolutions: TransportObjectResolution[],
+): TransportObjectResolution[] {
+  const objectsByRepositoryKey = new Map<
+    string,
+    (typeof selectedResolutions)[number]
+  >();
+  for (const resolution of selectedResolutions) {
+    const { repository } = resolution;
+    // Collapse only within the PROG family: a generic R3TR PROG entry (no
+    // wbtype) and a LIMU REPS leaf whose wbtype is PROG/I describe the same
+    // repository include. FUGR (the group) and FUGR/FF (a function module)
+    // are different objects and must keep distinct keys, so the main-type
+    // collapse is limited to PROG and skipped whenever a function-group
+    // owner is recorded. A standalone include keeps its own include name in
+    // the key, so it never collapses into its context main program.
+    const repositoryMainType = repository.type.trim().toUpperCase();
+    const mainType = repositoryMainType.split('/')[0] ?? '';
+    const isProgSourceType =
+      repositoryMainType === 'PROG' ||
+      repositoryMainType === 'PROG/P' ||
+      repositoryMainType === 'PROG/I';
+    const collapseToMainType =
+      isProgSourceType && repository.functionGroupName === undefined;
+    const key = JSON.stringify([
+      repository.pgmid,
+      collapseToMainType ? mainType : repository.type,
+      repository.name,
+    ]);
+    const existing = objectsByRepositoryKey.get(key);
+    if (collapseToMainType) {
+      // Within the PROG family the explicit subtype dominates a bare PROG
+      // reference of the same name; the collapse preserves deletion
+      // evidence and reconciles the collapsed loser's subtype.
+      const merged = existing
+        ? collapseProgFamilyResolutions(existing, resolution)
+        : resolution;
+      if (merged) objectsByRepositoryKey.set(key, merged);
+      continue;
+    }
+    // Keep first-match deduplication for ordinary collisions. The one scoped
+    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
+    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
+    // a direct deleted MSAG must not lose to the non-deleted owner reference
+    // synthesized for a message leaf.
+    if (
+      !existing ||
+      (isDirectMsagRepositoryRow(resolution.original, repository) &&
+        !isDirectMsagRepositoryRow(existing.original, existing.repository))
+    ) {
+      objectsByRepositoryKey.set(key, resolution);
+    }
+  }
+  return [...objectsByRepositoryKey.values()].sort(
+    (left, right) =>
+      compareText([left.repository.pgmid, right.repository.pgmid]) ||
+      compareText([left.repository.type, right.repository.type]) ||
+      compareText([left.repository.name, right.repository.name]),
+  );
+}
+
 async function buildEntriesForRepositoryObject(
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
@@ -2292,62 +2353,7 @@ export async function buildTransportSourceManifest(
   const selectedResolutions = resolutions.filter(({ original, repository }) =>
     manifestSelectorMatches(original, repository, options.selector),
   );
-  const objectsByRepositoryKey = new Map<
-    string,
-    (typeof selectedResolutions)[number]
-  >();
-  for (const resolution of selectedResolutions) {
-    const { repository } = resolution;
-    // Collapse only within the PROG family: a generic R3TR PROG entry (no
-    // wbtype) and a LIMU REPS leaf whose wbtype is PROG/I describe the same
-    // repository include. FUGR (the group) and FUGR/FF (a function module)
-    // are different objects and must keep distinct keys, so the main-type
-    // collapse is limited to PROG and skipped whenever a function-group
-    // owner is recorded. A standalone include keeps its own include name in
-    // the key, so it never collapses into its context main program.
-    const repositoryMainType = repository.type.trim().toUpperCase();
-    const mainType = repositoryMainType.split('/')[0] ?? '';
-    const isProgSourceType =
-      repositoryMainType === 'PROG' ||
-      repositoryMainType === 'PROG/P' ||
-      repositoryMainType === 'PROG/I';
-    const collapseToMainType =
-      isProgSourceType && repository.functionGroupName === undefined;
-    const key = JSON.stringify([
-      repository.pgmid,
-      collapseToMainType ? mainType : repository.type,
-      repository.name,
-    ]);
-    const existing = objectsByRepositoryKey.get(key);
-    if (collapseToMainType) {
-      // Within the PROG family the explicit subtype dominates a bare PROG
-      // reference of the same name; the collapse preserves deletion
-      // evidence and reconciles the collapsed loser's subtype.
-      const merged = existing
-        ? collapseProgFamilyResolutions(existing, resolution)
-        : resolution;
-      if (merged) objectsByRepositoryKey.set(key, merged);
-      continue;
-    }
-    // Keep first-match deduplication for ordinary collisions. The one scoped
-    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
-    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
-    // a direct deleted MSAG must not lose to the non-deleted owner reference
-    // synthesized for a message leaf.
-    if (
-      !existing ||
-      (isDirectMsagRepositoryRow(resolution.original, repository) &&
-        !isDirectMsagRepositoryRow(existing.original, existing.repository))
-    ) {
-      objectsByRepositoryKey.set(key, resolution);
-    }
-  }
-  const objects = [...objectsByRepositoryKey.values()].sort(
-    (left, right) =>
-      compareText([left.repository.pgmid, right.repository.pgmid]) ||
-      compareText([left.repository.type, right.repository.type]) ||
-      compareText([left.repository.name, right.repository.name]),
-  );
+  const objects = dedupeRepositoryResolutions(selectedResolutions);
 
   const perObjectEntries = await mapOrdered(
     objects,
