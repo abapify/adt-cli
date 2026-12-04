@@ -1,3 +1,14 @@
+## 0.4.84 (2026-12-04)
+
+### 🚀 Features
+
+- **auth:** support Copilot service key env alias ([#414](https://github.com/abapify/adt-cli/pull/414))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.83 (2026-12-04)
 
 This was a version bump only for adt-auth to align it with other projects, there were no code changes.
