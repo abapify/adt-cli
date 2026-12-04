@@ -48,13 +48,16 @@ interface NoteInventoryRow {
 
 /** Per-note evidence collected from one manifest's inventory. */
 interface CollectedNote {
+  /** Zero-padded ten-digit SAP Note number (normalized). */
+  noteNumber: string;
   transports: Set<string>;
   correctionInstructions: Set<string>;
   touchedObjects: Map<string, NoteTouchedObject>;
 }
 
-function newCollectedNote(): CollectedNote {
+function newCollectedNote(noteNumber: string): CollectedNote {
   return {
+    noteNumber,
     transports: new Set<string>(),
     correctionInstructions: new Set<string>(),
     touchedObjects: new Map<string, NoteTouchedObject>(),
@@ -209,10 +212,10 @@ function absorbNoteRow(
     // One malformed R3TR/NOTE row must not abort a checkout or index run.
     return;
   }
-  const note = notes.get(noteNumber) ?? newCollectedNote();
+  const note = notes.get(noteNumber) ?? newCollectedNote(noteNumber);
   const transport = row.sourceTransport.trim().toUpperCase();
   if (transport) note.transports.add(transport);
-  notes.set(noteNumber, note);
+  notes.set(note.noteNumber, note);
 }
 
 /** Give every non-NOTE row to each note that shares its transport. */
@@ -262,9 +265,9 @@ function collectNotesFromInventory(
  */
 async function readExistingNoteDescriptor(
   root: string,
-  path: string,
   expectedNoteNumber: string,
 ): Promise<NoteDescriptor | undefined> {
+  const path = noteDescriptorPath(expectedNoteNumber);
   const content = await readText(root, path);
   if (content === undefined) return undefined;
   let value: unknown;
@@ -308,7 +311,6 @@ async function readExistingNoteDescriptor(
 
 /** Build one descriptor by unioning the collected evidence with persisted state. */
 function buildNoteDescriptor(
-  noteNumber: string,
   note: CollectedNote,
   existing: NoteDescriptor | undefined,
   configDigest: string,
@@ -322,8 +324,8 @@ function buildNoteDescriptor(
   ]);
   return {
     schemaVersion: 1,
-    noteNumber,
-    url: sapNoteUrl(noteNumber),
+    noteNumber: note.noteNumber,
+    url: sapNoteUrl(note.noteNumber),
     transports: existing
       ? uniqueSorted([...existing.transports, ...transports])
       : transports,
@@ -357,26 +359,21 @@ export async function addNoteDescriptors(
 ): Promise<void> {
   if (ctx.mode !== 'head') return;
   const notes = collectNotesFromInventory(manifest.inventory ?? []);
-  const notesInScope = [...notes.entries()].filter(
-    ([, note]) => note.transports.size > 0,
+  const notesInScope = [...notes.values()].filter(
+    (note) => note.transports.size > 0,
   );
   if (notesInScope.length === 0) return;
 
   // Read every persisted descriptor concurrently; never await inside a loop.
   const existing = await Promise.all(
-    notesInScope.map(([noteNumber]) =>
-      readExistingNoteDescriptor(
-        ctx.root,
-        noteDescriptorPath(noteNumber),
-        noteNumber,
-      ),
+    notesInScope.map((note) =>
+      readExistingNoteDescriptor(ctx.root, note.noteNumber),
     ),
   );
 
-  for (const [index, [noteNumber, note]] of notesInScope.entries()) {
-    const path = noteDescriptorPath(noteNumber);
+  for (const [index, note] of notesInScope.entries()) {
+    const path = noteDescriptorPath(note.noteNumber);
     const descriptor = buildNoteDescriptor(
-      noteNumber,
       note,
       existing[index],
       ctx.configDigest,
