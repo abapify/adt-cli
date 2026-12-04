@@ -1273,6 +1273,31 @@ function resolveFuncGroupReference(
   };
 }
 
+function funcGroupOwnerNameFromSearch(
+  result: Record<string, unknown>,
+  functionName: string,
+): string | undefined {
+  // The quick-search response may nest references under `objectReferences`
+  // or `mainObject`, or expose a top-level `objectReference`.
+  const container =
+    asRecord(result['objectReferences']) ?? asRecord(result['mainObject']);
+  const raw = container?.['objectReference'] ?? result['objectReference'];
+  const matches = (Array.isArray(raw) ? raw : [raw])
+    .map(asRecord)
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  // Match by exact function-module name, then pick the first result whose
+  // URI resolves to a FUGR owner. This avoids a same-named non-FUGR object
+  // masking the valid function-group result when it appears earlier.
+  return matches
+    .filter(
+      (item) =>
+        nonEmptyString(item['name'])?.toUpperCase() ===
+        functionName.trim().toUpperCase(),
+    )
+    .map((item) => repositoryNameFromUri(nonEmptyString(item['uri']), 'FUGR'))
+    .find((name): name is string => Boolean(name));
+}
+
 async function resolveFuncGroupBySearch(
   reference: TransportObjectReference,
   context: AdkContext,
@@ -1290,27 +1315,7 @@ async function resolveFuncGroupBySearch(
       (await context.client.adt.repository.informationsystem.search.quickSearch(
         { query: reference.name, maxResults: 10 },
       )) as Record<string, unknown>;
-    // The quick-search response may nest references under
-    // `objectReferences` or `mainObject`, or expose a top-level
-    // `objectReference`. Accept all three shapes.
-    const container =
-      asRecord(result['objectReferences']) ?? asRecord(result['mainObject']);
-    const raw = container?.['objectReference'] ?? result['objectReference'];
-    const matches = (Array.isArray(raw) ? raw : [raw])
-      .map(asRecord)
-      .filter((item): item is Record<string, unknown> => Boolean(item));
-    // Match by exact function-module name, then pick the first result
-    // whose URI resolves to a FUGR owner. This avoids a same-named
-    // non-FUGR object (e.g. FUGR/F) masking the valid function-group
-    // result when it appears earlier in the response.
-    const ownerName = matches
-      .filter(
-        (item) =>
-          nonEmptyString(item['name'])?.toUpperCase() ===
-          reference.name.trim().toUpperCase(),
-      )
-      .map((item) => repositoryNameFromUri(nonEmptyString(item['uri']), 'FUGR'))
-      .find((name): name is string => Boolean(name));
+    const ownerName = funcGroupOwnerNameFromSearch(result, reference.name);
     return ownerName
       ? {
           pgmid: 'R3TR',
