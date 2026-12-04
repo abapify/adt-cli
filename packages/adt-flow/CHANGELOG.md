@@ -1,3 +1,14 @@
+## 0.4.80 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** materialize proven TRAN metadata snapshots ([#409](https://github.com/abapify/adt-cli/pull/409))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.79 (2026-12-04)
 
 ### 🚀 Features

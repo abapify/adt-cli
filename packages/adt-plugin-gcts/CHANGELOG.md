@@ -1,3 +1,7 @@
+## 0.4.80 (2026-12-04)
+
+This was a version bump only for adt-plugin-gcts to align it with other projects, there were no code changes.
+
 ## 0.4.79 (2026-12-04)
 
 This was a version bump only for adt-plugin-gcts to align it with other projects, there were no code changes.
