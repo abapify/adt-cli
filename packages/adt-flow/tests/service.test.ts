@@ -2938,13 +2938,14 @@ describe('transport checkout', () => {
   });
 });
 
-describe('metadata load failure skip-fast', () => {
-  it('skips every identity whose manifest diagnostic already reports a failed metadata load', async () => {
+describe('pre-resolved metadata skip-fast', () => {
+  it('skips identities whose manifest diagnostic already forbids owner metadata loading', async () => {
     const codes = [
       'OBJECT_METADATA_HTTP_ERROR',
       'OBJECT_METADATA_LOAD_FAILED',
       'OBJECT_METADATA_NOT_FOUND',
       'OBJECT_METADATA_TRANSPORT_ERROR',
+      'DOCU_SUBOBJECT_UNSUPPORTED',
     ];
     const entries = [
       ...codes.map((code, index) => ({

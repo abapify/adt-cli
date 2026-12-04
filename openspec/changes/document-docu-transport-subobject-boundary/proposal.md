@@ -51,5 +51,6 @@ or composite-name parse is guessed.
 ## Impact
 
 Scoped to `packages/adk`, its focused transport-manifest tests, and this
-OpenSpec change. No schema, contract, client, CLI, storage, or dependency
-change is introduced because no remote endpoint is implemented.
+OpenSpec change. No remote schema, client, CLI, storage, or dependency
+change is introduced; this slice adds a public diagnostic code and manifest
+behavior.

@@ -32,7 +32,8 @@ The existing mechanism then:
 1. marks inventory resolution `outcome='unresolved'` with
    `DOCU_SUBOBJECT_UNSUPPORTED`;
 2. emits one manifest entry with `changeKind='unsupported'`, `exact=false`,
-   component `object`, and the same diagnostic;
+   component `object`, and the same diagnostic when no manifest selector
+   excludes the row;
 3. avoids ADK factory metadata loads and source-history retrieval.
 
 `R3TR/DOCU` is deliberately unchanged. The validated evidence concerns LIMU
