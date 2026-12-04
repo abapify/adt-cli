@@ -1267,7 +1267,7 @@ describe('buildTransportSourceManifest', () => {
     expect(factoryGet).not.toHaveBeenCalled();
   });
 
-  it('resolves a standalone REPS include through its contextRef owner without querying a same-named program', async () => {
+  it('keeps a standalone REPS include with a contextRef as its own repository owner', async () => {
     const object = transportObject({
       name: 'ZPROG_TOP',
       type: 'REPS',
@@ -1309,11 +1309,11 @@ describe('buildTransportSourceManifest', () => {
         }),
         repositoryObject: expect.objectContaining({
           pgmid: 'R3TR',
-          type: 'PROG',
-          name: 'ZPROG',
+          type: 'PROG/I',
+          name: 'ZPROG_TOP',
         }),
         component: expect.objectContaining({
-          id: 'zprog_top',
+          id: 'main',
           sourceUri: '/sap/bc/adt/programs/includes/zprog_top/source/main',
           versionsUri:
             '/sap/bc/adt/programs/includes/zprog_top/source/main/versions',
@@ -1324,6 +1324,101 @@ describe('buildTransportSourceManifest', () => {
         head,
       }),
     ]);
+  });
+
+  it('keeps a main program and its standalone include as two independent owners in one transport', async () => {
+    const mainProgram = transportObject({
+      name: 'ZDEMO_MAIN_PROG',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    const standaloneInclude = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      includeReferenceUri: false,
+      metadata: {
+        ...rootSourceMetadata(),
+        contextRef: {
+          name: 'ZDEMO_MAIN_PROG',
+          type: 'PROG/P',
+          uri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+        },
+      },
+    });
+    mockResolution(
+      [mainProgram, standaloneInclude],
+      ['DEVK900101', 'DEVK900101'],
+    );
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The main program is discovered through its own PROG resource; the
+    // include stays its own R3TR PROG/I owner even though its metadata
+    // carries a contextRef pointing at that same main program.
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MAIN_PROG', 'PROG');
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_MAIN_PROG',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_MAIN_PROG',
+        }),
+        component: expect.objectContaining({
+          id: 'main',
+          sourceUri:
+            '/sap/bc/adt/programs/programs/zdemo_main_prog/source/main',
+        }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_INCL_01',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_01',
+        }),
+        component: expect.objectContaining({
+          id: 'main',
+          sourceUri: '/sap/bc/adt/programs/includes/zdemo_incl_01/source/main',
+        }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+    // Each of the two entries owns exactly one 'main' component: the include
+    // is never folded under the main program as a sub-component.
+    expect(manifest.entries).toHaveLength(2);
   });
 
   it('keeps a function-group embedded REPS include typed instead of substituting group main source', async () => {
@@ -1404,7 +1499,7 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
-  it('matches a context-owned standalone include against its PROG/I source type selector', async () => {
+  it('matches a standalone include with a contextRef against its PROG/I source type selector', async () => {
     const object = transportObject({
       name: 'ZPROG_TOP',
       type: 'REPS',
@@ -1421,7 +1516,16 @@ describe('buildTransportSourceManifest', () => {
         },
       },
     });
-    mockResolution([object], ['DEVK900002']);
+    const mainProgram = transportObject({
+      name: 'ZPROG',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zprog',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object, mainProgram], ['DEVK900002']);
     const head = version('00002', 0, ['DEVK900002']);
     const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
 
@@ -1440,11 +1544,84 @@ describe('buildTransportSourceManifest', () => {
         }),
         repositoryObject: expect.objectContaining({
           pgmid: 'R3TR',
-          type: 'PROG',
-          name: 'ZPROG',
+          type: 'PROG/I',
+          name: 'ZPROG_TOP',
         }),
         exact: true,
         head,
+      }),
+    ]);
+  });
+
+  it('keeps same-name PROG/I include and PROG/PX text pool as separate manifest entries', async () => {
+    const includeObj = transportObject({
+      name: 'ZDEMO_INCL_TX',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_tx',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    const textPoolObj = transportObject({
+      name: 'ZDEMO_INCL_TX',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/zdemo_incl_tx',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            type: 'REPT',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([includeObj, textPoolObj], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(2);
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_INCL_TX',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG/I',
+          name: 'ZDEMO_INCL_TX',
+        }),
+      }),
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPT',
+          name: 'ZDEMO_INCL_TX',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'PROG/PX',
+          name: 'ZDEMO_INCL_TX',
+        }),
       }),
     ]);
   });
