@@ -22,9 +22,12 @@ export class AbapGitSerializationError extends Error {
 class AbapGitPartialFileWriteError extends Error {
   constructor(
     readonly filePath: string,
-    options?: ErrorOptions,
+    cause: unknown,
   ) {
-    super(`Failed while writing serialized file: ${filePath}`, options);
+    const causeMessage = cause instanceof Error ? cause.message : String(cause);
+    super(`Failed while writing serialized file ${filePath}: ${causeMessage}`, {
+      cause,
+    });
     this.name = 'AbapGitPartialFileWriteError';
   }
 }
@@ -63,7 +66,7 @@ function writeSerializedFile(
     writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
   } catch (error) {
     if (existsSync(filePath)) {
-      throw new AbapGitPartialFileWriteError(filePath, { cause: error });
+      throw new AbapGitPartialFileWriteError(filePath, error);
     }
     throw error;
   }
