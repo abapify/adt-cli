@@ -101,7 +101,8 @@
       "dependsOn": ["^build"],
       "cache": true,
       "inputs": [
-        "default",
+        "production",
+        "{projectRoot}/tsdown.config.*",
         "{workspaceRoot}/bun.lock",
         "{workspaceRoot}/package.json",
         "{workspaceRoot}/tsconfig.base.json",
