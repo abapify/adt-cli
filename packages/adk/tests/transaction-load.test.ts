@@ -70,4 +70,17 @@ describe('AdkTransaction', () => {
       /invalid or incomplete/,
     );
   });
+
+  it('fails malformed dynpro evidence closed', async () => {
+    const { ctx } = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'dialogTransaction',
+        dialogTransaction: { programName: 'ZPROGRAM', programDynnr: 'ABCD' },
+      },
+    });
+    await expect(new AdkTransaction(ctx, 'ZTRAN_TEST').load()).rejects.toThrow(
+      /invalid or incomplete/,
+    );
+  });
 });
