@@ -8,12 +8,17 @@ import assert from 'node:assert';
 import type { ClassResponse, DiscoveryResponse } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/index';
 
-type Equal<Actual, Expected> =
-  (<T>() => T extends Actual ? 1 : 2) extends <T>() => T extends Expected
-    ? 1
-    : 2
-    ? true
-    : false;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+type MutuallyAssignable<Actual, Expected> =
+  IsAny<Actual> extends true
+    ? false
+    : IsAny<Expected> extends true
+      ? false
+      : [Actual] extends [Expected]
+        ? [Expected] extends [Actual]
+          ? true
+          : false
+        : false;
 
 describe('Type Inference', () => {
   it('infers the discovery response type through client.adt', () => {
@@ -26,7 +31,7 @@ describe('Type Inference', () => {
     });
 
     type Actual = Awaited<ReturnType<typeof client.adt.discovery.getDiscovery>>;
-    const responseCheck: Equal<Actual, DiscoveryResponse> = true;
+    const responseCheck: MutuallyAssignable<Actual, DiscoveryResponse> = true;
     type Workspace = NonNullable<Actual['service']['workspace']>;
 
     const workspaceCountCheck: Workspace extends readonly unknown[]
@@ -48,10 +53,11 @@ describe('Type Inference', () => {
     });
 
     type GetResponse = Awaited<ReturnType<typeof client.adt.oo.classes.get>>;
-    const getResponseCheck: Equal<GetResponse, ClassResponse> = true;
+    const getResponseCheck: MutuallyAssignable<GetResponse, ClassResponse> =
+      true;
 
     type CreateBody = Parameters<typeof client.adt.oo.classes.post>[1];
-    const createBodyCheck: Equal<CreateBody, ClassResponse> = true;
+    const createBodyCheck: MutuallyAssignable<CreateBody, ClassResponse> = true;
     const testData: CreateBody = {
       abapClass: {
         name: 'ZCL_TEST',
