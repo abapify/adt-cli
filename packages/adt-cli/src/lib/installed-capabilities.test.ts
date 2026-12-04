@@ -82,28 +82,32 @@ function parseReport(stdout: string): {
 }
 
 describe('installed ADT CLI capabilities', () => {
-  it('reports capabilities from an unrelated working directory', () => {
-    const { installRoot, cliPath, cleanup } = stageInstalledCli(
-      'adt',
-      `unrelated-${process.pid}-${Date.now()}`,
-    );
-    try {
-      const result = spawnSync(process.execPath, [cliPath, 'capabilities'], {
-        cwd: installRoot,
-        encoding: 'utf8',
-        timeout: cliStartupTimeoutMs,
-      });
-      expect(result.error).toBeUndefined();
-      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-      const report = parseReport(result.stdout);
-      expect(report.schemaVersion).toBe(1);
-      expect(report.cli.name).toBe('adt');
-      expect(report.cli.version).not.toBe('0.0.0');
-      expect(Array.isArray(report.runtimeModules)).toBe(true);
-    } finally {
-      cleanup();
-    }
-  });
+  it(
+    'reports capabilities from an unrelated working directory',
+    () => {
+      const { installRoot, cliPath, cleanup } = stageInstalledCli(
+        'adt',
+        `unrelated-${process.pid}-${Date.now()}`,
+      );
+      try {
+        const result = spawnSync(process.execPath, [cliPath, 'capabilities'], {
+          cwd: installRoot,
+          encoding: 'utf8',
+          timeout: cliStartupTimeoutMs,
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+        const report = parseReport(result.stdout);
+        expect(report.schemaVersion).toBe(1);
+        expect(report.cli.name).toBe('adt');
+        expect(report.cli.version).not.toBe('0.0.0');
+        expect(Array.isArray(report.runtimeModules)).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+    installedPackageTestTimeoutMs,
+  );
 
   it(
     'reports capabilities through a PATH symlink',

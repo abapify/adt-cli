@@ -15,8 +15,9 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@abapify/adt-schemas": "0.4.75",
     "@abapify/speci": "0.4.75",
-    "@abapify/adt-schemas": "0.4.75"
+    "@abapify/ts-xsd": "0.4.75"
   },
   "devDependencies": {
     "@abapify/adt-fixtures": "0.4.75"

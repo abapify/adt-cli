@@ -227,6 +227,7 @@
       "dependencies": {
         "@abapify/adt-schemas": "0.4.74",
         "@abapify/speci": "0.4.74",
+        "@abapify/ts-xsd": "0.4.74",
       },
       "devDependencies": {
         "@abapify/adt-fixtures": "0.4.74",
