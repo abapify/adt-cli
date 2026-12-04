@@ -113,12 +113,22 @@ describe('SET/GET parameter load', () => {
       const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
       await object.load();
 
-      const call =
-        operation === 'saveMainSource'
-          ? () => object.saveMainSource('payload')
-          : operation === 'setSource'
-            ? () => object.setSource('/source/main', 'payload')
-            : () => object[operation]();
+      const call = () => {
+        switch (operation) {
+          case 'saveMainSource':
+            return object.saveMainSource('payload');
+          case 'setSource':
+            return object.setSource('/source/main', 'payload');
+          case 'lock':
+            return object.lock();
+          case 'unlock':
+            return object.unlock();
+          case 'save':
+            return object.save();
+          case 'activate':
+            return object.activate();
+        }
+      };
 
       await expect(call()).rejects.toThrow('read-only');
     },
