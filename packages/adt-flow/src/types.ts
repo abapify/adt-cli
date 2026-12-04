@@ -2,7 +2,10 @@ import type {
   TransportSourceManifest,
   TransportSourceManifestObject,
 } from '@abapify/adk';
-import type { SourceVersionRef } from '@abapify/adt-client';
+import type {
+  SourceVersionRef,
+  UsageReferencesResult,
+} from '@abapify/adt-client';
 import type { FlowConfig } from '@abapify/adt-config';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 
@@ -53,6 +56,18 @@ export interface FlowObjectModel {
   metadataCalls?: number;
 }
 
+/**
+ * A touched object reference handed to the optional where-used impact ports.
+ * `uri` carries the transport inventory URI when the manifest recorded one.
+ */
+export interface NoteImpactObjectRef {
+  pgmid: string;
+  type: string;
+  name: string;
+  wbtype?: string;
+  uri?: string;
+}
+
 export interface FlowCheckoutDependencies {
   format: FormatPlugin;
   buildManifest(
@@ -61,6 +76,15 @@ export interface FlowCheckoutDependencies {
   ): Promise<TransportSourceManifest>;
   readSource(version: SourceVersionRef, maxBytes: number): Promise<string>;
   loadObject(object: FlowObjectIdentity): Promise<FlowObjectModel>;
+  /** Resolve the ADT URI for a touched object; undefined means unresolved. */
+  resolveNoteObjectUri?: (
+    object: NoteImpactObjectRef,
+  ) => Promise<string | undefined>;
+  /** Run the ADT usageReferences (where-used) search for one resolved URI. */
+  findUsageReferences?: (options: {
+    uri: string;
+    maxResults?: number;
+  }) => Promise<UsageReferencesResult>;
 }
 
 export interface FlowCheckoutInput {
@@ -79,6 +103,13 @@ export interface FlowCheckoutInput {
   indexOnInexact?: boolean;
   /** Recompute the inventory so a report cannot reuse a legacy incomplete index. */
   verifyInventory?: boolean;
+  /**
+   * Package prefixes (e.g. `['Z', 'Y']`) that opt the run into enriching
+   * `.adt/notes/<note>.json` descriptors with where-used impact analysis.
+   * Omitted or empty keeps the metadata-only behavior with zero extra
+   * SAP network calls.
+   */
+  noteImpactPackages?: readonly string[];
   config: FlowConfig;
 }
 
@@ -88,6 +119,8 @@ export interface FlowIndexInput {
   transports: string[];
   /** Preserve an explicit base boundary when indexing a checkout fallback. */
   mode?: FlowCheckoutMode;
+  /** See {@link FlowCheckoutInput.noteImpactPackages}. */
+  noteImpactPackages?: readonly string[];
   config: FlowConfig;
 }
 

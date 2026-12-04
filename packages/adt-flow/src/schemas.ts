@@ -191,10 +191,45 @@ export const noteTouchedObjectSchema = z
   })
   .strict();
 
+/** One caller (usage-reference hit) whose package matched the requested prefixes. */
+export const noteImpactedCallerSchema = z
+  .object({
+    name: z.string().min(1),
+    type: z.string().min(1).optional(),
+    uri: z.string().min(1).optional(),
+    packageName: z.string().min(1).optional(),
+    usageInformation: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** Per-object where-used outcome; fail-open statuses keep checkout alive. */
+export const noteObjectImpactSchema = z
+  .object({
+    pgmid: z.string().min(1),
+    type: z.string().min(1),
+    name: z.string().min(1),
+    status: z.enum(['analyzed', 'unresolved', 'error']),
+    resolvedUri: z.string().min(1).optional(),
+    totalReferences: z.number().int().nonnegative().optional(),
+    callers: z.array(noteImpactedCallerSchema),
+    error: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** Optional where-used impact enrichment computed against custom packages. */
+export const noteImpactSchema = z
+  .object({
+    packagePrefixes: z.array(z.string().min(1)).min(1),
+    objects: z.array(noteObjectImpactSchema),
+  })
+  .strict();
+
 /**
  * Metadata-only SAP Note descriptor persisted at `.adt/notes/<note>.json`.
  * It records which transports carried the note, its correction instructions,
- * and the objects the note touches — never SAP source bytes.
+ * and the objects the note touches — never SAP source bytes. `impact` is an
+ * optional enrichment: descriptors written without it stay fully valid, so
+ * older workspaces keep parsing unchanged.
  *
  * SAP CTS E071 inventory links `R3TR/NOTE`, `R3TR/CINS`, and touched objects
  * only at transport scope (no per-note foreign key exists in the CTS XML),
@@ -209,6 +244,7 @@ export const noteDescriptorSchema = z
     transports: z.array(z.string().min(1)).min(1),
     correctionInstructions: z.array(z.string().min(1)),
     touchedObjects: z.array(noteTouchedObjectSchema),
+    impact: noteImpactSchema.optional(),
     configDigest: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict()
@@ -238,4 +274,7 @@ export type ObjectDescriptor = z.infer<typeof objectDescriptorSchema>;
 export type TransportDescriptor = z.infer<typeof transportDescriptorSchema>;
 export type NoteDescriptor = z.infer<typeof noteDescriptorSchema>;
 export type NoteTouchedObject = z.infer<typeof noteTouchedObjectSchema>;
+export type NoteImpactedCaller = z.infer<typeof noteImpactedCallerSchema>;
+export type NoteObjectImpact = z.infer<typeof noteObjectImpactSchema>;
+export type NoteImpact = z.infer<typeof noteImpactSchema>;
 export type OwnedFile = z.infer<typeof ownedFileSchema>;

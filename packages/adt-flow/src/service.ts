@@ -36,6 +36,7 @@ import {
   type RepositoryPlan,
 } from './repository';
 import { addNoteDescriptors, hasNoteInventory } from './note-descriptors';
+import { normalizeNoteImpactPackages } from './note-impact';
 import {
   flowConfigSchema,
   objectDescriptorSchema,
@@ -1391,6 +1392,8 @@ interface FlowContext {
   mode: 'base' | 'head';
   partial: boolean;
   requested: string[];
+  /** Normalized where-used package prefixes; empty means impact is disabled. */
+  noteImpactPackages: string[];
   config: FlowConfig;
   configDigest: string;
   formatDigest: string;
@@ -1405,7 +1408,7 @@ interface CheckoutContext extends FlowContext {
 function createFlowContext(
   input: Pick<
     FlowCheckoutInput,
-    'root' | 'transports' | 'mode' | 'partial' | 'config'
+    'root' | 'transports' | 'mode' | 'partial' | 'config' | 'noteImpactPackages'
   >,
   dependencies: FlowCheckoutDependencies,
 ): FlowContext {
@@ -1428,6 +1431,9 @@ function createFlowContext(
     mode: input.mode ?? 'head',
     partial: input.partial === true,
     requested: normalizeTransports(input.transports),
+    noteImpactPackages: normalizeNoteImpactPackages(
+      input.noteImpactPackages ?? [],
+    ),
     config,
     configDigest: digest(config),
     formatDigest: digest({
@@ -2308,9 +2314,13 @@ async function checkoutFlow(
   dependencies: FlowCheckoutDependencies,
 ): Promise<FlowCheckoutResult> {
   const ctx = createCheckoutContext(input, dependencies);
-  const fast = input.verifyInventory
-    ? undefined
-    : await tryExactHeadFastPath(ctx);
+  // Requested note impact must never ride the exact-head fast path: the fast
+  // path skips descriptor recomputation entirely, so prefixes changed since
+  // the last run would silently keep stale impact evidence.
+  const fast =
+    input.verifyInventory || ctx.noteImpactPackages.length > 0
+      ? undefined
+      : await tryExactHeadFastPath(ctx);
   if (fast) return fast;
 
   let manifestContext: ManifestContext;
@@ -2529,3 +2539,5 @@ export function createAdtFlowService(
     },
   };
 }
+
+export { normalizeNoteImpactPackages } from './note-impact';

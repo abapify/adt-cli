@@ -41,6 +41,29 @@ function transports(value: unknown): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Parse `--note-impact-packages` into its raw prefix tokens. Empty tokens
+ * (e.g. `Z, ,Y` or a bare comma) are a caller mistake — fail closed before
+ * any SAP interaction instead of silently analyzing nothing.
+ */
+function noteImpactPackages(value: unknown): string[] | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (typeof value !== 'string') {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires a comma-separated list of package prefixes.',
+    );
+  }
+  const prefixes = value.split(',').map((item) => item.trim());
+  if (prefixes.some((item) => !item)) {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires non-empty, comma-separated package prefixes.',
+    );
+  }
+  return prefixes;
+}
+
 function flowConfig(ctx: CliContext): FlowConfig {
   const value = ctx.config['flow'];
   if (!value || typeof value !== 'object') {
@@ -350,6 +373,11 @@ function checkoutTrCommand(
         description:
           'Persist source-free inventory when an exact source boundary is unavailable',
       },
+      {
+        flags: '--note-impact-packages <prefixes>',
+        description:
+          'Comma-separated package prefixes for optional SAP Note where-used impact analysis',
+      },
     ],
     async execute(args, ctx) {
       if (!ctx.getAdtClient) {
@@ -366,6 +394,9 @@ function checkoutTrCommand(
           `Format plugin "${config.format?.id ?? ''}" is not registered.`,
         );
       }
+      const noteImpact = noteImpactPackages(
+        args['noteImpactPackages'] ?? args['note-impact-packages'],
+      );
       const client = (await ctx.getAdtClient()) as AdtClient;
       // Resolve the real checkout root once to detect symlink escapes
       // in --partial-report paths. Fall back to cwd if realpath fails.
@@ -410,6 +441,7 @@ function checkoutTrCommand(
         partial: args['partial'] === true,
         ...(coverageReport ? { verifyInventory: true } : {}),
         ...(args['indexOnInexact'] === true ? { indexOnInexact: true } : {}),
+        ...(noteImpact ? { noteImpactPackages: noteImpact } : {}),
         config,
       };
       const service = dependencies.createService(client, format);
@@ -501,6 +533,13 @@ function indexTrCommand(
         description: 'Transport number or comma-separated transport scope',
       },
     ],
+    options: [
+      {
+        flags: '--note-impact-packages <prefixes>',
+        description:
+          'Comma-separated package prefixes for optional SAP Note where-used impact analysis',
+      },
+    ],
     async execute(args, ctx) {
       if (!ctx.getAdtClient) {
         throw new AdtFlowError(
@@ -516,10 +555,14 @@ function indexTrCommand(
           `Format plugin "${config.format.id}" is not registered.`,
         );
       }
+      const noteImpact = noteImpactPackages(
+        args['noteImpactPackages'] ?? args['note-impact-packages'],
+      );
       const client = (await ctx.getAdtClient()) as AdtClient;
       const result = await dependencies.createService(client, format).index({
         root: ctx.cwd,
         transports: transports(args['transport']),
+        ...(noteImpact ? { noteImpactPackages: noteImpact } : {}),
         config,
       });
       ctx.logger.info(

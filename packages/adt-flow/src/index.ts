@@ -1,10 +1,12 @@
 export {
   createAdtFlowService,
+  normalizeNoteImpactPackages,
   type AdtFlowService,
   type FlowCheckoutHooks,
 } from './service';
 export {
   createAdtFlowDependencies,
+  extractOwningClassName,
   type AdtFlowAdapterOperations,
 } from './adt-client-adapter';
 export { digest, sha256, stableJson } from './deterministic';
@@ -36,6 +38,9 @@ export {
 export {
   flowConfigSchema,
   noteDescriptorSchema,
+  noteImpactedCallerSchema,
+  noteImpactSchema,
+  noteObjectImpactSchema,
   noteTouchedObjectSchema,
   objectDescriptorSchema,
   ownedFileSchema,
@@ -43,6 +48,9 @@ export {
   transportObjectInventoryEntrySchema,
   transportDescriptorSchema,
   type NoteDescriptor,
+  type NoteImpactedCaller,
+  type NoteImpact,
+  type NoteObjectImpact,
   type NoteTouchedObject,
   type ObjectDescriptor,
   type OwnedFile,
@@ -59,6 +67,7 @@ export {
   type FlowObjectIdentity,
   type FlowObjectModel,
   type FlowSkippedObject,
+  type NoteImpactObjectRef,
 } from './types';
 export {
   assessFlowIndexReconciliation,
