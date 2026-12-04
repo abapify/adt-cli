@@ -98,7 +98,20 @@
   },
   "targetDefaults": {
     "build": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "production",
+        "{projectRoot}/tsdown.config.*",
+        "{workspaceRoot}/bun.lock",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/tsdown.config.ts",
+        {
+          "dependentTasksOutputFiles": "**/*",
+          "transitive": true
+        }
+      ]
     },
     "nx-release-publish": {
       "dependsOn": ["build"]

@@ -9,11 +9,11 @@ import type {
   TypedSchema,
   InferTypedSchema,
   SchemaLike,
-} from '@abapify/adt-schemas';
+} from '@abapify/ts-xsd';
 import type { Serializable } from '@abapify/speci/rest';
 
 // Re-export types for convenience
-export type { InferTypedSchema, TypedSchema } from '@abapify/adt-schemas';
+export type { InferTypedSchema, TypedSchema } from '@abapify/ts-xsd';
 
 /**
  * Speci-compatible schema type that preserves TypedSchema properties

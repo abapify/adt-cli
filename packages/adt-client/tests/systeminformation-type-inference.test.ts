@@ -1,17 +1,15 @@
 /**
- * System Information Type Inference Test
- *
- * Verifies that the systeminformation contract correctly infers response types
- * This is a COMPILE-TIME test - if it compiles, type inference works correctly
+ * System information type inference for the current client.adt contract
+ * surface. If this file compiles, contract-to-client inference is working.
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import type { SystemInformationJson } from '@abapify/adt-schemas';
 import { createAdtClient } from '../src/index';
-import type { SystemInformationJson } from '../src/adt/core/http/systeminformation-schema';
 
 describe('System Information Type Inference', () => {
-  it('should infer SystemInformationJson response type from contract', async () => {
+  it('infers the typed getSystemInfo response through client.adt', () => {
     const client = createAdtClient({
       baseUrl: 'https://example.com',
       username: 'test',
@@ -20,16 +18,14 @@ describe('System Information Type Inference', () => {
       language: 'EN',
     });
 
-    // Type test: Extract the return type of getSystemInformation
-    type SystemInfoType = Awaited<
-      ReturnType<
-        typeof client.adt.core.http.systeminformation.getSystemInformation
-      >
+    type Actual = Awaited<
+      ReturnType<typeof client.adt.core.http.systeminformation.getSystemInfo>
     >;
+    const responseCheck: Actual extends SystemInformationJson ? true : false =
+      true;
+    const responseNotNever: [Actual] extends [never] ? false : true = true;
 
-    // CRITICAL: This must compile without errors
-    // If the contract doesn't specify responses: { 200: ... }, this will be 'unknown'
-    const assertType: SystemInfoType = {
+    const typedResponse: SystemInformationJson = {
       systemID: 'NPL',
       client: '001',
       userName: 'DEVELOPER',
@@ -37,40 +33,16 @@ describe('System Information Type Inference', () => {
       language: 'EN',
     };
 
-    // Verify the inferred type matches our schema
-    const typeCheck: SystemInfoType extends SystemInformationJson
-      ? true
-      : false = true;
-    assert.ok(typeCheck, 'Inferred type must extend SystemInformationJson');
-
-    // Test that all expected fields are accessible with correct types
-    assert.strictEqual(typeof assertType.systemID, 'string');
-    assert.strictEqual(typeof assertType.client, 'string');
-    assert.strictEqual(typeof assertType.userName, 'string');
-    assert.strictEqual(typeof assertType.language, 'string');
-
-    // This will fail at runtime (no real server), but MUST compile
-    try {
-      const sysInfo =
-        await client.adt.core.http.systeminformation.getSystemInformation();
-
-      // These property accesses should be type-safe
-      const _systemId: string | undefined = sysInfo.systemID;
-      const _client: string | undefined = sysInfo.client;
-      const _userName: string | undefined = sysInfo.userName;
-      const _language: string | undefined = sysInfo.language;
-
-      assert.ok(true, 'Types are correct');
-    } catch (_error) {
-      // Expected to fail at runtime - this is a COMPILE-TIME type test
-      assert.ok(
-        true,
-        'Runtime failure expected - validating compile-time types',
-      );
-    }
+    assert.ok(responseCheck);
+    assert.ok(responseNotNever);
+    assert.strictEqual(typedResponse.systemID, 'NPL');
+    assert.equal(
+      typeof client.adt.core.http.systeminformation.getSystemInfo,
+      'function',
+    );
   });
 
-  it('should type-check field access on response', async () => {
+  it('keeps documented response fields type-accessible', () => {
     const client = createAdtClient({
       baseUrl: 'https://example.com',
       username: 'test',
@@ -79,20 +51,29 @@ describe('System Information Type Inference', () => {
       language: 'EN',
     });
 
-    try {
-      const sysInfo =
-        await client.adt.core.http.systeminformation.getSystemInformation();
+    type Response = Awaited<
+      ReturnType<typeof client.adt.core.http.systeminformation.getSystemInfo>
+    >;
+    type SystemId = Response['systemID'];
+    type Client = Response['client'];
+    type UserName = Response['userName'];
+    type Language = Response['language'];
 
-      // These should all compile - proving the type is inferred correctly
-      // If type inference fails, these would be type errors
-      const hasSystemId: boolean = 'systemID' in sysInfo;
-      const hasClient: boolean = 'client' in sysInfo;
-      const hasUserName: boolean = 'userName' in sysInfo;
+    const systemIdCheck: SystemId extends string | undefined ? true : false =
+      true;
+    const clientCheck: Client extends string | undefined ? true : false = true;
+    const userNameCheck: UserName extends string | undefined ? true : false =
+      true;
+    const languageCheck: Language extends string | undefined ? true : false =
+      true;
 
-      assert.ok(hasSystemId || hasClient || hasUserName, 'Type guards work');
-    } catch (_error) {
-      // Expected - compile-time type test
-      assert.ok(true, 'Runtime failure expected');
-    }
+    assert.ok(systemIdCheck);
+    assert.ok(clientCheck);
+    assert.ok(userNameCheck);
+    assert.ok(languageCheck);
+    assert.equal(
+      typeof client.adt.core.http.systeminformation.getSystemInfo,
+      'function',
+    );
   });
 });

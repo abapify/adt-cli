@@ -15,7 +15,8 @@
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/tests/**/*",
         "{projectRoot}/tsconfig.test.json",
-        "{projectRoot}/tsconfig.json"
+        "{projectRoot}/tsconfig.json",
+        { "dependentTasksOutputFiles": "**/*", "transitive": true }
       ],
       "dependsOn": ["^build"]
     },

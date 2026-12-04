@@ -5,7 +5,7 @@ import {
   type DeleteResult,
 } from '@abapify/adt-plugin';
 import type { AdtClient } from '@abapify/adk';
-import { AbapGitSerializer } from './serializer';
+import { AbapGitSerializationError, AbapGitSerializer } from './serializer';
 import { getSupportedTypes, isSupported } from './handlers';
 import { deserialize } from './deserializer';
 import {
@@ -195,6 +195,12 @@ function resolveFolderLogic(
   return 'prefix';
 }
 
+function partialSerializationFiles(error: unknown): string[] {
+  return error instanceof AbapGitSerializationError
+    ? [...error.writtenFiles]
+    : [];
+}
+
 /**
  * abapGit Plugin
  *
@@ -256,7 +262,7 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
       } catch (error) {
         return {
           success: false,
-          filesCreated: [],
+          filesCreated: partialSerializationFiles(error),
           errors: [error instanceof Error ? error.message : String(error)],
         };
       } finally {
