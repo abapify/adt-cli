@@ -22,10 +22,10 @@ transport-boundary exactness.
 ### Requirement: ENHO exact version history remains out of scope
 
 When a subtype-proven direct `R3TR/ENHO` object exposes immutable versions
-evidence or mixed component evidence, the manifest SHALL NOT claim exact
-transport-boundary provenance in this slice. It SHALL retain a typed unsupported
-entry because exact ENHO version-history materialization is explicitly out of
-scope.
+evidence, the manifest SHALL NOT claim exact transport-boundary provenance in
+this slice. It SHALL retain a typed unsupported entry with diagnostic
+`OBJECT_TYPE_UNSUPPORTED` because exact ENHO version-history materialization is
+explicitly out of scope.
 
 #### Scenario: Proven enhancement implementation exposes versions evidence
 
@@ -33,7 +33,7 @@ scope.
 - **AND** its ADT metadata exposes an immutable versions relation
 - **WHEN** the transport source manifest is built
 - **THEN** the manifest does not contain a `metadata-snapshot` entry for it
-- **THEN** it reports a typed unsupported entry rather than exact source provenance
+- **THEN** it reports a typed unsupported entry with diagnostic `OBJECT_TYPE_UNSUPPORTED` rather than exact source provenance
 
 ### Requirement: ENHO active metadata loading is discovery-mediated
 

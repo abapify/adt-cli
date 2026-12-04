@@ -2144,10 +2144,7 @@ export async function listObjectSourceVersions(
   return { object: discovery.object, components: results };
 }
 
-/**
- * Resolve transport objects and produce immutable source-history references.
- * Source bodies remain lazy and are never read while building the manifest.
- */
+/** Dispatch one repository object to its type-specific manifest builder. */
 async function buildEntriesForRepositoryObject(
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
@@ -2172,6 +2169,10 @@ async function buildEntriesForRepositoryObject(
   );
 }
 
+/**
+ * Resolve transport objects and produce immutable source-history references.
+ * Source bodies remain lazy and are never read while building the manifest.
+ */
 export async function buildTransportSourceManifest(
   requestedTransports: string[],
   options: BuildTransportSourceManifestOptions = {},
