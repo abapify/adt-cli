@@ -4,7 +4,6 @@ import {
   errorChain,
   type ObjectSourceHistoryErrorCode,
 } from './metadata-load-failure';
-import { readonlySetView } from './readonly-set';
 
 export { classifyMetadataLoadFailure } from './metadata-load-failure';
 export type { ObjectSourceHistoryErrorCode } from './metadata-load-failure';
@@ -862,7 +861,28 @@ const directOnlyMetadataSnapshotTypes = new Set(['PARA', 'SUSO']);
  * every other consumer by mutating the exported object.
  */
 export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
-  readonlySetView(metadataSnapshotObjectTypes);
+  Object.freeze({
+    get size() {
+      return metadataSnapshotObjectTypes.size;
+    },
+    has: (value: string) => metadataSnapshotObjectTypes.has(value),
+    entries: () => metadataSnapshotObjectTypes.entries(),
+    keys: () => metadataSnapshotObjectTypes.keys(),
+    values: () => metadataSnapshotObjectTypes.values(),
+    forEach: (
+      callbackfn: (
+        value: string,
+        value2: string,
+        set: ReadonlySet<string>,
+      ) => void,
+      thisArg?: unknown,
+    ) => {
+      metadataSnapshotObjectTypes.forEach((value) => {
+        callbackfn.call(thisArg, value, value, METADATA_SNAPSHOT_OBJECT_TYPES);
+      });
+    },
+    [Symbol.iterator]: () => metadataSnapshotObjectTypes.values(),
+  });
 
 function mainObjectType(type: string): string {
   return type.trim().toUpperCase().split('/')[0] ?? '';
