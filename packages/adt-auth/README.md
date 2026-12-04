@@ -38,12 +38,18 @@ const session = await auth.login('DEV', {
 A BTP service key is created for an ABAP environment service instance in SAP
 BTP Cockpit or with the Cloud Foundry CLI:
 
+The safest option is to download the key JSON from BTP Cockpit. With the
+Cloud Foundry CLI, strip its human-readable header, validate the JSON before
+replacing an existing file, and keep the file private (`jq` is required for
+validation):
+
 ```bash
 cf create-service-key <service-instance> <key-name>
-cf service-key <service-instance> <key-name> > service-key.json
+cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > service-key.json.tmp
+test -s service-key.json.tmp && jq empty service-key.json.tmp && mv service-key.json.tmp service-key.json && chmod 600 service-key.json
 ```
 
-Keep the downloaded JSON unchanged. The required top-level fields are `uaa`,
+Keep the downloaded JSON otherwise unchanged. The required top-level fields are `uaa`,
 `url`, and `systemid`; the OAuth flow uses `uaa.clientid`,
 `uaa.clientsecret`, and `uaa.url`:
 
@@ -71,18 +77,24 @@ export ADT_SERVICE_KEY="$(cat ./service-key.json)"
 ```
 
 ```ts
-import { AuthManager, resolveServiceKeyFromEnv } from '@abapify/adt-auth';
+import {
+  AuthManager,
+  resolveServiceKeyFromEnv,
+  type BTPServiceKey,
+} from '@abapify/adt-auth';
 
 const destination = resolveServiceKeyFromEnv();
 if (!destination) {
   throw new Error('Set ADT_SERVICE_KEY or COPILOT_ADT_SERVICE_KEY');
 }
 
+const serviceKey = destination.options.serviceKey as BTPServiceKey | undefined;
+if (!serviceKey) {
+  throw new Error('Resolved destination does not contain a service key');
+}
+
 const auth = new AuthManager();
-const session = await auth.login(
-  (destination.options.serviceKey as { systemid: string }).systemid,
-  destination,
-);
+const session = await auth.login(serviceKey.systemid, destination);
 ```
 
 ### Read a service-key file programmatically

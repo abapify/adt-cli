@@ -27,12 +27,18 @@ adt checkin ./src                    # files → SAP
 Create a service key for the ABAP environment service instance in SAP BTP
 Cockpit, or with the Cloud Foundry CLI:
 
+The safest option is to download the key JSON from BTP Cockpit. With the
+Cloud Foundry CLI, strip its human-readable header, validate the JSON before
+replacing an existing file, and keep the file private (`jq` is required for
+validation):
+
 ```bash
 cf create-service-key <service-instance> <key-name>
-cf service-key <service-instance> <key-name> > service-key.json
+cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > service-key.json.tmp
+test -s service-key.json.tmp && jq empty service-key.json.tmp && mv service-key.json.tmp service-key.json && chmod 600 service-key.json
 ```
 
-Keep the downloaded JSON unchanged. A real key contains additional fields;
+Keep the downloaded JSON otherwise unchanged. A real key contains additional fields;
 the fields consumed by the CLI include:
 
 ```json
@@ -53,8 +59,8 @@ the fields consumed by the CLI include:
 adt auth login --service-key ./service-key.json
 ```
 
-Use `--sid` only when the key has no `systemid` or when you intentionally
-want to override it:
+Use `--sid` only when you intentionally want to override the key's
+`systemid`; service-key login currently requires that field in the key:
 
 ```bash
 adt --sid DEV auth login --service-key ./service-key.json
@@ -71,9 +77,11 @@ export ADT_SERVICE_KEY="$(cat ./service-key.json)"
 adt auth login
 ```
 
-Precedence is: explicit `--service-key`, matching configured destination,
-then `ADT_SERVICE_KEY` / `COPILOT_ADT_SERVICE_KEY`. Blank environment values
-are treated as unset.
+Precedence is: explicit `--service-key`, a configured destination selected
+by an explicit matching `--sid`, then `ADT_SERVICE_KEY` /
+`COPILOT_ADT_SERVICE_KEY`. Blank environment values are treated as unset.
+Without `--sid`, a set service-key environment variable is used before the
+interactive destination picker.
 
 ### `adt.config.ts`
 
@@ -81,11 +89,16 @@ The configuration schema can reference the same service-key file for
 config-driven client construction and validation:
 
 ```ts
+const serviceKeyPath = process.env.BTP_SERVICE_KEY_PATH;
+if (!serviceKeyPath) {
+  throw new Error('Set BTP_SERVICE_KEY_PATH to the service-key file path');
+}
+
 const config = {
   auth: {
     type: 'btp',
     btp: {
-      serviceKey: process.env.BTP_SERVICE_KEY_PATH || './service-key.json',
+      serviceKey: serviceKeyPath,
     },
   },
   plugins: {
@@ -102,6 +115,9 @@ config-driven client construction and validation, not the interactive OAuth
 login flow. `adt auth login` currently uses the explicit flag, configured
 destinations, and the two environment variables above; it does not select
 `auth.btp.serviceKey` from `adt.config.ts` as an interactive login source.
+The config-driven BTP provider is a legacy construction path; do not treat it
+as a validated OAuth token-exchange mechanism until that behavior is implemented
+and tested separately.
 
 ### Troubleshooting
 
