@@ -1,5 +1,6 @@
 import {
   setGetParameterObjectPath,
+  trimTrailingPathSlashes,
   type AdtClientType,
   type SetGetParameterResponse,
 } from '@abapify/adt-contracts';
@@ -97,8 +98,7 @@ export function validateSetGetParameterCollectionHref(href: string): string {
     ) {
       unsupportedHref();
     }
-    const normalized = href.replace(/\/+$/, '');
-    return assertAdtUri(normalized);
+    return assertAdtUri(trimTrailingPathSlashes(href));
   } catch {
     unsupportedHref();
   }

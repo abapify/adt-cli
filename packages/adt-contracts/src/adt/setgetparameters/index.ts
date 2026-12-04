@@ -21,11 +21,20 @@ export interface SetGetParameterReadParams {
 
 const contentType = 'application/vnd.sap.adt.setgetparameters.v1+xml';
 
+/** Trim trailing slashes without a scanner-hostile regular expression. */
+export function trimTrailingPathSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return path.slice(0, end);
+}
+
 /** Build the object path from a validated collection and one object segment. */
 export function setGetParameterObjectPath(
   params: SetGetParameterReadParams,
 ): string {
-  const collectionUri = params.collectionUri.replace(/\/+$/, '');
+  const collectionUri = trimTrailingPathSlashes(params.collectionUri);
   const objectName = encodeURIComponent(params.name.toLowerCase());
   return `${collectionUri}/${objectName}`;
 }
