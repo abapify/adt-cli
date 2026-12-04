@@ -849,6 +849,7 @@ const metadataSnapshotObjectTypes = new Set([
   'DTEL',
   'MSAG',
   'PARA',
+  'SUSO',
   'TTYP',
 ]);
 
@@ -887,8 +888,8 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA is deliberately narrower than MSAG: no indirect ownership evidence is
- * validated for parameters, so only a direct R3TR/PARA row naming the same
+ * PARA and SUSO are deliberately narrower than MSAG: no indirect ownership evidence is
+ * validated for them, so only a direct same-type R3TR row naming the same
  * repository object may enter the active-head snapshot path. Other rows fail
  * closed through the ordinary unsupported/resolution diagnostics.
  */
@@ -898,12 +899,14 @@ function isMetadataSnapshotRow(
 ): boolean {
   const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
-  if (repositoryMainType !== 'PARA') return true;
+  if (repositoryMainType !== 'PARA' && repositoryMainType !== 'SUSO') {
+    return true;
+  }
   const expectations: readonly (readonly [string, string])[] = [
     [repository.pgmid, 'R3TR'],
-    [repository.type, 'PARA'],
+    [repository.type, repositoryMainType],
     [original.pgmid, 'R3TR'],
-    [original.type, 'PARA'],
+    [original.type, repositoryMainType],
     [original.name, repository.name],
   ];
   for (const [value, expected] of expectations) {
