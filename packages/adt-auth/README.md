@@ -45,7 +45,7 @@ validation):
 
 ```bash
 cf create-service-key <service-instance> <key-name>
-cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > service-key.json.tmp
+(umask 077; cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > service-key.json.tmp)
 test -s service-key.json.tmp && jq empty service-key.json.tmp && mv service-key.json.tmp service-key.json && chmod 600 service-key.json
 ```
 
