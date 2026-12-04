@@ -157,4 +157,11 @@ export {
   type TransactionReadResult,
   type TransactionSourceReadResult,
   type TransactionUnsupportedErrorCode,
+  UsageReferencesService,
+  createUsageReferencesService,
+  parseUsageReferencesResult,
+  filterReferencesByPackagePrefixes,
+  type UsageReference,
+  type UsageReferencesResult,
+  type FindUsageReferencesOptions,
 } from './services';

@@ -20,6 +20,7 @@
     "@abapify/logger": "0.4.81",
     "@abapify/adt-contracts": "0.4.81",
     "@abapify/adt-schemas": "0.4.81",
+    "@xmldom/xmldom": "^0.9.9",
     "undici": "^8.10.0"
   },
   "repository": {
