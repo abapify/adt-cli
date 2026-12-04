@@ -23,6 +23,11 @@ export interface FlowCoverageAssessmentInput {
 }
 
 export interface FlowCoverageInventoryMapping {
+  /**
+   * Source-relevant inventory rows. Rows with an explicit non-source
+   * resolution are intentionally excluded; the persisted report inventory and
+   * inventoryResolutions remain their audit trail.
+   */
   entries: number;
   mapped: number;
 }
@@ -286,6 +291,11 @@ function ownerLookup(
     unresolved: new Set(
       unresolvedResolutions(report).map((row) => canonicalIdentity(row.object)),
     ),
+    nonSource: new Set(
+      (report.inventoryResolutions ?? [])
+        .filter((row) => row.outcome === 'non-source')
+        .map((row) => canonicalIdentity(row.object)),
+    ),
     skippedKeys: new Set(
       report.skipped.flatMap((row) => [
         row.object.toUpperCase(),
@@ -317,9 +327,10 @@ function resolvedOwnership(
 function inventoryCoverage(
   entry: { pgmid: string; type: string; name: string },
   lookup: OwnerLookup,
-): 'claimed' | 'absent' | 'skipped' | 'unmapped' {
+): 'claimed' | 'absent' | 'skipped' | 'unmapped' | 'non-source' {
   const identity = canonicalIdentity(entry);
   if (lookup.unresolved.has(identity)) return 'skipped';
+  if (lookup.nonSource.has(identity)) return 'non-source';
   if (resolvedOwnership(entry, lookup) !== undefined) return 'claimed';
   if (lookup.absent.has(identity)) return 'absent';
   if (lookup.skippedKeys.has(identity.toUpperCase())) return 'skipped';
@@ -338,9 +349,13 @@ function mapInventory(
   const inventory = report.inventory ?? [];
   const unmapped: FlowSkippedObject[] = [];
   const claimed = new Set<string>();
+  let entries = 0;
   let mapped = 0;
   for (const entry of inventory) {
-    if (inventoryCoverage(entry, lookup) === 'unmapped') {
+    const coverage = inventoryCoverage(entry, lookup);
+    if (coverage === 'non-source') continue;
+    entries += 1;
+    if (coverage === 'unmapped') {
       unmapped.push(
         omitted(
           canonicalIdentity(entry),
@@ -356,7 +371,7 @@ function mapInventory(
     if (owner) claimed.add(objectIdentity(owner).canonical);
     mapped += 1;
   }
-  return { counts: { entries: inventory.length, mapped }, unmapped, claimed };
+  return { counts: { entries, mapped }, unmapped, claimed };
 }
 
 function uninventoriedDescriptors(

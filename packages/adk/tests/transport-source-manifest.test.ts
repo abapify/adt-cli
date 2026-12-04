@@ -2765,6 +2765,79 @@ describe('buildTransportSourceManifest', () => {
     expect(factoryGet).not.toHaveBeenCalledWith('Z_CONCUR_RECON', 'SUSK');
   });
 
+  it.each([
+    { pgmid: 'R3TR', type: 'TABU', name: 'ZCUSTOMIZING_TABLE' },
+    { pgmid: 'R3TR', type: 'CDAT', name: 'ZVIEW_CLUSTER' },
+    { pgmid: 'LIMU', type: 'ADIR', name: 'R3TRPROGZPROGRAM' },
+  ] as const)(
+    'excludes evidence-backed non-source $pgmid/$type rows before source discovery',
+    async ({ pgmid, type, name }) => {
+      const row = transportObject({ pgmid, type, name });
+      mockResolution([row], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toEqual([]);
+      expect(manifest.inventory).toEqual([
+        expect.objectContaining({ pgmid, type, name }),
+      ]);
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'non-source',
+          object: { pgmid, type, name },
+          sourceTransport: 'DEVK900002',
+        },
+      ]);
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not classify SVIM as non-source even when unsupported', async () => {
+    const row = transportObject({
+      name: 'ZSVIM_MAINTENANCE',
+      type: 'SVIM',
+    });
+    mockResolution([row], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZSVIM_MAINTENANCE', 'SVIM');
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'resolved',
+        object: {
+          pgmid: 'R3TR',
+          type: 'SVIM',
+          name: 'ZSVIM_MAINTENANCE',
+        },
+      }),
+    ]);
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'SVIM',
+          name: 'ZSVIM_MAINTENANCE',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+      }),
+    ]);
+  });
+
   it('discovers and selects composite components independently', async () => {
     const object = transportObject({
       name: 'ZCL_SAMPLE',

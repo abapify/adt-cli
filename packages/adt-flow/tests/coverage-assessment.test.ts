@@ -402,6 +402,114 @@ describe('flow checkout coverage assessment', () => {
     ]);
   });
 
+  it.each([
+    { pgmid: 'R3TR', type: 'TABU', name: 'ZCUSTOMIZING_TABLE' },
+    { pgmid: 'R3TR', type: 'CDAT', name: 'ZVIEW_CLUSTER' },
+    { pgmid: 'LIMU', type: 'ADIR', name: 'R3TRPROGZPROGRAM' },
+  ] as const)(
+    'excludes evidence-backed non-source $pgmid/$type inventory rows from source coverage gaps',
+    ({ pgmid, type, name }) => {
+      const assessment = assess(
+        report({
+          inventory: [
+            {
+              pgmid,
+              type,
+              name,
+              objFunc: 'K',
+              sourceTransport: 'DEVK900001',
+            },
+          ],
+          inventoryResolutions: [
+            {
+              outcome: 'non-source',
+              object: { pgmid, type, name },
+              sourceTransport: 'DEVK900001',
+            },
+          ],
+        }),
+        [],
+        evidence({}),
+      );
+
+      expect(assessment.status).toBe('complete');
+      expect(assessment.inventory).toEqual({ entries: 0, mapped: 0 });
+      expect(assessment.omissions).toEqual([]);
+    },
+  );
+
+  it('keeps unresolved and ordinary unmapped rows as gaps beside non-source exclusions', () => {
+    const nonSource = {
+      pgmid: 'R3TR',
+      type: 'TABU',
+      name: 'ZCUSTOMIZING_TABLE',
+    } as const;
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            ...nonSource,
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            pgmid: 'LIMU',
+            type: 'REPS',
+            name: 'ZPROG_F01',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            pgmid: 'R3TR',
+            type: 'PROG',
+            name: 'Z_UNMAPPED',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'non-source',
+            object: nonSource,
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'REPS',
+              name: 'ZPROG_F01',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic: {
+              code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+              message: 'The source owner cannot be established.',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'LIMU/REPS/ZPROG_F01',
+        component: 'object',
+        diagnostic: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'R3TR/PROG/Z_UNMAPPED',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
   it('does not duplicate an unresolved omission already carried by the report', () => {
     const diagnostic = {
       code: 'REPS_SOURCE_OWNER_UNRESOLVED',
