@@ -261,6 +261,17 @@ describe('note descriptor schema', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('rejects a URL naming a different note (cross-field check)', () => {
+    // Syntactically valid URL for a DIFFERENT note number — the
+    // superRefine cross-field check must reject it.
+    expect(
+      noteDescriptorSchema.safeParse({
+        ...validDescriptor,
+        url: 'https://me.sap.com/notes/7654321',
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('metadata-only SAP Note descriptors', () => {
@@ -603,6 +614,12 @@ describe('metadata-only SAP Note descriptors', () => {
               type: 'FUNC',
               name: 'Z_DEMO_FUNCTION',
             }),
+            // Blank-subtype identity that the next transport fills in.
+            inventoryRow({
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'CL_DEMO_STANDARD',
+            }),
           ],
         }),
       ),
@@ -625,6 +642,8 @@ describe('metadata-only SAP Note descriptors', () => {
         name: 'CL_DEMO_STANDARD->EXECUTE',
         wbtype: 'CLAS',
       },
+      // Blank-subtype identity that the next transport fills in.
+      { pgmid: 'R3TR', type: 'CLAS', name: 'CL_DEMO_STANDARD' },
     ] satisfies NoteTouchedObject[]);
 
     const second = createAdtFlowService(
@@ -638,14 +657,16 @@ describe('metadata-only SAP Note descriptors', () => {
               name: NOTE,
               sourceTransport: TRANSPORT_B,
             }),
-            // Multi-transport collision without a subtype: existing wins.
+            // Multi-transport collision without a subtype: the defined
+            // subtype already persisted wins.
             inventoryRow({
               pgmid: 'LIMU',
               type: 'METH',
               name: 'CL_DEMO_STANDARD->EXECUTE',
               sourceTransport: TRANSPORT_B,
             }),
-            // Multi-transport gap: incoming subtype fills the blank.
+            // Multi-transport gap: incoming subtype fills the blank for
+            // the SAME (pgmid, type, name) persisted without a subtype.
             inventoryRow({
               pgmid: 'R3TR',
               type: 'CLAS',
@@ -805,5 +826,142 @@ describe('metadata-only SAP Note descriptors', () => {
     expect(descriptor.transports).toEqual([TRANSPORT_A]);
     expect(descriptor.correctionInstructions).toEqual(['0001234567 001']);
     expect(descriptor.touchedObjects).toEqual([]);
+  });
+
+  it('skips malformed R3TR/NOTE rows instead of aborting the checkout', async () => {
+    const root = await workspace();
+    const manifest = snoteManifest({
+      inventory: [
+        // Empty, zero, and over-long note numbers must not crash the run.
+        inventoryRow({ pgmid: 'R3TR', type: 'NOTE', name: '' }),
+        inventoryRow({ pgmid: 'R3TR', type: 'NOTE', name: '0' }),
+        inventoryRow({ pgmid: 'R3TR', type: 'NOTE', name: '12345678901' }),
+        ...snoteInventory({ note: NOTE }),
+      ],
+    });
+    const service = createAdtFlowService(dependencies(manifest));
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+
+    // The valid note still produces its descriptor; malformed rows are gone.
+    expect(result.descriptors).toContain(noteDescriptorPath(NOTE));
+    const { descriptor } = await readNoteDescriptor(root);
+    expect(descriptor.transports).toEqual([TRANSPORT_A]);
+  });
+
+  it('resolves conflicting defined subtypes deterministically regardless of import order', async () => {
+    const mergedWbtype = async (
+      first: string,
+      second: string,
+    ): Promise<string | undefined> => {
+      const root = await workspace();
+      const firstService = createAdtFlowService(
+        dependencies(
+          snoteManifest({
+            inventory: [
+              inventoryRow({ pgmid: 'R3TR', type: 'NOTE', name: NOTE }),
+              inventoryRow({
+                pgmid: 'LIMU',
+                type: 'METH',
+                name: 'CL_DEMO_ORDER->RUN',
+                wbtype: first,
+              }),
+            ],
+          }),
+        ),
+      );
+      await firstService.checkout({
+        root,
+        transports: [TRANSPORT_A],
+        mode: 'head',
+        partial: true,
+        verifyInventory: true,
+        config,
+      });
+
+      const secondService = createAdtFlowService(
+        dependencies(
+          snoteManifest({
+            transports: [TRANSPORT_B],
+            inventory: [
+              inventoryRow({
+                pgmid: 'R3TR',
+                type: 'NOTE',
+                name: NOTE,
+                sourceTransport: TRANSPORT_B,
+              }),
+              inventoryRow({
+                pgmid: 'LIMU',
+                type: 'METH',
+                name: 'CL_DEMO_ORDER->RUN',
+                wbtype: second,
+                sourceTransport: TRANSPORT_B,
+              }),
+            ],
+          }),
+        ),
+      );
+      await secondService.checkout({
+        root,
+        transports: [TRANSPORT_B],
+        mode: 'head',
+        partial: true,
+        verifyInventory: true,
+        config,
+      });
+
+      const { descriptor } = await readNoteDescriptor(root);
+      return descriptor.touchedObjects.find(
+        (object) => object.name === 'CL_DEMO_ORDER->RUN',
+      )?.wbtype;
+    };
+
+    // The lexicographically smallest subtype wins whichever order the
+    // imports arrive in.
+    expect(await mergedWbtype('FUGR/I', 'FUGR')).toBe('FUGR');
+    expect(await mergedWbtype('FUGR', 'FUGR/I')).toBe('FUGR');
+  });
+
+  it('rebuilds a deleted note descriptor on a cached exact-head checkout', async () => {
+    const root = await workspace();
+    const service = createAdtFlowService(
+      dependencies(
+        snoteManifest({ inventory: snoteInventory({ note: NOTE }) }),
+      ),
+    );
+
+    const first = await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      config,
+    });
+    expect(first.descriptors).toContain(noteDescriptorPath(NOTE));
+
+    // Simulate external deletion of the persisted note descriptor.
+    await rm(join(root, noteDescriptorPath(NOTE)));
+
+    // The exact-head fast path must NOT hide the missing descriptor: the
+    // note-carrying transport descriptor forces the full path, which
+    // rebuilds and returns the note descriptor again.
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      config,
+    });
+    expect(second.descriptors).toContain(noteDescriptorPath(NOTE));
+    const rebuilt = await readFile(
+      join(root, noteDescriptorPath(NOTE)),
+      'utf8',
+    );
+    expect(JSON.parse(rebuilt)).toMatchObject({ noteNumber: NOTE });
   });
 });

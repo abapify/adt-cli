@@ -1,0 +1,351 @@
+/**
+ * Metadata-only SAP Note descriptors persisted under `.adt/notes/<note>.json`.
+ *
+ * SAP CTS E071 inventory links `R3TR/NOTE`, `R3TR/CINS`, and touched objects
+ * only at transport scope — the CTS XML carries no per-note foreign key — so
+ * correction instructions and touched objects are associated to notes through
+ * the transports that carry them. One transport carrying several notes
+ * therefore contributes its inventory rows to each of those notes.
+ */
+import type { TransportSourceManifest } from '@abapify/adk';
+import {
+  noteDescriptorPath,
+  normalizeSapNoteNumber,
+  sapNoteUrl,
+} from './identity';
+import { compareStrings, stableJson } from './deterministic';
+import { readText, type DesiredFile } from './repository';
+import {
+  noteDescriptorSchema,
+  type NoteDescriptor,
+  type NoteTouchedObject,
+} from './schemas';
+import { AdtFlowError } from './types';
+
+/** Inputs `addNoteDescriptors` needs from the flow context. */
+interface NoteDescriptorContext {
+  root: string;
+  mode: 'base' | 'head';
+  configDigest: string;
+}
+
+/** Accumulator surface `addNoteDescriptors` appends to. */
+interface NoteDescriptorAccumulator {
+  desired: DesiredFile[];
+  descriptorPaths: string[];
+  ownedPaths: Set<string>;
+  ownedOwners: Map<string, string>;
+}
+
+/** Structural inventory row shared by manifests and transport descriptors. */
+interface NoteInventoryRow {
+  pgmid: string;
+  type: string;
+  name: string;
+  wbtype?: string;
+  sourceTransport: string;
+}
+
+/** Per-note evidence collected from one manifest's inventory. */
+interface CollectedNote {
+  transports: Set<string>;
+  correctionInstructions: Set<string>;
+  touchedObjects: Map<string, NoteTouchedObject>;
+}
+
+function newCollectedNote(): CollectedNote {
+  return {
+    transports: new Set<string>(),
+    correctionInstructions: new Set<string>(),
+    touchedObjects: new Map<string, NoteTouchedObject>(),
+  };
+}
+
+function normalizedInventoryType(row: { pgmid: string; type: string }): {
+  pgmid: string;
+  type: string;
+} {
+  return {
+    pgmid: row.pgmid.trim().toUpperCase(),
+    type: row.type.trim().toUpperCase(),
+  };
+}
+
+/** R3TR/NOTE rows are SNOTE tracking metadata, not repository source. */
+function isNoteInventoryRow(row: { pgmid: string; type: string }): boolean {
+  const { pgmid, type } = normalizedInventoryType(row);
+  return pgmid === 'R3TR' && type === 'NOTE';
+}
+
+/**
+ * Whether any manifest or transport descriptor carries an R3TR/NOTE row.
+ * Note descriptors must be rebuilt/validated on every head checkout, so a
+ * note-carrying manifest never qualifies for descriptor-only fast paths.
+ */
+export function hasNoteInventory(
+  manifest: { inventory?: readonly NoteInventoryRow[] } | undefined,
+): boolean {
+  return (manifest?.inventory ?? []).some((row) => isNoteInventoryRow(row));
+}
+
+/** Identity key without wbtype: rows with/without a subtype collapse into one. */
+function touchedObjectKey(object: NoteTouchedObject): string {
+  return JSON.stringify([object.pgmid, object.type, object.name]);
+}
+
+/**
+ * Deduplicate by (pgmid, type, name); a missing subtype is filled by a
+ * defined one, and two DIFFERENT defined subtypes resolve deterministically
+ * to the lexicographically smallest so the persisted descriptor never
+ * depends on CTS row order.
+ */
+function absorbTouchedObject(
+  objects: Map<string, NoteTouchedObject>,
+  object: NoteTouchedObject,
+): void {
+  const key = touchedObjectKey(object);
+  const current = objects.get(key);
+  if (!current) {
+    objects.set(key, object);
+    return;
+  }
+  const wbtype =
+    current.wbtype === undefined
+      ? object.wbtype
+      : object.wbtype === undefined ||
+          compareStrings(current.wbtype, object.wbtype) <= 0
+        ? current.wbtype
+        : object.wbtype;
+  objects.set(key, {
+    pgmid: current.pgmid,
+    type: current.type,
+    name: current.name,
+    ...(wbtype ? { wbtype } : {}),
+  });
+}
+
+function sortNoteTouchedObjects(
+  objects: readonly NoteTouchedObject[],
+): NoteTouchedObject[] {
+  return [...objects].sort(
+    (left, right) =>
+      compareStrings(left.pgmid, right.pgmid) ||
+      compareStrings(left.type, right.type) ||
+      compareStrings(left.name, right.name) ||
+      compareStrings(left.wbtype ?? '', right.wbtype ?? ''),
+  );
+}
+
+function mergeNoteTouchedObjects(
+  existing: readonly NoteTouchedObject[],
+  incoming: readonly NoteTouchedObject[],
+): NoteTouchedObject[] {
+  const merged = new Map<string, NoteTouchedObject>();
+  for (const object of existing) absorbTouchedObject(merged, object);
+  for (const object of incoming) absorbTouchedObject(merged, object);
+  return sortNoteTouchedObjects([...merged.values()]);
+}
+
+function uniqueSorted(values: readonly string[]): string[] {
+  return [...new Set(values)].sort(compareStrings);
+}
+
+/** Collapse CTS correction-instruction names to a stable single-space form. */
+function collapseInstructionName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ');
+}
+
+/** Attach one non-NOTE inventory row to a note that shares its transport. */
+function absorbInventoryRow(note: CollectedNote, row: NoteInventoryRow): void {
+  const { pgmid, type } = normalizedInventoryType(row);
+  const name = row.name.trim().toUpperCase();
+  const sourceTransport = row.sourceTransport.trim().toUpperCase();
+  if (!sourceTransport) return;
+  if (pgmid === 'R3TR' && type === 'CINS') {
+    const instruction = collapseInstructionName(row.name);
+    if (instruction) note.correctionInstructions.add(instruction);
+    return;
+  }
+  if (pgmid === 'CORR') return;
+  if (!pgmid || !type || !name) return;
+  absorbTouchedObject(note.touchedObjects, {
+    pgmid,
+    type,
+    name,
+    ...(row.wbtype?.trim() ? { wbtype: row.wbtype.trim().toUpperCase() } : {}),
+  });
+}
+
+/**
+ * Aggregate an inventory into per-note evidence. Malformed R3TR/NOTE rows
+ * (empty, zero, or over-long note numbers) are skipped so one bad row never
+ * aborts a checkout or index run.
+ */
+function collectNotesFromInventory(
+  inventory: readonly NoteInventoryRow[],
+): Map<string, CollectedNote> {
+  const notes = new Map<string, CollectedNote>();
+  for (const row of inventory) {
+    if (!isNoteInventoryRow(row)) continue;
+    let noteNumber: string;
+    try {
+      noteNumber = normalizeSapNoteNumber(row.name);
+    } catch {
+      continue;
+    }
+    const note = notes.get(noteNumber) ?? newCollectedNote();
+    const transport = row.sourceTransport.trim().toUpperCase();
+    if (transport) note.transports.add(transport);
+    notes.set(noteNumber, note);
+  }
+  for (const row of inventory) {
+    if (isNoteInventoryRow(row)) continue;
+    for (const note of notes.values()) {
+      const transport = row.sourceTransport.trim().toUpperCase();
+      if (!transport || !note.transports.has(transport)) continue;
+      absorbInventoryRow(note, row);
+    }
+  }
+  return notes;
+}
+
+/**
+ * Read a persisted note descriptor for merge. Fails closed on corrupted
+ * bytes or an unsupported schema instead of silently overwriting evidence.
+ */
+async function readExistingNoteDescriptor(
+  root: string,
+  path: string,
+  expectedNoteNumber: string,
+): Promise<NoteDescriptor | undefined> {
+  const content = await readText(root, path);
+  if (content === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(content);
+  } catch {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor is not valid JSON.',
+      { path },
+    );
+  }
+  const result = noteDescriptorSchema.safeParse(value);
+  if (!result.success) {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor uses an unsupported or invalid schema.',
+      { path },
+    );
+  }
+  // The persisted descriptor must identify exactly the note this run is
+  // merging into; anything else means the path no longer matches its
+  // content and overwriting it would silently destroy foreign evidence.
+  if (
+    result.data.noteNumber !== expectedNoteNumber ||
+    result.data.url !== sapNoteUrl(expectedNoteNumber)
+  ) {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor identifies a different SAP Note.',
+      {
+        path,
+        expectedNoteNumber,
+        noteNumber: result.data.noteNumber,
+        url: result.data.url,
+      },
+    );
+  }
+  return result.data;
+}
+
+/** Build one descriptor by unioning the collected evidence with persisted state. */
+function buildNoteDescriptor(
+  noteNumber: string,
+  note: CollectedNote,
+  existing: NoteDescriptor | undefined,
+  configDigest: string,
+): NoteDescriptor {
+  const transports = [...note.transports].sort(compareStrings);
+  const correctionInstructions = [...note.correctionInstructions].sort(
+    compareStrings,
+  );
+  const touchedObjects = sortNoteTouchedObjects([
+    ...note.touchedObjects.values(),
+  ]);
+  return {
+    schemaVersion: 1,
+    noteNumber,
+    url: sapNoteUrl(noteNumber),
+    transports: existing
+      ? uniqueSorted([...existing.transports, ...transports])
+      : transports,
+    correctionInstructions: existing
+      ? uniqueSorted([
+          ...existing.correctionInstructions,
+          ...correctionInstructions,
+        ])
+      : correctionInstructions,
+    touchedObjects: existing
+      ? mergeNoteTouchedObjects(existing.touchedObjects, touchedObjects)
+      : touchedObjects,
+    configDigest,
+  };
+}
+
+/**
+ * Persist metadata-only SAP Note descriptors under `.adt/notes/<note>.json`.
+ * A SNOTE import carries R3TR/NOTE inventory rows; the descriptor records
+ * which transports carried the note, its correction instructions (R3TR/CINS
+ * rows on the same transports), and the touched objects as pure metadata —
+ * never SAP source bytes. Transports without R3TR/NOTE rows are skipped
+ * silently, so normal checkouts pay no overhead. Repeated imports of the
+ * same note accumulate deterministically by unioning with the persisted
+ * descriptor. Head mode only — a base checkout never writes note state.
+ */
+export async function addNoteDescriptors(
+  ctx: NoteDescriptorContext,
+  manifest: Pick<TransportSourceManifest, 'inventory'>,
+  accum: NoteDescriptorAccumulator,
+): Promise<void> {
+  if (ctx.mode !== 'head') return;
+  const notes = collectNotesFromInventory(manifest.inventory ?? []);
+  const notesInScope = [...notes.entries()].filter(
+    ([, note]) => note.transports.size > 0,
+  );
+  if (notesInScope.length === 0) return;
+
+  // Read every persisted descriptor concurrently; never await inside a loop.
+  const existing = await Promise.all(
+    notesInScope.map(([noteNumber]) =>
+      readExistingNoteDescriptor(
+        ctx.root,
+        noteDescriptorPath(noteNumber),
+        noteNumber,
+      ),
+    ),
+  );
+
+  for (const [index, [noteNumber, note]] of notesInScope.entries()) {
+    const path = noteDescriptorPath(noteNumber);
+    const descriptor = buildNoteDescriptor(
+      noteNumber,
+      note,
+      existing[index],
+      ctx.configDigest,
+    );
+    accum.desired.push({
+      path,
+      content: stableJson(descriptor),
+      role: 'metadata',
+      owner: 'flow-index',
+    });
+    if (!accum.descriptorPaths.includes(path)) {
+      accum.descriptorPaths.push(path);
+    }
+    if (existing[index]) {
+      accum.ownedPaths.add(path);
+      accum.ownedOwners.set(path, 'flow-index');
+    }
+  }
+}

@@ -67,7 +67,7 @@ export function transportDescriptorPath(transport: string): string {
  */
 export function normalizeSapNoteNumber(raw: string): string {
   const trimmed = raw.trim();
-  if (!/^[0-9]{1,10}$/.test(trimmed) || !/[1-9]/.test(trimmed)) {
+  if (!/^\d{1,10}$/.test(trimmed) || !/[1-9]/.test(trimmed)) {
     throw new AdtFlowError(
       'invalid_input',
       'A SAP Note number must be 1-10 digits and greater than zero.',
