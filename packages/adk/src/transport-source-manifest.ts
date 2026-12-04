@@ -4,6 +4,7 @@ import {
   errorChain,
   type ObjectSourceHistoryErrorCode,
 } from './metadata-load-failure';
+import { readonlySetView } from './readonly-set';
 
 export { classifyMetadataLoadFailure } from './metadata-load-failure';
 export type { ObjectSourceHistoryErrorCode } from './metadata-load-failure';
@@ -853,34 +854,15 @@ const metadataSnapshotObjectTypes = new Set([
   'TTYP',
 ]);
 
+const directOnlyMetadataSnapshotTypes = new Set(['PARA', 'SUSO']);
+
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
  * stays private so one consumer cannot change manifest or flow behavior for
  * every other consumer by mutating the exported object.
  */
 export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
-  Object.freeze({
-    get size() {
-      return metadataSnapshotObjectTypes.size;
-    },
-    has: (value: string) => metadataSnapshotObjectTypes.has(value),
-    entries: () => metadataSnapshotObjectTypes.entries(),
-    keys: () => metadataSnapshotObjectTypes.keys(),
-    values: () => metadataSnapshotObjectTypes.values(),
-    forEach: (
-      callbackfn: (
-        value: string,
-        value2: string,
-        set: ReadonlySet<string>,
-      ) => void,
-      thisArg?: unknown,
-    ) => {
-      metadataSnapshotObjectTypes.forEach((value) => {
-        callbackfn.call(thisArg, value, value, METADATA_SNAPSHOT_OBJECT_TYPES);
-      });
-    },
-    [Symbol.iterator]: () => metadataSnapshotObjectTypes.values(),
-  });
+  readonlySetView(metadataSnapshotObjectTypes);
 
 function mainObjectType(type: string): string {
   return type.trim().toUpperCase().split('/')[0] ?? '';
@@ -888,8 +870,9 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA and SUSO are deliberately narrower than MSAG: no indirect ownership evidence is
- * validated for them, so only a direct same-type R3TR row naming the same
+ * PARA and SUSO are deliberately narrower than MSAG: no indirect ownership
+ * evidence is validated for them, so only a direct same-type R3TR row naming
+ * the same
  * repository object may enter the active-head snapshot path. Other rows fail
  * closed through the ordinary unsupported/resolution diagnostics.
  */
@@ -899,9 +882,7 @@ function isMetadataSnapshotRow(
 ): boolean {
   const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
-  if (repositoryMainType !== 'PARA' && repositoryMainType !== 'SUSO') {
-    return true;
-  }
+  if (!directOnlyMetadataSnapshotTypes.has(repositoryMainType)) return true;
   const expectations: readonly (readonly [string, string])[] = [
     [repository.pgmid, 'R3TR'],
     [repository.type, repositoryMainType],
@@ -909,12 +890,10 @@ function isMetadataSnapshotRow(
     [original.type, repositoryMainType],
     [original.name, repository.name],
   ];
-  for (const [value, expected] of expectations) {
-    if (value.trim().toUpperCase() !== expected.trim().toUpperCase()) {
-      return false;
-    }
-  }
-  return true;
+  return expectations.every(
+    ([value, expected]) =>
+      value.trim().toUpperCase() === expected.trim().toUpperCase(),
+  );
 }
 
 function metadataSnapshotEntry(
