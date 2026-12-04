@@ -4459,6 +4459,129 @@ describe('buildTransportSourceManifest', () => {
     expect(factoryGet).not.toHaveBeenCalled();
   });
 
+  it('reports R3TR NOTE SAP Notes with a dedicated diagnostic without discovery', async () => {
+    const object = transportObject({
+      name: '0001234567',
+      type: 'NOTE',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventory).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'NOTE', name: '0001234567' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'SNOTE_SAP_NOTE' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain(
+      'SNOTE tracking metadata',
+    );
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'resolved',
+        object: { pgmid: 'R3TR', type: 'NOTE', name: '0001234567' },
+      }),
+    ]);
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('classifies lowercase and padded R3TR NOTE rows without discovery', async () => {
+    const object = transportObject({
+      name: '0001234567',
+      pgmid: ' r3tr ',
+      type: ' note ',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: ' r3tr ', type: ' note ', name: '0001234567' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'SNOTE_SAP_NOTE' },
+    });
+    // The dedicated diagnostic must short-circuit before any discovery:
+    // no ADK factory load and no versions feed call.
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('classifies R3TR NOTE alongside CINS and PROG entries in one transport', async () => {
+    const note = transportObject({
+      name: '0001234567',
+      type: 'NOTE',
+    });
+    const cins = transportObject({
+      name: '0001089198',
+      type: 'CINS',
+    });
+    const prog = transportObject({
+      name: 'ZSNOTE_REPORT',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution(
+      [note, cins, prog],
+      ['DEVK900002', 'DEVK900002', 'DEVK900002'],
+    );
+
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const listVersions = vi.fn().mockResolvedValue([head, base]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(3);
+    const noteEntry = manifest.entries.find(
+      (entry) => entry.object.type === 'NOTE',
+    );
+    const cinsEntry = manifest.entries.find(
+      (entry) => entry.object.type === 'CINS',
+    );
+    const progEntry = manifest.entries.find(
+      (entry) => entry.object.type === 'PROG',
+    );
+    expect(noteEntry).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'NOTE', name: '0001234567' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'SNOTE_SAP_NOTE' },
+    });
+    expect(cinsEntry).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'CINS', name: '0001089198' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'SNOTE_CORRECTION_INSTRUCTION' },
+    });
+    expect(progEntry).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'PROG', name: 'ZSNOTE_REPORT' },
+      changeKind: 'modified',
+      exact: true,
+    });
+  });
+
   const classWithDefinitionsMetadata = () => ({
     ...rootSourceMetadata(),
     include: [

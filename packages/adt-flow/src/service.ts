@@ -1564,6 +1564,11 @@ const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   'OBJECT_METADATA_NOT_FOUND',
   'OBJECT_METADATA_TRANSPORT_ERROR',
   'DOCU_SUBOBJECT_UNSUPPORTED',
+  // SNOTE rows have no repository metadata at all: the manifest already
+  // proves there is no owner model to load for application-component
+  // filtering.
+  'SNOTE_CORRECTION_INSTRUCTION',
+  'SNOTE_SAP_NOTE',
 ]);
 
 export async function filterSkippedByApplicationComponent(

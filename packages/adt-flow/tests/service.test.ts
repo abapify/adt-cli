@@ -2946,6 +2946,8 @@ describe('pre-resolved metadata skip-fast', () => {
       'OBJECT_METADATA_NOT_FOUND',
       'OBJECT_METADATA_TRANSPORT_ERROR',
       'DOCU_SUBOBJECT_UNSUPPORTED',
+      'SNOTE_CORRECTION_INSTRUCTION',
+      'SNOTE_SAP_NOTE',
     ];
     const entries = [
       ...codes.map((code, index) => ({

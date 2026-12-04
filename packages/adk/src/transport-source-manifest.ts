@@ -53,6 +53,7 @@ export type SourceHistoryDiagnosticCode =
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'REPT_SOURCE_OWNER_UNRESOLVED'
   | 'SNOTE_CORRECTION_INSTRUCTION'
+  | 'SNOTE_SAP_NOTE'
   | 'SOURCE_COMPONENT_CONFLICT'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENT_SCOPE_DERIVED'
@@ -1788,12 +1789,18 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ),
     ];
   }
+  // SNOTE rows may arrive with padded or mixed-case CTS keys; normalize the
+  // key before matching so a lowercase `r3tr/note` row still takes the
+  // dedicated diagnostic instead of falling through to source-history
+  // discovery.
+  const basePgmid = baseIdentity.pgmid.trim().toUpperCase();
+  const baseType = baseIdentity.type.trim().toUpperCase();
   // R3TR CINS entries are SNOTE correction instructions bundled with an
   // R3TR NOTE object. They are not ABAP repository objects: ADT exposes no
   // resource for them and abapGit has no serializer, so there is nothing to
   // discover or materialize. Report them with a dedicated diagnostic instead
   // of the generic unsupported code so completeness reports stay actionable.
-  if (baseIdentity.pgmid === 'R3TR' && baseIdentity.type === 'CINS') {
+  if (basePgmid === 'R3TR' && baseType === 'CINS') {
     return [
       unavailableEntry(
         baseIdentity,
@@ -1804,6 +1811,26 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
           code: 'SNOTE_CORRECTION_INSTRUCTION',
           message:
             'The SNOTE correction instruction is not an ABAP repository object: ADT exposes no resource for it and abapGit has no serializer. It travels with its R3TR NOTE object and cannot be materialized from source history.',
+        },
+      ),
+    ];
+  }
+  // R3TR NOTE entries are the SNOTE tracking metadata for SAP Notes. They
+  // are not ABAP repository objects: ADT exposes no source resource for them
+  // and abapGit has no serializer, so there is nothing to discover or
+  // materialize. Report them with a dedicated diagnostic instead of the
+  // generic unsupported code so completeness reports stay actionable.
+  if (basePgmid === 'R3TR' && baseType === 'NOTE') {
+    return [
+      unavailableEntry(
+        baseIdentity,
+        { id: 'object' },
+        sourceTransport,
+        'unsupported',
+        {
+          code: 'SNOTE_SAP_NOTE',
+          message:
+            'The SAP Note (R3TR/NOTE) is SNOTE tracking metadata, not an ABAP source object: ADT exposes no source resource for it and abapGit has no serializer. Metadata-only note descriptors are tracked separately from source history.',
         },
       ),
     ];
