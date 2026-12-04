@@ -1,4 +1,12 @@
 import { assertAdtUri, type SourceVersionRef } from '@abapify/adt-client';
+import {
+  classifyMetadataLoadFailure,
+  errorChain,
+  type ObjectSourceHistoryErrorCode,
+} from './metadata-load-failure';
+
+export { classifyMetadataLoadFailure } from './metadata-load-failure';
+export type { ObjectSourceHistoryErrorCode } from './metadata-load-failure';
 import type { AdkContext } from './base/context';
 import { isAdkLoadedMetadataProvider } from './base/loaded-metadata';
 import { getGlobalContext } from './base/global-context';
@@ -79,16 +87,6 @@ export interface ObjectSourceVersionsResult {
   components: ObjectSourceVersionsComponent[];
 }
 
-export type ObjectSourceHistoryErrorCode =
-  | 'OBJECT_METADATA_HTTP_ERROR'
-  | 'OBJECT_METADATA_LOAD_FAILED'
-  | 'OBJECT_METADATA_NOT_FOUND'
-  | 'OBJECT_METADATA_TRANSPORT_ERROR'
-  | 'OBJECT_METADATA_UNAVAILABLE'
-  | 'OBJECT_TYPE_UNSUPPORTED'
-  | 'SOURCE_COMPONENT_NOT_FOUND'
-  | 'SOURCE_COMPONENTS_UNAVAILABLE';
-
 /** Stable public failure for errors that occur before a component result exists. */
 export class ObjectSourceHistoryError extends Error {
   override readonly name = 'ObjectSourceHistoryError';
@@ -101,68 +99,6 @@ export class ObjectSourceHistoryError extends Error {
   ) {
     super(message, options);
   }
-}
-
-/** Node.js / undici system codes that identify transport-level failures.
- * Filesystem permission codes are deliberately absent: metadata loads are
- * network operations, and a local permission failure is not transient. */
-const TRANSPORT_CODES = new Set([
-  'ABORT_ERR',
-  'EAI_AGAIN',
-  'ECONNABORTED',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'ETIMEDOUT',
-  'EPIPE',
-  'UND_ERR_ABORTED',
-  'UND_ERR_BODY_TIMEOUT',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_SOCKET',
-]);
-
-/** Walk an error and its cause chain (bounded depth). */
-function errorChain(error: unknown): Record<string, unknown>[] {
-  const chain: Record<string, unknown>[] = [];
-  let current: unknown = error;
-  while (typeof current === 'object' && current !== null && chain.length < 3) {
-    chain.push(current as Record<string, unknown>);
-    current = (current as { cause?: unknown }).cause;
-  }
-  return chain;
-}
-
-/**
- * Classify an unknown ADT metadata load failure into a bounded, causal
- * diagnostic code. The rendered detail is only `HTTP <status>` or a known
- * transport system code — server text, URLs, bodies and arbitrary codes
- * never reach manifest diagnostics. Node's fetch reports network failures
- * as a `TypeError` with the system code on `cause`, so the chain is walked.
- */
-export function classifyMetadataLoadFailure(error: unknown): {
-  code: ObjectSourceHistoryErrorCode;
-  detail: string;
-} {
-  for (const level of errorChain(error)) {
-    const status = (level as { status?: unknown }).status;
-    if (typeof status === 'number') {
-      if (status === 404) {
-        return { code: 'OBJECT_METADATA_NOT_FOUND', detail: 'HTTP 404' };
-      }
-      return { code: 'OBJECT_METADATA_HTTP_ERROR', detail: `HTTP ${status}` };
-    }
-    const code = (level as { code?: unknown }).code;
-    if (typeof code === 'string' && TRANSPORT_CODES.has(code.toUpperCase())) {
-      return {
-        code: 'OBJECT_METADATA_TRANSPORT_ERROR',
-        detail: code.toUpperCase(),
-      };
-    }
-  }
-  return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
 }
 
 export interface TransportSourceVersionSelection {
@@ -286,7 +222,8 @@ function uniqueStable(values: readonly string[]): string[] {
   return result;
 }
 
-function compareText(left: string, right: string): number {
+function compareText(pair: readonly [string, string]): number {
+  const [left, right] = pair;
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
@@ -590,9 +527,9 @@ function compareComponents(
   right: DiscoveredComponent,
 ): number {
   return (
-    compareText(left.id, right.id) ||
-    compareText(left.sourceUri ?? '', right.sourceUri ?? '') ||
-    compareText(left.versionsUri ?? '', right.versionsUri ?? '')
+    compareText([left.id, right.id]) ||
+    compareText([left.sourceUri ?? '', right.sourceUri ?? '']) ||
+    compareText([left.versionsUri ?? '', right.versionsUri ?? ''])
   );
 }
 
@@ -653,12 +590,12 @@ function packageNameFrom(
   );
 }
 
-function normalizeSourceHistoryIdentity(
-  objectName: string,
-  objectType: string,
-): ObjectSourceHistoryIdentity {
-  const type = objectType.trim().toUpperCase();
-  const requestedName = objectName.trim().toUpperCase();
+function normalizeSourceHistoryIdentity(identity: {
+  objectName: string;
+  objectType: string;
+}): ObjectSourceHistoryIdentity {
+  const type = identity.objectType.trim().toUpperCase();
+  const requestedName = identity.objectName.trim().toUpperCase();
   const name = normalizeObjectName(requestedName, type)[0] ?? requestedName;
   return { name, type };
 }
@@ -803,7 +740,7 @@ async function discoverObjectSourceHistory(
   functionGroupName?: string,
 ): Promise<ObjectSourceDiscovery> {
   const object = normalizeIdentity
-    ? normalizeSourceHistoryIdentity(objectName, objectType)
+    ? normalizeSourceHistoryIdentity({ objectName, objectType })
     : { name: objectName, type: objectType };
   let model: unknown;
   if (object.type === 'FUGR/FF' && functionGroupName) {
@@ -907,7 +844,13 @@ function unavailableEntry(
   };
 }
 
-const metadataSnapshotObjectTypes = new Set(['DOMA', 'DTEL', 'MSAG', 'TTYP']);
+const metadataSnapshotObjectTypes = new Set([
+  'DOMA',
+  'DTEL',
+  'MSAG',
+  'PARA',
+  'TTYP',
+]);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -940,6 +883,35 @@ export const METADATA_SNAPSHOT_OBJECT_TYPES: ReadonlySet<string> =
 
 function mainObjectType(type: string): string {
   return type.trim().toUpperCase().split('/')[0] ?? '';
+}
+
+/**
+ * Metadata snapshot eligibility is object-type policy plus row evidence.
+ * PARA is deliberately narrower than MSAG: no indirect ownership evidence is
+ * validated for parameters, so only a direct R3TR/PARA row naming the same
+ * repository object may enter the active-head snapshot path. Other rows fail
+ * closed through the ordinary unsupported/resolution diagnostics.
+ */
+function isMetadataSnapshotRow(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+): boolean {
+  const repositoryMainType = mainObjectType(repository.type);
+  if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
+  if (repositoryMainType !== 'PARA') return true;
+  const expectations: readonly (readonly [string, string])[] = [
+    [repository.pgmid, 'R3TR'],
+    [repository.type, 'PARA'],
+    [original.pgmid, 'R3TR'],
+    [original.type, 'PARA'],
+    [original.name, repository.name],
+  ];
+  for (const [value, expected] of expectations) {
+    if (value.trim().toUpperCase() !== expected.trim().toUpperCase()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function metadataSnapshotEntry(
@@ -1301,42 +1273,49 @@ function resolveFuncGroupReference(
   };
 }
 
+function funcGroupOwnerNameFromSearch(
+  result: Record<string, unknown>,
+  functionName: string,
+): string | undefined {
+  // The quick-search response may nest references under `objectReferences`
+  // or `mainObject`, or expose a top-level `objectReference`.
+  const container =
+    asRecord(result['objectReferences']) ?? asRecord(result['mainObject']);
+  const raw = container?.['objectReference'] ?? result['objectReference'];
+  const matches = (Array.isArray(raw) ? raw : [raw])
+    .map(asRecord)
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  // Match by exact function-module name, then pick the first result whose
+  // URI resolves to a FUGR owner. This avoids a same-named non-FUGR object
+  // masking the valid function-group result when it appears earlier.
+  return matches
+    .filter(
+      (item) =>
+        nonEmptyString(item['name'])?.toUpperCase() ===
+        functionName.trim().toUpperCase(),
+    )
+    .map((item) => repositoryNameFromUri(nonEmptyString(item['uri']), 'FUGR'))
+    .find((name): name is string => Boolean(name));
+}
+
 async function resolveFuncGroupBySearch(
   reference: TransportObjectReference,
   context: AdkContext,
 ): Promise<RepositoryObjectReference | undefined> {
-  if (
-    reference.pgmid.trim().toUpperCase() !== 'LIMU' ||
-    reference.type.trim().toUpperCase() !== 'FUNC' ||
-    reference.wbtype?.trim().toUpperCase().split('/')[0] !== 'FUGR'
-  )
-    return undefined;
+  const expectedRow: readonly (readonly [string | undefined, string])[] = [
+    [reference.pgmid, 'LIMU'],
+    [reference.type, 'FUNC'],
+    [reference.wbtype?.trim().toUpperCase().split('/')[0], 'FUGR'],
+  ];
+  for (const [value, expected] of expectedRow) {
+    if (value?.trim().toUpperCase() !== expected) return undefined;
+  }
   try {
     const result =
       (await context.client.adt.repository.informationsystem.search.quickSearch(
         { query: reference.name, maxResults: 10 },
       )) as Record<string, unknown>;
-    // The quick-search response may nest references under
-    // `objectReferences` or `mainObject`, or expose a top-level
-    // `objectReference`. Accept all three shapes.
-    const container =
-      asRecord(result['objectReferences']) ?? asRecord(result['mainObject']);
-    const raw = container?.['objectReference'] ?? result['objectReference'];
-    const matches = (Array.isArray(raw) ? raw : [raw])
-      .map(asRecord)
-      .filter((item): item is Record<string, unknown> => Boolean(item));
-    // Match by exact function-module name, then pick the first result
-    // whose URI resolves to a FUGR owner. This avoids a same-named
-    // non-FUGR object (e.g. FUGR/F) masking the valid function-group
-    // result when it appears earlier in the response.
-    const ownerName = matches
-      .filter(
-        (item) =>
-          nonEmptyString(item['name'])?.toUpperCase() ===
-          reference.name.trim().toUpperCase(),
-      )
-      .map((item) => repositoryNameFromUri(nonEmptyString(item['uri']), 'FUGR'))
-      .find((name): name is string => Boolean(name));
+    const ownerName = funcGroupOwnerNameFromSearch(result, reference.name);
     return ownerName
       ? {
           pgmid: 'R3TR',
@@ -1958,8 +1937,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
   const repositoryMainType = mainObjectType(repository.type);
-  const isMetadataSnapshotType =
-    METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType);
+  const snapshotEligible = isMetadataSnapshotRow(original, repository);
   try {
     discovery =
       repository.sourceDiscovery ??
@@ -1986,7 +1964,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ];
     }
     if (
-      isMetadataSnapshotType &&
+      snapshotEligible &&
       repository.isDeleted &&
       (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE' ||
         error.code === 'OBJECT_METADATA_NOT_FOUND')
@@ -1999,7 +1977,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ];
     }
     if (error.code === 'SOURCE_COMPONENTS_UNAVAILABLE') {
-      if (isMetadataSnapshotType) {
+      if (snapshotEligible) {
         return [
           withRepositoryOwner(
             metadataSnapshotEntry(failureIdentity, sourceTransport),
@@ -2077,7 +2055,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // component-level omission; unsafe or mixed component shapes retain their
   // ordinary diagnostics below.
   if (
-    isMetadataSnapshotType &&
+    snapshotEligible &&
     manifestComponents.length > 0 &&
     manifestComponents.every(
       (component) => !component.diagnostic && !component.versionsUri,
@@ -2340,10 +2318,10 @@ export async function buildTransportSourceManifest(
     )
     .sort(
       (left, right) =>
-        compareText(left.sourceTransport, right.sourceTransport) ||
-        compareText(left.pgmid, right.pgmid) ||
-        compareText(left.type, right.type) ||
-        compareText(left.name, right.name),
+        compareText([left.sourceTransport, right.sourceTransport]) ||
+        compareText([left.pgmid, right.pgmid]) ||
+        compareText([left.type, right.type]) ||
+        compareText([left.name, right.name]),
     );
   const resolutions = await mapOrdered(
     resolved.objects.filter((reference) => !isNonSourceCtsObject(reference)),
@@ -2409,9 +2387,9 @@ export async function buildTransportSourceManifest(
   }
   const objects = [...objectsByRepositoryKey.values()].sort(
     (left, right) =>
-      compareText(left.repository.pgmid, right.repository.pgmid) ||
-      compareText(left.repository.type, right.repository.type) ||
-      compareText(left.repository.name, right.repository.name),
+      compareText([left.repository.pgmid, right.repository.pgmid]) ||
+      compareText([left.repository.type, right.repository.type]) ||
+      compareText([left.repository.name, right.repository.name]),
   );
 
   const perObjectEntries = await mapOrdered(
@@ -2471,10 +2449,10 @@ export async function buildTransportSourceManifest(
       })),
     ].sort(
       (left, right) =>
-        compareText(left.sourceTransport, right.sourceTransport) ||
-        compareText(left.object.pgmid, right.object.pgmid) ||
-        compareText(left.object.type, right.object.type) ||
-        compareText(left.object.name, right.object.name),
+        compareText([left.sourceTransport, right.sourceTransport]) ||
+        compareText([left.object.pgmid, right.object.pgmid]) ||
+        compareText([left.object.type, right.object.type]) ||
+        compareText([left.object.name, right.object.name]),
     ),
     entries: perObjectEntries.flat(),
   };

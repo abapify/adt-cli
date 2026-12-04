@@ -69,6 +69,8 @@ const targetSchemas = [
   'sap/dataelements',
   'sap/tabletype',
   'sap/tablesettings',
+  // SET/GET parameters (PARA)
+  'sap/setgetparameters',
   // Business services
   'sap/servicebinding', // RAP Service Binding (SRVB)
   // Custom schemas

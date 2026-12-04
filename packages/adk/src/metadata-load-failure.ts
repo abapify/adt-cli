@@ -1,0 +1,101 @@
+/** Node.js / undici system codes that identify transport-level failures.
+ * Filesystem permission codes are deliberately absent: metadata loads are
+ * network operations, and a local permission failure is not transient. */
+export type ObjectSourceHistoryErrorCode =
+  | 'OBJECT_METADATA_HTTP_ERROR'
+  | 'OBJECT_METADATA_LOAD_FAILED'
+  | 'OBJECT_METADATA_NOT_FOUND'
+  | 'OBJECT_METADATA_TRANSPORT_ERROR'
+  | 'OBJECT_METADATA_UNAVAILABLE'
+  | 'OBJECT_TYPE_UNSUPPORTED'
+  | 'SOURCE_COMPONENT_NOT_FOUND'
+  | 'SOURCE_COMPONENTS_UNAVAILABLE';
+
+const TRANSPORT_CODES = new Set([
+  'ABORT_ERR',
+  'EAI_AGAIN',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EPIPE',
+  'UND_ERR_ABORTED',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+/** Walk an error and its cause chain (bounded depth). */
+export function errorChain(error: unknown): Record<string, unknown>[] {
+  const chain: Record<string, unknown>[] = [];
+  let current: unknown = error;
+  while (typeof current === 'object' && current !== null && chain.length < 3) {
+    chain.push(current as Record<string, unknown>);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return chain;
+}
+
+const SETGETPARAMETER_UNSUPPORTED_CODES = new Set([
+  'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
+  'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+]);
+
+interface MetadataFailureClassification {
+  code: ObjectSourceHistoryErrorCode;
+  detail: string;
+}
+
+function classifyStatus(status: number): MetadataFailureClassification {
+  if (status === 404) {
+    return { code: 'OBJECT_METADATA_NOT_FOUND', detail: 'HTTP 404' };
+  }
+  return { code: 'OBJECT_METADATA_HTTP_ERROR', detail: `HTTP ${status}` };
+}
+
+function classifyErrorCode(
+  code: string,
+): MetadataFailureClassification | undefined {
+  const transportCode = code.toUpperCase();
+  if (TRANSPORT_CODES.has(transportCode)) {
+    return {
+      code: 'OBJECT_METADATA_TRANSPORT_ERROR',
+      detail: transportCode,
+    };
+  }
+  if (SETGETPARAMETER_UNSUPPORTED_CODES.has(code)) {
+    return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
+  }
+  return undefined;
+}
+
+function classifyErrorLevel(
+  level: Record<string, unknown>,
+): MetadataFailureClassification | undefined {
+  const status = (level as { status?: unknown }).status;
+  if (typeof status === 'number') return classifyStatus(status);
+  const code = (level as { code?: unknown }).code;
+  return typeof code === 'string' ? classifyErrorCode(code) : undefined;
+}
+
+/**
+ * Classify an unknown ADT metadata load failure into a bounded, causal
+ * diagnostic code. The rendered detail is only `HTTP <status>` or a known
+ * transport system code — server text, URLs, bodies and arbitrary codes
+ * never reach manifest diagnostics. Node's fetch reports network failures
+ * as a `TypeError` with the system code on `cause`, so the chain is walked.
+ */
+export function classifyMetadataLoadFailure(
+  error: unknown,
+): MetadataFailureClassification {
+  for (const level of errorChain(error)) {
+    const classification = classifyErrorLevel(level);
+    if (classification) return classification;
+  }
+  return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
+}

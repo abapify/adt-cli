@@ -44,6 +44,7 @@ export type {
   TableResponse,
   StructureResponse,
   TableTypeResponse,
+  SetGetParameterResponse,
 } from '@abapify/adt-client';
 
 // CRUD contract types for typed ADK base model

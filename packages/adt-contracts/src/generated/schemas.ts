@@ -63,6 +63,7 @@ export const packagesV1 = toSpeciSchema(adtSchemas.packagesV1);
 export const programs = toSpeciSchema(adtSchemas.programs);
 export const quickfixes = toSpeciSchema(adtSchemas.quickfixes);
 export const servicebinding = toSpeciSchema(adtSchemas.servicebinding);
+export const setgetparameters = toSpeciSchema(adtSchemas.setgetparameters);
 export const srvdSource = toSpeciSchema(adtSchemas.srvdSource);
 export const tablesettings = toSpeciSchema(adtSchemas.tablesettings);
 export const tabletype = toSpeciSchema(adtSchemas.tabletype);

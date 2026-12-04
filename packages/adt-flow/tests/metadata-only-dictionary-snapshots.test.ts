@@ -29,7 +29,7 @@ async function workspace(): Promise<string> {
   return root;
 }
 
-type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'TTYP';
+type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'TTYP';
 
 function entry(type: MetadataSnapshotType, name: string) {
   return {
@@ -110,6 +110,21 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
           headingFieldLabel: 'Heading',
           headingFieldLength: 55,
         },
+      },
+    };
+  }
+  if (type === 'PARA') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'PARA/R',
+        description: 'Parameter snapshot',
+        language: 'EN',
+        masterLanguage: 'EN',
+        userValue: 'user-state',
+        currentValue: 'current-state',
+        packageRef: { name: PACKAGE },
       },
     };
   }
@@ -353,6 +368,88 @@ describe('metadata-only dictionary snapshots', () => {
     expect(second.caveats).toEqual(result.caveats);
   });
 
+  it('materializes discovery-loaded direct R3TR PARA through abapGit without session state or .adt payload duplication', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'PARA', name: 'ZPARA_SNAPSHOT' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'PARA/ZPARA_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+    expect(ports.loadObject).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'PARA', name: 'ZPARA_SNAPSHOT' }),
+    );
+
+    const content = await readFile(
+      join(root, 'src/zpara_snapshot.para.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_PARA');
+    expect(content).toContain('<PARAMID>ZPARA_SNAPSHOT</PARAMID>');
+    expect(content).toContain('<SPRACHE>E</SPRACHE>');
+    expect(content).toContain('<PARTEXT>Parameter snapshot</PARTEXT>');
+    expect(content).not.toContain('user-state');
+    expect(content).not.toContain('current-state');
+    expect(content).not.toContain('adtcore:');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/PARA/zpara_snapshot.para.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: Record<string, unknown>[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(descriptor.ownedFiles).toHaveLength(1);
+    expect(Object.keys(descriptor.ownedFiles[0]!).sort()).toEqual([
+      'hash',
+      'path',
+      'role',
+    ]);
+    expect(descriptorText).not.toContain('Parameter snapshot');
+    expect(descriptorText).not.toContain('asx:abap');
+    expect(descriptorText).not.toContain('adtcore:');
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(ports.buildManifest).toHaveBeenCalledTimes(2);
+    expect(ports.loadObject).toHaveBeenCalledTimes(2);
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
+  });
+
   it('materializes an owner-resolved LIMU MESS row as one MSAG snapshot with MSAG caveat evidence', async () => {
     const root = await workspace();
     const leafEntry = (messageName: string) => ({
@@ -459,10 +556,10 @@ describe('metadata-only dictionary snapshots', () => {
     ]);
   });
 
-  it('fails base mode closed and reports a precise omission only with partial opt-in', async () => {
+  it('fails PARA base mode closed and reports a precise omission only with partial opt-in', async () => {
     const root = await workspace();
     const manifest = snapshotManifest([
-      { type: 'DTEL', name: 'ZDTEL_SNAPSHOT' },
+      { type: 'PARA', name: 'ZPARA_SNAPSHOT' },
     ]);
     const ports = dependencies(manifest);
     const service = createAdtFlowService(ports);
@@ -490,7 +587,7 @@ describe('metadata-only dictionary snapshots', () => {
     });
     expect(partial.skipped).toEqual([
       {
-        object: 'DTEL/ZDTEL_SNAPSHOT',
+        object: 'PARA/ZPARA_SNAPSHOT',
         component: 'metadata',
         diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
         sourceTransport: TRANSPORT,
