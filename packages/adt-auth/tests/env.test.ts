@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { resolveServiceKeyFromEnv } from '../src/utils/env';
+
+function serviceKey(systemId: string): string {
+  return JSON.stringify({
+    uaa: {
+      clientid: 'sb-example',
+      clientsecret: 'test-secret',
+      url: 'https://authentication.example.com',
+    },
+    url: 'https://sap.example.com',
+    systemid: systemId,
+  });
+}
+
+const ENV_KEYS = ['ADT_SERVICE_KEY', 'COPILOT_ADT_SERVICE_KEY'] as const;
+const originalEnv = Object.fromEntries(
+  ENV_KEYS.map((key) => [key, process.env[key]]),
+);
+
+afterEach(() => {
+  for (const key of ENV_KEYS) {
+    const value = originalEnv[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+describe('resolveServiceKeyFromEnv', () => {
+  it('returns null when neither service-key environment variable is set', () => {
+    delete process.env.ADT_SERVICE_KEY;
+    delete process.env.COPILOT_ADT_SERVICE_KEY;
+
+    expect(resolveServiceKeyFromEnv()).toBeNull();
+  });
+
+  it('resolves a raw JSON service key from ADT_SERVICE_KEY', () => {
+    process.env.ADT_SERVICE_KEY = serviceKey('DEV');
+    delete process.env.COPILOT_ADT_SERVICE_KEY;
+
+    const destination = resolveServiceKeyFromEnv();
+
+    expect(destination?.type).toBe('@abapify/adt-auth/plugins/service-key');
+    expect(destination?.options).toMatchObject({
+      url: 'https://sap.example.com',
+      serviceKey: expect.objectContaining({ systemid: 'DEV' }),
+    });
+  });
+
+  it('falls back to COPILOT_ADT_SERVICE_KEY', () => {
+    delete process.env.ADT_SERVICE_KEY;
+    process.env.COPILOT_ADT_SERVICE_KEY = serviceKey('COP');
+
+    const destination = resolveServiceKeyFromEnv();
+
+    expect(destination?.options).toMatchObject({
+      serviceKey: expect.objectContaining({ systemid: 'COP' }),
+    });
+  });
+
+  it('uses canonical ADT_SERVICE_KEY when both aliases are set', () => {
+    process.env.ADT_SERVICE_KEY = serviceKey('DEV');
+    process.env.COPILOT_ADT_SERVICE_KEY = serviceKey('COP');
+
+    const destination = resolveServiceKeyFromEnv();
+
+    expect(destination?.options).toMatchObject({
+      serviceKey: expect.objectContaining({ systemid: 'DEV' }),
+    });
+  });
+
+  it('does not let an empty canonical variable mask the Copilot fallback', () => {
+    process.env.ADT_SERVICE_KEY = '  ';
+    process.env.COPILOT_ADT_SERVICE_KEY = serviceKey('COP');
+
+    const destination = resolveServiceKeyFromEnv();
+
+    expect(destination?.options).toMatchObject({
+      serviceKey: expect.objectContaining({ systemid: 'COP' }),
+    });
+  });
+});

@@ -40,16 +40,21 @@ export function readServiceKey(filePath: string): BTPServiceKey {
 
 /**
  * Resolves a service key destination from the `ADT_SERVICE_KEY` environment
- * variable.
+ * variable, falling back to `COPILOT_ADT_SERVICE_KEY` for Copilot-injected
+ * secrets. `ADT_SERVICE_KEY` is canonical and takes precedence when both are
+ * set.
  *
  * The value can be a path to a JSON file or a raw JSON string (for backward
  * compatibility with CI pipelines that store the key as a secret JSON value).
  *
  * @returns A `Destination` object for the service-key plugin, or `null` if
- *   `ADT_SERVICE_KEY` is not set.
+ *   neither environment variable is set.
  */
 export function resolveServiceKeyFromEnv(): Destination | null {
-  const raw = process.env['ADT_SERVICE_KEY'];
+  const raw = [
+    process.env['ADT_SERVICE_KEY'],
+    process.env['COPILOT_ADT_SERVICE_KEY'],
+  ].find((value) => value?.trim());
 
   if (!raw) {
     return null;
