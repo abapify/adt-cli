@@ -146,24 +146,18 @@ function parseReferencedObject(element: Element): UsageReference {
  *   reference list. Invalid values (non-integer or negative) throw a
  *   `RangeError`; omit it for the complete result.
  */
-export function parseUsageReferencesResult(
-  xml: string,
-  maxResults?: number,
-): UsageReferencesResult {
-  assertMaxResults(maxResults);
-
-  const doc = new DOMParser({
-    onError: (level, message) => {
-      if (level === 'fatalError') {
-        throw new Error(`XML parse error: ${message}`);
-      }
-    },
-  }).parseFromString(xml, 'text/xml');
-
-  const root = doc.documentElement;
-  if (!root) {
-    throw new Error('XML parse produced no document element');
+/** Re-throw fatal XML diagnostics; recoverable diagnostics stay non-fatal. */
+function rethrowFatalXmlDiagnostics(
+  level: 'warning' | 'error' | 'fatalError',
+  message: string,
+): void {
+  if (level === 'fatalError') {
+    throw new Error(`XML parse error: ${message}`);
   }
+}
+
+/** Reject a well-formed document that is not a usageReferenceResult. */
+function assertUsageResultRoot(root: Element): void {
   // A well-formed but foreign document (an HTML error page, a different ADT
   // resource) must not parse as an empty where-used result: require the
   // namespaced usageReferenceResult root explicitly.
@@ -175,6 +169,23 @@ export function parseUsageReferencesResult(
       'Unexpected response document: expected a usagereferences:usageReferenceResult root element.',
     );
   }
+}
+
+export function parseUsageReferencesResult(
+  xml: string,
+  maxResults?: number,
+): UsageReferencesResult {
+  assertMaxResults(maxResults);
+
+  const doc = new DOMParser({
+    onError: rethrowFatalXmlDiagnostics,
+  }).parseFromString(xml, 'text/xml');
+
+  const root = doc.documentElement;
+  if (!root) {
+    throw new Error('XML parse produced no document element');
+  }
+  assertUsageResultRoot(root);
   const numberOfResults = attributeValue(root, 'numberOfResults');
   const description = attributeValue(root, 'resultDescription');
 
