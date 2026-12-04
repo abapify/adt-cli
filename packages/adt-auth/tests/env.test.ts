@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveServiceKeyFromEnv } from '../src/utils/env';
+import { readServiceKey, resolveServiceKeyFromEnv } from '../src/utils/env';
 
 function serviceKey(systemId: string): string {
   return JSON.stringify({
@@ -53,6 +53,7 @@ describe('resolveServiceKeyFromEnv', () => {
 
     const destination = resolveServiceKeyFromEnv();
 
+    expect(destination?.type).toBe('@abapify/adt-auth/plugins/service-key');
     expect(destination?.options).toMatchObject({
       serviceKey: expect.objectContaining({ systemid: 'COP' }),
     });
@@ -75,8 +76,31 @@ describe('resolveServiceKeyFromEnv', () => {
 
     const destination = resolveServiceKeyFromEnv();
 
+    expect(destination?.type).toBe('@abapify/adt-auth/plugins/service-key');
     expect(destination?.options).toMatchObject({
       serviceKey: expect.objectContaining({ systemid: 'COP' }),
     });
+  });
+
+  it('returns null when COPILOT_ADT_SERVICE_KEY is blank', () => {
+    delete process.env.ADT_SERVICE_KEY;
+    process.env.COPILOT_ADT_SERVICE_KEY = '  ';
+
+    expect(resolveServiceKeyFromEnv()).toBeNull();
+  });
+
+  it('returns null when both service-key aliases are blank', () => {
+    process.env.ADT_SERVICE_KEY = '  ';
+    process.env.COPILOT_ADT_SERVICE_KEY = '  ';
+
+    expect(resolveServiceKeyFromEnv()).toBeNull();
+  });
+});
+
+describe('readServiceKey', () => {
+  it('rejects sibling paths that only share the cwd prefix', () => {
+    expect(() => readServiceKey('../adt-auth-evil/service-key.json')).toThrow(
+      /path traversal/,
+    );
   });
 });

@@ -1,6 +1,10 @@
 import { Command } from 'commander';
 import { input, select, password } from '@inquirer/prompts';
-import { readServiceKey } from '@abapify/adt-auth';
+import {
+  readServiceKey,
+  resolveServiceKeyFromEnv,
+  type BTPServiceKey,
+} from '@abapify/adt-auth';
 import {
   setDefaultSid,
   getDefaultSid,
@@ -73,14 +77,13 @@ function printLoginSuccess(session: LoginSession, sid: string): void {
   console.log(`   💡 ${sid} set as default system`);
 }
 
-/** Service-key login flow (--service-key). */
+/** Service-key login flow (--service-key or service-key environment). */
 async function loginWithServiceKey(
-  serviceKeyPath: string,
+  serviceKey: BTPServiceKey,
   sidArg: string,
   options: LoginCommandOptions,
   globalRedirectUri: string | undefined,
 ): Promise<void> {
-  const serviceKey = readServiceKey(serviceKeyPath);
   if (!serviceKey.systemid && !sidArg) {
     throw new Error(
       'Service key does not contain a systemid. Use --sid to specify the system ID.',
@@ -314,7 +317,7 @@ export const loginCommand = new Command('login')
 
       if (options.serviceKey) {
         await loginWithServiceKey(
-          options.serviceKey as string,
+          readServiceKey(options.serviceKey as string),
           sidArg,
           options,
           globalRedirectUri,
@@ -338,6 +341,17 @@ export const loginCommand = new Command('login')
           await loginWithDestination(sid, dest, options, globalRedirectUri);
           return;
         }
+      }
+
+      const envServiceKeyDestination = resolveServiceKeyFromEnv();
+      if (envServiceKeyDestination) {
+        await loginWithServiceKey(
+          envServiceKeyDestination.options.serviceKey as BTPServiceKey,
+          sidArg,
+          options,
+          globalRedirectUri,
+        );
+        return;
       }
 
       // If --sid was explicitly provided but not found, do not fall back to interactive mode.

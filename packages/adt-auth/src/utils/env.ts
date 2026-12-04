@@ -23,8 +23,11 @@ export function readServiceKey(filePath: string): BTPServiceKey {
   }
 
   const baseDir = process.cwd();
+  const baseDirWithSep = baseDir.endsWith(path.sep)
+    ? baseDir
+    : baseDir + path.sep;
   const resolved = path.resolve(baseDir, trimmed);
-  if (!resolved.startsWith(baseDir)) {
+  if (!resolved.startsWith(baseDirWithSep)) {
     throw new Error(
       'Service key path must not contain path traversal segments',
     );

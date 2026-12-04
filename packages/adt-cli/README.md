@@ -15,6 +15,7 @@ npm install -g @abapify/adt-cli
 
 ```bash
 adt auth login                       # connect a system
+adt auth login --service-key key.json # BTP service-key login
 adt search "ZCL_*"                   # find objects
 adt source get ZCL_MY_CLASS          # read source
 adt checkout package ZMY_PKG ./src   # SAP → abapGit files

@@ -19,8 +19,14 @@ canonical variable and SHALL take precedence when both variables are set.
 - **WHEN** `resolveServiceKeyFromEnv()` is called
 - **THEN** it returns a service-key plugin destination
 
+#### Scenario: Blank canonical value is treated as unset
+
+- **GIVEN** `ADT_SERVICE_KEY` contains only whitespace and `COPILOT_ADT_SERVICE_KEY` contains a valid service key
+- **WHEN** `resolveServiceKeyFromEnv()` is called
+- **THEN** it treats the canonical variable as unset and returns the fallback destination
+
 #### Scenario: No service-key environment input
 
-- **GIVEN** neither `ADT_SERVICE_KEY` nor `COPILOT_ADT_SERVICE_KEY` is set
+- **GIVEN** neither `ADT_SERVICE_KEY` nor `COPILOT_ADT_SERVICE_KEY` is set or contains non-whitespace input
 - **WHEN** `resolveServiceKeyFromEnv()` is called
 - **THEN** it returns `null`
