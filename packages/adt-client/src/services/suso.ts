@@ -56,7 +56,7 @@ function unsupportedObjectName(): never {
   throw new AuthorizationObjectUnsupportedError({
     code: 'SUSO_OBJECT_NAME_INVALID',
     message:
-      'Authorization object name must be a non-empty object name without dot segments or backslashes.',
+      'Authorization object name must be a non-empty object name without whitespace, control characters, dot segments, or backslashes.',
   });
 }
 

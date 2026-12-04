@@ -83,7 +83,7 @@ function toAuthorizationObjectData(
     description: object.description,
     responsible: object.responsible,
     masterSystem: object.masterSystem,
-    abapLanguageVersion: object.abapLanguageVersion,
+    abapLanguageVersion: object.content.abapLanguageVersion,
     fields: fields && fields.length > 0 ? [...fields] : undefined,
     links: object.link,
   });

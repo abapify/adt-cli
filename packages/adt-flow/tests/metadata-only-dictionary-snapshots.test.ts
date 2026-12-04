@@ -610,8 +610,8 @@ describe('metadata-only dictionary snapshots', () => {
     expect(content).toContain('<OCLSS>ZCLS</OCLSS>');
     expect(content).toContain('<LANGU>E</LANGU>');
     expect(content).toContain('<TTEXT>Authorization snapshot</TTEXT>');
-    expect(content).not.toContain('<FBLOCK>');
-    expect(content).not.toContain('<CONVERSION>');
+    expect(content).not.toMatch(/<FBLOCK(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<CONVERSION(?:\s|\/|>)/);
     expect(content).not.toContain('adtcore:');
 
     const descriptorText = await readFile(

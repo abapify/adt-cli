@@ -6,8 +6,9 @@ their stable object metadata to `TOBJ`/`TOBJT`. Their ADT resource is
 metadata-only for source-history purposes: the plugin declares no
 inactive-version support and no immutable versions relation is validated.
 Without an explicit snapshot contract these direct rows remain unavailable
-even though active-head metadata can be loaded read-only and serialized
-faithfully.
+even though active-head metadata can be loaded read-only and serialized as an
+explicitly inexact snapshot. The ADT evidence does not carry `FBLOCK` or
+`CONVERSION`, so those abapGit `TOBJ` fields remain absent rather than invented.
 
 ## What Changes
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { authObject as authObjectSchema } from '@abapify/adt-schemas';
 import type { AdkContext } from '../src/base/context';
+import { AdkObjectSet } from '../src/base/object-set';
 import {
   getKindForType,
   getObjectUri,
@@ -90,6 +91,7 @@ describe('authorization object load', () => {
       masterSystem: 'TST',
       packageRef: { name: 'ZTEST_PACKAGE' },
       authClass: 'ZCLS',
+      abapLanguageVersion: 'standard',
       fields: ['ACTVT', 'OBJECT'],
     });
     expect(result.dataSync).not.toHaveProperty('fblock');
@@ -125,10 +127,16 @@ describe('authorization object load', () => {
     'rejects inherited write operation %s without HTTP dispatch',
     async (operation) => {
       const get = vi.fn(async () => readResult(authorizationObjectXml));
-      const object = new AdkAuthorizationObject(
-        usingService(get),
-        'ZTEST_AUTH',
-      );
+      const fetch = vi.fn();
+      const lock = vi.fn();
+      const unlock = vi.fn();
+      const baseContext = usingService(get);
+      const context = {
+        ...baseContext,
+        client: { ...baseContext.client, fetch },
+        lockService: { lock, unlock },
+      } as unknown as AdkContext;
+      const object = new AdkAuthorizationObject(context, 'ZTEST_AUTH');
       await object.load();
 
       const call = () => {
@@ -149,8 +157,33 @@ describe('authorization object load', () => {
       };
 
       await expect(call()).rejects.toThrow('read-only');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(lock).not.toHaveBeenCalled();
+      expect(unlock).not.toHaveBeenCalled();
     },
   );
+
+  it('does not include read-only discovery objects in bulk activation', async () => {
+    const get = vi.fn(async () => readResult(authorizationObjectXml));
+    const fetch = vi.fn();
+    const baseContext = usingService(get);
+    const context = {
+      ...baseContext,
+      client: { ...baseContext.client, fetch },
+    } as unknown as AdkContext;
+    const object = await new AdkAuthorizationObject(
+      context,
+      'ZTEST_AUTH',
+    ).load();
+    const set = new AdkObjectSet(context);
+    set.add(object);
+
+    const result = await set.activateAll();
+
+    expect(result).toMatchObject({ success: 0, failed: 1 });
+    expect(result.messages[0]).toMatch(/read-only/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it('rejects mismatched object identity before loading data', async () => {
     const xml = authorizationObjectXml.replace('ZTEST_AUTH', 'ZOTHER_AUTH');

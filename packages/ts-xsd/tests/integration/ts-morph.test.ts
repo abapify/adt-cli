@@ -156,6 +156,30 @@ describe('ts-morph integration', () => {
         'Numeric string maxOccurs greater than one should produce an array type',
       );
 
+      const largeBoundSchema: Schema = {
+        $filename: 'large-bound.xsd',
+        complexType: [
+          {
+            name: 'LargeBoundList',
+            sequence: {
+              element: [
+                {
+                  name: 'entry',
+                  type: 'xs:string',
+                  maxOccurs: '100000000000000000000',
+                },
+              ],
+            },
+          },
+        ],
+      };
+      const largeBoundCode =
+        schemaToSourceFile(largeBoundSchema).sourceFile.getFullText();
+      assert.ok(
+        largeBoundCode.includes('entry: string[]'),
+        'Large numeric string maxOccurs should produce an array type',
+      );
+
       // Verify root type
       assert.equal(rootTypeName, 'ClassesSchema');
       assert.ok(

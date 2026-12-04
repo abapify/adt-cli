@@ -1127,19 +1127,32 @@ function findRefElement(
   return findRefElementInSchema(parsedRef, ctx.schema, new Set());
 }
 
-function boundedNumericMaxOccurs(maxOccurs: LocalElement['maxOccurs']): number {
-  if (typeof maxOccurs !== 'string' || maxOccurs.length > 10) {
-    return Number.NaN;
+function isMultiOccurrenceString(maxOccurs: string): boolean {
+  const normalized = maxOccurs.trim();
+  let firstSignificant = 0;
+  while (
+    firstSignificant < normalized.length &&
+    normalized.charCodeAt(firstSignificant) === 48
+  ) {
+    firstSignificant += 1;
   }
-  return Number(maxOccurs);
+  if (firstSignificant === normalized.length) return false;
+
+  for (let index = firstSignificant; index < normalized.length; index += 1) {
+    const digit = normalized.charCodeAt(index);
+    if (digit < 48 || digit > 57) return false;
+  }
+  const significantLength = normalized.length - firstSignificant;
+  if (significantLength > 1) return true;
+  return normalized.charCodeAt(firstSignificant) > 49;
 }
 
 function hasMultipleOccurrences(element: LocalElement): boolean {
   const maxOccurs = element.maxOccurs;
   if (maxOccurs === 'unbounded') return true;
   if (typeof maxOccurs === 'number') return maxOccurs > 1;
-  const numericMaxOccurs = boundedNumericMaxOccurs(maxOccurs);
-  return Number.isSafeInteger(numericMaxOccurs) && numericMaxOccurs > 1;
+  if (typeof maxOccurs !== 'string') return false;
+  return isMultiOccurrenceString(maxOccurs);
 }
 
 function addReferencedElementProperty(
