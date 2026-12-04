@@ -308,6 +308,54 @@ describe('adtUriToAbapGitPath — abapGit file extensions', () => {
   });
 });
 
+describe('adtUriToAbapGitPath — program includes', () => {
+  it('maps program include URIs to .prog.abap paths', () => {
+    assert.equal(
+      adtUriToAbapGitPath('/sap/bc/adt/programs/includes/zdemo_incl_top'),
+      'src/zdemo_incl_top.prog.abap',
+    );
+    assert.equal(
+      adtUriToAbapGitPath(
+        '/sap/bc/adt/programs/includes/zdemo_incl_top/source/main',
+      ),
+      'src/zdemo_incl_top.prog.abap',
+    );
+  });
+
+  it('strips ?context= query and #start= fragment from include URIs', () => {
+    assert.equal(
+      adtUriToAbapGitPath(
+        '/sap/bc/adt/programs/includes/zdemo_incl_top/source/main?context=%2fsap%2fbc%2fadt%2fprograms%2fprograms%2fzdemo_main#start=79,0',
+      ),
+      'src/zdemo_incl_top.prog.abap',
+    );
+    // Query without a fragment must be stripped as well, and the mapped
+    // name must come from the include, not from the ?context= program.
+    assert.equal(
+      adtUriToAbapGitPath(
+        '/sap/bc/adt/programs/includes/zdemo_incl_top?context=%2fsap%2fbc%2fadt%2fprograms%2fprograms%2fzdemo_main',
+      ),
+      'src/zdemo_incl_top.prog.abap',
+    );
+    // Query stripping is shared, not include-specific.
+    assert.equal(
+      adtUriToAbapGitPath(
+        '/sap/bc/adt/programs/programs/zdemo_main?context=%2fsap%2fbc%2fadt%2fprograms%2fprograms%2fzdemo_main#start=1,0',
+      ),
+      'src/zdemo_main.prog.abap',
+    );
+  });
+
+  it('maps namespaced include URIs to the (ns)name.abapGit convention', () => {
+    assert.equal(
+      adtUriToAbapGitPath(
+        '/sap/bc/adt/programs/includes/%2fmyns%2fincl_01/source/main',
+      ),
+      'src/(myns)incl_01.prog.abap',
+    );
+  });
+});
+
 describe('abapGit resolver — ambiguous basenames', () => {
   it('rejects ambiguous package.devc.xml matches across multiple packages', async () => {
     const repositoryRoot = mkdtempSync(join(tmpdir(), 'adt-atc-ambiguous-'));
