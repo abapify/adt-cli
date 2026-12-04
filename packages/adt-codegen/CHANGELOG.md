@@ -1,3 +1,7 @@
+## 0.4.77 (2026-12-04)
+
+This was a version bump only for @abapify/adt-codegen to align it with other projects, there were no code changes.
+
 ## 0.4.76 (2026-12-04)
 
 This was a version bump only for @abapify/adt-codegen to align it with other projects, there were no code changes.

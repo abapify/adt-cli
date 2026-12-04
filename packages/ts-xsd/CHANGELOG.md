@@ -1,3 +1,14 @@
+## 0.4.77 (2026-12-04)
+
+### 🩹 Fixes
+
+- **review:** close non-thread bot findings ([#405](https://github.com/abapify/adt-cli/pull/405))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.76 (2026-12-04)
 
 ### 🚀 Features
