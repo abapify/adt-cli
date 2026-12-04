@@ -164,6 +164,17 @@ export function parseUsageReferencesResult(
   if (!root) {
     throw new Error('XML parse produced no document element');
   }
+  // A well-formed but foreign document (an HTML error page, a different ADT
+  // resource) must not parse as an empty where-used result: require the
+  // namespaced usageReferenceResult root explicitly.
+  if (
+    root.namespaceURI !== NS_USAGE ||
+    root.localName !== 'usageReferenceResult'
+  ) {
+    throw new Error(
+      'Unexpected response document: expected a usagereferences:usageReferenceResult root element.',
+    );
+  }
   const numberOfResults = attributeValue(root, 'numberOfResults');
   const description = attributeValue(root, 'resultDescription');
 
@@ -203,6 +214,40 @@ export function filterReferencesByPackagePrefixes(
 }
 
 /**
+ * Parse the search response and apply the package-prefix filter before the
+ * maxResults cap. When no non-blank prefix filter is active the cap is
+ * handed to the parser directly, so oversized responses stop materializing
+ * at the cap; with an active filter the parser runs uncapped and the cap
+ * truncates the filtered list instead (a pre-capped list would silently
+ * drop in-prefix references beyond the first raw hits).
+ */
+function parseFilterAndCap(
+  xml: string,
+  options: Pick<FindUsageReferencesOptions, 'maxResults' | 'packagePrefixes'>,
+): UsageReferencesResult {
+  const prefixes = options.packagePrefixes;
+  const prefixFilterActive = (prefixes ?? []).some(
+    (prefix) => prefix.trim().length > 0,
+  );
+  const parsed = parseUsageReferencesResult(
+    xml,
+    prefixFilterActive ? undefined : options.maxResults,
+  );
+  if (!prefixFilterActive) return parsed;
+  const filtered = filterReferencesByPackagePrefixes(
+    parsed.references,
+    prefixes ?? [],
+  );
+  return {
+    ...parsed,
+    references:
+      options.maxResults === undefined
+        ? filtered
+        : filtered.slice(0, options.maxResults),
+  };
+}
+
+/**
  * Where-used service: runs the 2-step usageReferences POST flow and parses
  * the typed result.
  */
@@ -232,26 +277,7 @@ export class UsageReferencesService {
         buildUsageReferenceRequestXml(String(scopeXml)),
       );
 
-    // Parse the full result first so package-prefix filtering sees every
-    // raw hit; the maxResults cap is applied after filtering. Without
-    // prefixes this is equivalent to the parser's own early-exit cap.
-    const parsed = parseUsageReferencesResult(String(searchXml));
-    const filtered =
-      options.packagePrefixes === undefined
-        ? parsed.references
-        : filterReferencesByPackagePrefixes(
-            parsed.references,
-            options.packagePrefixes,
-          );
-    const references =
-      options.maxResults === undefined
-        ? filtered
-        : filtered.slice(0, options.maxResults);
-    return {
-      numberOfResults: parsed.numberOfResults,
-      description: parsed.description,
-      references,
-    };
+    return parseFilterAndCap(String(searchXml), options);
   }
 }
 

@@ -162,6 +162,14 @@ describe('parseUsageReferencesResult', () => {
   it('throws on empty XML input', () => {
     expect(() => parseUsageReferencesResult('')).toThrow(/XML parse error/);
   });
+
+  it('throws on a well-formed document with an unexpected root element', () => {
+    expect(() =>
+      parseUsageReferencesResult(
+        '<html><body>Service Unavailable</body></html>',
+      ),
+    ).toThrow(/usageReferenceResult/);
+  });
 });
 
 describe('UsageReferencesService.findReferences', () => {

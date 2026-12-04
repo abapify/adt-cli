@@ -67,10 +67,15 @@ export const whereUsedCommand = new Command('where-used')
       const adtClient = await getAdtClientV2();
       // Strict integer validation: `Number.parseInt` accepts prefixes
       // ('1.5' → 1, '2x' → 2), which would silently truncate the result
-      // list instead of using the default. Only a complete non-negative
-      // integer passes; anything else falls back to the default 100.
+      // list instead of using the default, and an oversized all-digit
+      // value converts to a non-safe number. Only a complete non-negative
+      // safe integer passes; anything else falls back to the default 100.
       const rawMax = String(options.max).trim();
-      const maxResults = /^\d+$/.test(rawMax) ? Number(rawMax) : 100;
+      const numericMax = Number(rawMax);
+      const maxResults =
+        /^\d+$/.test(rawMax) && Number.isSafeInteger(numericMax)
+          ? numericMax
+          : 100;
 
       let objectUri: string | undefined = options.uri;
       if (!objectUri) {
