@@ -64,3 +64,12 @@ export {
   type HttpServiceReadResult,
   type HttpServiceUnsupportedErrorCode,
 } from './sicf';
+
+export {
+  EnhancementImplementationsService,
+  EnhancementImplementationUnsupportedError,
+  createEnhancementImplementationsService,
+  validateEnhancementImplementationCollectionHref,
+  type EnhancementImplementationReadResult,
+  type EnhancementImplementationUnsupportedErrorCode,
+} from './enho';

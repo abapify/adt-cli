@@ -48,6 +48,7 @@ type BadiImplLike = {
 
 type EnhancementImplementationLike = {
   name: string;
+  type?: string;
   description?: string;
   tool?: string;
   spotName?: string;
@@ -77,6 +78,48 @@ type EnhancementImplementationLike = {
   getSource?: () => Promise<string> | string;
 };
 
+function resolveEnhancementTool(obj: EnhancementImplementationLike): string {
+  const explicitTool = obj.tool?.trim() || undefined;
+  if (obj.type !== 'ENHO/XHH') {
+    if (explicitTool) return explicitTool;
+    throw new Error(
+      'ENHO abapGit serialization requires explicit subtype evidence; guessing BADI_IMPL is not supported',
+    );
+  }
+  if (explicitTool !== undefined && explicitTool !== 'BADI_IMPL') {
+    throw new Error(
+      'ENHO/XHH abapGit serialization cannot use conflicting non-BADI_IMPL tool evidence',
+    );
+  }
+  return 'BADI_IMPL';
+}
+
+function flattenedImplementation(
+  obj: EnhancementImplementationLike,
+): BadiImplLike[] {
+  const hasImplementationEvidence = [
+    obj.badiName,
+    obj.implName,
+    obj.implClass,
+  ].some((value) => value !== undefined);
+  if (!hasImplementationEvidence) return [];
+  return [
+    {
+      spotName: obj.spotName,
+      badiName: obj.badiName,
+      implName: obj.implName,
+      implClass: obj.implClass,
+      active: obj.active,
+      implShorttext: obj.implShorttext,
+      implShorttextId: obj.implShorttextId,
+      lockedInCustomizing: obj.lockedInCustomizing,
+      filterRoot: obj.filterRoot,
+      filterValues: obj.filterValues,
+      filters: obj.filters,
+    },
+  ];
+}
+
 export const enhancementImplementationHandler = createHandler<
   EnhancementImplementationLike,
   typeof enho
@@ -87,10 +130,19 @@ export const enhancementImplementationHandler = createHandler<
   serializer_version: 'v1.0.0',
 
   toAbapGit: (obj) => {
-    const tool = obj.tool || 'BADI_IMPL';
+    // ENHO/XHH maps to the abapGit BADI_IMPL serializer variant. Do not
+    // default ambiguous objects to that variant: hook, class, and other ENHO
+    // subtypes have incompatible payload evidence.
+    const tool = resolveEnhancementTool(obj);
+    if (!obj.description?.trim()) {
+      throw new Error(
+        'ENHO abapGit serialization requires typed metadata description (SHORTTEXT)',
+      );
+    }
+
     const result: Record<string, unknown> = {
       TOOL: tool,
-      SHORTTEXT: (obj as any).description ?? '',
+      SHORTTEXT: obj.description,
     };
 
     if (tool === 'BADI_IMPL') {
@@ -107,9 +159,14 @@ export const enhancementImplementationHandler = createHandler<
         FILTER_VALUES: i.filterValues,
         FILTERS: i.filters,
       });
-      const impls = obj.impls?.length ? obj.impls : [obj];
-      result.SPOT_NAME = obj.spotName;
-      result.IMPL = { ENH_BADI_IMPL_DATA: impls.map(toImplXml) };
+      const impls = obj.impls ?? flattenedImplementation(obj);
+      if (obj.spotName !== undefined) result.SPOT_NAME = obj.spotName;
+      // Emit implementation rows only when implementation evidence exists.
+      // Metadata-only ENHO/XHH snapshots intentionally omit the optional IMPL
+      // table instead of fabricating a row from envelope fields.
+      if (impls.length > 0) {
+        result.IMPL = { ENH_BADI_IMPL_DATA: impls.map(toImplXml) };
+      }
     } else if (obj.originalObject) {
       result.ORIGINAL_OBJECT = {
         PGMID: obj.originalObject.pgmid ?? 'R3TR',
@@ -121,11 +178,10 @@ export const enhancementImplementationHandler = createHandler<
       };
     }
 
-    // Pass through enhancement metadata shared by all tool sub-types
-    result.ENHANCEMENTS = obj.enhancements;
-    result.FILES = obj.files;
-    result.SOTR = obj.sotr;
-    result.SOTR_USE = obj.sotrUse;
+    if (obj.enhancements !== undefined) result.ENHANCEMENTS = obj.enhancements;
+    if (obj.files !== undefined) result.FILES = obj.files;
+    if (obj.sotr !== undefined) result.SOTR = obj.sotr;
+    if (obj.sotrUse !== undefined) result.SOTR_USE = obj.sotrUse;
 
     return result;
   },
@@ -163,7 +219,7 @@ export const enhancementImplementationHandler = createHandler<
       filterRoot: implData?.FILTER_ROOT,
       filterValues: implData?.FILTER_VALUES,
       filters: implData?.FILTERS,
-      impls: implRows.map((i: any) => ({
+      impls: implRows.map((i: BadiImplData) => ({
         spotName: i.SPOT_NAME,
         badiName: i.BADI_NAME,
         implName: i.IMPL_NAME,

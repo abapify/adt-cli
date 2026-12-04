@@ -89,6 +89,8 @@ export interface CrudOptions<S extends Serializable<unknown>> {
   contentType: string;
   /** Accept header for GET (multi-version, newest first). Falls back to contentType if not provided. */
   accept?: string;
+  /** Accept header for POST/PUT. Falls back to accept when not provided. */
+  writeAccept?: string;
   /** Optional: Transform object name for URL (default: lowercase) */
   nameTransform?: (name: string) => string;
   /** Optional: Source endpoints to generate (e.g., ['main']) */
@@ -294,6 +296,15 @@ function createIncludeOperations(
   };
 }
 
+interface CrudWriteHeaderInput {
+  writeAccept: string;
+  contentType: string;
+}
+
+function crudWriteHeaders(input: CrudWriteHeaderInput): Record<string, string> {
+  return { Accept: input.writeAccept, 'Content-Type': input.contentType };
+}
+
 /**
  * Create a full CRUD contract for an ADT repository object
  *
@@ -346,6 +357,7 @@ export function crud<
     schema,
     contentType,
     accept = contentType,
+    writeAccept = accept,
     nameTransform = (n) => n.toLowerCase(),
     sources,
     includes,
@@ -376,10 +388,7 @@ export function crud<
       http.post(basePath, {
         body: schema,
         responses: { 200: schema },
-        headers: {
-          Accept: accept,
-          'Content-Type': contentType,
-        },
+        headers: crudWriteHeaders({ writeAccept, contentType }),
         query: queryOptions?.corrNr
           ? { corrNr: queryOptions.corrNr }
           : undefined,
@@ -396,10 +405,7 @@ export function crud<
       http.put(`${basePath}/${nameTransform(name)}`, {
         body: schema,
         responses: { 200: schema },
-        headers: {
-          Accept: accept,
-          'Content-Type': contentType,
-        },
+        headers: crudWriteHeaders({ writeAccept, contentType }),
         query: {
           ...(queryOptions?.corrNr ? { corrNr: queryOptions.corrNr } : {}),
           ...(queryOptions?.lockHandle

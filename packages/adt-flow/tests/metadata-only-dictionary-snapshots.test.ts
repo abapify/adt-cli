@@ -30,7 +30,7 @@ async function workspace(): Promise<string> {
 }
 
 type MetadataSnapshotType =
-  'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'SICF' | 'SUSO' | 'TTYP';
+  'DOMA' | 'DTEL' | 'ENHO' | 'MSAG' | 'PARA' | 'SICF' | 'SUSO' | 'TTYP';
 
 function entry(type: MetadataSnapshotType, name: string) {
   return {
@@ -57,7 +57,7 @@ function snapshotManifest(
       pgmid: 'R3TR',
       type,
       name,
-      wbtype: type,
+      wbtype: type === 'ENHO' ? 'ENHO/XHH' : type,
       objFunc: '',
       sourceTransport: TRANSPORT,
     })),
@@ -141,6 +141,19 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         packageRef: { name: PACKAGE },
         authClass: 'ZCLS',
         fields: ['ACTVT', 'OBJECT'],
+      },
+    };
+  }
+  if (type === 'ENHO') {
+    return {
+      name,
+      type: 'ENHO/XHH',
+      description: 'Enhancement implementation snapshot',
+      dataSync: {
+        name,
+        type: 'ENHO/XHH',
+        description: 'Enhancement implementation snapshot',
+        packageRef: { name: PACKAGE },
       },
     };
   }
@@ -592,6 +605,84 @@ describe('metadata-only dictionary snapshots', () => {
     ]);
   });
 
+  it('materializes direct subtype-proven R3TR ENHO as minimal evidence-bounded abapGit metadata', async () => {
+    const root = await workspace();
+    const objectName = 'ZE_ENHO_SNAPSHOT';
+    const manifest = snapshotManifest([{ type: 'ENHO', name: objectName }]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: `ENHO/${objectName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+
+    const content = await readFile(
+      join(root, 'src/ze_enho_snapshot.enho.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_ENHO');
+    expect(content).toContain('<TOOL>BADI_IMPL</TOOL>');
+    expect(content).toContain(
+      '<SHORTTEXT>Enhancement implementation snapshot</SHORTTEXT>',
+    );
+    expect(content).not.toMatch(/<IMPL(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<FILTER/);
+    expect(content).not.toMatch(/<ENHANCEMENTS(?:\s|\/|>)/);
+    expect(content).not.toContain('adtcore:');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/ENHO/ze_enho_snapshot.enho.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: Record<string, unknown>[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(descriptor.ownedFiles).toHaveLength(1);
+    expect(Object.keys(descriptor.ownedFiles[0]!).sort()).toEqual([
+      'hash',
+      'path',
+      'role',
+    ]);
+    expect(descriptorText).not.toContain('Enhancement implementation snapshot');
+    expect(descriptorText).not.toContain('asx:abap');
+    expect(descriptorText).not.toContain('adtcore:');
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
+  });
+
   it('materializes direct R3TR SICF as evidence-bounded abapGit metadata without .adt payload duplication', async () => {
     const root = await workspace();
     const objectName = 'ZSICF000000000000000000';
@@ -701,6 +792,45 @@ describe('metadata-only dictionary snapshots', () => {
     expect(partial.skipped).toEqual([
       {
         object: `SICF/${objectName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(partial.caveats).toBeUndefined();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('fails ENHO base mode closed and reports a precise omission only with partial opt-in', async () => {
+    const root = await workspace();
+    const objectName = 'ZE_ENHO_SNAPSHOT';
+    const manifest = snapshotManifest([{ type: 'ENHO', name: objectName }]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT],
+        mode: 'base',
+        verifyInventory: true,
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'manifest_inexact' });
+
+    const partial = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'base',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+    expect(partial.skipped).toEqual([
+      {
+        object: `ENHO/${objectName}`,
         component: 'metadata',
         diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
         sourceTransport: TRANSPORT,

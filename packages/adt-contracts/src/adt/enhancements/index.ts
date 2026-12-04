@@ -13,17 +13,23 @@
 
 export {
   enhoxhhContract,
+  enhoxhhDiscoveryContract,
+  enhancementImplementationObjectPath,
   type EnhoxhhContract,
+  type EnhoxhhDiscoveryContract,
+  type EnhancementImplementationReadParams,
   type BadiResponse,
 } from './enhoxhh';
 
-import { enhoxhhContract } from './enhoxhh';
+import { enhoxhhContract, enhoxhhDiscoveryContract } from './enhoxhh';
 
 /** Enhancement-area contract shape. */
 export interface EnhancementsContract {
   enhoxhh: typeof enhoxhhContract;
+  enhoxhhDiscovery: typeof enhoxhhDiscoveryContract;
 }
 
 export const enhancementsContract: EnhancementsContract = {
   enhoxhh: enhoxhhContract,
+  enhoxhhDiscovery: enhoxhhDiscoveryContract,
 };

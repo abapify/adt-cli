@@ -19,6 +19,15 @@ import {
   type ResolvedTransportObjects,
   type TransportObjectSelector,
 } from './objects/cts';
+import { hasDirectMetadataSnapshotEvidence } from './transport-object-identity';
+import { buildEnhoObjectEntries } from './enho-object-entries';
+import { dedupeRepositoryResolutions } from './repository-resolution-dedupe';
+import { compareText } from './text-compare';
+import {
+  deletedMetadataEntry,
+  metadataSnapshotEntry,
+  unavailableEntry,
+} from './manifest-entry-builders';
 
 export type TransportSourceChangeKind =
   | 'added'
@@ -225,13 +234,6 @@ function uniqueStable(values: readonly string[]): string[] {
     result.push(normalized);
   }
   return result;
-}
-
-function compareText(pair: readonly [string, string]): number {
-  const [left, right] = pair;
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
 }
 
 /**
@@ -833,26 +835,10 @@ async function mapOrdered<T, R>(
   return results;
 }
 
-function unavailableEntry(
-  object: TransportSourceManifestObject,
-  component: TransportSourceManifestComponent,
-  sourceTransport: string,
-  changeKind: 'unsupported' | 'failed',
-  diagnostic: TransportSourceDiagnostic,
-): TransportSourceManifestEntry {
-  return {
-    object,
-    component,
-    sourceTransport,
-    changeKind,
-    exact: false,
-    diagnostic,
-  };
-}
-
 const metadataSnapshotObjectTypes = new Set([
   'DOMA',
   'DTEL',
+  'ENHO',
   'MSAG',
   'PARA',
   'SICF',
@@ -860,7 +846,12 @@ const metadataSnapshotObjectTypes = new Set([
   'TTYP',
 ]);
 
-const directOnlyMetadataSnapshotTypes = new Set(['PARA', 'SICF', 'SUSO']);
+const directOnlyMetadataSnapshotTypes = new Set([
+  'ENHO',
+  'PARA',
+  'SICF',
+  'SUSO',
+]);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -897,11 +888,11 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA, SICF, and SUSO are deliberately narrower than MSAG: no indirect ownership
- * evidence is validated for them, so only a direct same-type R3TR row naming
- * the same
- * repository object may enter the active-head snapshot path. Other rows fail
- * closed through the ordinary unsupported/resolution diagnostics.
+ * PARA, SICF, SUSO, and ENHO are deliberately narrower than MSAG: no indirect
+ * ownership evidence is validated for them, so only a direct same-type R3TR row
+ * naming the same repository object may enter the active-head snapshot path.
+ * ENHO additionally requires consistent ENHO/XHH subtype evidence. Other rows
+ * fail closed through the ordinary unsupported/resolution diagnostics.
  */
 function isMetadataSnapshotRow(
   original: TransportObjectReference,
@@ -910,35 +901,11 @@ function isMetadataSnapshotRow(
   const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
   if (!directOnlyMetadataSnapshotTypes.has(repositoryMainType)) return true;
-  const expectations: readonly (readonly [string, string])[] = [
-    [repository.pgmid, 'R3TR'],
-    [repository.type, repositoryMainType],
-    [original.pgmid, 'R3TR'],
-    [original.type, repositoryMainType],
-    [original.name, repository.name],
-  ];
-  return expectations.every(
-    ([value, expected]) =>
-      value.trim().toUpperCase() === expected.trim().toUpperCase(),
+  return hasDirectMetadataSnapshotEvidence(
+    original,
+    repository,
+    repositoryMainType,
   );
-}
-
-function metadataSnapshotEntry(
-  object: TransportSourceManifestObject,
-  sourceTransport: string,
-): TransportSourceManifestEntry {
-  return {
-    object,
-    component: { id: 'metadata' },
-    sourceTransport,
-    changeKind: 'metadata-snapshot',
-    exact: false,
-    diagnostic: {
-      code: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
-      message:
-        'The object exposes no immutable source versions; only active head metadata can be materialized as an inexact snapshot.',
-    },
-  };
 }
 
 function packageBoundaryEntry(
@@ -954,23 +921,6 @@ function packageBoundaryEntry(
       code: 'PACKAGE_BOUNDARY_UNSUPPORTED',
       message:
         'Package materialization requires package-boundary semantics and is not supported by metadata-only dictionary snapshots.',
-    },
-  );
-}
-
-function deletedMetadataEntry(
-  object: TransportSourceManifestObject,
-  sourceTransport: string,
-): TransportSourceManifestEntry {
-  return unavailableEntry(
-    object,
-    { id: 'object' },
-    sourceTransport,
-    'unsupported',
-    {
-      code: 'DELETED_SOURCE_BASE_UNAVAILABLE',
-      message:
-        'The deleted metadata-only object has no recoverable historical source.',
     },
   );
 }
@@ -1205,9 +1155,10 @@ export function selectTransportSourceVersions( // NOSONAR - SAP feed-order selec
     : { changeKind: 'added', exact: true, head };
 }
 
-type TransportObjectReference = ResolvedTransportObjects['objects'][number];
+export type TransportObjectReference =
+  ResolvedTransportObjects['objects'][number];
 
-interface RepositoryObjectReference {
+export interface RepositoryObjectReference {
   pgmid: string;
   type: string;
   name: string;
@@ -1740,83 +1691,6 @@ function manifestSelectorMatches(
   );
 }
 
-/**
- * A direct repository-object row carries stronger ownership evidence than an
- * indirect leaf passthrough to the same repository object. This predicate is
- * deliberately MSAG-scoped: it exists to keep direct deleted message classes
- * fail-closed when a LIMU/MESS row for the same owner is also present.
- */
-function isDirectMsagRepositoryRow(
-  original: TransportObjectReference,
-  repository: RepositoryObjectReference,
-): boolean {
-  return (
-    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
-    repository.type.trim().toUpperCase() === 'MSAG' &&
-    original.pgmid.trim().toUpperCase() === 'R3TR' &&
-    original.type.trim().toUpperCase() === 'MSAG' &&
-    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
-  );
-}
-
-type TransportObjectResolution = {
-  original: TransportObjectReference;
-  repository: RepositoryObjectReference;
-  sourceTransport: string;
-};
-
-/**
- * Collapse two PROG-family resolutions that share one dedup key. The
- * explicit subtype (PROG/I, PROG/P) dominates a bare PROG reference of the
- * same name; deletion evidence from either side is preserved on the winning
- * reference, and the losing bare reference is reconciled to the winning
- * subtype so the inventory-resolutions audit list reports the same resolved
- * object identity for both rows. Two bare or two explicit-subtype
- * references keep the first match unchanged: two bare rows are plain
- * duplicates, and two different explicit subtypes of one name cannot
- * describe two real objects (programs and includes share the R3TR PROG
- * namespace), so the contradiction keeps the first row deterministically.
- * Returns the resolution to store, or undefined to keep the stored one.
- */
-function collapseProgFamilyResolutions(
-  existing: TransportObjectResolution,
-  candidate: TransportObjectResolution,
-): TransportObjectResolution | undefined {
-  const candidateType = candidate.repository.type.trim().toUpperCase();
-  const existingType = existing.repository.type.trim().toUpperCase();
-  const candidateHasSubtype = candidateType.includes('/');
-  const existingHasSubtype = existingType.includes('/');
-  if (candidateHasSubtype === existingHasSubtype) {
-    // Same specificity: keep the first match, but deletion evidence stays
-    // sticky — a deleted REPS leaf maps to the whole-program deletion of
-    // its owner, so a deleted duplicate must not be silently dropped by an
-    // earlier non-deleted reference of the same object.
-    if (candidate.repository.isDeleted && !existing.repository.isDeleted) {
-      return {
-        ...existing,
-        repository: { ...existing.repository, isDeleted: true },
-      };
-    }
-    return undefined;
-  }
-  const winner = candidateHasSubtype ? candidate : existing;
-  const loser = candidateHasSubtype ? existing : candidate;
-  // Reconcile the collapsed bare reference to the winning subtype so the
-  // inventory-resolutions audit list reports the resolved identity.
-  loser.repository.type = winner.repository.type;
-  return {
-    ...winner,
-    repository: {
-      ...winner.repository,
-      // Deletion evidence from the collapsed side stays on the winner: a
-      // deleted REPS leaf already maps to the whole-program deletion of its
-      // owner, and a deleted direct row must not lose its deletion to a
-      // subtype merge.
-      isDeleted: winner.repository.isDeleted || loser.repository.isDeleted,
-    },
-  };
-}
-
 function inventoryEntry(
   reference: TransportObjectReference,
   sourceTransport: string,
@@ -2270,6 +2144,31 @@ export async function listObjectSourceVersions(
   return { object: discovery.object, components: results };
 }
 
+/** Dispatch one repository object to its type-specific manifest builder. */
+async function buildEntriesForRepositoryObject(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+  sourceTransport: string,
+  scopeTransports: readonly string[],
+  context: AdkContext,
+): Promise<TransportSourceManifestEntry[]> {
+  if (mainObjectType(repository.type) === 'ENHO') {
+    return buildEnhoObjectEntries(
+      original,
+      repository,
+      sourceTransport,
+      context,
+    );
+  }
+  return buildObjectEntries(
+    original,
+    repository,
+    sourceTransport,
+    scopeTransports,
+    context,
+  );
+}
+
 /**
  * Resolve transport objects and produce immutable source-history references.
  * Source bodies remain lazy and are never read while building the manifest.
@@ -2313,68 +2212,13 @@ export async function buildTransportSourceManifest(
   const selectedResolutions = resolutions.filter(({ original, repository }) =>
     manifestSelectorMatches(original, repository, options.selector),
   );
-  const objectsByRepositoryKey = new Map<
-    string,
-    (typeof selectedResolutions)[number]
-  >();
-  for (const resolution of selectedResolutions) {
-    const { repository } = resolution;
-    // Collapse only within the PROG family: a generic R3TR PROG entry (no
-    // wbtype) and a LIMU REPS leaf whose wbtype is PROG/I describe the same
-    // repository include. FUGR (the group) and FUGR/FF (a function module)
-    // are different objects and must keep distinct keys, so the main-type
-    // collapse is limited to PROG and skipped whenever a function-group
-    // owner is recorded. A standalone include keeps its own include name in
-    // the key, so it never collapses into its context main program.
-    const repositoryMainType = repository.type.trim().toUpperCase();
-    const mainType = repositoryMainType.split('/')[0] ?? '';
-    const isProgSourceType =
-      repositoryMainType === 'PROG' ||
-      repositoryMainType === 'PROG/P' ||
-      repositoryMainType === 'PROG/I';
-    const collapseToMainType =
-      isProgSourceType && repository.functionGroupName === undefined;
-    const key = JSON.stringify([
-      repository.pgmid,
-      collapseToMainType ? mainType : repository.type,
-      repository.name,
-    ]);
-    const existing = objectsByRepositoryKey.get(key);
-    if (collapseToMainType) {
-      // Within the PROG family the explicit subtype dominates a bare PROG
-      // reference of the same name; the collapse preserves deletion
-      // evidence and reconciles the collapsed loser's subtype.
-      const merged = existing
-        ? collapseProgFamilyResolutions(existing, resolution)
-        : resolution;
-      if (merged) objectsByRepositoryKey.set(key, merged);
-      continue;
-    }
-    // Keep first-match deduplication for ordinary collisions. The one scoped
-    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
-    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
-    // a direct deleted MSAG must not lose to the non-deleted owner reference
-    // synthesized for a message leaf.
-    if (
-      !existing ||
-      (isDirectMsagRepositoryRow(resolution.original, repository) &&
-        !isDirectMsagRepositoryRow(existing.original, existing.repository))
-    ) {
-      objectsByRepositoryKey.set(key, resolution);
-    }
-  }
-  const objects = [...objectsByRepositoryKey.values()].sort(
-    (left, right) =>
-      compareText([left.repository.pgmid, right.repository.pgmid]) ||
-      compareText([left.repository.type, right.repository.type]) ||
-      compareText([left.repository.name, right.repository.name]),
-  );
+  const objects = dedupeRepositoryResolutions(selectedResolutions);
 
   const perObjectEntries = await mapOrdered(
     objects,
     normalizeConcurrency(options.concurrency),
     ({ original, repository, sourceTransport }) =>
-      buildObjectEntries(
+      buildEntriesForRepositoryObject(
         original,
         repository,
         sourceTransport,

@@ -46,7 +46,28 @@ function createCtx(
           activate: { post: vi.fn().mockResolvedValue({}) },
         },
       },
-      services: {} as any,
+      services: {
+        enhancementImplementations: {
+          get: vi.fn().mockResolvedValue({
+            response: {
+              enhancementImplementation: {
+                name: 'ZE_MY_BADI',
+                type: 'ENHO/XHH',
+                description: 'Mock BAdI implementation',
+                packageRef: { name: 'ZTEST' },
+                link: [
+                  {
+                    href: '/sap/bc/adt/enhancements/enhoxhh/ze_my_badi/versions',
+                    rel: 'http://www.sap.com/adt/relations/versions',
+                  },
+                ],
+              },
+            },
+            collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+            objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+          }),
+        },
+      } as any,
     } as any,
     lockService: lockService ?? createMockLockService(),
   } as unknown as AdkContext;
@@ -73,6 +94,101 @@ describe('AdkBadi (ENHO/XHH)', () => {
       expect(AdkBadi.kind).toBe('Badi');
       const { ctx } = createCtx();
       expect(new AdkBadi(ctx, 'X').kind).toBe('Badi');
+    });
+  });
+
+  describe('load', () => {
+    it('loads exact ENHO/XHH metadata through the discovery-mediated service', async () => {
+      const { ctx } = createCtx();
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(
+        ctx.client.services.enhancementImplementations.get,
+      ).toHaveBeenCalledWith('ZE_MY_BADI');
+      expect(obj.objectUri).toBe('/sap/bc/adt/discovered/enhoxhh/ze_my_badi');
+      expect(obj.type).toBe('ENHO/XHH');
+      expect(obj.description).toBe('Mock BAdI implementation');
+      expect(obj.package).toBe('ZTEST');
+      expect(obj.metadataSnapshot()).toMatchObject({
+        type: 'ENHO/XHH',
+        description: 'Mock BAdI implementation',
+        packageRef: { name: 'ZTEST' },
+      });
+      expect(obj.metadataSnapshot()?.['links']).toHaveLength(1);
+    });
+
+    it('rejects metadata for a different object name', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_OTHER_BADI',
+            type: 'ENHO/XHH',
+            description: 'Wrong object',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_other_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await expect(obj.load()).rejects.toThrow('incomplete or mismatched');
+      expect(obj.metadataSnapshot()).toBeUndefined();
+    });
+
+    it('normalizes a singleton metadata link', async () => {
+      const { ctx } = createCtx();
+      const link = {
+        href: '/sap/bc/adt/enhancements/enhoxhh/ze_my_badi/versions',
+        rel: 'http://www.sap.com/adt/relations/versions',
+      };
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHH',
+            description: 'Mock BAdI implementation',
+            packageRef: { name: 'ZTEST' },
+            link,
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(obj.metadataSnapshot()?.['links']).toEqual([link]);
+    });
+
+    it('fails closed when response subtype evidence is not ENHO/XHH', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHB',
+            description: 'Wrong subtype',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await expect(obj.load()).rejects.toThrow('incomplete or mismatched');
+      expect(obj.metadataSnapshot()).toBeUndefined();
     });
   });
 
@@ -146,6 +262,36 @@ describe('AdkBadi (ENHO/XHH)', () => {
       (ctx as any).lockService = undefined;
       const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
       await expect(obj.lock()).rejects.toThrow('Lock not available');
+    });
+  });
+
+  describe('write URI stability', () => {
+    it('keeps lock, unlock, and activation on the static write URI after discovery load', async () => {
+      const lockService = createMockLockService();
+      const { ctx } = createCtx('', lockService);
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+      await obj.load();
+
+      await obj.lock('DEVK900001');
+      await obj.unlock('LOCK_BADI_1');
+      await obj.activate();
+
+      const staticUri = '/sap/bc/adt/enhancements/enhoxhh/ze_my_badi';
+      expect(lockService.lock).toHaveBeenCalledWith(
+        staticUri,
+        expect.objectContaining({ objectName: 'ZE_MY_BADI' }),
+      );
+      expect(lockService.unlock).toHaveBeenCalledWith(staticUri, {
+        lockHandle: 'LOCK_BADI_1',
+      });
+      expect(ctx.client.adt.activation.activate.post).toHaveBeenCalledWith(
+        {},
+        {
+          objectReferences: {
+            objectReference: [{ uri: staticUri, name: 'ZE_MY_BADI' }],
+          },
+        },
+      );
     });
   });
 
