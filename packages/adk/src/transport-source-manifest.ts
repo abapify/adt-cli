@@ -590,12 +590,12 @@ function packageNameFrom(
   );
 }
 
-function normalizeSourceHistoryIdentity(
-  objectName: string,
-  objectType: string,
-): ObjectSourceHistoryIdentity {
-  const type = objectType.trim().toUpperCase();
-  const requestedName = objectName.trim().toUpperCase();
+function normalizeSourceHistoryIdentity(identity: {
+  objectName: string;
+  objectType: string;
+}): ObjectSourceHistoryIdentity {
+  const type = identity.objectType.trim().toUpperCase();
+  const requestedName = identity.objectName.trim().toUpperCase();
   const name = normalizeObjectName(requestedName, type)[0] ?? requestedName;
   return { name, type };
 }
@@ -740,7 +740,7 @@ async function discoverObjectSourceHistory(
   functionGroupName?: string,
 ): Promise<ObjectSourceDiscovery> {
   const object = normalizeIdentity
-    ? normalizeSourceHistoryIdentity(objectName, objectType)
+    ? normalizeSourceHistoryIdentity({ objectName, objectType })
     : { name: objectName, type: objectType };
   let model: unknown;
   if (object.type === 'FUGR/FF' && functionGroupName) {
@@ -899,13 +899,19 @@ function isMetadataSnapshotRow(
   const repositoryMainType = mainObjectType(repository.type);
   if (!METADATA_SNAPSHOT_OBJECT_TYPES.has(repositoryMainType)) return false;
   if (repositoryMainType !== 'PARA') return true;
-  return (
-    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
-    repository.type.trim().toUpperCase() === 'PARA' &&
-    original.pgmid.trim().toUpperCase() === 'R3TR' &&
-    original.type.trim().toUpperCase() === 'PARA' &&
-    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
-  );
+  const expectations: readonly (readonly [string, string])[] = [
+    [repository.pgmid, 'R3TR'],
+    [repository.type, 'PARA'],
+    [original.pgmid, 'R3TR'],
+    [original.type, 'PARA'],
+    [original.name, repository.name],
+  ];
+  for (const [value, expected] of expectations) {
+    if (value.trim().toUpperCase() !== expected.trim().toUpperCase()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function metadataSnapshotEntry(
