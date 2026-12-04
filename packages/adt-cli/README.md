@@ -34,8 +34,13 @@ validation):
 
 ```bash
 cf create-service-key <service-instance> <key-name>
-(umask 077; cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > service-key.json.tmp)
-test -s service-key.json.tmp && jq empty service-key.json.tmp && mv service-key.json.tmp service-key.json && chmod 600 service-key.json
+tmp=$(mktemp ./service-key.XXXXXX.json)
+cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > "$tmp"
+if test -s "$tmp" && jq empty "$tmp"; then
+  mv "$tmp" service-key.json
+else
+  rm -f "$tmp"
+fi
 ```
 
 Keep the downloaded JSON otherwise unchanged. A real key contains additional fields;
