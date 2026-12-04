@@ -33,6 +33,22 @@ const session = await auth.login('DEV', {
 - File-backed session storage per destination
 - BTP service-key helpers (`readServiceKey`, `resolveServiceKeyFromEnv`)
 
+### Service key from environment
+
+`resolveServiceKeyFromEnv()` reads `ADT_SERVICE_KEY` first and falls back to
+`COPILOT_ADT_SERVICE_KEY` for Copilot-injected secrets. The value may be a
+path to a service-key JSON file or the raw service-key JSON stored in a CI
+secret.
+
+```ts
+import { resolveServiceKeyFromEnv } from '@abapify/adt-auth';
+
+const destination = resolveServiceKeyFromEnv();
+if (destination) {
+  // Pass destination to the service-key auth plugin flow.
+}
+```
+
 ## Documentation
 
 **[adt-cli.netlify.app/sdk/packages/adt-auth](https://adt-cli.netlify.app/sdk/packages/adt-auth)**
