@@ -1,3 +1,13 @@
+## 0.4.73 (2026-12-04)
+
+### 🩹 Fixes
+
+- **atc:** resolve program include ADT URIs to abapGit paths ([#400](https://github.com/abapify/adt-cli/pull/400))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.72 (2026-12-03)
 
 ### 🩹 Fixes
