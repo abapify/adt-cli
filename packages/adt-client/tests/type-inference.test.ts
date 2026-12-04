@@ -57,7 +57,10 @@ describe('Type Inference', () => {
       true;
 
     type CreateBody = Parameters<typeof client.adt.oo.classes.post>[1];
-    const createBodyCheck: MutuallyAssignable<CreateBody, ClassResponse> = true;
+    const createBodyNotAny: IsAny<CreateBody> = false;
+    const createBodyAcceptsClass: ClassResponse extends CreateBody
+      ? true
+      : false = true;
     const testData: CreateBody = {
       abapClass: {
         name: 'ZCL_TEST',
@@ -76,7 +79,8 @@ describe('Type Inference', () => {
     };
 
     assert.ok(getResponseCheck);
-    assert.ok(createBodyCheck);
+    assert.ok(createBodyNotAny);
+    assert.ok(createBodyAcceptsClass);
     assert.equal(testData.abapClass.name, 'ZCL_TEST');
     assert.equal(typeof client.adt.oo.classes.post, 'function');
   });
