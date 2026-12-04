@@ -12,12 +12,10 @@ const PARAMETER_CATEGORY_TERM = 'parar';
 function hasWhitespaceOrControl(value: string): boolean {
   for (const character of value) {
     const codePoint = character.codePointAt(0);
-    if (
-      codePoint !== undefined &&
-      (codePoint <= 0x1f || codePoint === 0x7f || /\s/u.test(character))
-    ) {
-      return true;
-    }
+    if (codePoint === undefined) continue;
+    if (codePoint <= 0x1f) return true;
+    if (codePoint === 0x7f) return true;
+    if (/\s/u.test(character)) return true;
   }
   return false;
 }
@@ -75,24 +73,19 @@ function decodedPathForValidation(uri: string): string | undefined {
 }
 
 function hasInvalidHrefShape(href: string): boolean {
-  return (
-    typeof href !== 'string' ||
-    href.length === 0 ||
-    href !== href.trim() ||
-    hasWhitespaceOrControl(href) ||
-    href.includes('?')
-  );
+  if (href.length === 0) return true;
+  if (href !== href.trim()) return true;
+  if (hasWhitespaceOrControl(href)) return true;
+  return href.includes('?');
 }
 
 function hasUnsafeDecodedHrefPath(href: string): boolean {
   const decodedPath = decodedPathForValidation(href);
-  return (
-    decodedPath === undefined ||
-    decodedPath.includes('?') ||
-    decodedPath.includes('#') ||
-    decodedPath.includes('\\') ||
-    hasWhitespaceOrControl(decodedPath)
-  );
+  if (decodedPath === undefined) return true;
+  if (decodedPath.includes('?')) return true;
+  if (decodedPath.includes('#')) return true;
+  if (decodedPath.includes('\\')) return true;
+  return hasWhitespaceOrControl(decodedPath);
 }
 
 /**
@@ -126,16 +119,15 @@ function categoryMatches(collection: {
   );
 }
 
+function isDotSegment(segment: string): boolean {
+  return segment === '.' || segment === '..';
+}
+
 function hasInvalidObjectName(name: string): boolean {
-  if (
-    typeof name !== 'string' ||
-    name.trim().length === 0 ||
-    name.includes('\\') ||
-    hasWhitespaceOrControl(name)
-  ) {
-    return true;
-  }
-  return name.split('/').some((segment) => segment === '.' || segment === '..');
+  if (name.trim().length === 0) return true;
+  if (name.includes('\\')) return true;
+  if (hasWhitespaceOrControl(name)) return true;
+  return name.split('/').some(isDotSegment);
 }
 
 /**
