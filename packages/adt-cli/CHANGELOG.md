@@ -1,3 +1,14 @@
+## 0.4.79 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** materialize proven ENHO/XHH metadata snapshots ([#408](https://github.com/abapify/adt-cli/pull/408))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.78 (2026-12-04)
 
 This was a version bump only for adt-cli to align it with other projects, there were no code changes.
