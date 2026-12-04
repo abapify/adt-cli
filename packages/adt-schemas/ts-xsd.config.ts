@@ -71,6 +71,8 @@ const targetSchemas = [
   'sap/tablesettings',
   // SET/GET parameters (PARA)
   'sap/setgetparameters',
+  // Authorization objects (SUSO)
+  'sap/authObject',
   // Business services
   'sap/servicebinding', // RAP Service Binding (SRVB)
   // Custom schemas
