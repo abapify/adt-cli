@@ -3634,11 +3634,21 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
       'utf8',
     );
     expect(mainXml).toMatch(/<SUBC>1<\/SUBC>/);
+    const mainSource = await readFile(
+      join(workspace, 'src/feature/zdemo_main_prog.prog.abap'),
+      'utf8',
+    );
+    expect(mainSource).toBe('source main-after\n');
     const includeXml = await readFile(
       join(workspace, 'src/feature/zdemo_incl_01.prog.xml'),
       'utf8',
     );
     expect(includeXml).toMatch(/<SUBC>I<\/SUBC>/);
+    const includeSource = await readFile(
+      join(workspace, 'src/feature/zdemo_incl_01.prog.abap'),
+      'utf8',
+    );
+    expect(includeSource).toBe('source incl-after\n');
     // The standalone include's inventory resolution keeps the include's own
     // name, folded to the main type: R3TR/PROG/ZDEMO_INCL_01 — never the
     // context main program.

@@ -1516,7 +1516,16 @@ describe('buildTransportSourceManifest', () => {
         },
       },
     });
-    mockResolution([object], ['DEVK900002']);
+    const mainProgram = transportObject({
+      name: 'ZPROG',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zprog',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object, mainProgram], ['DEVK900002']);
     const head = version('00002', 0, ['DEVK900002']);
     const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
 
