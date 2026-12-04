@@ -31,12 +31,7 @@ function isPresent(value: string | undefined): boolean {
 }
 
 function authFieldNames(object: AuthorizationObjectWire): string[] | undefined {
-  const authField = object.content.authFields.authField;
-  const fields = Array.isArray(authField)
-    ? authField
-    : authField
-      ? [authField]
-      : [];
+  const fields = object.content.authFields.authField ?? [];
   const names = fields.map((field) => field.name);
   if (names.some((name) => !isPresent(name))) return undefined;
   return names;

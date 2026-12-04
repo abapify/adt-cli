@@ -9,10 +9,7 @@
 
 import { contract, http } from '../../base';
 import { setgetparameters, type InferTypedSchema } from '../../schemas';
-import {
-  appendObjectNamePathSegment,
-  trimTrailingPathSlashes,
-} from '../object-path';
+import { appendObjectNamePathSegment } from '../object-path';
 
 export type SetGetParameterResponse = InferTypedSchema<typeof setgetparameters>;
 
@@ -25,7 +22,7 @@ export interface SetGetParameterReadParams {
 
 const contentType = 'application/vnd.sap.adt.setgetparameters.v1+xml';
 
-export { trimTrailingPathSlashes };
+export { trimTrailingPathSlashes } from '../object-path';
 
 /** Build the object path from a validated collection and one object segment. */
 export function setGetParameterObjectPath(
