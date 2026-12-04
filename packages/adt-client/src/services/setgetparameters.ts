@@ -43,6 +43,15 @@ export class SetGetParameterUnsupportedError extends Error {
   }
 }
 
+interface DiscoveryCollection {
+  href: string;
+  category?: { term?: string; scheme?: string }[];
+}
+
+interface DiscoveryWorkspace {
+  collection?: DiscoveryCollection[];
+}
+
 export interface SetGetParameterReadResult {
   response: SetGetParameterResponse;
   collectionUri: string;
@@ -143,7 +152,9 @@ export class SetGetParametersService {
 
   async resolveCollectionUri(): Promise<string> {
     const discovery = await this.adt.discovery.getDiscovery();
-    const collections = (discovery.service.workspace ?? []).flatMap(
+    const workspaces = (discovery.service.workspace ??
+      []) as DiscoveryWorkspace[];
+    const collections = workspaces.flatMap(
       (workspace) => workspace.collection ?? [],
     );
     const matches = new Set(
