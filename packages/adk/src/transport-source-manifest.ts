@@ -1980,7 +1980,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // inventory-resolutions audit list, which must report the resolved
   // subtype too. A repository that already carries a sourceDiscovery is a
   // standalone include that owns itself — its discovery object already
-  // describes that include, so the owner type must stay PROG.
+  // describes that include, so its owner type is already PROG/I.
   if (
     repository.sourceDiscovery === undefined &&
     repository.type === 'PROG' &&
