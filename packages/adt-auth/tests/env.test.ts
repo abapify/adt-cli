@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readServiceKey, resolveServiceKeyFromEnv } from '../src/utils/env';
 
@@ -102,5 +105,23 @@ describe('readServiceKey', () => {
     expect(() => readServiceKey('../adt-auth-evil/service-key.json')).toThrow(
       /path traversal/,
     );
+  });
+
+  it('rejects in-tree symlinks that resolve outside the working directory', () => {
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'adt-auth-outside-'));
+    const insideDir = mkdtempSync(path.join(process.cwd(), '.tmp-env-inside-'));
+    try {
+      const target = path.join(outsideDir, 'service-key.json');
+      const link = path.join(insideDir, 'service-key.json');
+      writeFileSync(target, serviceKey('DEV'));
+      symlinkSync(target, link);
+
+      expect(() => readServiceKey(path.relative(process.cwd(), link))).toThrow(
+        /path traversal/,
+      );
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+      rmSync(insideDir, { recursive: true, force: true });
+    }
   });
 });

@@ -21,5 +21,8 @@ The existing helper already parses service keys but reads only the canonical
 ## Impact
 
 Scoped to `packages/adt-auth`, `packages/adt-cli` login dispatch, tests,
-README, and this OpenSpec change. No secret value is logged, persisted, or
-added to fixtures.
+README, and this OpenSpec change. No secret value is logged or added to
+fixtures. Successful service-key login intentionally persists the plugin
+options in the local auth session for refresh fallback, matching the existing
+file-based service-key login behavior; this is local user credential storage,
+not repository persistence.

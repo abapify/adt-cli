@@ -19,3 +19,10 @@ as file-based keys, including system-id derivation and OAuth callback options.
 - **GIVEN** `--service-key` is supplied and service-key environment variables are also set
 - **WHEN** `adt auth login` runs
 - **THEN** it uses the explicit `--service-key` input
+
+#### Scenario: Explicit SID overrides the environment service-key system id
+
+- **GIVEN** `--sid` names a system that is not a configured destination
+- **AND** a service-key environment variable contains a valid service key
+- **WHEN** `adt auth login` runs
+- **THEN** it uses the environment service key and treats the explicit `--sid` as the login system id, matching the existing service-key `--sid` override semantics
