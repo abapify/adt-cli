@@ -73,3 +73,13 @@ export {
   type EnhancementImplementationReadResult,
   type EnhancementImplementationUnsupportedErrorCode,
 } from './enho';
+
+export {
+  TransactionsService,
+  TransactionUnsupportedError,
+  createTransactionsService,
+  validateTransactionCollectionHref,
+  type TransactionReadResult,
+  type TransactionSourceReadResult,
+  type TransactionUnsupportedErrorCode,
+} from './transactions';

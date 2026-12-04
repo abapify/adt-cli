@@ -30,7 +30,15 @@ async function workspace(): Promise<string> {
 }
 
 type MetadataSnapshotType =
-  'DOMA' | 'DTEL' | 'ENHO' | 'MSAG' | 'PARA' | 'SICF' | 'SUSO' | 'TTYP';
+  | 'DOMA'
+  | 'DTEL'
+  | 'ENHO'
+  | 'MSAG'
+  | 'PARA'
+  | 'SICF'
+  | 'SUSO'
+  | 'TRAN'
+  | 'TTYP';
 
 function entry(type: MetadataSnapshotType, name: string) {
   return {
@@ -126,6 +134,23 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         userValue: 'user-state',
         currentValue: 'current-state',
         packageRef: { name: PACKAGE },
+      },
+    };
+  }
+  if (type === 'TRAN') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'TRAN/T',
+        description: 'Transaction snapshot',
+        language: 'en',
+        masterLanguage: 'en',
+        packageRef: { name: PACKAGE },
+        transactionType: 'D',
+        programName: 'ZTRAN_PROGRAM',
+        dynproNumber: '0100',
+        texts: [{ language: 'en', text: 'Transaction snapshot' }],
       },
     };
   }
@@ -1113,4 +1138,48 @@ describe('metadata-only dictionary snapshots', () => {
       readFile(join(root, 'src/package.devc.xml'), 'utf8'),
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
+});
+
+it('materializes direct R3TR TRAN dialog evidence through abapGit with caveats and no fabricated GUI rows', async () => {
+  const root = await workspace();
+  const manifest = snapshotManifest([{ type: 'TRAN', name: 'ZTRAN_SNAPSHOT' }]);
+  const ports = dependencies(manifest);
+  const service = createAdtFlowService(ports);
+
+  const result = await service.checkout({
+    root,
+    transports: [TRANSPORT],
+    mode: 'head',
+    verifyInventory: true,
+    config,
+  });
+
+  expect(result.skipped).toEqual([]);
+  expect(result.caveats).toEqual([
+    {
+      object: 'TRAN/ZTRAN_SNAPSHOT',
+      component: 'metadata',
+      diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      sourceTransport: TRANSPORT,
+    },
+  ]);
+  const content = await readFile(
+    join(root, 'src/ztran_snapshot.tran.xml'),
+    'utf8',
+  );
+  expect(content).toContain('LCL_OBJECT_TRAN');
+  expect(content).toContain('<TCODE>ZTRAN_SNAPSHOT</TCODE>');
+  expect(content).toContain('<PGMNA>ZTRAN_PROGRAM</PGMNA>');
+  expect(content).toContain('<DYPNO>0100</DYPNO>');
+  expect(content).toContain('<TYPE>D</TYPE>');
+  expect(content).toContain('<TTEXT>Transaction snapshot</TTEXT>');
+  expect(content).not.toContain('S_WEBGUI');
+  const descriptor = await readFile(
+    join(root, '.adt/objects/TRAN/ztran_snapshot.tran.adt.json'),
+    'utf8',
+  );
+  expect(descriptor).toContain('METADATA_SNAPSHOT_ACTIVE_HEAD');
+  expect(descriptor).not.toContain('ZTRAN_PROGRAM');
+  expect(descriptor).not.toContain('0100');
+  expect(descriptor).not.toContain('Transaction snapshot');
 });

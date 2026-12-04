@@ -52,6 +52,11 @@ const DISCOVERY_OBJECT_UNSUPPORTED_CODES = new Set([
   'ENHO_DISCOVERY_COLLECTION_AMBIGUOUS',
   'ENHO_DISCOVERY_HREF_UNSAFE',
   'ENHO_OBJECT_NAME_INVALID',
+  'TRAN_DISCOVERY_COLLECTION_MISSING',
+  'TRAN_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'TRAN_DISCOVERY_HREF_UNSAFE',
+  'TRAN_OBJECT_NAME_INVALID',
+  'TRANSACTION_TYPE_UNSUPPORTED',
 ]);
 
 interface MetadataFailureClassification {
@@ -76,7 +81,7 @@ function classifyErrorCode(
       detail: transportCode,
     };
   }
-  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code)) {
+  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code.toUpperCase())) {
     return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
   }
   return undefined;

@@ -3479,6 +3479,39 @@ describe('buildTransportSourceManifest', () => {
     });
   });
 
+  it('keeps TRAN discovery-resolution failures typed unsupported before snapshot classification', async () => {
+    const failure = Object.assign(new Error('missing discovery'), {
+      code: 'TRAN_DISCOVERY_COLLECTION_MISSING',
+    });
+    mockResolution(
+      [
+        transportObject({
+          name: 'ZTRAN_NO_DISCOVERY',
+          type: 'TRAN',
+          objectUri: '/sap/bc/adt/discovered/transactions/ztran_no_discovery',
+          metadata: { packageRef: { name: 'ZPACKAGE' } },
+          load: vi.fn().mockRejectedValue(failure),
+        }),
+      ],
+      ['DEVK900002'],
+    );
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'TRAN', name: 'ZTRAN_NO_DISCOVERY' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+  });
+
   it('represents direct R3TR MSAG as an explicit inexact active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZMSAG_SNAPSHOT',
@@ -4153,6 +4186,7 @@ describe('buildTransportSourceManifest', () => {
       'PARA',
       'SICF',
       'SUSO',
+      'TRAN',
       'TTYP',
     ]);
     expect('add' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);

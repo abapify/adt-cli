@@ -21,12 +21,14 @@ import {
   createHttpServicesService,
   createSetGetParametersService,
   createSourceHistoryService,
+  createTransactionsService,
   createTransportService,
   type AuthorizationObjectsService,
   type EnhancementImplementationsService,
   type HttpServicesService,
   type SetGetParametersService,
   type SourceHistoryService,
+  type TransactionsService,
   type TransportService,
 } from './services';
 
@@ -85,6 +87,7 @@ interface AdtServices {
   authorizationObjects: AuthorizationObjectsService;
   httpServices: HttpServicesService;
   enhancementImplementations: EnhancementImplementationsService;
+  transactions: TransactionsService;
 }
 
 // Return type explicitly defined to avoid TS7056 "exceeds maximum length" error
@@ -152,6 +155,7 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
     httpServices: createHttpServicesService(adtClient),
     enhancementImplementations:
       createEnhancementImplementationsService(adtClient),
+    transactions: createTransactionsService(adtClient),
   };
 
   return {

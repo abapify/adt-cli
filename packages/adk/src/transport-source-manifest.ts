@@ -843,6 +843,7 @@ const metadataSnapshotObjectTypes = new Set([
   'PARA',
   'SICF',
   'SUSO',
+  'TRAN',
   'TTYP',
 ]);
 
@@ -851,6 +852,7 @@ const directOnlyMetadataSnapshotTypes = new Set([
   'PARA',
   'SICF',
   'SUSO',
+  'TRAN',
 ]);
 
 /**
@@ -888,7 +890,7 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA, SICF, SUSO, and ENHO are deliberately narrower than MSAG: no indirect
+ * PARA, SICF, SUSO, TRAN, and ENHO are deliberately narrower than MSAG: no indirect
  * ownership evidence is validated for them, so only a direct same-type R3TR row
  * naming the same repository object may enter the active-head snapshot path.
  * ENHO additionally requires consistent ENHO/XHH subtype evidence. Other rows
