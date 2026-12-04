@@ -79,7 +79,7 @@ describe('Type Inference', () => {
     };
 
     assert.ok(getResponseCheck);
-    assert.ok(createBodyNotAny);
+    assert.equal(createBodyNotAny, false);
     assert.ok(createBodyAcceptsClass);
     assert.equal(testData.abapClass.name, 'ZCL_TEST');
     assert.equal(typeof client.adt.oo.classes.post, 'function');

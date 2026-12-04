@@ -101,10 +101,11 @@
       "dependsOn": ["^build"],
       "cache": true,
       "inputs": [
-        "{projectRoot}/src/**/*",
-        "{projectRoot}/tsdown.config.*",
-        "{projectRoot}/tsconfig.json",
-        "{projectRoot}/package.json",
+        "default",
+        "{workspaceRoot}/bun.lock",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/tsdown.config.ts",
         {
           "dependentTasksOutputFiles": "**/*",
           "transitive": true

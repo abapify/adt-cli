@@ -189,12 +189,21 @@ it('invalidates the src index after a partial serialized file write fails', asyn
     assert.equal(initialCleanup.filesRemoved.length, 0);
 
     const originalWriteFileSync = fs.writeFileSync;
+    const originalOpenSync = fs.openSync;
+    const openTargets = new Map<number, string>();
     const partiallyWritten: string[] = [];
     let serializedWriteCount = 0;
+    const instrumentedOpenSync = ((...args: Parameters<typeof fs.openSync>) => {
+      const fd = Reflect.apply(originalOpenSync, fs, args) as number;
+      if (args[1] === 'w') openTargets.set(fd, resolve(String(args[0])));
+      return fd;
+    }) as typeof fs.openSync;
     const instrumentedWriteFileSync = ((
       ...args: Parameters<typeof fs.writeFileSync>
     ) => {
-      const filePath = resolve(String(args[0]));
+      const openedPath =
+        typeof args[0] === 'number' ? openTargets.get(args[0]) : undefined;
+      const filePath = resolve(openedPath ?? String(args[0]));
       const isObjectWrite = basename(filePath).startsWith(
         owner.name.toLowerCase(),
       );
@@ -206,6 +215,7 @@ it('invalidates the src index after a partial serialized file write fails', asyn
       }
       return result;
     }) as typeof fs.writeFileSync;
+    fs.openSync = instrumentedOpenSync;
     fs.writeFileSync = instrumentedWriteFileSync;
     syncBuiltinESMExports();
 
@@ -219,6 +229,7 @@ it('invalidates the src index after a partial serialized file write fails', asyn
       );
     } finally {
       fs.writeFileSync = originalWriteFileSync;
+      fs.openSync = originalOpenSync;
       syncBuiltinESMExports();
     }
 

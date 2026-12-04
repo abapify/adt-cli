@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AdkObject } from '@abapify/adk';
 import { getTypeForKind } from '@abapify/adk';
@@ -52,6 +52,26 @@ const invalidRelativePathShapes: readonly ((path: string) => boolean)[] = [
   (path) => path.startsWith(`..${sep}`),
 ];
 
+function writeAndCloseSerializedFile(fd: number, file: SerializedFile): void {
+  let failure: unknown;
+  let failed = false;
+  try {
+    writeFileSync(fd, file.content, file.encoding ?? 'utf8');
+  } catch (error) {
+    failure = error;
+    failed = true;
+  }
+  try {
+    closeSync(fd);
+  } catch (error) {
+    if (!failed) {
+      failure = error;
+      failed = true;
+    }
+  }
+  if (failed) throw failure;
+}
+
 function writeSerializedFile(
   fullPackageDir: string,
   file: SerializedFile,
@@ -62,13 +82,11 @@ function writeSerializedFile(
     throw new Error(`Invalid serialized file path: ${file.path}`);
   }
   mkdirSync(dirname(filePath), { recursive: true });
+  const fd = openSync(filePath, 'w');
   try {
-    writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
+    writeAndCloseSerializedFile(fd, file);
   } catch (error) {
-    if (existsSync(filePath)) {
-      throw new AbapGitPartialFileWriteError(filePath, error);
-    }
-    throw error;
+    throw new AbapGitPartialFileWriteError(filePath, error);
   }
   return filePath;
 }
