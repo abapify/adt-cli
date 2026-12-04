@@ -1,50 +1,56 @@
 /**
- * Discovery Type Inference Test
- *
- * Verifies that discovery response types are correctly inferred
+ * Discovery type inference for the current client.adt contract surface.
+ * If this file compiles, contract-to-client inference is working.
  */
 
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { DiscoverySchema } from '../src/adt/discovery/discovery.schema';
-import type { InferSchema } from '../src/base/schema';
+import type { DiscoveryResponse } from '@abapify/adt-contracts';
+import { createAdtClient } from '../src/index';
 
 describe('Discovery Type Inference', () => {
-  it('DiscoverySchema should have _infer property for type inference', () => {
-    // Check that the schema has the _infer property
-    assert.ok(
-      '_infer' in DiscoverySchema,
-      'Schema should have _infer property',
-    );
-  });
+  it('infers the typed discovery response through client.adt', () => {
+    const client = createAdtClient({
+      baseUrl: 'https://example.com',
+      username: 'test',
+      password: 'test',
+      client: '100',
+      language: 'EN',
+    });
 
-  it('should infer correct type from DiscoverySchema', () => {
-    // Type test: InferSchema should extract the correct type
-    type DiscoveryType = InferSchema<typeof DiscoverySchema>;
+    type Actual = Awaited<ReturnType<typeof client.adt.discovery.getDiscovery>>;
+    const responseCheck: Actual extends DiscoveryResponse ? true : false = true;
+    const responseNotNever: [Actual] extends [never] ? false : true = true;
 
-    // This should compile if type inference works
-    const mockDiscovery: DiscoveryType = {
-      workspace: [
-        {
-          title: 'Test Workspace',
-          collection: [
-            {
-              href: '/test',
-              title: 'Test Collection',
-              accept: 'application/xml',
-              category: {
-                term: 'test',
-                scheme: 'http://example.com/scheme',
+    const mockDiscovery: DiscoveryResponse = {
+      service: {
+        workspace: [
+          {
+            title: 'Test Workspace',
+            collection: [
+              {
+                href: '/test',
+                title: 'Test Collection',
+                accept: ['application/xml'],
+                category: [
+                  {
+                    term: 'test',
+                    scheme: 'http://example.com/scheme',
+                  },
+                ],
               },
-              templateLinks: {
-                templateLink: [],
-              },
-            },
-          ],
-        },
-      ],
+            ],
+          },
+        ],
+      },
     };
 
-    assert.strictEqual(mockDiscovery.workspace[0].title, 'Test Workspace');
+    assert.ok(responseCheck);
+    assert.ok(responseNotNever);
+    assert.strictEqual(
+      mockDiscovery.service.workspace?.[0]?.title,
+      'Test Workspace',
+    );
+    assert.equal(typeof client.adt.discovery.getDiscovery, 'function');
   });
 });

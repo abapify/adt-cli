@@ -1,15 +1,15 @@
 /**
- * Type Inference Test
- *
- * Verifies that speci + ts-xsd type inference works correctly
+ * Compile-time type inference coverage for core contract response and request
+ * body types on the current client.adt architecture.
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import type { ClassResponse, DiscoveryResponse } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/index';
 
 describe('Type Inference', () => {
-  it('should infer response types from schema', async () => {
+  it('infers the discovery response type through client.adt', () => {
     const client = createAdtClient({
       baseUrl: 'https://example.com',
       username: 'test',
@@ -18,29 +18,23 @@ describe('Type Inference', () => {
       language: 'EN',
     });
 
-    // This should compile without type errors
-    // The discovery response should be typed as DiscoveryXml
-    // NOT as 'unknown'
+    type Actual = Awaited<ReturnType<typeof client.adt.discovery.getDiscovery>>;
+    const responseCheck: Actual extends DiscoveryResponse ? true : false = true;
+    const responseNotNever: [Actual] extends [never] ? false : true = true;
+    type Workspace = NonNullable<Actual['service']['workspace']>;
 
-    // Type test: If this compiles, type inference works
-    type _DiscoveryType = Awaited<
-      ReturnType<typeof client.discovery.getDiscovery>
-    >;
+    const workspaceCountCheck: Workspace extends readonly unknown[]
+      ? true
+      : false = true;
 
-    // This will fail at runtime (no real server), but should compile
-    try {
-      const discovery = await client.discovery.getDiscovery();
-      // If we get here, these properties should be typed correctly
-      const workspaceCount: number = discovery.workspace.length;
-      assert.ok(typeof workspaceCount === 'number');
-    } catch (_error) {
-      // Expected to fail at runtime - we're testing compile-time types
-      assert.ok(true, 'Runtime failure expected - this is a type test');
-    }
+    assert.ok(responseCheck);
+    assert.ok(responseNotNever);
+    assert.ok(workspaceCountCheck);
+    assert.equal(typeof client.adt.discovery.getDiscovery, 'function');
   });
 
-  it('should infer request body types from schema', async () => {
-    const _client = createAdtClient({
+  it('infers the class metadata response and POST body types', () => {
+    const client = createAdtClient({
       baseUrl: 'https://example.com',
       username: 'test',
       password: 'test',
@@ -48,25 +42,36 @@ describe('Type Inference', () => {
       language: 'EN',
     });
 
-    // Type test: This should show what type is expected for create
-    type CreateParamType = Parameters<typeof client.classes.create>[1];
+    type GetResponse = Awaited<ReturnType<typeof client.adt.oo.classes.get>>;
+    const getResponseCheck: GetResponse extends ClassResponse ? true : false =
+      true;
+    const getResponseNotNever: [GetResponse] extends [never] ? false : true =
+      true;
 
-    // This should compile if type inference works
-    // If it doesn't, CreateParamType will be 'never' or 'unknown'
-    const testData: CreateParamType = {
-      name: 'TEST',
-      description: 'Test',
-      category: 'normal',
-      visibility: 'public',
-      final: false,
-      abstract: false,
-      packageRef: {
-        uri: '/test',
-        type: 'DEVC/K',
-        name: '$TMP',
+    type CreateBody = Parameters<typeof client.adt.oo.classes.post>[1];
+    const createBodyCheck: CreateBody extends ClassResponse ? true : false =
+      true;
+    const testData: CreateBody = {
+      abapClass: {
+        name: 'ZCL_TEST',
+        type: 'CLAS/OC',
+        description: 'Test',
+        category: 'normal',
+        visibility: 'public',
+        final: false,
+        abstract: false,
+        packageRef: {
+          uri: '/test',
+          type: 'DEVC/K',
+          name: '$TMP',
+        },
       },
     };
 
-    assert.ok(testData.name === 'TEST', 'Type test data created');
+    assert.ok(getResponseCheck);
+    assert.ok(getResponseNotNever);
+    assert.ok(createBodyCheck);
+    assert.equal(testData.abapClass.name, 'ZCL_TEST');
+    assert.equal(typeof client.adt.oo.classes.post, 'function');
   });
 });

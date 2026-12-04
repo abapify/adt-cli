@@ -5,11 +5,6 @@
     "noEmit": true,
     "composite": false
   },
-  "include": [
-    "src/**/*.ts",
-    "tests/textelements-type-inference.test.ts",
-    "tests/setgetparameters-type-inference.test.ts",
-    "tests/setgetparameters-service.test.ts"
-  ],
+  "include": ["src/**/*.ts", "tests/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }
