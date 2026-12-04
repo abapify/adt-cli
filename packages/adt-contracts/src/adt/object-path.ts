@@ -68,8 +68,8 @@ export function appendObjectNamePathSegment(
   name: string,
 ): string {
   const normalizedCollection = trimTrailingPathSlashes(collectionUri);
+  assertWellFormedObjectName(name);
   const lowercaseName = name.toLowerCase();
-  assertWellFormedObjectName(lowercaseName);
   const objectName = encodeURIComponent(lowercaseName);
   return `${normalizedCollection}/${objectName}`;
 }

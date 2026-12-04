@@ -8,6 +8,13 @@ import assert from 'node:assert';
 import type { ClassResponse, DiscoveryResponse } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/index';
 
+type Equal<Actual, Expected> =
+  (<T>() => T extends Actual ? 1 : 2) extends <T>() => T extends Expected
+    ? 1
+    : 2
+    ? true
+    : false;
+
 describe('Type Inference', () => {
   it('infers the discovery response type through client.adt', () => {
     const client = createAdtClient({
@@ -19,8 +26,7 @@ describe('Type Inference', () => {
     });
 
     type Actual = Awaited<ReturnType<typeof client.adt.discovery.getDiscovery>>;
-    const responseCheck: Actual extends DiscoveryResponse ? true : false = true;
-    const responseNotNever: [Actual] extends [never] ? false : true = true;
+    const responseCheck: Equal<Actual, DiscoveryResponse> = true;
     type Workspace = NonNullable<Actual['service']['workspace']>;
 
     const workspaceCountCheck: Workspace extends readonly unknown[]
@@ -28,7 +34,6 @@ describe('Type Inference', () => {
       : false = true;
 
     assert.ok(responseCheck);
-    assert.ok(responseNotNever);
     assert.ok(workspaceCountCheck);
     assert.equal(typeof client.adt.discovery.getDiscovery, 'function');
   });
@@ -43,14 +48,10 @@ describe('Type Inference', () => {
     });
 
     type GetResponse = Awaited<ReturnType<typeof client.adt.oo.classes.get>>;
-    const getResponseCheck: GetResponse extends ClassResponse ? true : false =
-      true;
-    const getResponseNotNever: [GetResponse] extends [never] ? false : true =
-      true;
+    const getResponseCheck: Equal<GetResponse, ClassResponse> = true;
 
     type CreateBody = Parameters<typeof client.adt.oo.classes.post>[1];
-    const createBodyCheck: CreateBody extends ClassResponse ? true : false =
-      true;
+    const createBodyCheck: Equal<CreateBody, ClassResponse> = true;
     const testData: CreateBody = {
       abapClass: {
         name: 'ZCL_TEST',
@@ -69,7 +70,6 @@ describe('Type Inference', () => {
     };
 
     assert.ok(getResponseCheck);
-    assert.ok(getResponseNotNever);
     assert.ok(createBodyCheck);
     assert.equal(testData.abapClass.name, 'ZCL_TEST');
     assert.equal(typeof client.adt.oo.classes.post, 'function');

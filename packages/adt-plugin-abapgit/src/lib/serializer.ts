@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AdkObject } from '@abapify/adk';
 import { getTypeForKind } from '@abapify/adk';
@@ -19,6 +19,29 @@ export class AbapGitSerializationError extends Error {
   }
 }
 
+class AbapGitPartialFileWriteError extends Error {
+  constructor(
+    readonly filePath: string,
+    options?: ErrorOptions,
+  ) {
+    super(`Failed while writing serialized file: ${filePath}`, options);
+    this.name = 'AbapGitPartialFileWriteError';
+  }
+}
+
+function filesWithPartialWrite(
+  writtenFiles: readonly string[],
+  error: unknown,
+): readonly string[] {
+  if (
+    error instanceof AbapGitPartialFileWriteError &&
+    !writtenFiles.includes(error.filePath)
+  ) {
+    return [...writtenFiles, error.filePath];
+  }
+  return writtenFiles;
+}
+
 const invalidRelativePathShapes: readonly ((path: string) => boolean)[] = [
   (path) => path.length === 0,
   (path) => isAbsolute(path),
@@ -36,7 +59,14 @@ function writeSerializedFile(
     throw new Error(`Invalid serialized file path: ${file.path}`);
   }
   mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
+  try {
+    writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
+  } catch (error) {
+    if (existsSync(filePath)) {
+      throw new AbapGitPartialFileWriteError(filePath, { cause: error });
+    }
+    throw error;
+  }
   return filePath;
 }
 
@@ -82,9 +112,10 @@ export class AbapGitSerializer {
     } catch (error) {
       const causeMessage =
         error instanceof Error ? error.message : String(error);
+      const partialFiles = filesWithPartialWrite(writtenFiles, error);
       throw new AbapGitSerializationError(
-        `Failed to serialize ${obj.type} after writing ${writtenFiles.length} file(s): ${causeMessage}`,
-        writtenFiles,
+        `Failed to serialize ${obj.type} after writing ${partialFiles.length} file(s): ${causeMessage}`,
+        partialFiles,
         { cause: error },
       );
     }

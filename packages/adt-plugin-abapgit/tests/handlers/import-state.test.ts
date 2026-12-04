@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { createAdk } from '@abapify/adk';
 import type { ImportContext } from '@abapify/adt-plugin';
 import { abapGitPlugin } from '../../src/lib/abapgit.ts';
@@ -173,7 +173,7 @@ for (const relativeTarget of [false, true]) {
   });
 }
 
-it('invalidates the src index after serialization writes a file and fails', async () => {
+it('invalidates the src index after a partial serialized file write fails', async () => {
   const target = directory();
   const srcDir = resolve(target, 'src');
   mkdirSync(srcDir, { recursive: true });
@@ -195,15 +195,15 @@ it('invalidates the src index after serialization writes a file and fails', asyn
       ...args: Parameters<typeof fs.writeFileSync>
     ) => {
       const filePath = resolve(String(args[0]));
-      if (filePath.startsWith(`${srcDir}${sep}`)) {
-        serializedWriteCount += 1;
-        if (serializedWriteCount === 2) {
-          throw new Error('fail before second serialized file write');
-        }
-      }
+      const isObjectWrite = basename(filePath).startsWith(
+        owner.name.toLowerCase(),
+      );
+      if (isObjectWrite) serializedWriteCount += 1;
       const result = Reflect.apply(originalWriteFileSync, fs, args);
-      if (filePath.startsWith(`${srcDir}${sep}`))
-        partiallyWritten.push(filePath);
+      if (isObjectWrite) partiallyWritten.push(filePath);
+      if (isObjectWrite && serializedWriteCount === 2) {
+        throw new Error('fail after truncating second serialized file');
+      }
       return result;
     }) as typeof fs.writeFileSync;
     fs.writeFileSync = instrumentedWriteFileSync;
@@ -224,11 +224,10 @@ it('invalidates the src index after serialization writes a file and fails', asyn
 
     assert.ok(failedImport);
     assert.equal(failedImport.success, false);
-    assert.equal(partiallyWritten.length, 1);
-    const partialFile = partiallyWritten[0];
-    assert.ok(partialFile);
-    assert.deepEqual(failedImport.filesCreated, [partialFile]);
-    assert.equal(existsSync(partialFile), true);
+    assert.equal(partiallyWritten.length, 2);
+    assert.deepEqual(failedImport.filesCreated, partiallyWritten);
+    for (const partialFile of partiallyWritten)
+      assert.equal(existsSync(partialFile), true);
 
     const cleanup = await abapGitPlugin.format.delete!(
       owner,
@@ -236,8 +235,12 @@ it('invalidates the src index after serialization writes a file and fails', asyn
       context('prefix'),
     );
     assert.equal(cleanup.success, true);
-    assert.deepEqual(cleanup.filesRemoved, [relative(target, partialFile)]);
-    assert.equal(existsSync(partialFile), false);
+    assert.deepEqual(
+      [...cleanup.filesRemoved].sort(),
+      partiallyWritten.map((file) => relative(target, file)).sort(),
+    );
+    for (const partialFile of partiallyWritten)
+      assert.equal(existsSync(partialFile), false);
   });
 
   assert.equal(srcRootReads, 2);
