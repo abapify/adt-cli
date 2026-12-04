@@ -72,12 +72,20 @@ function toAuthorizationObjectData(
   return {
     name: object.name,
     type: object.type,
-    description: object.description,
+    ...(object.description !== undefined
+      ? { description: object.description }
+      : {}),
     language: object.language ?? '',
     masterLanguage: object.masterLanguage ?? '',
-    responsible: object.responsible,
-    masterSystem: object.masterSystem,
-    abapLanguageVersion: object.abapLanguageVersion,
+    ...(object.responsible !== undefined
+      ? { responsible: object.responsible }
+      : {}),
+    ...(object.masterSystem !== undefined
+      ? { masterSystem: object.masterSystem }
+      : {}),
+    ...(object.abapLanguageVersion !== undefined
+      ? { abapLanguageVersion: object.abapLanguageVersion }
+      : {}),
     packageRef: { name: object.packageRef?.name ?? '' },
     authClass: object.content.objectClassName,
     ...(fields && fields.length > 0 ? { fields: [...fields] } : {}),

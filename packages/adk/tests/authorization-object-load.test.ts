@@ -97,6 +97,23 @@ describe('authorization object load', () => {
     expect(result.metadataSnapshot()).not.toHaveProperty('content');
   });
 
+  it('keeps undefined optional metadata and serializer-only fields absent', async () => {
+    const xml = authorizationObjectXml
+      .replace(' adtcore:description="Test authorization object"', '')
+      .replace(' adtcore:responsible="TESTER"', '')
+      .replace(' adtcore:masterSystem="TST"', '');
+    const get = vi.fn(async () => readResult(xml));
+    const object = new AdkAuthorizationObject(usingService(get), 'ZTEST_AUTH');
+
+    await object.load();
+
+    expect(object.dataSync).not.toHaveProperty('description');
+    expect(object.dataSync).not.toHaveProperty('responsible');
+    expect(object.dataSync).not.toHaveProperty('masterSystem');
+    expect(object.dataSync).not.toHaveProperty('fblock');
+    expect(object.dataSync).not.toHaveProperty('conversion');
+  });
+
   it.each([
     'lock',
     'unlock',
