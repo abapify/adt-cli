@@ -20,7 +20,12 @@ import {
   type TransportObjectSelector,
 } from './objects/cts';
 import { hasDirectMetadataSnapshotEvidence } from './transport-object-identity';
-import { unsupportedEnhoEntry } from './enho-manifest-entries';
+import { buildEnhoObjectEntries } from './enho-object-entries';
+import {
+  deletedMetadataEntry,
+  metadataSnapshotEntry,
+  unavailableEntry,
+} from './manifest-entry-builders';
 
 export type TransportSourceChangeKind =
   | 'added'
@@ -835,23 +840,6 @@ async function mapOrdered<T, R>(
   return results;
 }
 
-function unavailableEntry(
-  object: TransportSourceManifestObject,
-  component: TransportSourceManifestComponent,
-  sourceTransport: string,
-  changeKind: 'unsupported' | 'failed',
-  diagnostic: TransportSourceDiagnostic,
-): TransportSourceManifestEntry {
-  return {
-    object,
-    component,
-    sourceTransport,
-    changeKind,
-    exact: false,
-    diagnostic,
-  };
-}
-
 const metadataSnapshotObjectTypes = new Set([
   'DOMA',
   'DTEL',
@@ -925,24 +913,6 @@ function isMetadataSnapshotRow(
   );
 }
 
-function metadataSnapshotEntry(
-  object: TransportSourceManifestObject,
-  sourceTransport: string,
-): TransportSourceManifestEntry {
-  return {
-    object,
-    component: { id: 'metadata' },
-    sourceTransport,
-    changeKind: 'metadata-snapshot',
-    exact: false,
-    diagnostic: {
-      code: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
-      message:
-        'The object exposes no immutable source versions; only active head metadata can be materialized as an inexact snapshot.',
-    },
-  };
-}
-
 function packageBoundaryEntry(
   object: TransportSourceManifestObject,
   sourceTransport: string,
@@ -956,23 +926,6 @@ function packageBoundaryEntry(
       code: 'PACKAGE_BOUNDARY_UNSUPPORTED',
       message:
         'Package materialization requires package-boundary semantics and is not supported by metadata-only dictionary snapshots.',
-    },
-  );
-}
-
-function deletedMetadataEntry(
-  object: TransportSourceManifestObject,
-  sourceTransport: string,
-): TransportSourceManifestEntry {
-  return unavailableEntry(
-    object,
-    { id: 'object' },
-    sourceTransport,
-    'unsupported',
-    {
-      code: 'DELETED_SOURCE_BASE_UNAVAILABLE',
-      message:
-        'The deleted metadata-only object has no recoverable historical source.',
     },
   );
 }
@@ -1920,22 +1873,6 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   }
   const repositoryMainType = mainObjectType(repository.type);
   const snapshotEligible = isMetadataSnapshotRow(original, repository);
-  if (repositoryMainType === 'ENHO' && !snapshotEligible) {
-    return [
-      withRepositoryOwner(
-        unsupportedEnhoEntry(
-          baseIdentity,
-          sourceTransport,
-          'ENHO materialization requires direct consistent ENHO/XHH subtype evidence; unsupported subtypes and evidence-missing rows fail closed.',
-        ),
-      ),
-    ];
-  }
-  if (repositoryMainType === 'ENHO' && repository.isDeleted) {
-    return [
-      withRepositoryOwner(deletedMetadataEntry(baseIdentity, sourceTransport)),
-    ];
-  }
   try {
     discovery =
       repository.sourceDiscovery ??
@@ -2061,19 +1998,6 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         repository.isDeleted
           ? deletedMetadataEntry(identity, sourceTransport)
           : metadataSnapshotEntry(identity, sourceTransport),
-        discovery.object.packageName,
-      ),
-    ];
-  }
-
-  if (repositoryMainType === 'ENHO') {
-    return [
-      withRepositoryOwner(
-        unsupportedEnhoEntry(
-          identity,
-          sourceTransport,
-          'Exact ENHO version history is outside the metadata-snapshot slice; rows with version or mixed component evidence fail closed.',
-        ),
         discovery.object.packageName,
       ),
     ];
@@ -2405,13 +2329,15 @@ export async function buildTransportSourceManifest(
     objects,
     normalizeConcurrency(options.concurrency),
     ({ original, repository, sourceTransport }) =>
-      buildObjectEntries(
-        original,
-        repository,
-        sourceTransport,
-        scopeTransports,
-        context,
-      ),
+      mainObjectType(repository.type) === 'ENHO'
+        ? buildEnhoObjectEntries(original, repository, sourceTransport, context)
+        : buildObjectEntries(
+            original,
+            repository,
+            sourceTransport,
+            scopeTransports,
+            context,
+          ),
   );
 
   return {

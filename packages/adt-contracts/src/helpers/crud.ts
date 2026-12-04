@@ -296,6 +296,13 @@ function createIncludeOperations(
   };
 }
 
+function crudWriteHeaders(
+  writeAccept: string,
+  contentType: string,
+): Record<string, string> {
+  return { Accept: writeAccept, 'Content-Type': contentType };
+}
+
 /**
  * Create a full CRUD contract for an ADT repository object
  *
@@ -379,10 +386,7 @@ export function crud<
       http.post(basePath, {
         body: schema,
         responses: { 200: schema },
-        headers: {
-          Accept: writeAccept,
-          'Content-Type': contentType,
-        },
+        headers: crudWriteHeaders(writeAccept, contentType),
         query: queryOptions?.corrNr
           ? { corrNr: queryOptions.corrNr }
           : undefined,
@@ -399,10 +403,7 @@ export function crud<
       http.put(`${basePath}/${nameTransform(name)}`, {
         body: schema,
         responses: { 200: schema },
-        headers: {
-          Accept: writeAccept,
-          'Content-Type': contentType,
-        },
+        headers: crudWriteHeaders(writeAccept, contentType),
         query: {
           ...(queryOptions?.corrNr ? { corrNr: queryOptions.corrNr } : {}),
           ...(queryOptions?.lockHandle

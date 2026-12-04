@@ -48,19 +48,33 @@ function hasEnhoRowIdentity(
   );
 }
 
+function meaningfulEnhoWbtype(value: string | undefined): string | undefined {
+  const wbtype = value?.trim().toUpperCase();
+  return wbtype === '' || wbtype === 'ENHO' ? undefined : wbtype;
+}
+
+function meaningfulEvidenceUri(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined;
+}
+
+function provesEnhoXhhSubtype(
+  wbtype: string | undefined,
+  uriProvesXhh: boolean,
+): boolean {
+  if (wbtype === 'ENHO/XHH') return true;
+  return wbtype === undefined && uriProvesXhh;
+}
+
 function hasPositiveEnhoXhhEvidence(
   original: TransportObjectIdentityEvidence,
   objectName: string,
 ): boolean {
-  const rawWbtype = original.wbtype?.trim().toUpperCase();
-  const wbtype =
-    rawWbtype === '' || rawWbtype === 'ENHO' ? undefined : rawWbtype;
-  const uri = original.uri?.trim() ? original.uri : undefined;
-  const uriName = enhoxhhObjectNameFromUri(uri);
+  const wbtype = meaningfulEnhoWbtype(original.wbtype);
+  const uri = meaningfulEvidenceUri(original.uri);
   if (wbtype === undefined && uri === undefined) return false;
-  const uriProvesXhh = uriName === objectName;
+  const uriProvesXhh = enhoxhhObjectNameFromUri(uri) === objectName;
   if (uri !== undefined && !uriProvesXhh) return false;
-  return wbtype === 'ENHO/XHH' || (wbtype === undefined && uriProvesXhh);
+  return provesEnhoXhhSubtype(wbtype, uriProvesXhh);
 }
 
 /**
