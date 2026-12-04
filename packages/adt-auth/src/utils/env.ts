@@ -10,6 +10,29 @@ function isWithinDirectory(baseDir: string, target: string): boolean {
   return target.startsWith(baseDirWithSep);
 }
 
+function resolveContainedServiceKeyPath(filePath: string): string {
+  const baseDir = process.cwd();
+  const resolved = path.resolve(baseDir, filePath);
+  if (!isWithinDirectory(baseDir, resolved)) {
+    throw new Error(
+      'Service key path must not contain path traversal segments',
+    );
+  }
+
+  if (!existsSync(resolved)) {
+    throw new Error(`Service key file not found: ${resolved}`);
+  }
+
+  const realBaseDir = realpathSync(baseDir);
+  const realResolved = realpathSync(resolved);
+  if (!isWithinDirectory(realBaseDir, realResolved)) {
+    throw new Error(
+      'Service key path must not contain path traversal segments',
+    );
+  }
+  return realResolved;
+}
+
 /**
  * Read a BTP service key from a file path.
  *
@@ -29,27 +52,7 @@ export function readServiceKey(filePath: string): BTPServiceKey {
     );
   }
 
-  const baseDir = process.cwd();
-  const resolved = path.resolve(baseDir, trimmed);
-  if (!isWithinDirectory(baseDir, resolved)) {
-    throw new Error(
-      'Service key path must not contain path traversal segments',
-    );
-  }
-
-  if (!existsSync(resolved)) {
-    throw new Error(`Service key file not found: ${resolved}`);
-  }
-
-  const realBaseDir = realpathSync(baseDir);
-  const realResolved = realpathSync(resolved);
-  if (!isWithinDirectory(realBaseDir, realResolved)) {
-    throw new Error(
-      'Service key path must not contain path traversal segments',
-    );
-  }
-
-  const raw = readFileSync(realResolved, 'utf-8');
+  const raw = readFileSync(resolveContainedServiceKeyPath(trimmed), 'utf-8');
   return ServiceKeyParser.parse(raw);
 }
 
