@@ -20,8 +20,11 @@ import {
 } from './prog-text-pool';
 import {
   createTombstoneDescriptor,
+  noteDescriptorPath,
+  normalizeSapNoteNumber,
   objectDescriptorPath,
   objectIdentity,
+  sapNoteUrl,
   transportDescriptorPath,
 } from './identity';
 import { repositoryType } from './adt-client-adapter';
@@ -37,8 +40,11 @@ import {
 } from './repository';
 import {
   flowConfigSchema,
+  noteDescriptorSchema,
   objectDescriptorSchema,
   transportDescriptorSchema,
+  type NoteDescriptor,
+  type NoteTouchedObject,
   type ObjectDescriptor,
   type OwnedFile,
   type TransportDescriptor,
@@ -2081,6 +2087,241 @@ async function addTransportDescriptors(
   }
 }
 
+function normalizedInventoryType(row: { pgmid: string; type: string }): {
+  pgmid: string;
+  type: string;
+} {
+  return {
+    pgmid: row.pgmid.trim().toUpperCase(),
+    type: row.type.trim().toUpperCase(),
+  };
+}
+
+/** Identity key without wbtype: rows with/without a subtype collapse into one. */
+function touchedObjectKey(object: NoteTouchedObject): string {
+  return JSON.stringify([object.pgmid, object.type, object.name]);
+}
+
+/**
+ * Deduplicate by (pgmid, type, name); when two rows disagree on wbtype, a
+ * defined subtype wins so the with/without pair collapses into one entry.
+ */
+function absorbTouchedObject(
+  objects: Map<string, NoteTouchedObject>,
+  object: NoteTouchedObject,
+): void {
+  const key = touchedObjectKey(object);
+  const current = objects.get(key);
+  if (!current) {
+    objects.set(key, object);
+    return;
+  }
+  const wbtype = current.wbtype ?? object.wbtype;
+  objects.set(key, {
+    pgmid: current.pgmid,
+    type: current.type,
+    name: current.name,
+    ...(wbtype ? { wbtype } : {}),
+  });
+}
+
+function sortNoteTouchedObjects(
+  objects: readonly NoteTouchedObject[],
+): NoteTouchedObject[] {
+  return [...objects].sort(
+    (left, right) =>
+      compareStrings(left.pgmid, right.pgmid) ||
+      compareStrings(left.type, right.type) ||
+      compareStrings(left.name, right.name) ||
+      compareStrings(left.wbtype ?? '', right.wbtype ?? ''),
+  );
+}
+
+function mergeNoteTouchedObjects(
+  existing: readonly NoteTouchedObject[],
+  incoming: readonly NoteTouchedObject[],
+): NoteTouchedObject[] {
+  const merged = new Map<string, NoteTouchedObject>();
+  for (const object of existing) absorbTouchedObject(merged, object);
+  for (const object of incoming) absorbTouchedObject(merged, object);
+  return sortNoteTouchedObjects([...merged.values()]);
+}
+
+/**
+ * Read a persisted note descriptor for merge. Fails closed on corrupted
+ * bytes or an unsupported schema instead of silently overwriting evidence.
+ */
+async function readExistingNoteDescriptor(
+  root: string,
+  path: string,
+  expectedNoteNumber: string,
+): Promise<NoteDescriptor | undefined> {
+  const content = await readText(root, path);
+  if (content === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(content);
+  } catch {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor is not valid JSON.',
+      { path },
+    );
+  }
+  const result = noteDescriptorSchema.safeParse(value);
+  if (!result.success) {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor uses an unsupported or invalid schema.',
+      { path },
+    );
+  }
+  // The persisted descriptor must identify exactly the note this run is
+  // merging into; anything else means the path no longer matches its
+  // content and overwriting it would silently destroy foreign evidence.
+  if (
+    result.data.noteNumber !== expectedNoteNumber ||
+    result.data.url !== sapNoteUrl(expectedNoteNumber)
+  ) {
+    throw new AdtFlowError(
+      'invalid_input',
+      'A persisted SAP Note descriptor identifies a different SAP Note.',
+      {
+        path,
+        expectedNoteNumber,
+        noteNumber: result.data.noteNumber,
+        url: result.data.url,
+      },
+    );
+  }
+  return result.data;
+}
+
+/**
+ * Persist metadata-only SAP Note descriptors under `.adt/notes/<note>.json`.
+ * A SNOTE import carries R3TR/NOTE inventory rows; the descriptor records
+ * which transports carried the note, its correction instructions (R3TR/CINS
+ * rows on the same transports), and the touched objects as pure metadata —
+ * never SAP source bytes. Transports without R3TR/NOTE rows are skipped
+ * silently, so normal checkouts pay no overhead. Repeated imports of the
+ * same note accumulate deterministically by unioning with the persisted
+ * descriptor. Head mode only — a base checkout never writes note state.
+ */
+async function addNoteDescriptors(
+  ctx: FlowContext,
+  manifest: TransportSourceManifest,
+  accum: CheckoutAccumulator,
+): Promise<void> {
+  if (ctx.mode !== 'head') return;
+  const inventory = manifest.inventory ?? [];
+  const isNoteRow = (row: { pgmid: string; type: string }): boolean => {
+    const { pgmid, type } = normalizedInventoryType(row);
+    return pgmid === 'R3TR' && type === 'NOTE';
+  };
+  const noteRows = inventory.filter((row) => isNoteRow(row));
+  if (noteRows.length === 0) return;
+
+  const collapse = (value: string): string => value.trim().replace(/\s+/g, ' ');
+  const notes = new Map<
+    string,
+    {
+      transports: Set<string>;
+      correctionInstructions: Set<string>;
+      touchedObjects: Map<string, NoteTouchedObject>;
+    }
+  >();
+  for (const row of noteRows) {
+    const noteNumber = normalizeSapNoteNumber(row.name);
+    const note = notes.get(noteNumber) ?? {
+      transports: new Set<string>(),
+      correctionInstructions: new Set<string>(),
+      touchedObjects: new Map<string, NoteTouchedObject>(),
+    };
+    const transport = row.sourceTransport.trim().toUpperCase();
+    if (transport) note.transports.add(transport);
+    notes.set(noteNumber, note);
+  }
+
+  for (const row of inventory) {
+    if (isNoteRow(row)) continue;
+    const { pgmid, type } = normalizedInventoryType(row);
+    const name = row.name.trim().toUpperCase();
+    const sourceTransport = row.sourceTransport.trim().toUpperCase();
+    if (!sourceTransport) continue;
+    for (const note of notes.values()) {
+      if (!note.transports.has(sourceTransport)) continue;
+      if (pgmid === 'R3TR' && type === 'CINS') {
+        const instruction = collapse(row.name);
+        if (instruction) note.correctionInstructions.add(instruction);
+        continue;
+      }
+      if (pgmid === 'CORR') continue;
+      if (!pgmid || !type || !name) continue;
+      const touched: NoteTouchedObject = {
+        pgmid,
+        type,
+        name,
+        ...(row.wbtype?.trim()
+          ? { wbtype: row.wbtype.trim().toUpperCase() }
+          : {}),
+      };
+      absorbTouchedObject(note.touchedObjects, touched);
+    }
+  }
+
+  for (const [noteNumber, note] of notes) {
+    if (note.transports.size === 0) continue;
+    const path = noteDescriptorPath(noteNumber);
+    const transports = [...note.transports].sort(compareStrings);
+    const correctionInstructions = [...note.correctionInstructions].sort(
+      compareStrings,
+    );
+    const touchedObjects = sortNoteTouchedObjects([
+      ...note.touchedObjects.values(),
+    ]);
+    const existing = await readExistingNoteDescriptor(
+      ctx.root,
+      path,
+      noteNumber,
+    );
+    const descriptor: NoteDescriptor = {
+      schemaVersion: 1,
+      noteNumber,
+      url: sapNoteUrl(noteNumber),
+      transports: existing
+        ? [...new Set([...existing.transports, ...transports])].sort(
+            compareStrings,
+          )
+        : transports,
+      correctionInstructions: existing
+        ? [
+            ...new Set([
+              ...existing.correctionInstructions,
+              ...correctionInstructions,
+            ]),
+          ].sort(compareStrings)
+        : correctionInstructions,
+      touchedObjects: existing
+        ? mergeNoteTouchedObjects(existing.touchedObjects, touchedObjects)
+        : touchedObjects,
+      configDigest: ctx.configDigest,
+    };
+    accum.desired.push({
+      path,
+      content: stableJson(descriptor),
+      role: 'metadata',
+      owner: 'flow-index',
+    });
+    if (!accum.descriptorPaths.includes(path)) {
+      accum.descriptorPaths.push(path);
+    }
+    if (existing) {
+      accum.ownedPaths.add(path);
+      accum.ownedOwners.set(path, 'flow-index');
+    }
+  }
+}
+
 function skippedEntryMatches(
   entry: TransportSourceManifestEntry,
   skipped: FlowCheckoutResult['skipped'],
@@ -2334,6 +2575,7 @@ async function checkoutFlow(
     processed,
     manifestContext.skipped.length > 0 && ctx.partial,
   );
+  await addNoteDescriptors(ctx, manifestContext.manifest, processed);
   processed.desired.sort((left, right) =>
     compareStrings(left.path, right.path),
   );
@@ -2454,6 +2696,7 @@ async function indexFlow(
     );
   }
   await addTransportDescriptors(ctx, manifestContext.manifest, indexed, true);
+  await addNoteDescriptors(ctx, manifestContext.manifest, indexed);
   indexed.desired.sort((left, right) => compareStrings(left.path, right.path));
   const plan = await planRepositoryChanges(
     ctx.root,

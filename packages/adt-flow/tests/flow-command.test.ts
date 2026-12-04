@@ -435,6 +435,7 @@ describe('flow CLI command', () => {
     'src/zcl_sample.clas.abap',
     '.adt/tr/DEVK900001.json',
     '.adt/objects/CLAS/zcl_sample.clas.adt.json',
+    '.adt/notes/0001234567.json',
   ])(
     'rejects --report targeting flow-managed path %s before checkout',
     async (report) => {

@@ -26,17 +26,24 @@ export {
 } from './coverage-assessment';
 export {
   encodeObjectName,
+  noteDescriptorPath,
+  normalizeSapNoteNumber,
   objectDescriptorPath,
   objectIdentity,
+  sapNoteUrl,
   transportDescriptorPath,
 } from './identity';
 export {
   flowConfigSchema,
+  noteDescriptorSchema,
+  noteTouchedObjectSchema,
   objectDescriptorSchema,
   ownedFileSchema,
   sourceSelectionSchema,
   transportObjectInventoryEntrySchema,
   transportDescriptorSchema,
+  type NoteDescriptor,
+  type NoteTouchedObject,
   type ObjectDescriptor,
   type OwnedFile,
   type TransportDescriptor,

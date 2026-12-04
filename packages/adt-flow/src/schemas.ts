@@ -181,6 +181,34 @@ export const transportDescriptorSchema = z.object({
   incomplete: z.literal(true).optional(),
 });
 
+export const noteTouchedObjectSchema = z
+  .object({
+    pgmid: z.string().min(1),
+    type: z.string().min(1),
+    name: z.string().min(1),
+    wbtype: z.string().min(1).optional(),
+  })
+  .strict();
+
+/**
+ * Metadata-only SAP Note descriptor persisted at `.adt/notes/<note>.json`.
+ * It records which transports carried the note, its correction instructions,
+ * and the objects the note touches — never SAP source bytes.
+ */
+export const noteDescriptorSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    noteNumber: z.string().regex(/^(?!0{10}$)[0-9]{10}$/),
+    url: z.string().regex(/^https:\/\/me\.sap\.com\/notes\/[1-9][0-9]{0,9}$/),
+    transports: z.array(z.string().min(1)).min(1),
+    correctionInstructions: z.array(z.string().min(1)),
+    touchedObjects: z.array(noteTouchedObjectSchema),
+    configDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+
 export type ObjectDescriptor = z.infer<typeof objectDescriptorSchema>;
 export type TransportDescriptor = z.infer<typeof transportDescriptorSchema>;
+export type NoteDescriptor = z.infer<typeof noteDescriptorSchema>;
+export type NoteTouchedObject = z.infer<typeof noteTouchedObjectSchema>;
 export type OwnedFile = z.infer<typeof ownedFileSchema>;
