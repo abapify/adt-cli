@@ -3359,6 +3359,124 @@ describe('buildTransportSourceManifest', () => {
     });
   });
 
+  it('represents direct R3TR SICF as an explicit inexact active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZSICF000000000000000000',
+      type: 'SICF',
+      objectUri: '/sap/bc/adt/ucon/httpservices/zsicf000000000000000000',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'SICF',
+        name: 'ZSICF000000000000000000',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(factoryGet).toHaveBeenCalledWith('ZSICF000000000000000000', 'SICF');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps non-direct SICF rows outside the metadata snapshot policy', async () => {
+    const object = transportObject({
+      name: 'ZSICF_INDIRECT',
+      type: 'SICF',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/ucon/httpservices/zsicf_indirect',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+    expect(manifest.entries[0]?.component.id).toBe('object');
+    expect(manifest.entries[0]?.diagnostic?.code).toBe(
+      'SOURCE_COMPONENTS_UNAVAILABLE',
+    );
+  });
+
+  it('does not materialize a deleted direct SICF object as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZSICF_DELETED',
+      type: 'SICF',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ucon/httpservices/zsicf_deleted',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SICF', name: 'ZSICF_DELETED' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+    });
+  });
+
+  it('keeps SICF discovery-resolution failures typed unsupported before snapshot classification', async () => {
+    const failure = Object.assign(new Error('missing discovery'), {
+      code: 'SICF_DISCOVERY_COLLECTION_MISSING',
+    });
+    mockResolution(
+      [
+        transportObject({
+          name: 'ZSICF_NO_DISCOVERY',
+          type: 'SICF',
+          objectUri: '/sap/bc/adt/ucon/httpservices/zsicf_no_discovery',
+          metadata: { packageRef: { name: 'ZPACKAGE' } },
+          load: vi.fn().mockRejectedValue(failure),
+        }),
+      ],
+      ['DEVK900002'],
+    );
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SICF', name: 'ZSICF_NO_DISCOVERY' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+  });
+
   it('represents direct R3TR MSAG as an explicit inexact active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZMSAG_SNAPSHOT',
@@ -3790,6 +3908,7 @@ describe('buildTransportSourceManifest', () => {
       'DTEL',
       'MSAG',
       'PARA',
+      'SICF',
       'SUSO',
       'TTYP',
     ]);

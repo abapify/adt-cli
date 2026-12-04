@@ -17,10 +17,12 @@ import {
 } from '@abapify/adt-contracts';
 import {
   createAuthorizationObjectsService,
+  createHttpServicesService,
   createSetGetParametersService,
   createSourceHistoryService,
   createTransportService,
   type AuthorizationObjectsService,
+  type HttpServicesService,
   type SetGetParametersService,
   type SourceHistoryService,
   type TransportService,
@@ -79,6 +81,7 @@ interface AdtServices {
   sourceHistory: SourceHistoryService;
   setGetParameters: SetGetParametersService;
   authorizationObjects: AuthorizationObjectsService;
+  httpServices: HttpServicesService;
 }
 
 // Return type explicitly defined to avoid TS7056 "exceeds maximum length" error
@@ -143,6 +146,7 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
     ),
     setGetParameters: createSetGetParametersService(adtClient),
     authorizationObjects: createAuthorizationObjectsService(adtClient),
+    httpServices: createHttpServicesService(adtClient),
   };
 
   return {

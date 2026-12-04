@@ -40,10 +40,13 @@ export function errorChain(error: unknown): Record<string, unknown>[] {
   return chain;
 }
 
-const SETGETPARAMETER_UNSUPPORTED_CODES = new Set([
+const DISCOVERY_OBJECT_UNSUPPORTED_CODES = new Set([
   'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
   'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
   'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+  'SICF_DISCOVERY_COLLECTION_MISSING',
+  'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SICF_DISCOVERY_HREF_UNSAFE',
 ]);
 
 interface MetadataFailureClassification {
@@ -68,7 +71,7 @@ function classifyErrorCode(
       detail: transportCode,
     };
   }
-  if (SETGETPARAMETER_UNSUPPORTED_CODES.has(code)) {
+  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code)) {
     return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
   }
   return undefined;

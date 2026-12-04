@@ -90,6 +90,8 @@ export type { SetGetParameterResponse } from '@abapify/adt-contracts';
 export type {
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  HttpServiceResponse,
+  HttpServicePayload,
 } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts
@@ -125,9 +127,15 @@ export {
   type SetGetParameterReadResult,
   type SetGetParameterUnsupportedErrorCode,
   AuthorizationObjectsService,
+  HttpServicesService,
+  HttpServiceUnsupportedError,
+  createHttpServicesService,
+  validateHttpServiceCollectionHref,
   AuthorizationObjectUnsupportedError,
   createAuthorizationObjectsService,
   validateAuthorizationObjectCollectionHref,
   type AuthorizationObjectReadResult,
   type AuthorizationObjectUnsupportedErrorCode,
+  type HttpServiceReadResult,
+  type HttpServiceUnsupportedErrorCode,
 } from './services';

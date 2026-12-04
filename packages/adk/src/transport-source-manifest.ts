@@ -855,11 +855,12 @@ const metadataSnapshotObjectTypes = new Set([
   'DTEL',
   'MSAG',
   'PARA',
+  'SICF',
   'SUSO',
   'TTYP',
 ]);
 
-const directOnlyMetadataSnapshotTypes = new Set(['PARA', 'SUSO']);
+const directOnlyMetadataSnapshotTypes = new Set(['PARA', 'SICF', 'SUSO']);
 
 /**
  * Read-only view of the snapshot-capable object-type policy. The backing set
@@ -896,7 +897,7 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA and SUSO are deliberately narrower than MSAG: no indirect ownership
+ * PARA, SICF, and SUSO are deliberately narrower than MSAG: no indirect ownership
  * evidence is validated for them, so only a direct same-type R3TR row naming
  * the same
  * repository object may enter the active-head snapshot path. Other rows fail

@@ -126,6 +126,7 @@ export {
   AdkAuthorizationObject,
   type AuthorizationObjectData,
 } from './objects/repository/suso';
+export { AdkIcfService, type HttpServiceData } from './objects/repository/sicf';
 
 // Include types and class
 export type {
