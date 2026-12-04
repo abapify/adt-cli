@@ -1204,8 +1204,6 @@ interface RepositoryObjectReference {
   name: string;
   isDeleted: boolean;
   functionGroupName?: string;
-  sourceObjectName?: string;
-  sourceObjectType?: string;
   sourceDiscovery?: ObjectSourceDiscovery;
   resolutionDiagnostic?: TransportSourceDiagnostic;
 }
@@ -1374,40 +1372,16 @@ async function resolveStandaloneIncludeReference(
     },
     components,
   };
-  const contextRef = asRecord(metadata['contextRef']);
-  if (!contextRef) {
-    return {
-      pgmid: 'R3TR',
-      type: 'PROG/I',
-      name: includeName,
-      isDeleted: reference.isDeleted,
-      sourceDiscovery,
-    };
-  }
-
-  const contextType = nonEmptyString(contextRef['type'])?.toUpperCase();
-  const ownerName =
-    nonEmptyString(contextRef['name'])?.trim().toUpperCase() ??
-    repositoryNameFromUri(nonEmptyString(contextRef['uri']), 'PROG');
-  if (
-    !ownerName ||
-    (contextType !== undefined &&
-      contextType !== 'PROG' &&
-      contextType !== 'PROG/P')
-  ) {
-    return unresolvedRepsOwnership(
-      reference,
-      'The standalone include metadata does not expose a usable main-program context reference.',
-    );
-  }
-
+  // A standalone include is its own repository object (R3TR PROG/I), matching
+  // SAP TADIR and the abapGit LCL_OBJECT_PROG serializer. The ADT
+  // `contextRef` on the include resource is only an IDE syntax-check hint (an
+  // include can even be shared by several main programs), so it never
+  // reassigns repository ownership: the include always owns its own source.
   return {
     pgmid: 'R3TR',
-    type: 'PROG',
-    name: ownerName,
+    type: 'PROG/I',
+    name: includeName,
     isDeleted: reference.isDeleted,
-    sourceObjectName: includeName,
-    sourceObjectType: 'PROG/I',
     sourceDiscovery,
   };
 }
@@ -1748,9 +1722,6 @@ function manifestSelectorMatches(
       [
         original.type.trim().toUpperCase(),
         repositoryType,
-        ...(repository.sourceObjectType
-          ? [repository.sourceObjectType.trim().toUpperCase()]
-          : []),
         ...(repositoryMainType && repositoryMainType !== repositoryType
           ? [repositoryMainType]
           : []),
@@ -1942,8 +1913,8 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     discovery =
       repository.sourceDiscovery ??
       (await discoverObjectSourceHistory(
-        repository.sourceObjectName ?? repository.name,
-        repository.sourceObjectType ?? sourceHistoryDiscoveryType(repository),
+        repository.name,
+        sourceHistoryDiscoveryType(repository),
         ctx,
         false,
         repository.functionGroupName,
@@ -2008,9 +1979,8 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // mutation is intentional: the same repository reference feeds the
   // inventory-resolutions audit list, which must report the resolved
   // subtype too. A repository that already carries a sourceDiscovery is a
-  // context-owned include whose owner program is the repository object —
-  // its discovery object describes the include source, not the owner, so
-  // the owner type must stay PROG.
+  // standalone include that owns itself — its discovery object already
+  // describes that include, so the owner type must stay PROG.
   if (
     repository.sourceDiscovery === undefined &&
     repository.type === 'PROG' &&
@@ -2032,9 +2002,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // manifest (the flow source map) so the public
   // listObjectSourceVersions API keeps returning the real root id.
   const leafComponentName =
-    repository.type === 'FUGR/FF'
-      ? repository.name
-      : repository.sourceObjectName;
+    repository.type === 'FUGR/FF' ? repository.name : undefined;
   const manifestComponents = leafComponentName
     ? discovery.components.map((component) =>
         component.id === 'main'
@@ -2347,9 +2315,8 @@ export async function buildTransportSourceManifest(
     // repository include. FUGR (the group) and FUGR/FF (a function module)
     // are different objects and must keep distinct keys, so the main-type
     // collapse is limited to PROG and skipped whenever a function-group
-    // owner is recorded. The source-object fields stay in the key so a
-    // context-owned include leaf keeps its own include source next to its
-    // owner program's source.
+    // owner is recorded. A standalone include keeps its own include name in
+    // the key, so it never collapses into its context main program.
     const repositoryMainType = repository.type.trim().toUpperCase();
     const mainType = repositoryMainType.split('/')[0] ?? '';
     const collapseToMainType =
@@ -2358,8 +2325,6 @@ export async function buildTransportSourceManifest(
       repository.pgmid,
       collapseToMainType ? mainType : repository.type,
       repository.name,
-      repository.sourceObjectType ?? '',
-      repository.sourceObjectName ?? '',
     ]);
     const existing = objectsByRepositoryKey.get(key);
     if (collapseToMainType) {

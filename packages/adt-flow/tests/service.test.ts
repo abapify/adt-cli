@@ -3511,6 +3511,147 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
     );
   });
 
+  it('materializes a main program and its standalone include as two independent objects', async () => {
+    const workspace = await root();
+    const mainHead = version('main-after');
+    const includeHead = version('incl-after');
+    // The manifest mirrors what the ADK resolver produces for a transport
+    // holding both a main-program source (PROG/P) and a standalone include
+    // source (PROG/I whose metadata carries a contextRef pointing at that
+    // main program): two independent repository owners, each with a single
+    // 'main' component.
+    const manifest: TransportSourceManifest = {
+      requestedTransports: ['DEVK900101'],
+      scopeTransports: ['DEVK900101'],
+      inventory: [
+        {
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_MAIN_PROG',
+          wbtype: 'PROG/P',
+          uri: '/sap/bc/adt/programs/programs/zdemo_main_prog',
+          objFunc: '',
+          sourceTransport: 'DEVK900101',
+        },
+        {
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'ZDEMO_INCL_01',
+          wbtype: 'PROG/I',
+          uri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+          objFunc: '',
+          sourceTransport: 'DEVK900101',
+        },
+      ],
+      entries: [
+        {
+          object: {
+            pgmid: 'R3TR',
+            type: 'PROG',
+            name: 'ZDEMO_MAIN_PROG',
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'main' },
+          sourceTransport: 'DEVK900101',
+          changeKind: 'modified',
+          exact: true,
+          head: mainHead,
+        },
+        {
+          object: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZDEMO_INCL_01',
+            packageName: 'ZROOT_FEATURE',
+          },
+          component: { id: 'main' },
+          sourceTransport: 'DEVK900101',
+          changeKind: 'modified',
+          exact: true,
+          head: includeHead,
+        },
+      ],
+      inventoryResolutions: [
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_MAIN_PROG' },
+          sourceTransport: 'DEVK900101',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG',
+            name: 'ZDEMO_MAIN_PROG',
+            packageName: 'ZROOT_FEATURE',
+          },
+        },
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+          sourceTransport: 'DEVK900101',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZDEMO_INCL_01',
+            packageName: 'ZROOT_FEATURE',
+          },
+        },
+      ],
+    };
+    const objects: Record<string, unknown> = {
+      ZDEMO_MAIN_PROG: { name: 'ZDEMO_MAIN_PROG' },
+      ZDEMO_INCL_01: { name: 'ZDEMO_INCL_01', kind: 'Include' },
+    };
+    const ports: FlowCheckoutDependencies = {
+      format: abapgitFormatPlugin,
+      buildManifest: vi.fn(async () => manifest),
+      readSource: vi.fn(
+        async (selected: SourceVersionRef) => `source ${selected.id}\n`,
+      ),
+      loadObject: vi.fn(async (identity: FlowObjectIdentity) => ({
+        object: objects[identity.name],
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+        metadataCalls: 1,
+      })),
+    };
+    const flow = createAdtFlowService(ports);
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900101'],
+      config: includeConfig,
+    });
+
+    expect(ports.loadObject).toHaveBeenCalledTimes(2);
+    // Zero omissions: both inventory rows materialized, nothing skipped.
+    expect(result.skipped).toEqual([]);
+    expect(result.changed.sort()).toEqual([
+      'src/feature/zdemo_incl_01.prog.abap',
+      'src/feature/zdemo_incl_01.prog.xml',
+      'src/feature/zdemo_main_prog.prog.abap',
+      'src/feature/zdemo_main_prog.prog.xml',
+    ]);
+    const mainXml = await readFile(
+      join(workspace, 'src/feature/zdemo_main_prog.prog.xml'),
+      'utf8',
+    );
+    expect(mainXml).toMatch(/<SUBC>1<\/SUBC>/);
+    const includeXml = await readFile(
+      join(workspace, 'src/feature/zdemo_incl_01.prog.xml'),
+      'utf8',
+    );
+    expect(includeXml).toMatch(/<SUBC>I<\/SUBC>/);
+    // The standalone include's inventory resolution keeps the include's own
+    // name, folded to the main type: R3TR/PROG/ZDEMO_INCL_01 — never the
+    // context main program.
+    expect(result.inventoryResolutions?.[1]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG',
+        name: 'ZDEMO_INCL_01',
+      },
+    });
+  });
+
   it('rejects conflicting explicit subtypes regardless of entry order', async () => {
     for (const types of [
       ['PROG/FF', 'PROG/I'] as const,
