@@ -1,3 +1,7 @@
+## 0.4.84 (2026-12-04)
+
+This was a version bump only for adt-contracts to align it with other projects, there were no code changes.
+
 ## 0.4.83 (2026-12-04)
 
 This was a version bump only for adt-contracts to align it with other projects, there were no code changes.
