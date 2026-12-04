@@ -2229,56 +2229,68 @@ export async function listObjectSourceVersions(
  * Resolve transport objects and produce immutable source-history references.
  * Source bodies remain lazy and are never read while building the manifest.
  */
+const PROG_SOURCE_TYPES = new Set(['PROG', 'PROG/P', 'PROG/I']);
+
+function repositoryDedupeKey(repository: RepositoryObjectReference): {
+  key: string;
+  collapseToMainType: boolean;
+} {
+  const repositoryType = repository.type.trim().toUpperCase();
+  const collapseToMainType =
+    PROG_SOURCE_TYPES.has(repositoryType) &&
+    repository.functionGroupName === undefined;
+  return {
+    key: JSON.stringify([
+      repository.pgmid,
+      collapseToMainType ? repositoryType.split('/')[0] : repository.type,
+      repository.name,
+    ]),
+    collapseToMainType,
+  };
+}
+
+function storeCollapsedResolution(
+  objectsByRepositoryKey: Map<string, TransportObjectResolution>,
+  key: string,
+  resolution: TransportObjectResolution,
+): void {
+  const existing = objectsByRepositoryKey.get(key);
+  const merged = existing
+    ? collapseProgFamilyResolutions(existing, resolution)
+    : resolution;
+  if (merged) objectsByRepositoryKey.set(key, merged);
+}
+
+function shouldUseOrdinaryResolution(
+  existing: TransportObjectResolution | undefined,
+  resolution: TransportObjectResolution,
+): boolean {
+  if (!existing) return true;
+  if (!isDirectMsagRepositoryRow(resolution.original, resolution.repository)) {
+    return false;
+  }
+  return !isDirectMsagRepositoryRow(existing.original, existing.repository);
+}
+
+/**
+ * Collapse same-repository rows deterministically. PROG-family subtypes share
+ * one repository namespace and use subtype-aware reconciliation; MSAG is the
+ * scoped ownership exception to first-match deduplication.
+ */
 function dedupeRepositoryResolutions(
   selectedResolutions: TransportObjectResolution[],
 ): TransportObjectResolution[] {
-  const objectsByRepositoryKey = new Map<
-    string,
-    (typeof selectedResolutions)[number]
-  >();
+  const objectsByRepositoryKey = new Map<string, TransportObjectResolution>();
   for (const resolution of selectedResolutions) {
-    const { repository } = resolution;
-    // Collapse only within the PROG family: a generic R3TR PROG entry (no
-    // wbtype) and a LIMU REPS leaf whose wbtype is PROG/I describe the same
-    // repository include. FUGR (the group) and FUGR/FF (a function module)
-    // are different objects and must keep distinct keys, so the main-type
-    // collapse is limited to PROG and skipped whenever a function-group
-    // owner is recorded. A standalone include keeps its own include name in
-    // the key, so it never collapses into its context main program.
-    const repositoryMainType = repository.type.trim().toUpperCase();
-    const mainType = repositoryMainType.split('/')[0] ?? '';
-    const isProgSourceType =
-      repositoryMainType === 'PROG' ||
-      repositoryMainType === 'PROG/P' ||
-      repositoryMainType === 'PROG/I';
-    const collapseToMainType =
-      isProgSourceType && repository.functionGroupName === undefined;
-    const key = JSON.stringify([
-      repository.pgmid,
-      collapseToMainType ? mainType : repository.type,
-      repository.name,
-    ]);
-    const existing = objectsByRepositoryKey.get(key);
+    const { key, collapseToMainType } = repositoryDedupeKey(
+      resolution.repository,
+    );
     if (collapseToMainType) {
-      // Within the PROG family the explicit subtype dominates a bare PROG
-      // reference of the same name; the collapse preserves deletion
-      // evidence and reconciles the collapsed loser's subtype.
-      const merged = existing
-        ? collapseProgFamilyResolutions(existing, resolution)
-        : resolution;
-      if (merged) objectsByRepositoryKey.set(key, merged);
+      storeCollapsedResolution(objectsByRepositoryKey, key, resolution);
       continue;
     }
-    // Keep first-match deduplication for ordinary collisions. The one scoped
-    // exception is MSAG ownership evidence: a direct R3TR/MSAG row dominates
-    // a LIMU/MESS passthrough regardless of inventory ordering. In particular,
-    // a direct deleted MSAG must not lose to the non-deleted owner reference
-    // synthesized for a message leaf.
-    if (
-      !existing ||
-      (isDirectMsagRepositoryRow(resolution.original, repository) &&
-        !isDirectMsagRepositoryRow(existing.original, existing.repository))
-    ) {
+    const existing = objectsByRepositoryKey.get(key);
+    if (shouldUseOrdinaryResolution(existing, resolution)) {
       objectsByRepositoryKey.set(key, resolution);
     }
   }
