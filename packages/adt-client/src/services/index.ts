@@ -83,3 +83,13 @@ export {
   type TransactionSourceReadResult,
   type TransactionUnsupportedErrorCode,
 } from './transactions';
+
+export {
+  UsageReferencesService,
+  createUsageReferencesService,
+  parseUsageReferencesResult,
+  filterReferencesByPackagePrefixes,
+  type UsageReference,
+  type UsageReferencesResult,
+  type FindUsageReferencesOptions,
+} from './usage-references';

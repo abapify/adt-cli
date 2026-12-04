@@ -45,7 +45,6 @@
     "@abapify/adt-schemas": "0.4.84",
     "@abapify/adt-services": "0.4.84",
     "@modelcontextprotocol/sdk": "^1.27.0",
-    "@xmldom/xmldom": "^0.9.9",
     "jose": "^6.2.1",
     "zod": "^4.6.7"
   },
