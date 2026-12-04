@@ -18,5 +18,5 @@
 
 ## 4. Verification and delivery
 
-- [ ] 4.1 Run strict OpenSpec validation, focused Nx tests/typecheck/lint/build for affected packages, and required formatting checks.
-- [ ] 4.2 Commit small atomic conventional commits, push only the feature branch, and open a scoped draft PR linked to issue #385.
+- [x] 4.1 Run strict OpenSpec validation, focused Nx tests/typecheck/lint/build for affected packages, and required formatting checks.
+- [x] 4.2 Commit small atomic conventional commits, push only the feature branch, and open a scoped draft PR linked to issue #385.
