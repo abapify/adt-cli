@@ -32,10 +32,23 @@ describe('SET/GET parameter type inference', () => {
       ? true
       : false = true;
 
+    type ServiceResult = Awaited<
+      ReturnType<typeof client.services.setGetParameters.get>
+    >;
+    const serviceResponseCheck: ServiceResult['response'] extends SetGetParameterResponse
+      ? true
+      : false = true;
+    const serviceUriCheck: ServiceResult['objectUri'] extends string
+      ? true
+      : false = true;
+
     assert.ok(responseCheck);
     assert.ok(responseNotNever);
     assert.ok(metadataCheck);
+    assert.ok(serviceResponseCheck);
+    assert.ok(serviceUriCheck);
     assert.equal(typeof client.adt.setgetparameters.get, 'function');
+    assert.equal(typeof client.services.setGetParameters.get, 'function');
     assert.equal(
       (client.adt.setgetparameters as Record<string, unknown>)['put'],
       undefined,

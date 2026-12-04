@@ -27,6 +27,46 @@ immutable transport-boundary exactness or invent version provenance.
 - **THEN** the manifest contains one `metadata-snapshot` entry for component `metadata`
 - **THEN** the entry is not exact and carries `METADATA_SNAPSHOT_ACTIVE_HEAD`
 
+### Requirement: PARA active metadata loading is discovery-mediated
+
+Loading a direct `R3TR/PARA` object SHALL use ADT discovery, not a hardcoded
+REST path or Eclipse AFF/platform `wbobj` path. The resolver SHALL select the
+collection with Atom category scheme exactly
+`http://www.sap.com/wbobj/setgetparameters` and term exactly `parar`, trim
+trailing slashes from its validated href, and append the lowercase object name
+as one URI-encoded path segment.
+
+#### Scenario: Discovery provides a safe parameter collection
+
+- **GIVEN** ADT discovery contains exactly one collection with scheme `http://www.sap.com/wbobj/setgetparameters` and term `parar`
+- **AND** its href is a safe server-relative path under `/sap/bc/adt/`
+- **WHEN** a direct `R3TR/PARA` object is loaded
+- **THEN** the object GET uses that collection href plus one lowercase encoded object-name segment
+- **THEN** the loaded model exposes the resolved object URI only after successful load
+
+### Requirement: Unsafe or missing PARA discovery evidence fails closed
+
+The resolver SHALL require one unambiguous collection href that is a
+server-relative absolute path under `/sap/bc/adt/`. Missing or ambiguous
+collections, query strings, fragments, backslashes, whitespace, authority or
+protocol-relative forms, traversal, encoded traversal, and malformed encoding
+SHALL raise typed unsupported resolution before any object GET. No active
+metadata snapshot shall be fabricated from a guessed route.
+
+#### Scenario: Discovery omits the parameter collection
+
+- **GIVEN** ADT discovery has no collection with scheme `http://www.sap.com/wbobj/setgetparameters` and term `parar`
+- **WHEN** a direct `R3TR/PARA` object is loaded
+- **THEN** loading fails closed with typed unsupported resolution
+- **THEN** no object GET is attempted and no metadata snapshot is created
+
+#### Scenario: Discovery href is unsafe
+
+- **GIVEN** the matching discovery collection href contains a query string, fragment, traversal, encoded traversal, backslash, whitespace, or authority/protocol-relative form
+- **WHEN** a direct `R3TR/PARA` object is loaded
+- **THEN** loading fails closed with typed unsupported resolution
+- **THEN** no object GET is attempted and no metadata snapshot is created
+
 ### Requirement: PARA snapshot eligibility is limited to direct rows
 
 `PARA` metadata-snapshot eligibility SHALL apply only when the original CTS row

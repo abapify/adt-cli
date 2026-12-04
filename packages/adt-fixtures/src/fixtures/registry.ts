@@ -52,6 +52,7 @@ export const registry = {
   },
   setgetparameters: {
     // Minimal official-schema-valid PARA response evidence; not a live capture.
+    // It intentionally implies no public collection href: resolution is ADT-discovery-mediated.
     single: 'setgetparameters/single.xml',
   },
   oo: {

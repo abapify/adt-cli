@@ -11,8 +11,16 @@ loaded read-only and serialized faithfully.
 ## What Changes
 
 - Add SAP `setgetparameters` schema generation and a response-typed read-only
-  contract/client path for `GET /sap/bc/adt/setgetparameters/parar/{name}`.
-- Add a read-only ADK PARA model and registration. No create, update, delete,
+  contract/client operation whose collection href is resolved from ADT
+  discovery at runtime. The official Eclipse PARA plugin evidence does not
+  publish a static `adtResourceUriPath`; no `/sap/bc/adt/setgetparameters/parar`
+  or `wbobj` route is hardcoded or inferred as public REST evidence.
+- Add a read-only ADK PARA model and registration. Loading resolves the
+  discovery collection with Atom category scheme exactly
+  `http://www.sap.com/wbobj/setgetparameters` and term exactly `parar`,
+  validates the server-relative href, and appends the lowercase object name as
+  one encoded path segment. Missing, ambiguous, or unsafe discovery evidence
+  fails closed as typed unsupported resolution. No create, update, delete,
   import, activation, or deserialization expansion is added.
 - Represent direct `R3TR/PARA` rows without immutable source history as
   explicit inexact, head-only metadata snapshots in the transport manifest.

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Minimal schema-valid response evidence for
-  GET /sap/bc/adt/setgetparameters/parar/ztest_param
+  Minimal schema-valid SET/GET parameter response evidence.
 
   Derived from the official SAP setgetparameters.xsd bundled with Eclipse ADT
   plugin com.sap.adt.setgetparameters_3.62.1. This is not a live SAP capture.
+  Public collection href resolution is discovery-mediated and no endpoint is
+  implied by this fixture.
   userValue/currentValue are present because the official wire schema declares
   those response elements; they are user/session response state, not repository
   object payload state.

@@ -29,36 +29,45 @@ function parameterResponse(xml: string) {
   return setgetparametersSchema.parse(xml);
 }
 
-function usingContract(
-  get: (name: string) => Promise<ReturnType<typeof parameterResponse>>,
+const discoveredCollectionUri = '/sap/bc/adt/discovered/parameters';
+
+function readResult(xml: string, name = 'ztest_param') {
+  return {
+    response: parameterResponse(xml),
+    collectionUri: discoveredCollectionUri,
+    objectUri: `${discoveredCollectionUri}/${name}`,
+  };
+}
+
+function usingService(
+  get: (name: string) => Promise<ReturnType<typeof readResult>>,
 ) {
   return {
-    client: { adt: { setgetparameters: { get } } },
+    client: { services: { setGetParameters: { get } } },
   } as unknown as AdkContext;
 }
 
 describe('SET/GET parameter registration', () => {
-  it('registers PARA as the read-only parameter endpoint', () => {
+  it('registers PARA without inventing a static public endpoint', () => {
     expect(getKindForType('PARA/R')).toBe('SetGetParameter');
     expect(resolveType('PARA/R')?.constructor).toBe(AdkSetGetParameter);
-    expect(getObjectUri('PARA', '/FIX/TEST_PARAM')).toBe(
-      '/sap/bc/adt/setgetparameters/parar/%2Ffix%2Ftest_param',
-    );
+    expect(getObjectUri('PARA', '/FIX/TEST_PARAM')).toBeUndefined();
   });
 });
 
 describe('SET/GET parameter load', () => {
   it('loads stable metadata and strips user/session response state', async () => {
     const xml = parameterXml;
-    const get = vi.fn(async (_name: string) => parameterResponse(xml));
-    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+    const get = vi.fn(async (_name: string) => readResult(xml));
+    const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
 
+    expect(() => object.objectUri).toThrow('discovery-dependent');
     const result = await object.load();
 
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith('ZTEST_PARAM');
     expect(object.objectUri).toBe(
-      '/sap/bc/adt/setgetparameters/parar/ztest_param',
+      '/sap/bc/adt/discovered/parameters/ztest_param',
     );
     expect(result.dataSync).toMatchObject({
       name: 'ZTEST_PARAM',
@@ -78,17 +87,18 @@ describe('SET/GET parameter load', () => {
 
   it('rejects mismatched object identity before loading data', async () => {
     const xml = parameterXml.replace('ZTEST_PARAM', 'ZOTHER_PARAM');
-    const get = vi.fn(async () => parameterResponse(xml));
-    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+    const get = vi.fn(async () => readResult(xml));
+    const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
 
     await expect(object.load()).rejects.toThrow('mismatched metadata');
     expect(object.isLoaded).toBe(false);
+    expect(() => object.objectUri).toThrow('discovery-dependent');
   });
 
   it('fails closed when AFF-mandatory original language evidence is absent', async () => {
     const xml = parameterXml.replace(' adtcore:masterLanguage="EN"', '');
-    const get = vi.fn(async () => parameterResponse(xml));
-    const object = new AdkSetGetParameter(usingContract(get), 'ZTEST_PARAM');
+    const get = vi.fn(async () => readResult(xml));
+    const object = new AdkSetGetParameter(usingService(get), 'ZTEST_PARAM');
 
     await expect(object.load()).rejects.toThrow('incomplete');
     expect(object.isLoaded).toBe(false);
@@ -100,7 +110,7 @@ describe('SET/GET parameter load', () => {
       throw missing;
     });
     const object = new AdkSetGetParameter(
-      usingContract(get as never),
+      usingService(get as never),
       'ZTEST_PARAM',
     );
 

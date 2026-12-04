@@ -38,3 +38,12 @@ export {
   type SourceVersionRef,
   type SourceVersionReference,
 } from './source-history';
+
+export {
+  SetGetParametersService,
+  SetGetParameterUnsupportedError,
+  createSetGetParametersService,
+  validateSetGetParameterCollectionHref,
+  type SetGetParameterReadResult,
+  type SetGetParameterUnsupportedErrorCode,
+} from './setgetparameters';

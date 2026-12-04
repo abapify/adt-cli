@@ -8,10 +8,11 @@ import {
 import { setgetparameters } from '../../src/schemas/index';
 
 /**
- * SET/GET parameter response — GET /sap/bc/adt/setgetparameters/parar/{name}.
- * Fixture evidence is minimal XML validated by the official SAP
- * setgetparameters.xsd shape. userValue/currentValue are wire response state;
- * schema coverage proves they parse without making them repository state.
+ * SET/GET parameter response wire shape. Fixture evidence is minimal XML
+ * validated by the official SAP setgetparameters.xsd shape; it is not a live
+ * capture and implies no public collection href. userValue/currentValue are
+ * wire response state; schema coverage proves they parse without making them
+ * repository state.
  */
 class SetGetParametersScenario extends Scenario<typeof setgetparameters> {
   readonly schema = setgetparameters;

@@ -20,10 +20,14 @@ class SetGetParametersScenario extends ContractScenario {
 
   readonly operations: ContractOperation[] = [
     {
-      name: 'get parameter by lowercase encoded name',
-      contract: () => setgetparametersContract.get('/FIX/TEST_PARAM'),
+      name: 'get parameter through a discovery-validated collection path',
+      contract: () =>
+        setgetparametersContract.get({
+          collectionUri: '/sap/bc/adt/discovered/parameters/',
+          name: '/FIX/TEST_PARAM',
+        }),
       method: 'GET',
-      path: '/sap/bc/adt/setgetparameters/parar/%2Ffix%2Ftest_param',
+      path: '/sap/bc/adt/discovered/parameters/%2Ffix%2Ftest_param',
       headers: {
         Accept: 'application/vnd.sap.adt.setgetparameters.v1+xml',
       },

@@ -114,4 +114,10 @@ export {
   type SourceHistoryProtocolErrorCode,
   type SourceVersionRef,
   type SourceVersionReference,
+  SetGetParametersService,
+  SetGetParameterUnsupportedError,
+  createSetGetParametersService,
+  validateSetGetParameterCollectionHref,
+  type SetGetParameterReadResult,
+  type SetGetParameterUnsupportedErrorCode,
 } from './services';

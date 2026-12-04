@@ -161,6 +161,12 @@ export function classifyMetadataLoadFailure(error: unknown): {
         detail: code.toUpperCase(),
       };
     }
+    if (
+      typeof code === 'string' &&
+      code.startsWith('SETGETPARAMETERS_DISCOVERY_')
+    ) {
+      return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
+    }
   }
   return { code: 'OBJECT_METADATA_LOAD_FAILED', detail: 'untyped failure' };
 }

@@ -2868,7 +2868,7 @@ describe('buildTransportSourceManifest', () => {
     const object = transportObject({
       name: 'ZPARA_SNAPSHOT',
       type: 'PARA',
-      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_snapshot',
+      objectUri: '/sap/bc/adt/discovered/parameters/zpara_snapshot',
       metadata: { packageRef: { name: 'ZPACKAGE' } },
     });
     mockResolution([object], ['DEVK900002']);
@@ -2900,11 +2900,44 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('fails direct PARA closed with typed unsupported evidence when discovery resolution is unsupported', async () => {
+    const discoveryFailure = Object.assign(
+      new Error('discovery collection missing'),
+      { code: 'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING' },
+    );
+    const object = transportObject({
+      name: 'ZPARA_NO_DISCOVERY',
+      type: 'PARA',
+      objectUri: '/sap/bc/adt/discovered/parameters/zpara_no_discovery',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(discoveryFailure),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'PARA', name: 'ZPARA_NO_DISCOVERY' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain(
+      'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
+    );
+    expect(manifest.entries[0]?.changeKind).not.toBe('metadata-snapshot');
+  });
+
   it('represents direct PARA with a versionless source-like component as an active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZPARA_VERSIONLESS',
       type: 'PARA',
-      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_versionless',
+      objectUri: '/sap/bc/adt/discovered/parameters/zpara_versionless',
       metadata: {
         packageRef: { name: 'ZPACKAGE' },
         sourceUri: 'source/main',
@@ -2934,7 +2967,7 @@ describe('buildTransportSourceManifest', () => {
       name: 'ZPARA_DELETED',
       type: 'PARA',
       deleted: true,
-      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_deleted',
+      objectUri: '/sap/bc/adt/discovered/parameters/zpara_deleted',
       metadata: { packageRef: { name: 'ZPACKAGE' } },
     });
     mockResolution([object], ['DEVK900002']);
@@ -2967,7 +3000,7 @@ describe('buildTransportSourceManifest', () => {
       name: 'ZPARA_INDIRECT',
       type: 'PARA',
       pgmid: 'LIMU',
-      objectUri: '/sap/bc/adt/setgetparameters/parar/zpara_indirect',
+      objectUri: '/sap/bc/adt/discovered/parameters/zpara_indirect',
       metadata: { packageRef: { name: 'ZPACKAGE' } },
     });
     mockResolution([object], ['DEVK900002']);

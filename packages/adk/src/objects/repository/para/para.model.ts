@@ -24,8 +24,6 @@ export interface SetGetParameterData {
 
 type SetGetParameterPayload = SetGetParameterResponse['setGetParameter'];
 
-const endpoint = 'setgetparameters/parar';
-
 function isPresent(value: string | undefined): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
@@ -76,15 +74,34 @@ export class AdkSetGetParameter extends AdkMainObject<
   static readonly kind = SetGetParameter;
   readonly kind = AdkSetGetParameter.kind;
 
+  private resolvedObjectUri?: string;
+
+  /**
+   * PARA's public object URI is owned by server discovery. It is exposed only
+   * after a successful load proves and uses the resolved URI; before that,
+   * returning a static path would repeat the previously guessed route.
+   */
   get objectUri(): string {
-    return `/sap/bc/adt/${endpoint}/${encodeURIComponent(this.name.toLowerCase())}`;
+    if (!this.resolvedObjectUri) {
+      throw new Error(
+        'SET/GET parameter object URI is discovery-dependent and is available only after load().',
+      );
+    }
+    return this.resolvedObjectUri;
   }
 
   override async load(): Promise<this> {
-    const response = await this.ctx.client.adt.setgetparameters.get(this.name);
-    this.setData(toSetGetParameterData(response.setGetParameter, this.name));
+    const result = await this.ctx.client.services.setGetParameters.get(
+      this.name,
+    );
+    const data = toSetGetParameterData(
+      result.response.setGetParameter,
+      this.name,
+    );
+    this.setData(data);
+    this.resolvedObjectUri = result.objectUri;
     return this;
   }
 }
 
-registerObjectType('PARA', SetGetParameter, AdkSetGetParameter, { endpoint });
+registerObjectType('PARA', SetGetParameter, AdkSetGetParameter);

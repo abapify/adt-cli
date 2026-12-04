@@ -3,12 +3,23 @@
 The official SAP `setgetparameters.xsd` schema defines
 `par:setGetParameter` as an `adtcore:AdtMainObject` extension. The cached SAP
 Eclipse ADT plugin `com.sap.adt.setgetparameters_3.62.1.jar` declares global
-workbench type `PARA/R`, resource path `wbobj/setgetparameters/parar`, no
-inactive-version support, and an AFF object-type handler. Its bundled AFF schema
-requires only `header.description` and `header.originalLanguage` for object
-metadata; `userValue.value` is optional, and the AFF configuration marks
-`userValue` readonly. This evidence supports treating `userValue` and
-`currentValue` as user/session response state rather than repository payload.
+workbench type `PARA/R`, platform resource path
+`wbobj/setgetparameters/parar`, Atom category scheme
+`http://www.sap.com/wbobj/setgetparameters`, and term `parar`, but it does not
+declare a public `adtResourceUriPath`. The `wbobj` path is Eclipse AFF/server
+file-system mapping evidence, not REST collection evidence. Decompilation of
+`com.sap.adt.blues.core_3.62.1.jar`'s `BlueObjectTypeUtil.getUriFromObjTypeInfo`
+shows the authoritative client algorithm: query ADT discovery for the resource
+whose Atom category scheme and term match the object type, then append the
+lowercase object name as one path segment. PARA loading therefore must be
+discovery-mediated and fail closed rather than guess a collection href.
+
+The plugin declares no inactive-version support and an AFF object-type handler.
+Its bundled AFF schema requires only `header.description` and
+`header.originalLanguage` for object metadata; `userValue.value` is optional,
+and the AFF configuration marks `userValue` readonly. This evidence supports
+treating `userValue` and `currentValue` as user/session response state rather
+than repository payload.
 
 The existing abapGit PARA serializer already maps stable name, description, and
 language metadata to `TPARA`/`TPARAT`. The established metadata-snapshot
@@ -42,19 +53,39 @@ materialization, and fail-closed deleted/base behavior.
 `sap/setgetparameters` is added as a target schema in the existing
 `adt-schemas` ts-xsd configuration and regenerated. The contract imports the
 generated typed schema through the central speci schema bridge and exposes only
-`GET /sap/bc/adt/setgetparameters/parar/{name}` with SAP's vendor content type
-`application/vnd.sap.adt.setgetparameters.v1+xml`. The aggregate ADT contract
-exposes the module, so the typed client inherits it without bespoke HTTP code.
+a read-only GET operation with SAP's vendor content type
+`application/vnd.sap.adt.setgetparameters.v1+xml`. The operation accepts a
+discovery-validated dynamic collection href plus object name; it does not hide
+or invent a static collection route. Compile-time response inference remains
+contract-driven.
 
-### 2. ADK PARA is read-only and strips session state
+A narrow `adt-client` service owns resolution. It reads
+`/sap/bc/adt/discovery`, finds collections whose Atom category scheme is
+exactly `http://www.sap.com/wbobj/setgetparameters` and term exactly `parar`,
+requires one unambiguous href, and validates that href as a server-relative
+absolute path under `/sap/bc/adt/`. Query strings, fragments, backslashes,
+whitespace, authority/protocol-relative forms, dot-segment traversal, encoded
+traversal, and malformed encoding are rejected. Trailing slashes are trimmed
+before exactly one lowercase, URI-encoded object-name segment is appended. If
+discovery lacks the collection, exposes conflicting collections, or provides an
+unsafe href, the service raises a typed unsupported-resolution error before any
+object GET. The aggregate client exposes this service while preserving the
+typed low-level contract for advanced consumers.
 
-The ADK model is an `AdkMainObject` registered as `PARA` at endpoint
-`setgetparameters/parar`. Loading validates identity/type and maps only stable
-repository metadata such as name, type, description, language, master language,
-responsible, master system, ABAP language version, and package reference.
-`userValue` and `currentValue` are deliberately omitted from the ADK metadata
-snapshot even when present in the wire response. No CRUD contract is wired and
-no static write helpers are added.
+### 2. ADK PARA is read-only, discovery-dependent, and strips session state
+
+The ADK model is an `AdkMainObject` registered as `PARA` without a static
+registry endpoint. Loading delegates to the discovery-mediated client service,
+validates identity/type, and maps only stable repository metadata such as name,
+type, description, language, master language, responsible, master system, ABAP
+language version, and package reference. `userValue` and `currentValue` are
+deliberately omitted from the ADK metadata snapshot even when present in the
+wire response. No CRUD contract is wired and no static write helpers are added.
+
+Because the public object URI is server-discovery-dependent, the model does not
+advertise an object URI before a successful load. After load it exposes the
+exact validated URI used for the object GET. Registry-level URI construction
+returns no static PARA URI rather than a fake route.
 
 ### 3. Snapshot eligibility is direct-row scoped
 
@@ -108,10 +139,14 @@ existing deleted-source diagnostic.
 ## Verification Strategy
 
 - Schema parse/build test with minimal official-schema-valid XML.
-- Contract tests for method, path casing/encoding, Accept header, response
-  schema parsing, and compile-time response inference.
-- ADK model tests for load behavior, URI, metadata mapping, and omission of
-  `userValue`/`currentValue` from the repository snapshot.
+- Contract tests for method, dynamic-path casing/encoding, Accept header,
+  response schema parsing, and compile-time response inference.
+- Client service tests for exact discovery category matching, one-segment
+  lowercase object-name encoding, href normalization, and fail-closed missing/
+  ambiguous/unsafe discovery behavior before any object GET.
+- ADK model tests for load behavior, post-load resolved URI, pre-load URI
+  honesty, metadata mapping, and omission of `userValue`/`currentValue` from
+  the repository snapshot.
 - Manifest tests for direct `R3TR/PARA` snapshot classification, non-direct
   fail-closed behavior, and deleted fail-closed behavior.
 - Flow tests for `.para.xml` materialization, exact:false/caveat propagation,

@@ -366,7 +366,7 @@ describe('metadata-only dictionary snapshots', () => {
     expect(second.caveats).toEqual(result.caveats);
   });
 
-  it('materializes direct R3TR PARA through abapGit without session state or .adt payload duplication', async () => {
+  it('materializes discovery-loaded direct R3TR PARA through abapGit without session state or .adt payload duplication', async () => {
     const root = await workspace();
     const manifest = snapshotManifest([
       { type: 'PARA', name: 'ZPARA_SNAPSHOT' },
