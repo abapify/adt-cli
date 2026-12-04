@@ -468,7 +468,11 @@ async function exactHeadFastPath(
           stableJson(scopeTransports) ||
         descriptor.inventory.some(
           (object) => object.sourceTransport !== scopeTransports[index],
-        ),
+        ) ||
+        // A NOTE row carried by any scope member (e.g. a scoped task under
+        // the requested parent transport) forces the full path so note
+        // descriptors are rebuilt and validated too.
+        hasNoteInventory(descriptor),
     )
   ) {
     return undefined;

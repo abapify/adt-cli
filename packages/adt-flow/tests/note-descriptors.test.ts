@@ -62,12 +62,13 @@ function inventoryRow(values: {
 
 function snoteManifest(options: {
   transports?: string[];
+  scopeTransports?: string[];
   inventory: ReturnType<typeof inventoryRow>[];
 }): TransportSourceManifest {
   const transports = options.transports ?? [TRANSPORT_A];
   return {
     requestedTransports: transports,
-    scopeTransports: transports,
+    scopeTransports: options.scopeTransports ?? transports,
     inventory: options.inventory,
     entries: [],
   };
@@ -951,6 +952,49 @@ describe('metadata-only SAP Note descriptors', () => {
     // The exact-head fast path must NOT hide the missing descriptor: the
     // note-carrying transport descriptor forces the full path, which
     // rebuilds and returns the note descriptor again.
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      config,
+    });
+    expect(second.descriptors).toContain(noteDescriptorPath(NOTE));
+    const rebuilt = await readFile(
+      join(root, noteDescriptorPath(NOTE)),
+      'utf8',
+    );
+    expect(JSON.parse(rebuilt)).toMatchObject({ noteNumber: NOTE });
+  });
+
+  it('rebuilds note descriptors when a scoped task transport carries the note', async () => {
+    const root = await workspace();
+    // The requested parent transport owns no NOTE row; the scoped task
+    // transport carries it.
+    const service = createAdtFlowService(
+      dependencies(
+        snoteManifest({
+          scopeTransports: [TRANSPORT_A, TRANSPORT_B],
+          inventory: snoteInventory({
+            note: NOTE,
+            noteTransport: TRANSPORT_B,
+          }),
+        }),
+      ),
+    );
+
+    const first = await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      config,
+    });
+    expect(first.descriptors).toContain(noteDescriptorPath(NOTE));
+
+    await rm(join(root, noteDescriptorPath(NOTE)));
+
+    // Exact-head reuse must not hide behind the parent descriptor: the
+    // note row lives in the scoped task descriptor, so the full path must
+    // rebuild the deleted note descriptor.
     const second = await service.checkout({
       root,
       transports: [TRANSPORT_A],
