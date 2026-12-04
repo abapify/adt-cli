@@ -1,3 +1,18 @@
+## 0.4.76 (2026-12-04)
+
+### 🚀 Features
+
+- **adk:** materialize SUSO metadata snapshots ([#404](https://github.com/abapify/adt-cli/pull/404))
+
+### 🩹 Fixes
+
+- **flow:** exclude non-source CTS rows from coverage ([#395](https://github.com/abapify/adt-cli/pull/395))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.75 (2026-12-04)
 
 ### 🩹 Fixes
