@@ -61,6 +61,8 @@ export type {
   DataElementResponse,
   TableTypeResponse,
   SetGetParameterResponse,
+  AuthorizationObjectResponse,
+  AuthorizationObjectPayload,
 } from './base/adt';
 export { createAdkContract } from './base/adt';
 
@@ -120,6 +122,10 @@ export {
   AdkSetGetParameter,
   type SetGetParameterData,
 } from './objects/repository/para';
+export {
+  AdkAuthorizationObject,
+  type AuthorizationObjectData,
+} from './objects/repository/suso';
 
 // Include types and class
 export type {

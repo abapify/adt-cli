@@ -3274,6 +3274,91 @@ describe('buildTransportSourceManifest', () => {
     );
   });
 
+  it('represents direct R3TR SUSO as an explicit inexact active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZSUSO_SNAPSHOT',
+      type: 'SUSO',
+      objectUri: '/sap/bc/adt/discovered/authobjects/zsuso_snapshot',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'SUSO',
+        name: 'ZSUSO_SNAPSHOT',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(factoryGet).toHaveBeenCalledWith('ZSUSO_SNAPSHOT', 'SUSO');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps non-direct SUSO rows outside the metadata snapshot policy', async () => {
+    const object = transportObject({
+      name: 'ZSUSO_INDIRECT',
+      type: 'SUSO',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/discovered/authobjects/zsuso_indirect',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+    expect(manifest.entries[0]?.component.id).toBe('object');
+    expect(manifest.entries[0]?.diagnostic?.code).toBe(
+      'SOURCE_COMPONENTS_UNAVAILABLE',
+    );
+  });
+
+  it('does not materialize a deleted direct SUSO object as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZSUSO_DELETED',
+      type: 'SUSO',
+      deleted: true,
+      objectUri: '/sap/bc/adt/discovered/authobjects/zsuso_deleted',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SUSO', name: 'ZSUSO_DELETED' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+    });
+  });
+
   it('represents direct R3TR MSAG as an explicit inexact active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZMSAG_SNAPSHOT',
@@ -3705,6 +3790,7 @@ describe('buildTransportSourceManifest', () => {
       'DTEL',
       'MSAG',
       'PARA',
+      'SUSO',
       'TTYP',
     ]);
     expect('add' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);

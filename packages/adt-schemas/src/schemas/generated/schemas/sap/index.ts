@@ -41,6 +41,7 @@ export { default as dataelements } from './dataelements';
 export { default as tabletype } from './tabletype';
 export { default as tablesettings } from './tablesettings';
 export { default as setgetparameters } from './setgetparameters';
+export { default as authObject } from './authObject';
 export { default as servicebinding } from './servicebinding';
 export { default as xml } from './xml';
 export { default as abapoo } from './abapoo';

@@ -21,6 +21,7 @@
 import type { AdkContext } from './context';
 import type { SaveOptions, ActivationResult, LockHandle } from './model';
 import { AdkObject } from './model';
+import { AdkReadOnlyDiscoveryObject } from './read-only-discovery-object';
 import { resolveLockCorrelation } from '@abapify/adt-locks';
 
 /**
@@ -245,6 +246,18 @@ export class AdkObjectSet {
     }
 
     onProgress?.(`Activating ${this.objects.length} objects...`);
+
+    const readOnlyObjects = this.objects.filter(
+      (obj) => obj instanceof AdkReadOnlyDiscoveryObject,
+    );
+    if (readOnlyObjects.length > 0) {
+      const names = readOnlyObjects.map((obj) => obj.name).join(', ');
+      return {
+        success: 0,
+        failed: this.objects.length,
+        messages: [`Read-only discovery objects cannot be activated: ${names}`],
+      };
+    }
 
     // Build activation request XML
     const objectRefs = this.objects

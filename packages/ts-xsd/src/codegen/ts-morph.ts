@@ -1127,43 +1127,72 @@ function findRefElement(
   return findRefElementInSchema(parsedRef, ctx.schema, new Set());
 }
 
+function isMultiOccurrenceString(maxOccurs: string): boolean {
+  const normalized = maxOccurs.trim();
+  let firstSignificant = 0;
+  while (
+    firstSignificant < normalized.length &&
+    normalized.charCodeAt(firstSignificant) === 48
+  ) {
+    firstSignificant += 1;
+  }
+  if (firstSignificant === normalized.length) return false;
+
+  for (let index = firstSignificant; index < normalized.length; index += 1) {
+    const digit = normalized.charCodeAt(index);
+    if (digit < 48 || digit > 57) return false;
+  }
+  const significantLength = normalized.length - firstSignificant;
+  if (significantLength > 1) return true;
+  return normalized.charCodeAt(firstSignificant) > 49;
+}
+
+function hasMultipleOccurrences(element: LocalElement): boolean {
+  const maxOccurs = element.maxOccurs;
+  if (maxOccurs === 'unbounded') return true;
+  if (typeof maxOccurs === 'number') return maxOccurs > 1;
+  if (typeof maxOccurs !== 'string') return false;
+  return isMultiOccurrenceString(maxOccurs);
+}
+
+function addReferencedElementProperty(
+  element: LocalElement,
+  properties: Array<{ name: string; type: string; hasQuestionToken: boolean }>,
+  ctx: GeneratorContext,
+  forceOptional: boolean,
+): void {
+  if (!element.ref) return;
+  const refElement = findRefElement(element.ref, ctx);
+  if (!refElement) return;
+  addElementProperty(
+    {
+      ...refElement,
+      minOccurs: element.minOccurs,
+      maxOccurs: element.maxOccurs,
+    },
+    properties,
+    ctx,
+    forceOptional,
+  );
+}
+
 function addElementProperty(
   element: LocalElement,
   properties: Array<{ name: string; type: string; hasQuestionToken: boolean }>,
   ctx: GeneratorContext,
   forceOptional: boolean,
 ): void {
-  // Handle element reference
   if (element.ref) {
-    const refElement = findRefElement(element.ref, ctx);
-    if (refElement) {
-      addElementProperty(
-        {
-          ...refElement,
-          minOccurs: element.minOccurs,
-          maxOccurs: element.maxOccurs,
-        },
-        properties,
-        ctx,
-        forceOptional,
-      );
-    }
+    addReferencedElementProperty(element, properties, ctx, forceOptional);
     return;
   }
 
   if (!element.name) return;
 
-  const isArray =
-    element.maxOccurs === 'unbounded' ||
-    (typeof element.maxOccurs === 'number' && element.maxOccurs > 1);
+  const baseType = resolveElementType(element, ctx);
+  const tsType = hasMultipleOccurrences(element) ? `${baseType}[]` : baseType;
   const isOptional =
     forceOptional || element.minOccurs === '0' || element.minOccurs === 0;
-
-  let tsType = resolveElementType(element, ctx);
-
-  if (isArray) {
-    tsType = `${tsType}[]`;
-  }
 
   properties.push({
     name: element.name,

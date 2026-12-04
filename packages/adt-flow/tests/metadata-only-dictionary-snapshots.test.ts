@@ -29,7 +29,7 @@ async function workspace(): Promise<string> {
   return root;
 }
 
-type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'TTYP';
+type MetadataSnapshotType = 'DOMA' | 'DTEL' | 'MSAG' | 'PARA' | 'SUSO' | 'TTYP';
 
 function entry(type: MetadataSnapshotType, name: string) {
   return {
@@ -125,6 +125,21 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         userValue: 'user-state',
         currentValue: 'current-state',
         packageRef: { name: PACKAGE },
+      },
+    };
+  }
+  if (type === 'SUSO') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'SUSO/B',
+        description: 'Authorization snapshot',
+        language: 'EN',
+        masterLanguage: 'EN',
+        packageRef: { name: PACKAGE },
+        authClass: 'ZCLS',
+        fields: ['ACTVT', 'OBJECT'],
       },
     };
   }
@@ -554,6 +569,126 @@ describe('metadata-only dictionary snapshots', () => {
         sourceTransport: TRANSPORT,
       },
     ]);
+  });
+
+  it('materializes direct R3TR SUSO as evidence-bounded abapGit metadata without .adt payload duplication', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'SUSO', name: 'ZSUSO_SNAPSHOT' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'SUSO/ZSUSO_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
+
+    const content = await readFile(
+      join(root, 'src/zsuso_snapshot.suso.xml'),
+      'utf8',
+    );
+    expect(content).toContain('LCL_OBJECT_SUSO');
+    expect(content).toContain('<OBJCT>ZSUSO_SNAPSHOT</OBJCT>');
+    expect(content).toContain('<FIEL1>ACTVT</FIEL1>');
+    expect(content).toContain('<FIEL2>OBJECT</FIEL2>');
+    expect(content).toContain('<OCLSS>ZCLS</OCLSS>');
+    expect(content).toContain('<LANGU>E</LANGU>');
+    expect(content).toContain('<TTEXT>Authorization snapshot</TTEXT>');
+    expect(content).not.toMatch(/<FBLOCK(?:\s|\/|>)/);
+    expect(content).not.toMatch(/<CONVERSION(?:\s|\/|>)/);
+    expect(content).not.toContain('adtcore:');
+
+    const descriptorText = await readFile(
+      join(root, '.adt/objects/SUSO/zsuso_snapshot.suso.adt.json'),
+      'utf8',
+    );
+    const descriptor = JSON.parse(descriptorText) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: Record<string, unknown>[];
+    };
+    expect(descriptor.selections).toEqual([]);
+    expect(descriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(descriptor.ownedFiles).toHaveLength(1);
+    expect(Object.keys(descriptor.ownedFiles[0]!).sort()).toEqual([
+      'hash',
+      'path',
+      'role',
+    ]);
+    expect(descriptorText).not.toContain('Authorization snapshot');
+    expect(descriptorText).not.toContain('asx:abap');
+    expect(descriptorText).not.toContain('adtcore:');
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
+  });
+
+  it('fails SUSO base mode closed and reports a precise omission only with partial opt-in', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'SUSO', name: 'ZSUSO_SNAPSHOT' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT],
+        mode: 'base',
+        verifyInventory: true,
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'manifest_inexact' });
+
+    const partial = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'base',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+    expect(partial.skipped).toEqual([
+      {
+        object: 'SUSO/ZSUSO_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(partial.caveats).toBeUndefined();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   it('fails PARA base mode closed and reports a precise omission only with partial opt-in', async () => {

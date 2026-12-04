@@ -9,7 +9,9 @@ export * from './oo';
 export * from './discovery';
 export * from './packages';
 export * from './messageclass';
+export * from './object-path';
 export * from './setgetparameters';
+export * from './suso';
 export * from './core';
 export * from './repository';
 export * from './programs';
@@ -46,6 +48,7 @@ import {
   setgetparametersContract,
   type SetgetparametersContract,
 } from './setgetparameters';
+import { susoContract, type SusoContract } from './suso';
 import { coreContract, type CoreContract } from './core';
 import { repositoryContract, type RepositoryContract } from './repository';
 import {
@@ -92,6 +95,7 @@ export interface AdtContract {
   packages: PackagesContract;
   messageclass: MessageclassContract;
   setgetparameters: SetgetparametersContract;
+  suso: SusoContract;
   core: CoreContract;
   repository: RepositoryContract;
   programs: ProgramsModuleContract;
@@ -121,6 +125,7 @@ export const adtContract: AdtContract = {
   packages: packagesContract,
   messageclass: messageclassContract,
   setgetparameters: setgetparametersContract,
+  suso: susoContract,
   core: coreContract,
   repository: repositoryContract,
   programs: programsModuleContract,

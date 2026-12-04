@@ -138,6 +138,48 @@ describe('ts-morph integration', () => {
         'InterfaceListType should have interface array',
       );
 
+      const boundedSchema: Schema = {
+        $filename: 'bounded.xsd',
+        complexType: [
+          {
+            name: 'BoundedList',
+            sequence: {
+              element: [{ name: 'entry', type: 'xs:string', maxOccurs: '10' }],
+            },
+          },
+        ],
+      };
+      const boundedCode =
+        schemaToSourceFile(boundedSchema).sourceFile.getFullText();
+      assert.ok(
+        boundedCode.includes('entry: string[]'),
+        'Numeric string maxOccurs greater than one should produce an array type',
+      );
+
+      const largeBoundSchema: Schema = {
+        $filename: 'large-bound.xsd',
+        complexType: [
+          {
+            name: 'LargeBoundList',
+            sequence: {
+              element: [
+                {
+                  name: 'entry',
+                  type: 'xs:string',
+                  maxOccurs: '100000000000000000000',
+                },
+              ],
+            },
+          },
+        ],
+      };
+      const largeBoundCode =
+        schemaToSourceFile(largeBoundSchema).sourceFile.getFullText();
+      assert.ok(
+        largeBoundCode.includes('entry: string[]'),
+        'Large numeric string maxOccurs should produce an array type',
+      );
+
       // Verify root type
       assert.equal(rootTypeName, 'ClassesSchema');
       assert.ok(
