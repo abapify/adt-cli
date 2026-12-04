@@ -3869,6 +3869,109 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
+  it('keeps LIMU DOCU rows typed unsupported without inferring owner documentation coverage', async () => {
+    const object = transportObject({
+      name: 'REZPROGRAM',
+      type: 'DOCU',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/P',
+      objectUri: '/sap/bc/adt/programs/programs/zprogram',
+      factoryName: 'ZPROGRAM',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: {
+          pgmid: 'LIMU',
+          type: 'DOCU',
+          name: 'REZPROGRAM',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'DOCU_SUBOBJECT_UNSUPPORTED',
+        }),
+      }),
+    ]);
+    expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+    expect(manifest.inventoryResolutions).toEqual([
+      {
+        outcome: 'unresolved',
+        object: {
+          pgmid: 'LIMU',
+          type: 'DOCU',
+          name: 'REZPROGRAM',
+        },
+        sourceTransport: 'DEVK900002',
+        diagnostic: expect.objectContaining({
+          code: 'DOCU_SUBOBJECT_UNSUPPORTED',
+        }),
+      },
+    ]);
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('does not apply LIMU DOCU subobject semantics to an unevidenced R3TR DOCU row', async () => {
+    const object = transportObject({
+      name: 'ZDOCU_DIRECT',
+      type: 'DOCU',
+      pgmid: 'R3TR',
+    });
+    factoryObjects.delete('ZDOCU_DIRECT');
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'DOCU',
+        name: 'ZDOCU_DIRECT',
+      },
+      changeKind: 'unsupported',
+      exact: false,
+    });
+    expect(manifest.entries[0]?.diagnostic?.code).toBe(
+      'OBJECT_TYPE_UNSUPPORTED',
+    );
+    expect(manifest.inventoryResolutions).toEqual([
+      {
+        outcome: 'resolved',
+        object: {
+          pgmid: 'R3TR',
+          type: 'DOCU',
+          name: 'ZDOCU_DIRECT',
+        },
+        sourceTransport: 'DEVK900002',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'DOCU',
+          name: 'ZDOCU_DIRECT',
+        },
+      },
+    ]);
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('keeps unevidenced LIMU MESS rows typed unsupported without inferring MSAG ownership', async () => {
     const cases: Array<{
       title: string;
