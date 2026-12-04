@@ -195,6 +195,12 @@ function resolveFolderLogic(
   return 'prefix';
 }
 
+function partialSerializationFiles(error: unknown): string[] {
+  return error instanceof AbapGitSerializationError
+    ? [...error.writtenFiles]
+    : [];
+}
+
 /**
  * abapGit Plugin
  *
@@ -254,13 +260,9 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
           filesCreated: files,
         };
       } catch (error) {
-        const filesCreated =
-          error instanceof AbapGitSerializationError
-            ? [...error.writtenFiles]
-            : [];
         return {
           success: false,
-          filesCreated,
+          filesCreated: partialSerializationFiles(error),
           errors: [error instanceof Error ? error.message : String(error)],
         };
       } finally {

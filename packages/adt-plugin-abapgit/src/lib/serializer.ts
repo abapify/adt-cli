@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { AdkObject } from '@abapify/adk';
 import { getTypeForKind } from '@abapify/adk';
-import { getHandler } from './handlers';
+import { getHandler, type SerializedFile } from './handlers';
 
 /** Serialization failure after zero or more output files were written. */
 export class AbapGitSerializationError extends Error {
@@ -17,6 +17,25 @@ export class AbapGitSerializationError extends Error {
     this.name = 'AbapGitSerializationError';
     this.writtenFiles = [...writtenFiles];
   }
+}
+
+function writeSerializedFile(
+  fullPackageDir: string,
+  file: SerializedFile,
+): string {
+  const filePath = join(fullPackageDir, file.path);
+  const relativePath = relative(fullPackageDir, filePath);
+  if (
+    !relativePath ||
+    isAbsolute(relativePath) ||
+    relativePath === '..' ||
+    relativePath.startsWith(`..${sep}`)
+  ) {
+    throw new Error(`Invalid serialized file path: ${file.path}`);
+  }
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
+  return filePath;
 }
 
 /**
@@ -56,19 +75,7 @@ export class AbapGitSerializer {
     const writtenFiles: string[] = [];
     try {
       for (const file of serializedFiles) {
-        const filePath = join(fullPackageDir, file.path);
-        const relativePath = relative(fullPackageDir, filePath);
-        if (
-          !relativePath ||
-          isAbsolute(relativePath) ||
-          relativePath === '..' ||
-          relativePath.startsWith(`..${sep}`)
-        ) {
-          throw new Error(`Invalid serialized file path: ${file.path}`);
-        }
-        mkdirSync(dirname(filePath), { recursive: true });
-        writeFileSync(filePath, file.content, file.encoding ?? 'utf8');
-        writtenFiles.push(filePath);
+        writtenFiles.push(writeSerializedFile(fullPackageDir, file));
       }
     } catch (error) {
       const causeMessage =
