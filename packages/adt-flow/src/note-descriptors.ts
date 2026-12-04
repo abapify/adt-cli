@@ -224,9 +224,19 @@ function associateInventoryRows(
     if (isNoteInventoryRow(row)) continue;
     const transport = row.sourceTransport.trim().toUpperCase();
     if (!transport) continue;
-    for (const note of notes.values()) {
-      if (note.transports.has(transport)) absorbInventoryRow(note, row);
-    }
+    associateRowWithNotes(row, transport, notes);
+  }
+}
+
+/** Hand one non-NOTE row to every note carried by its transport. */
+function associateRowWithNotes(
+  row: NoteInventoryRow,
+  transport: string,
+  notes: ReadonlyMap<string, CollectedNote>,
+): void {
+  for (const note of notes.values()) {
+    if (!note.transports.has(transport)) continue;
+    absorbInventoryRow(note, row);
   }
 }
 
