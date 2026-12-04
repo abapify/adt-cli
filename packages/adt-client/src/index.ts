@@ -89,6 +89,9 @@ export type {
 export type {
   SetGetParameterResponse,
   BadiResponse,
+  TransactionMetadataResponse,
+  TransactionMetadataPayload,
+  TransactionAffV1,
 } from '@abapify/adt-contracts';
 export type {
   AuthorizationObjectResponse,
@@ -147,4 +150,11 @@ export {
   type AuthorizationObjectUnsupportedErrorCode,
   type HttpServiceReadResult,
   type HttpServiceUnsupportedErrorCode,
+  TransactionsService,
+  TransactionUnsupportedError,
+  createTransactionsService,
+  validateTransactionCollectionHref,
+  type TransactionReadResult,
+  type TransactionSourceReadResult,
+  type TransactionUnsupportedErrorCode,
 } from './services';

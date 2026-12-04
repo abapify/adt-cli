@@ -4153,6 +4153,7 @@ describe('buildTransportSourceManifest', () => {
       'PARA',
       'SICF',
       'SUSO',
+      'TRAN',
       'TTYP',
     ]);
     expect('add' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);

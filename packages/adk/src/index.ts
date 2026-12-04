@@ -130,6 +130,10 @@ export {
   type AuthorizationObjectData,
 } from './objects/repository/suso';
 export { AdkIcfService, type HttpServiceData } from './objects/repository/sicf';
+export {
+  AdkTransaction,
+  type TransactionData,
+} from './objects/repository/tran';
 
 // Include types and class
 export type {

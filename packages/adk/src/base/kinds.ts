@@ -55,6 +55,7 @@ export const IcfService = 'IcfService' as const;
 export const MessageClass = 'MessageClass' as const;
 export const EnhancementSpot = 'EnhancementSpot' as const;
 export const Badi = 'Badi' as const;
+export const Transaction = 'Transaction' as const;
 
 /** Union type of all ADK kinds */
 export type AdkKind =
@@ -93,7 +94,8 @@ export type AdkKind =
   | typeof IcfService
   | typeof MessageClass
   | typeof EnhancementSpot
-  | typeof Badi;
+  | typeof Badi
+  | typeof Transaction;
 
 // ============================================
 // Type-safe Kind → Object mapping
@@ -137,6 +139,7 @@ import type { AdkBehaviorDefinition } from '../objects/repository/bdef/bdef.mode
 import type { AdkServiceDefinition } from '../objects/repository/srvd/srvd.model';
 import type { AdkServiceBinding } from '../objects/repository/srvb/srvb.model';
 import type { AdkBadi } from '../objects/repository/badi/badi.model';
+import type { AdkTransaction } from '../objects/repository/tran/tran.model';
 
 /**
  * Maps ADK kind to concrete object type
@@ -217,4 +220,6 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                                     ? AdkProgramTextPool
                                                                     : K extends typeof Badi
                                                                       ? AdkBadi
-                                                                      : AdkObject; // fallback
+                                                                      : K extends typeof Transaction
+                                                                        ? AdkTransaction
+                                                                        : AdkObject; // fallback

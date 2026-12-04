@@ -50,6 +50,9 @@ export type {
   HttpServiceResponse,
   HttpServicePayload,
   BadiResponse,
+  TransactionMetadataResponse,
+  TransactionMetadataPayload,
+  TransactionAffV1,
 } from '@abapify/adt-client';
 
 // CRUD contract types for typed ADK base model

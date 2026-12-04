@@ -843,6 +843,7 @@ const metadataSnapshotObjectTypes = new Set([
   'PARA',
   'SICF',
   'SUSO',
+  'TRAN',
   'TTYP',
 ]);
 
@@ -851,6 +852,7 @@ const directOnlyMetadataSnapshotTypes = new Set([
   'PARA',
   'SICF',
   'SUSO',
+  'TRAN',
 ]);
 
 /**
