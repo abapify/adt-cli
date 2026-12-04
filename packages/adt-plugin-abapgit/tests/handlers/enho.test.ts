@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getHandler } from '../../src/lib/handlers/base.ts';
-import '../../src/lib/handlers/objects/index.ts';
+import { enhancementImplementationHandler } from '../../src/lib/handlers/objects/enho.ts';
 
 describe('ENHO handler subtype-safe metadata serialization', () => {
   it('serializes proven XHH metadata without inventing implementation rows', async () => {
-    const handler = getHandler('ENHO');
-    assert.ok(handler);
+    const handler = enhancementImplementationHandler;
     const object = {
       name: 'ZE_ENHO_TEST',
       type: 'ENHO/XHH',
@@ -30,8 +28,7 @@ describe('ENHO handler subtype-safe metadata serialization', () => {
   });
 
   it('fails closed instead of guessing BADI_IMPL for missing subtype evidence', async () => {
-    const handler = getHandler('ENHO');
-    assert.ok(handler);
+    const handler = enhancementImplementationHandler;
 
     await assert.rejects(
       () =>
@@ -44,8 +41,7 @@ describe('ENHO handler subtype-safe metadata serialization', () => {
   });
 
   it('fails closed when required metadata description evidence is absent', async () => {
-    const handler = getHandler('ENHO');
-    assert.ok(handler);
+    const handler = enhancementImplementationHandler;
 
     await assert.rejects(
       () =>
