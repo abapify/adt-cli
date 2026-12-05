@@ -67,6 +67,91 @@ export class TransactionAffValidationError extends Error {
   }
 }
 
+interface RuleBase {
+  required?: boolean;
+}
+
+interface ObjectRule extends RuleBase {
+  type: 'object';
+  fields: Record<string, ValidationRule>;
+}
+
+type ValidationRule =
+  | ObjectRule
+  | (RuleBase & { type: 'string' })
+  | (RuleBase & { type: 'enum'; values: readonly string[] })
+  | (RuleBase & { type: 'literal'; value: unknown });
+
+const transactionAffShape: Record<string, ValidationRule> = {
+  formatVersion: { type: 'literal', value: '1', required: true },
+  header: {
+    type: 'object',
+    required: true,
+    fields: {
+      description: { type: 'string', required: true },
+      originalLanguage: { type: 'string', required: true },
+      abapLanguageVersion: { type: 'string' },
+    },
+  },
+  generalInformation: {
+    type: 'object',
+    required: true,
+    fields: {
+      transactionType: {
+        type: 'enum',
+        required: true,
+        values: [
+          'dialogTransaction',
+          'ooTransaction',
+          'parameterTransaction',
+          'reportTransaction',
+          'variantTransaction',
+        ],
+      },
+      lockStatus: { type: 'enum', values: ['locked', 'notLocked'] },
+      dialogTransaction: {
+        type: 'object',
+        fields: {
+          programName: { type: 'string' },
+          programDynnr: { type: 'string' },
+          stvMaintenanceMode: {
+            type: 'enum',
+            values: ['allowed', 'notAllowed'],
+          },
+        },
+      },
+      reportTransaction: {
+        type: 'object',
+        fields: {
+          reportName: { type: 'string' },
+          reportDynnr: { type: 'string' },
+          reportVariantName: { type: 'string' },
+        },
+      },
+    },
+  },
+  userInterface: {
+    type: 'object',
+    fields: {
+      uiAttributes: {
+        type: 'object',
+        fields: {
+          inheritanceMode: { type: 'enum', values: ['active', 'inactive'] },
+          uiClassification: {
+            type: 'enum',
+            values: ['professionalUserTransaction', 'easyWebTransaction'],
+          },
+          iacServiceName: { type: 'string' },
+          pervasiveMode: { type: 'enum', values: ['disabled', 'enabled'] },
+          webguiMode: { type: 'enum', values: ['supported', 'notSupported'] },
+          platinMode: { type: 'enum', values: ['supported', 'notSupported'] },
+          win32Mode: { type: 'enum', values: ['supported', 'notSupported'] },
+        },
+      },
+    },
+  },
+};
+
 function invalidAff(path: string): never {
   throw new TransactionAffValidationError(path);
 }
@@ -75,170 +160,54 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function requiredString(
-  source: Record<string, unknown>,
-  key: string,
-  path: string,
-): string {
-  const value = source[key];
-  if (typeof value !== 'string' || !value.trim()) invalidAff(path);
-  return value;
-}
-
-function optionalString(
-  source: Record<string, unknown>,
-  key: string,
+function validateRule(
+  value: unknown,
+  rule: ValidationRule,
   path: string,
 ): void {
-  const value = source[key];
-  if (value !== undefined && typeof value !== 'string') invalidAff(path);
+  if (rule.type === 'object') {
+    if (!isRecord(value)) invalidAff(path);
+    validateObjectFields(value, rule.fields, path);
+    return;
+  }
+  if (rule.type === 'literal' && value !== rule.value) invalidAff(path);
+  if (rule.type === 'string') {
+    if (
+      typeof value !== 'string' ||
+      (rule.required === true && !value.trim())
+    ) {
+      invalidAff(path);
+    }
+    return;
+  }
+  if (
+    rule.type === 'enum' &&
+    (typeof value !== 'string' || !rule.values.includes(value))
+  ) {
+    invalidAff(path);
+  }
 }
 
-function optionalEnum(
+function validateObjectFields(
   source: Record<string, unknown>,
-  key: string,
-  allowed: readonly string[],
+  fields: Record<string, ValidationRule>,
   path: string,
 ): void {
-  const value = source[key];
-  if (value === undefined) return;
-  if (typeof value !== 'string' || !allowed.includes(value)) invalidAff(path);
-}
-
-function optionalRecord(
-  source: Record<string, unknown>,
-  key: string,
-  path: string,
-): Record<string, unknown> | undefined {
-  const value = source[key];
-  if (value === undefined) return undefined;
-  if (!isRecord(value)) invalidAff(path);
-  return value;
-}
-
-function validateDialogTransaction(
-  source: Record<string, unknown> | undefined,
-): void {
-  if (!source) return;
-  optionalString(source, 'programName', 'dialogTransaction.programName');
-  optionalString(source, 'programDynnr', 'dialogTransaction.programDynnr');
-  optionalEnum(
-    source,
-    'stvMaintenanceMode',
-    ['allowed', 'notAllowed'],
-    'dialogTransaction.stvMaintenanceMode',
-  );
-}
-
-function validateReportTransaction(
-  source: Record<string, unknown> | undefined,
-): void {
-  if (!source) return;
-  optionalString(source, 'reportName', 'reportTransaction.reportName');
-  optionalString(source, 'reportDynnr', 'reportTransaction.reportDynnr');
-  optionalString(
-    source,
-    'reportVariantName',
-    'reportTransaction.reportVariantName',
-  );
-}
-
-function validateUserInterface(source: unknown): void {
-  if (source === undefined) return;
-  if (!isRecord(source)) invalidAff('userInterface');
-  const attributes = optionalRecord(
-    source,
-    'uiAttributes',
-    'userInterface.uiAttributes',
-  );
-  if (!attributes) return;
-  optionalEnum(
-    attributes,
-    'inheritanceMode',
-    ['active', 'inactive'],
-    'userInterface.uiAttributes.inheritanceMode',
-  );
-  optionalEnum(
-    attributes,
-    'uiClassification',
-    ['professionalUserTransaction', 'easyWebTransaction'],
-    'userInterface.uiAttributes.uiClassification',
-  );
-  optionalString(
-    attributes,
-    'iacServiceName',
-    'userInterface.uiAttributes.iacServiceName',
-  );
-  for (const key of [
-    'pervasiveMode',
-    'webguiMode',
-    'platinMode',
-    'win32Mode',
-  ]) {
-    optionalEnum(
-      attributes,
-      key,
-      key === 'pervasiveMode'
-        ? ['disabled', 'enabled']
-        : ['supported', 'notSupported'],
-      `userInterface.uiAttributes.${key}`,
-    );
+  for (const [key, rule] of Object.entries(fields)) {
+    const value = source[key];
+    const fieldPath = path ? `${path}.${key}` : key;
+    if (value === undefined) {
+      if (rule.required === true) invalidAff(fieldPath);
+      continue;
+    }
+    validateRule(value, rule, fieldPath);
   }
 }
 
 /** Validate the transaction AFF envelope before publishing it as typed JSON. */
 export function validateTransactionAffV1(value: unknown): TransactionAffV1 {
   if (!isRecord(value)) invalidAff('root');
-  if (value['formatVersion'] !== '1') invalidAff('formatVersion');
-  const header = optionalRecord(value, 'header', 'header');
-  if (!header) invalidAff('header');
-  requiredString(header, 'description', 'header.description');
-  requiredString(header, 'originalLanguage', 'header.originalLanguage');
-  optionalString(header, 'abapLanguageVersion', 'header.abapLanguageVersion');
-
-  const general = optionalRecord(
-    value,
-    'generalInformation',
-    'generalInformation',
-  );
-  if (!general) invalidAff('generalInformation');
-  const transactionType = requiredString(
-    general,
-    'transactionType',
-    'generalInformation.transactionType',
-  );
-  if (
-    ![
-      'dialogTransaction',
-      'ooTransaction',
-      'parameterTransaction',
-      'reportTransaction',
-      'variantTransaction',
-    ].includes(transactionType)
-  ) {
-    invalidAff('generalInformation.transactionType');
-  }
-  optionalEnum(
-    general,
-    'lockStatus',
-    ['locked', 'notLocked'],
-    'generalInformation.lockStatus',
-  );
-  validateDialogTransaction(
-    optionalRecord(
-      general,
-      'dialogTransaction',
-      'generalInformation.dialogTransaction',
-    ),
-  );
-  validateReportTransaction(
-    optionalRecord(
-      general,
-      'reportTransaction',
-      'generalInformation.reportTransaction',
-    ),
-  );
-  validateUserInterface(value['userInterface']);
+  validateObjectFields(value, transactionAffShape, '');
   return value as TransactionAffV1;
 }
 
