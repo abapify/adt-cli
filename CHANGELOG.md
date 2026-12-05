@@ -1,3 +1,14 @@
+## 0.4.88 (2026-12-05)
+
+### 🩹 Fixes
+
+- **auth:** declare node engine floor ([#420](https://github.com/abapify/adt-cli/pull/420))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.87 (2026-12-05)
 
 ### 🚀 Features
