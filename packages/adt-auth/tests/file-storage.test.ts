@@ -64,6 +64,21 @@ describe('FileStorage', () => {
     expect(() => storage.load('BAD')).toThrow(/Failed to load session BAD/);
   });
 
+  it.each([
+    'FOO/../DEV',
+    'FOO\\..\\DEV',
+    'BAD\0SID',
+    'ESC\x1b[31m',
+    ' DEV',
+    'DEV ',
+    '   ',
+  ])('rejects unsafe session id %j', (sid) => {
+    expect(() => storage.save(makeSession(sid))).toThrow(/Unsafe session id/);
+    expect(() => storage.load(sid)).toThrow(/Unsafe session id/);
+    expect(() => storage.delete(sid)).toThrow(/Unsafe session id/);
+    expect(() => storage.exists(sid)).toThrow(/Unsafe session id/);
+  });
+
   it('deletes a session', () => {
     storage.save(makeSession('TRL'));
     expect(storage.exists('TRL')).toBe(true);
