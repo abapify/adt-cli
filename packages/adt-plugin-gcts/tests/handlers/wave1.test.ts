@@ -447,6 +447,32 @@ describe('FUGR handler — per-function-module files', () => {
     assert.strictEqual(m2.processingType, 'rfc');
   });
 
+  it('emits ADT main source as the canonical function-group REPS companion', async () => {
+    const source = 'FUNCTION-POOL zgrp.\n';
+    const files = await functionGroupHandler.serialize(
+      fakeObj({
+        name: 'ZGRP',
+        description: 'Test group',
+        dataSync: { language: 'EN', fixPointArithmetic: true },
+        getSource: () => source,
+      }),
+    );
+    const paths = files.map((file) => file.path);
+    assert.ok(paths.includes('zgrp.fugr.saplzgrp.reps.abap'));
+    assert.ok(paths.includes('zgrp.fugr.saplzgrp.reps.json'));
+    assert.ok(!paths.includes('zgrp.fugr.abap'));
+    assert.strictEqual(
+      files.find((file) => file.path === 'zgrp.fugr.saplzgrp.reps.abap')
+        ?.content,
+      source,
+    );
+    const repsMetadata = JSON.parse(
+      files.find((file) => file.path === 'zgrp.fugr.saplzgrp.reps.json')
+        ?.content ?? '{}',
+    );
+    assert.strictEqual(repsMetadata.includeType, 'functionGroup');
+  });
+
   it('emits no per-FM files when functionModules is absent', async () => {
     const files = await functionGroupHandler.serialize(
       fakeObj({
