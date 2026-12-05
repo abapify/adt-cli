@@ -9,9 +9,10 @@
  * Layout (matches the writer in `gcts-plugin.ts`):
  *
  *   src/<pkg-lowercased>/<obj>.<type>.json          metadata (AFF JSON)
- *   src/<pkg-lowercased>/<obj>.<type>[.<sfx>].abap  ABAP sources (and
- *                                                   .asddls / .asdcls for
- *                                                   CDS).
+ *   src/<pkg-lowercased>/<obj>.<type>[.<sfx>].abap  ABAP sources (`.acds`
+ *                                                   for CDS; legacy `.asddls`
+ *                                                   and `.asdcls` inputs are
+ *                                                   still recognized).
  *   src/<pkg-lowercased>/package.devc.json          package metadata (skipped
  *                                                   — packages must exist on
  *                                                   target, same convention
@@ -140,7 +141,7 @@ function registerPropertyFile(
   objectMap.get(key)?.propertyFiles.push({ path, suffix: parsed.suffix });
 }
 
-/** Register a source file (.abap/.asddls/.asdcls) with its object group. */
+/** Register a source file (.abap/.acds) with its object group. */
 function registerSourceFile(
   path: string,
   objectMap: Map<string, ObjectFiles>,
@@ -193,7 +194,7 @@ export async function* deserialize(
     registerPropertyFile(path, objectMap);
   }
 
-  // Collect every source file (.abap/.asddls/.asdcls) and group by name:type.
+  // Collect every source file (.abap/.acds) and group by name:type.
   const pathsByExtension = await Promise.all(
     Array.from(SOURCE_EXTENSIONS).map((ext) => fileTree.glob(`**/*.${ext}`)),
   );
@@ -339,6 +340,16 @@ async function buildObject(
 }
 
 /**
+ * Legacy pre-conformance CDS inputs used `.asddls` / `.asdcls`; AFF uses
+ * `.acds` for every CDS-bearing type. Normalizing at the source-key boundary
+ * migrates old files instead of re-emitting non-canonical names.
+ */
+const LEGACY_CDS_SOURCE_EXTS = new Map([
+  ['DDLS:asddls', 'acds'],
+  ['DCLS:asdcls', 'acds'],
+]);
+
+/**
  * Read the collected source/companion files into a source-key map.
  * Companions whose extension differs from the type's default encode it
  * into the key (`{suffix}.{ext}`) — LIMU `.json` metadata and
@@ -353,15 +364,18 @@ function collectSources(
   for (const { path, suffix, ext } of objFiles.sourceFiles) {
     const content = contents.get(path);
     if (content === undefined) continue;
+    const normalizedExt =
+      LEGACY_CDS_SOURCE_EXTS.get(`${objFiles.type.toUpperCase()}:${ext}`) ??
+      ext;
     let key: string;
     if (suffix) {
       key = sourceKey(
         objFiles.type,
         handler.suffixToSourceKey?.[suffix] ?? suffix,
-        ext ?? '',
+        normalizedExt ?? '',
       );
-    } else if (ext && ext !== 'json') {
-      key = sourceKey(objFiles.type, 'main', ext);
+    } else if (normalizedExt && normalizedExt !== 'json') {
+      key = sourceKey(objFiles.type, 'main', normalizedExt);
     } else {
       key = 'main';
     }

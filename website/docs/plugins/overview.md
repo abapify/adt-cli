@@ -39,10 +39,10 @@ interface and register themselves under a short name (`abapgit`, `gcts`). Any
 command that reads or writes source files (`import`, `export`, `checkin`,
 `checkout`) accepts a `--format <name>` flag to pick which serializer runs.
 
-| Plugin                                            | Format names   | Layout                                          |
-| ------------------------------------------------- | -------------- | ----------------------------------------------- |
-| [`@abapify/adt-plugin-abapgit`](./abapgit-format) | `abapgit`      | `.abap` + `.xml` (classic abapGit)              |
-| [`@abapify/adt-plugin-gcts`](./gcts-format)       | `gcts` / `aff` | JSON metadata + `.abap` / `.asddls` / `.asdcls` |
+| Plugin                                            | Format names   | Layout                             |
+| ------------------------------------------------- | -------------- | ---------------------------------- |
+| [`@abapify/adt-plugin-abapgit`](./abapgit-format) | `abapgit`      | `.abap` + `.xml` (classic abapGit) |
+| [`@abapify/adt-plugin-gcts`](./gcts-format)       | `gcts` / `aff` | JSON metadata + `.abap` / `.acds`  |
 
 Format plugins are stateless and client-agnostic: they receive ADK objects or
 a `FileTree` and do nothing else. All SAP interaction stays in the command

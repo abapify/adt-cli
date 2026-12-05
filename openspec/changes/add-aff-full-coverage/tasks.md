@@ -33,6 +33,7 @@ not prove — not creating a dedicated handler merely to increase file count._
 ## 3. Close source-bearing / special companion gaps (Wave 3)
 
 - [ ] 3.1 `ddla` — `.acds` CDS source companion
+- [x] 3.1a `ddls`/`dcls` — canonical `.acds` CDS source extension
 - [ ] 3.2 `csnm` — `.csn` CSN source companion
 - [ ] 3.3 `evto` `ints` `iwng` — derive file shape from each type's `examples/` dir first
 - [ ] 3.4 `docu` — root-level `docu-v1.json` schema, no type dir (edge case)

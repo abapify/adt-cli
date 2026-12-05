@@ -22,7 +22,7 @@ Pick the right `--format` for `adt checkout`, `adt checkin`, and
 | Source extension      | `.<type>.abap` (e.g. `zcl_foo.clas.abap`)                                   | `.<type>.abap`                                           |
 | Metadata format       | **XML** (`<DD02V>`, `<VSEOCLASS>`, ...)                                     | **JSON** (`{ "header": { ... } }`)                       |
 | Metadata extension    | `.<type>.xml`                                                               | `.<type>.json`                                           |
-| DDL source            | `.ddls.asddls`                                                              | `.ddls.asddls`                                           |
+| DDL source            | `.ddls.asddls`                                                              | `.ddls.acds`                                             |
 | Includes (class)      | `zcl_foo.clas.locals_imp.abap`, `...locals_def.abap`, `...testclasses.abap` | Same filenames, plus a JSON index                        |
 | Package folder layout | Flat (one dir per TADIR package)                                            | Hierarchical (nested directories mirror nested packages) |
 | Object index          | _(none — files are the index)_                                              | `.aff-manifest.json` at the root                         |

@@ -10,8 +10,8 @@ format names: `gcts`, `aff`
 
 Serializes ABAP objects to the [SAP abap-file-formats](https://github.com/SAP/abap-file-formats)
 layout used by gCTS (git-enabled CTS) and SAP's official AFF tooling. Metadata
-is emitted as **JSON**, and CDS artifacts use SAP's `.asddls` / `.asdcls`
-extensions rather than abapGit's `.acds`.
+is emitted as **JSON**, and CDS artifacts use SAP's canonical AFF `.acds` extension rather than
+abapGit's `.asddls` / `.asdcls` names.
 
 ## When to use it
 
@@ -51,21 +51,21 @@ Both names resolve to the same plugin.
 | TABL   | `<name>.tabl.json`  | —                                                                 |
 | TTYP   | `<name>.ttyp.json`  | —                                                                 |
 | DEVC   | `package.devc.json` | —                                                                 |
-| DDLS   | `<name>.ddls.json`  | `<name>.ddls.asddls`                                              |
-| DCLS   | `<name>.dcls.json`  | `<name>.dcls.asdcls`                                              |
+| DDLS   | `<name>.ddls.json`  | `<name>.ddls.acds`                                                |
+| DCLS   | `<name>.dcls.json`  | `<name>.dcls.acds`                                                |
 
 Namespace-qualified names (e.g., `/ABAPIFY/ZFOO`) are encoded as **bracket
 folders** — `(abapify)/zfoo.clas.json` — matching the AFF rules.
 
 ## Differences vs abapgit plugin
 
-| Concern           | `abapgit`           | `gcts` / `aff`                     |
-| ----------------- | ------------------- | ---------------------------------- |
-| Metadata format   | XML (XSD-validated) | JSON                               |
-| CDS source suffix | `.acds`             | `.asddls` / `.asdcls`              |
-| Namespace folders | `#namespace#`       | `(namespace)` bracket folders      |
-| Package file      | `package.devc.xml`  | `package.devc.json`                |
-| Ecosystem         | open-source abapGit | SAP gCTS / `SAP/abap-file-formats` |
+| Concern           | `abapgit`             | `gcts` / `aff`                     |
+| ----------------- | --------------------- | ---------------------------------- |
+| Metadata format   | XML (XSD-validated)   | JSON                               |
+| CDS source suffix | `.asddls` / `.asdcls` | `.acds`                            |
+| Namespace folders | `#namespace#`         | `(namespace)` bracket folders      |
+| Package file      | `package.devc.xml`    | `package.devc.json`                |
+| Ecosystem         | open-source abapGit   | SAP gCTS / `SAP/abap-file-formats` |
 
 ## Current status
 
@@ -95,7 +95,7 @@ See [writing a format plugin](./writing-format-plugin).
 
 ## Troubleshooting
 
-- **Missing `.asddls` output** — CDS sources are only emitted for DDLS/DCLS
+- **Missing `.acds` output** — CDS sources are only emitted for DDLS/DCLS
   objects; make sure the server returned source (`get_source` call succeeded).
 - **Bracket folders wrong case** — AFF rules require lowercase inside brackets;
   the plugin normalizes, but custom extensions must do the same.

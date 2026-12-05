@@ -35,6 +35,12 @@ BCP47.
 - **THEN** the file is named
   `{group}.fugr.{module}.func.abap`
 
+#### Scenario: CDS sources use the canonical AFF extension
+
+- **WHEN** a DDLS or DCLS object serializes its CDS source
+- **THEN** the emitted path uses `<name>.ddls.acds` or `<name>.dcls.acds`,
+  not the legacy abapGit-style `.asddls` or `.asdcls` extensions
+
 #### Scenario: Text elements carry language
 
 - **WHEN** a text-bearing type serializes translated texts

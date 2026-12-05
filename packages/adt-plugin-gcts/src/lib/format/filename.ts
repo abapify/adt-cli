@@ -3,7 +3,7 @@
  *
  * gCTS and AFF both use the pattern `<name>.<type>.<ext>` (same as abapGit),
  * but with JSON for metadata instead of XML and with CDS-specific
- * extensions (`.acds`, `.asddls`, ...) for CDS sources.
+ * extensions (`.acds`, `.csn`, ...) for CDS sources.
  *
  * Packages use a fixed `package.devc.json` filename (mirrors abapGit's
  * `package.devc.xml`).
@@ -18,8 +18,9 @@ import type { ParsedFormatFilename } from '@abapify/adt-plugin';
 /**
  * Extension used for the source-file part of each object type.
  *
- * Order of precedence: CDS types use AFF's `.asddls` / `.asdcls`; everything
- * else uses `.abap`. Metadata is always `.json`.
+ * CDS-family types use AFF's canonical `.acds`; legacy `.asddls` /
+ * `.asdcls` remain parse-only input compatibility. Everything else uses
+ * `.abap`. Metadata is always `.json`.
  */
 const TYPE_TO_SOURCE_EXT: Record<string, string> = {
   CLAS: 'abap',
@@ -27,8 +28,8 @@ const TYPE_TO_SOURCE_EXT: Record<string, string> = {
   PROG: 'abap',
   FUGR: 'abap',
   FUNC: 'abap',
-  DDLS: 'asddls',
-  DCLS: 'asdcls',
+  DDLS: 'acds',
+  DCLS: 'acds',
   BDEF: 'abdl',
   SRVD: 'acds',
   // AFF-`.acds` CDS-family sources (upstream examples are uniform:

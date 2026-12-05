@@ -11,7 +11,7 @@
  *   }
  */
 
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { SrvdAff } from '../../../schemas/generated';
 
 type SrvdLike = {
@@ -43,10 +43,7 @@ export const serviceDefinitionHandler = createHandler('SRVD', {
     } as SrvdAff;
   },
 
-  getSource: (obj: SrvdLike) =>
-    typeof (obj as any).getSource === 'function'
-      ? (obj as any).getSource()
-      : '',
+  getSource: (obj) => primarySource(obj),
 
   fromMetadata: (meta: SrvdAff) => ({
     name: '',

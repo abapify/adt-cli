@@ -139,6 +139,22 @@ function buildMetadataFile(meta: GctsMetadata): string {
   return JSON.stringify(meta, null, 2) + '\n';
 }
 
+/**
+ * Primary source lookup for dedicated source-bearing handlers. A source staged
+ * by deserialization is the on-disk truth for the import round-trip and wins
+ * over lazy ADT fetching; otherwise delegate to the ADK object's `getSource`.
+ */
+export function primarySource(object: unknown): string | Promise<string> {
+  const candidate = object as {
+    getSource?: unknown;
+    _pendingSource?: string;
+  };
+  if (candidate._pendingSource !== undefined) return candidate._pendingSource;
+  return typeof candidate.getSource === 'function'
+    ? (candidate.getSource as () => string | Promise<string>).call(object)
+    : '';
+}
+
 /** Staged source companions → files (extension-aware keys → LIMU names). */
 function sourceCompanionFiles(
   object: unknown,

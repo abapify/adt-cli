@@ -70,7 +70,7 @@ describe('DDLS handler — AFF ddls-v1 alignment', () => {
     assert.strictEqual(m.sourceType, 'unknown');
   });
 
-  it('emits .asddls source file', async () => {
+  it('emits canonical AFF .acds source file', async () => {
     const files = await ddlSourceHandler.serialize(
       fakeObj({
         name: 'ZC_TEST',
@@ -79,7 +79,7 @@ describe('DDLS handler — AFF ddls-v1 alignment', () => {
         getSource: () => 'define view entity ZC_TEST as select from ...',
       }),
     );
-    assert.ok(files.some((f) => f.path.endsWith('.asddls')));
+    assert.ok(files.some((f) => f.path.endsWith('.ddls.acds')));
   });
 
   it('round-trips: serialize → fromMetadata recovers fields', async () => {
@@ -120,7 +120,7 @@ describe('DCLS handler — AFF dcls-v1 alignment', () => {
     assert.strictEqual(m.header.originalLanguage, 'en');
   });
 
-  it('emits .asdcls source file', async () => {
+  it('emits canonical AFF .acds source file', async () => {
     const files = await dclSourceHandler.serialize(
       fakeObj({
         name: 'ZC_TEST',
@@ -129,7 +129,7 @@ describe('DCLS handler — AFF dcls-v1 alignment', () => {
         getSource: () => 'access control ZC_TEST to ...',
       }),
     );
-    assert.ok(files.some((f) => f.path.endsWith('.asdcls')));
+    assert.ok(files.some((f) => f.path.endsWith('.dcls.acds')));
   });
 
   it('round-trips: serialize → fromMetadata recovers fields', async () => {

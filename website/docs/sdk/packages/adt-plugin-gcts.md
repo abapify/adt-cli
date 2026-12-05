@@ -59,11 +59,11 @@ both communities. The open question on naming is tracked in
 | TABL   | `<name>.tabl.json`  | —                                                                 |
 | TTYP   | `<name>.ttyp.json`  | —                                                                 |
 | DEVC   | `package.devc.json` | —                                                                 |
-| DDLS   | `<name>.ddls.json`  | `<name>.ddls.asddls`                                              |
-| DCLS   | `<name>.dcls.json`  | `<name>.dcls.asdcls`                                              |
+| DDLS   | `<name>.ddls.json`  | `<name>.ddls.acds`                                                |
+| DCLS   | `<name>.dcls.json`  | `<name>.dcls.acds`                                                |
 
-vs abapGit: metadata is **JSON** (not XML) and CDS uses **`.asddls` /
-`.asdcls`** (not `.acds`).
+vs abapGit: metadata is **JSON** (not XML) and CDS uses canonical AFF
+**`.acds`** (abapGit uses `.asddls` / `.asdcls`).
 
 ## Architecture
 

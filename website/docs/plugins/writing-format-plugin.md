@@ -103,14 +103,14 @@ The `createHandler` factory:
 
 Nail these down **before writing handlers**:
 
-| Decision                   | Example: abapgit             | Example: gcts/aff     |
-| -------------------------- | ---------------------------- | --------------------- |
-| Metadata extension         | `.clas.xml`                  | `.clas.json`          |
-| Source extension           | `.clas.abap`                 | `.clas.abap`          |
-| CDS source extension       | `.acds`                      | `.asddls` / `.asdcls` |
-| Namespace encoding         | `#abapify#zfoo/`             | `(abapify)/zfoo/`     |
-| Package file name          | `package.devc.xml`           | `package.devc.json`   |
-| Include suffixes (classes) | `.clas.locals_def.abap` etc. | same                  |
+| Decision                   | Example: abapgit             | Example: gcts/aff   |
+| -------------------------- | ---------------------------- | ------------------- |
+| Metadata extension         | `.clas.xml`                  | `.clas.json`        |
+| Source extension           | `.clas.abap`                 | `.clas.abap`        |
+| CDS source extension       | `.asddls` / `.asdcls`        | `.acds`             |
+| Namespace encoding         | `#abapify#zfoo/`             | `(abapify)/zfoo/`   |
+| Package file name          | `package.devc.xml`           | `package.devc.json` |
+| Include suffixes (classes) | `.clas.locals_def.abap` etc. | same                |
 
 Write the table into your plugin's README (or AGENTS) and have your
 handlers match it exactly.

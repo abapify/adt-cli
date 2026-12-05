@@ -1,7 +1,7 @@
 /**
  * DDLS (CDS view) handler for gCTS / AFF format.
  *
- * Source-driven: emits `<name>.ddls.asddls` (source) + `<name>.ddls.json`
+ * Source-driven: emits `<name>.ddls.acds` (source) + `<name>.ddls.json`
  * (metadata per ddls-v1.json schema).
  *
  *   {
@@ -13,7 +13,7 @@
  *   }
  */
 
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { DdlsAff } from '../../../schemas/generated';
 
 type DdlsLike = {
@@ -127,10 +127,7 @@ export const ddlSourceHandler = createHandler('DDLS', {
     return meta;
   },
 
-  getSource: (obj: DdlsLike) =>
-    typeof (obj as any).getSource === 'function'
-      ? (obj as any).getSource()
-      : '',
+  getSource: (obj) => primarySource(obj),
 
   fromMetadata: (meta: DdlsAff) => ({
     name: '',
