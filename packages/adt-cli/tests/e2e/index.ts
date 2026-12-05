@@ -11,5 +11,6 @@ export {
   type CliRunResult,
   type McpCallResult,
   type HarnessConnectionArgs,
+  type AdtHarnessOptions,
   type ParityOptions,
 } from './harness';
