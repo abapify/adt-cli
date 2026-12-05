@@ -21,7 +21,7 @@
         "{projectRoot}/tests/**/*.ts",
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/scripts/aff-coverage.ts",
-        "{projectRoot}/scripts/aff-dedicated-roundtrip.ts",
+        "{projectRoot}/scripts/aff-roundtrip.ts",
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**"
       ]
     },
@@ -36,7 +36,7 @@
         "{projectRoot}/src/lib/handlers/objects/*.ts",
         "{projectRoot}/src/lib/aff/**/*.ts",
         "{projectRoot}/scripts/aff-coverage.ts",
-        "{projectRoot}/scripts/aff-dedicated-roundtrip.ts"
+        "{projectRoot}/scripts/aff-roundtrip.ts"
       ]
     }
   }

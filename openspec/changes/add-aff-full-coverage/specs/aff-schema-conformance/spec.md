@@ -56,18 +56,18 @@ metadata-fixtures, companion-fixtures, schema-validation-evidence]`).
 ### Requirement: Coverage distinguishes implementation kind from support
 
 Dedicated implementation files SHALL NOT be treated as the support metric.
-A schema-aware generic handler SHALL count as metadata-serialization
-support only when every upstream root metadata example for that type
-re-emits as schema-valid AFF JSON. Rows without upstream examples SHALL
-remain explicitly unverified rather than being counted as proven support.
+A schema-aware generic handler SHALL count as AFF round-trip support only
+when every upstream root metadata example for that type survives the
+production file-tree deserialize → ADK → registered-handler serialize path.
+Rows without upstream examples SHALL remain explicitly unverified rather
+than being counted as proven support.
 
 #### Scenario: Implementation kind is not confused with support
 
-- **WHEN** a wave2 generic type re-emits all upstream root metadata
-  examples as schema-valid AFF JSON
-- **THEN** the coverage matrix reports it as schema-backed
-  metadata-serialization support even though no dedicated
-  `objects/{type}.ts` file exists
+- **WHEN** a wave2 generic type round-trips all upstream root metadata
+  examples through the production file-tree → ADK → serialize path
+- **THEN** the coverage matrix reports it as generic round-trip support
+  even though no dedicated `objects/{type}.ts` file exists
 
 ### Requirement: Dedicated handlers prove production round-trip fidelity
 
@@ -99,6 +99,6 @@ unverified with concrete findings.
 
 #### Scenario: Round-trip evidence does not overclaim ADT semantics
 
-- **WHEN** a type passes the dedicated round-trip gate
-- **THEN** the matrix treats it as metadata-serialization evidence only and
-  does not infer ADT fetch/CRUD reachability or complete companion semantics
+- **WHEN** a type passes the production round-trip gate
+- **THEN** the matrix treats it as file-format round-trip evidence only and does
+  not infer ADT fetch/CRUD reachability or complete semantic coverage

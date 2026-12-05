@@ -8,17 +8,17 @@
 - [x] 0.4 ajv-based schema-validation harness — shared `affValidate(type, json, version)` reading schemas from `git_modules/` + golden-fixture runner over the submodule's `examples/` (match example→schema by `formatVersion` field; `.docu.` files route to the docu companion schema). Emit-side round-trip tests that pass handler-emitted metadata through `affValidate` land with the generic emitters in Waves 1–3 (`tests/aff/generic-roundtrip.test.ts`).
 - [x] 0.4a Route `.reps.`/`.func.` LIMU sub-object examples to their nested schemas (`fugr/func-v1.json` etc.) — currently counted but not schema-validated.
 - [x] 0.5 `aff-coverage` nx target on `adt-plugin-gcts` — emits `type × [handler-kind, versions, body-fields, examples, schema-validated]` matrix; fails under threshold.
-- [x] 0.6 Correct the coverage metric — `dedicated` is an implementation kind, not support; count schema-backed generic metadata serialization separately from partial/failing/unverified rows and expose companion-file evidence.
+- [x] 0.6 Correct the coverage metric — `dedicated` is an implementation kind, not support; count generic production round-trip support separately from partial/failing/unverified rows and expose companion-file evidence.
 - [x] 0.7 Validate dedicated handlers through real upstream-example round-trips — production file-tree deserialize → ADK construction → registered-handler serialize, with schema validation, recursive metadata-field comparison, companion preservation, and explicit partial/failing/unverified classification.
+- [x] 0.8 Validate every registered AFF handler through the same production round-trip oracle, including schema-aware generic handlers, multi-version fixtures, default-equivalent header fields, and zero partial/failing rows in the coverage gate.
 
 ## 1. Enrich stubs — AFF families (Wave 1)
 
 _All types below are already registered via `wave2-generic.ts`. Before
-working a family, re-check the corrected coverage matrix: schema-backed
-generic rows are already metadata-serialization-supported. "Enrich" now
-means adding only the missing semantic mapping, typed fail-closed
-projection, or companion behavior that generic schema-backed emission does
-not prove — not creating a dedicated handler merely to increase file count._
+working a family, re-check the corrected coverage matrix: generic round-trip rows are already AFF serialization-supported. "Enrich"
+now means adding only the missing semantic mapping, typed fail-closed
+projection, or companion behavior that the generic production round-trip
+does not prove — not creating a dedicated handler merely to increase file count._
 
 - [ ] 1.1 AIF framework: `aifa` `aifd` `aiff` `aifi` `aifn` `aifp` `aifr`
 - [ ] 1.2 eDocument: `edcc` `edck` `edcr` `edoi`

@@ -37,6 +37,10 @@ export type GenericAffLike = {
    *  ending in a file extension selects that extension instead
    *  (`z_func.func.json`, `texts.en.properties`). */
   sources?: Record<string, string>;
+  /** Original AFF projection staged by the deserializer. This is the
+   *  round-trip truth for generic types even when a registered ADK model
+   *  does not hydrate from AFF-shaped data. */
+  _affPayload?: Record<string, unknown>;
 };
 
 /**
@@ -66,7 +70,8 @@ function adkPayloadOf(
     /* not loaded */
   }
   const priv = (obj as { _data?: unknown })._data;
-  return isRecord(priv) ? priv : undefined;
+  if (isRecord(priv)) return priv;
+  return isRecord(obj._affPayload) ? obj._affPayload : undefined;
 }
 
 export function payloadOf(
@@ -159,6 +164,10 @@ export function genericGetSources(obj: GenericAffLike) {
         content,
       }));
   }
+  // A deserialized AFF object is complete as staged on disk: absence of a
+  // source companion means there is no source to emit, never permission to
+  // trigger a lazy ADT read through an inert validation/check-in client.
+  if (obj._affPayload) return [];
   const getSource = (obj as { getSource?: () => string | Promise<string> })
     .getSource;
   const src = typeof getSource === 'function' ? getSource.call(obj) : undefined;

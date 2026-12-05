@@ -3,12 +3,11 @@
  * fixtures, companion files, handler implementation kind, and evidence for
  * the registered serializer's upstream-example round-trip.
  *
- * A dedicated handler counts as support only when every upstream root
- * metadata example survives production file-tree deserialization into ADK
- * and registered-handler serialization with schema-valid, field-preserving
- * metadata and companions. A generic handler is schema-backed when every
- * upstream root metadata example re-emits as schema-valid AFF JSON. Both
- * labels are metadata-serialization evidence, not ADT CRUD reachability.
+ * Every registered handler — dedicated or generic — counts as support only
+ * when every upstream root metadata example survives production file-tree
+ * deserialization into ADK and registered-handler serialization with
+ * schema-valid, field-preserving metadata and companions. This is
+ * file-format round-trip evidence, not ADT CRUD reachability.
  *
  * Usage: bun scripts/aff-coverage.ts [--json] [--fail-under=N]
  * Nx target: nx aff-coverage adt-plugin-gcts
@@ -18,18 +17,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import {
-  affValidate,
-  readAffExample,
-  schemaTargetForExample,
-} from '../src/lib/aff/schemas';
-import { genericToMetadata } from '../src/lib/aff/generic';
+import { readAffExample, schemaTargetForExample } from '../src/lib/aff/schemas';
 import '../src/lib/handlers/objects/index';
 import { getSupportedTypes } from '../src/lib/handlers/base';
-import {
-  validateDedicatedTypes,
-  type DedicatedTypeValidation,
-} from './aff-dedicated-roundtrip';
+import { validateAffTypes, type AffTypeValidation } from './aff-roundtrip';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
@@ -75,7 +66,7 @@ const wave2 = wave2Registered();
 const registeredTypes = new Set(
   getSupportedTypes().map((type) => type.toLowerCase()),
 );
-let dedicatedValidations = new Map<string, DedicatedTypeValidation>();
+let roundtripValidations = new Map<string, AffTypeValidation>();
 
 function implementationKind(type: string): HandlerKind {
   const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
@@ -85,7 +76,7 @@ function implementationKind(type: string): HandlerKind {
 type HandlerKind = 'dedicated' | 'generic' | 'none';
 type SupportKind =
   | 'dedicated'
-  | 'schema-backed'
+  | 'generic-roundtrip'
   | 'partial'
   | 'failing'
   | 'unverified'
@@ -97,23 +88,16 @@ interface ExampleInventory {
   companionKinds: string[];
 }
 
-interface ExampleValidation {
-  total: number;
-  passed: number;
-  failures: string[];
-}
-
 interface Row {
   type: string;
   versions: number[];
   bodyProps: string[];
   examples: number;
-  exampleValidation: ExampleValidation;
   companions: number;
   companionKinds: string[];
   handler: HandlerKind;
   support: SupportKind;
-  dedicatedValidation?: DedicatedTypeValidation;
+  roundtripValidation?: AffTypeValidation;
   docu: boolean;
 }
 
@@ -126,14 +110,9 @@ interface DirectoryContext {
   sub?: string;
 }
 
-interface ValidationContext extends TypeContext {
-  examples: string[];
-}
-
 interface SupportContext {
   handler: HandlerKind;
-  validation: ExampleValidation;
-  dedicatedValidation?: DedicatedTypeValidation;
+  roundtripValidation?: AffTypeValidation;
 }
 
 interface SchemaVersionsContext extends TypeContext {
@@ -207,60 +186,16 @@ function inventoryExamples(context: TypeContext): ExampleInventory {
   };
 }
 
-/** Re-emit every upstream root metadata example through the generic AFF emitter. */
-function validateGenericExamples(
-  context: ValidationContext,
-): ExampleValidation {
-  const { type, examples } = context;
-  let passed = 0;
-  const failures: string[] = [];
-  for (const rel of examples) {
-    try {
-      const example = readAffExample({ type }, rel) as {
-        formatVersion?: string | number;
-        header?: { description?: string; originalLanguage?: string };
-      };
-      const { formatVersion, header, ...body } = example;
-      const meta = genericToMetadata(type)({
-        name: 'zz_aff_fixture',
-        description: header?.description ?? '',
-        originalLanguage: header?.originalLanguage ?? 'en',
-        data: { formatVersion, ...body },
-      });
-      const version = Number(meta.formatVersion);
-      const result = affValidate(
-        {
-          type,
-          version: Number.isNaN(version) ? undefined : version,
-        },
-        meta,
-      );
-      if (result.valid) passed++;
-      else {
-        failures.push(
-          `${rel}: ${result.errors[0] ?? 'schema validation failed'}`,
-        );
-      }
-    } catch (error) {
-      failures.push(`${rel}: ${errorMessage(error)}`);
-    }
-  }
-  return { total: examples.length, passed, failures };
-}
-
 function supportKind(context: SupportContext): SupportKind {
-  const { handler, validation, dedicatedValidation } = context;
-  if (handler === 'dedicated') {
-    if (!dedicatedValidation || dedicatedValidation.total === 0) {
-      return 'unverified';
-    }
-    if (dedicatedValidation.status === 'roundtrip') return 'dedicated';
-    return dedicatedValidation.status === 'partial' ? 'partial' : 'failing';
-  }
+  const { handler, roundtripValidation } = context;
   if (handler === 'none') return 'unsupported';
-  if (validation.total === 0) return 'unverified';
-  if (validation.failures.length === 0) return 'schema-backed';
-  return validation.passed > 0 ? 'partial' : 'failing';
+  if (!roundtripValidation || roundtripValidation.total === 0) {
+    return 'unverified';
+  }
+  if (roundtripValidation.status === 'roundtrip') {
+    return handler === 'dedicated' ? 'dedicated' : 'generic-roundtrip';
+  }
+  return roundtripValidation.status === 'partial' ? 'partial' : 'failing';
 }
 
 function schemaVersions(context: SchemaVersionsContext): number[] {
@@ -306,27 +241,20 @@ function buildRow(context: TypeContext): Row {
   const handler: HandlerKind = registeredTypes.has(type)
     ? implementation
     : 'none';
-  const exampleValidation =
-    handler === 'generic'
-      ? validateGenericExamples({ type, examples: inventory.metadata })
-      : { total: 0, passed: 0, failures: [] };
-  const dedicatedValidation =
-    handler === 'dedicated' ? dedicatedValidations.get(type) : undefined;
+  const roundtripValidation = roundtripValidations.get(type);
   return {
     type,
     versions,
     bodyProps: schemaBodyProps({ dir, type, versions }),
     examples: inventory.metadata.length,
-    exampleValidation,
     companions: inventory.companions.length,
     companionKinds: inventory.companionKinds,
     handler,
     support: supportKind({
       handler,
-      validation: exampleValidation,
-      dedicatedValidation,
+      roundtripValidation,
     }),
-    dedicatedValidation,
+    roundtripValidation,
     docu: inventory.companions.some((f) =>
       f.toLowerCase().endsWith('.docu.json'),
     ),
@@ -341,12 +269,9 @@ const types = existsSync(AFF_ROOT) // nosemgrep
       .sort((a, b) => a.localeCompare(b))
   : [];
 
-const dedicatedTypes = types.filter(
-  (type) =>
-    registeredTypes.has(type) && implementationKind(type) === 'dedicated',
-);
-dedicatedValidations = await validateDedicatedTypes(
-  dedicatedTypes.map((type) => ({
+const validatedTypes = types.filter((type) => registeredTypes.has(type));
+roundtripValidations = await validateAffTypes(
+  validatedTypes.map((type) => ({
     type,
     examplesRoot: join(AFF_ROOT, type, 'examples'),
   })),
@@ -355,14 +280,14 @@ dedicatedValidations = await validateDedicatedTypes(
 const rows: Row[] = types.map((type) => buildRow({ type }));
 
 const dedicatedCount = rows.filter((r) => r.support === 'dedicated').length;
-const schemaBackedCount = rows.filter(
-  (r) => r.support === 'schema-backed',
+const genericRoundtripCount = rows.filter(
+  (r) => r.support === 'generic-roundtrip',
 ).length;
 const partialCount = rows.filter((r) => r.support === 'partial').length;
 const failingCount = rows.filter((r) => r.support === 'failing').length;
 const unverifiedCount = rows.filter((r) => r.support === 'unverified').length;
 const noneCount = rows.filter((r) => r.support === 'unsupported').length;
-const covered = dedicatedCount + schemaBackedCount;
+const covered = dedicatedCount + genericRoundtripCount;
 const coverageRatio = rows.length === 0 ? 0 : (covered / rows.length) * 100;
 const coverage = Math.round(coverageRatio);
 if (rows.length === 0) {
@@ -390,14 +315,12 @@ function affPin(): string {
 }
 
 function verificationText(row: Row): string {
-  if (row.dedicatedValidation) {
-    const validation = row.dedicatedValidation;
+  if (row.roundtripValidation) {
+    const validation = row.roundtripValidation;
     if (validation.total === 0) return 'unverified (no examples)';
     return `${row.support} ${validation.passed}/${validation.total}`;
   }
-  if (row.support === 'unverified') return 'unverified (no examples)';
-  if (row.exampleValidation.total === 0) return row.support;
-  return `${row.support} ${row.exampleValidation.passed}/${row.exampleValidation.total}`;
+  return row.support;
 }
 
 if (asJson) {
@@ -406,7 +329,7 @@ if (asJson) {
       {
         rows,
         dedicated: dedicatedCount,
-        schemaBacked: schemaBackedCount,
+        genericRoundtrip: genericRoundtripCount,
         partial: partialCount,
         failing: failingCount,
         unverified: unverifiedCount,
@@ -436,29 +359,34 @@ if (asJson) {
     );
   }
   console.log(
-    `\n**${covered}/${rows.length} metadata-serialization-supported types (${coverage}%)** — ` +
-      `${dedicatedCount} dedicated, ${schemaBackedCount} schema-backed generic, ` +
+    `\n**${covered}/${rows.length} AFF example round-trip-supported types (${coverage}%)** — ` +
+      `${dedicatedCount} dedicated, ${genericRoundtripCount} generic round-trip, ` +
       `${partialCount} partial, ${failingCount} failing, ${unverifiedCount} unverified, ` +
       `${noneCount} unsupported`,
   );
   console.log(
-    '\n`dedicated` means every upstream root metadata example for the type ' +
-      'survived the production file-tree deserialize → ADK → registered-handler ' +
-      'serialize round-trip with schema-valid metadata and preserved companion ' +
-      'files. `schema-backed` means every upstream root metadata example ' +
-      're-emitted through the generic emitter validates against the pinned AFF ' +
-      'schema. Both are metadata-serialization evidence only: neither proves ' +
-      'ADT fetch/CRUD reachability or complete companion semantics.',
+    '\n`dedicated` and `generic-roundtrip` both mean every upstream root ' +
+      'metadata example survived the production file-tree deserialize → ADK → ' +
+      'registered-handler serialize round-trip with schema-valid metadata and ' +
+      'preserved companion files; the labels distinguish only the handler ' +
+      'implementation kind. Neither label proves ADT fetch/CRUD reachability.',
   );
-  const dedicatedFailures = rows.flatMap((row) =>
-    (row.dedicatedValidation?.failures ?? []).map(
+  const roundtripFailures = rows.flatMap((row) =>
+    (row.roundtripValidation?.failures ?? []).map(
       (failure) => `${row.type}: ${failure}`,
     ),
   );
-  if (dedicatedFailures.length > 0) {
-    console.log('\nDedicated round-trip findings:');
-    for (const failure of dedicatedFailures) console.log(`- ${failure}`);
+  if (roundtripFailures.length > 0) {
+    console.log('\nAFF round-trip findings:');
+    for (const failure of roundtripFailures) console.log(`- ${failure}`);
   }
+}
+
+if (partialCount > 0 || failingCount > 0) {
+  console.error(
+    `aff-coverage: ${partialCount} partial and ${failingCount} failing type(s)`,
+  );
+  process.exit(1);
 }
 
 if (coverageRatio < failUnder) {

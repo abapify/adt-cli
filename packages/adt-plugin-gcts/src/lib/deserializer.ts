@@ -494,6 +494,9 @@ function objectFromFiles(
   const adkType =
     typeof payload.type === 'string' ? payload.type : objFiles.type;
   const adkObject = adk.getWithData(fullData, adkType) as AdkObject;
+  (
+    adkObject as unknown as { _affPayload: Record<string, unknown> }
+  )._affPayload = fullData;
 
   if (Object.keys(sources).length > 0) {
     if (handler.setSources) {
