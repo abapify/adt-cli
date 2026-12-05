@@ -137,6 +137,12 @@ function impactedCallerFrom(
   };
 }
 
+/** Filtered, size-bounded summary derived from one full usage result. */
+interface CachedUsageSummary {
+  callers: NoteImpactedCaller[];
+  totalReferences: number;
+}
+
 /** Ports that connect note impact enrichment to the authenticated client. */
 export interface NoteImpactPorts {
   prefixes: readonly string[];
@@ -146,8 +152,12 @@ export interface NoteImpactPorts {
   findUsageReferences: NonNullable<
     FlowCheckoutDependencies['findUsageReferences']
   >;
-  /** One usageReferences call per resolved URI, shared across the whole run. */
-  usageCache: Map<string, Promise<UsageReferencesResult | { error: string }>>;
+  /**
+   * One usageReferences call per resolved URI, shared across the whole run.
+   * Only the size-bounded filtered summary is retained — the raw result is
+   * never kept in memory.
+   */
+  usageCache: Map<string, Promise<CachedUsageSummary | { error: string }>>;
 }
 
 /** Build the impact ports, or undefined when the run opted out. */
@@ -166,18 +176,25 @@ export function createNoteImpactPorts(ctx: {
   };
 }
 
-/** Memoized FULL usageReferences lookup; failures are cached as typed errors. */
-function cachedUsageReferences(
+/**
+ * Memoized per-URI usage summary; failures are cached as typed errors. The
+ * fetch is deliberately uncapped so package filtering sees every raw
+ * reference, and only the size-bounded filtered summary is retained — the
+ * raw result becomes garbage-collectable right after derivation.
+ */
+function cachedUsageSummary(
   ports: NoteImpactPorts,
   resolvedUri: string,
-): Promise<UsageReferencesResult | { error: string }> {
+): Promise<CachedUsageSummary | { error: string }> {
   let entry = ports.usageCache.get(resolvedUri);
   if (!entry) {
-    // Deliberately uncapped: package-prefix filtering must see every raw
-    // reference, so matching callers beyond any server-side cap are not
-    // silently dropped.
     entry = ports.findUsageReferences({ uri: resolvedUri }).then(
-      (result) => result,
+      (result): CachedUsageSummary => ({
+        callers: noteImpactCallers(
+          filterReferencesByPackagePrefixes(result.references, ports.prefixes),
+        ),
+        totalReferences: noteImpactTotalReferences(result),
+      }),
       (error: unknown): { error: string } => ({
         error: noteImpactErrorMessage(error),
       }),
@@ -288,7 +305,7 @@ async function computeNoteObjectImpact(
   if (!resolvedUri) {
     return { ...identity, status: 'unresolved', callers: [] };
   }
-  const usage = await cachedUsageReferences(ports, resolvedUri);
+  const usage = await cachedUsageSummary(ports, resolvedUri);
   if ('error' in usage) {
     return {
       ...identity,
@@ -302,10 +319,8 @@ async function computeNoteObjectImpact(
     ...identity,
     status: 'analyzed',
     resolvedUri,
-    callers: noteImpactCallers(
-      filterReferencesByPackagePrefixes(usage.references, ports.prefixes),
-    ),
-    totalReferences: noteImpactTotalReferences(usage),
+    callers: usage.callers,
+    totalReferences: usage.totalReferences,
   };
 }
 
