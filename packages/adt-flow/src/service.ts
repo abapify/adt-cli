@@ -1125,7 +1125,7 @@ async function buildMaterializedResult(
   input: MaterializedInput,
 ): Promise<GroupResult> {
   const { model, sources } = input;
-  const { group, config, materialize } = ctx;
+  const { group, materialize } = ctx;
   const { identity } = group;
   // Rows sent to the formatter: the selections the group materialized from,
   // or every row for metadata-only groups (snapshot, component absence).
