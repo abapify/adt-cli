@@ -51,8 +51,8 @@ function formatUnsupportedError(message: string): FormatMaterializationError {
 
 /**
  * Mirrors the legacy abapgit format: PROG materializes cleanly, while PROG/PX
- * text pools (and this fixture's TABL stand-in) fail closed with
- * FORMAT_SOURCE_COMPONENT_UNSUPPORTED unless the AFF output option is set.
+ * text pools and TABL fail closed with FORMAT_SOURCE_COMPONENT_UNSUPPORTED
+ * unless the AFF output option is set.
  */
 function legacyFormat(): FormatPlugin {
   return {
@@ -113,9 +113,21 @@ function legacyFormat(): FormatPlugin {
         };
       }
       if (input.objectType === 'TABL') {
-        throw formatUnsupportedError(
-          'DDIC table components are intentionally unvalidated by this fixture format.',
-        );
+        if (input.formatOptions?.['format'] !== 'aff') {
+          throw formatUnsupportedError(
+            'DDIC table components are intentionally unvalidated by this fixture format.',
+          );
+        }
+        return {
+          files: [
+            {
+              path: `src/feature/${objectName}.tabl.xml`,
+              content: input.sources?.['main'] ?? '',
+              role: 'source',
+              sourceComponent: 'main',
+            },
+          ],
+        };
       }
       if (input.objectType === 'PROG') {
         return {
@@ -389,5 +401,110 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
       await readFile(join(workspace, `.adt/tr/${TRANSPORT}.json`), 'utf8'),
     );
     expect(transport.incomplete).toBeUndefined();
+  });
+
+  it('keeps previously owned files when a materialized object turns format-unsupported', async () => {
+    const workspace = await root();
+    const ports = dependencies(() => manifest([tableEntry()]));
+    const service = createAdtFlowService(ports);
+
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+      partial: true,
+    });
+    const tableFile = join(workspace, 'src/feature/zdemo_table.tabl.xml');
+    await expect(readFile(tableFile, 'utf8')).resolves.toBe(
+      'source tabl-head\n',
+    );
+
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      partial: true,
+    });
+    // The present descriptor stays the authoritative file map: the omitted
+    // group must not hand its previously owned files to repository planning
+    // as removal candidates.
+    await expect(readFile(tableFile, 'utf8')).resolves.toBe(
+      'source tabl-head\n',
+    );
+    expect(result.skipped).toEqual([
+      {
+        object: 'TABL/ZDEMO_TABLE',
+        component: 'main',
+        diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+  });
+
+  it('reports only materialized rows as format-unsupported skips when deletions share the group', async () => {
+    const workspace = await root();
+    const deletedField: TransportSourceManifest['entries'][number] = {
+      object: {
+        pgmid: 'R3TR',
+        type: 'TABL',
+        name: 'ZDEMO_TABLE',
+        packageName: 'ZROOT_FEATURE',
+      },
+      component: { id: 'field' },
+      sourceTransport: TRANSPORT,
+      changeKind: 'deleted',
+      exact: true,
+    };
+    const current = manifest([tableEntry(), deletedField]);
+    const ports = dependencies(() => current);
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      partial: true,
+    });
+
+    // The deleted row never reached the formatter, so it must not be
+    // reported as a format-unsupported omission.
+    expect(result.skipped).toEqual([
+      {
+        object: 'TABL/ZDEMO_TABLE',
+        component: 'main',
+        diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+  });
+
+  it('does not report a format-unsupported added object as absent in base mode', async () => {
+    const workspace = await root();
+    // The manifest builder emits added rows without a base boundary; the
+    // schema still permits one. The classification must treat the recorded
+    // format omission as reported rather than calling the object absent.
+    const addedTable: TransportSourceManifest['entries'][number] = {
+      ...tableEntry(),
+      changeKind: 'added',
+    };
+    const current = manifest([addedTable]);
+    const ports = dependencies(() => current);
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+      partial: true,
+    });
+
+    expect(result.skipped).toEqual([
+      {
+        object: 'TABL/ZDEMO_TABLE',
+        component: 'main',
+        diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(result.absentObjects).toEqual([]);
   });
 });

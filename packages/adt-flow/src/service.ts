@@ -722,6 +722,8 @@ interface GroupResult {
   skippedUnowned?: FlowSkippedObject[];
   /** Successfully materialized explicit inexact evidence. */
   caveats?: FlowSkippedObject[];
+  /** Materialization failed with a deterministic format limitation. */
+  formatUnsupported?: boolean;
 }
 
 function emptyGroupResult(): GroupResult {
@@ -1014,6 +1016,12 @@ async function buildMaterializedResult(
   const { model, sources } = input;
   const { group, config, materialize } = ctx;
   const { identity } = group;
+  // Rows sent to the formatter: the selections the group materialized from,
+  // or every row for metadata-only groups (snapshot, component absence).
+  const formatSkippedEntries =
+    input.presentSelections.length > 0
+      ? input.presentSelections.map(({ entry }) => entry)
+      : group.entries;
   let materialized: FormatMaterializationResult;
   try {
     materialized = await materialize({
@@ -1033,7 +1041,12 @@ async function buildMaterializedResult(
     ) {
       return {
         ...emptyGroupResult(),
-        skippedUnowned: group.entries.map(toFormatUnsupportedSkipped),
+        // Keeping ownedPaths empty preserves a previously materialized
+        // object's files: owned-but-not-desired paths are removal
+        // candidates, and the present descriptor stays the authoritative
+        // file map for the next checkout.
+        skippedUnowned: formatSkippedEntries.map(toFormatUnsupportedSkipped),
+        formatUnsupported: true,
       };
     }
     throw error;
@@ -2132,7 +2145,8 @@ async function processAllGroups(
           (entry) => entry.exact && entry.changeKind === 'added',
         ) &&
         !result.excludedByApplicationComponent &&
-        !result.hasPresentObject
+        !result.hasPresentObject &&
+        !result.formatUnsupported
       ) {
         absentObjects.add(group.identity.canonical);
       }
