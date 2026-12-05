@@ -30,6 +30,7 @@ import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 /* eslint-disable-next-line @nx/enforce-module-boundaries */
 import { createMcpServer } from '@abapify/adt-mcp';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
+import type { FlowConfig } from '@abapify/adt-config';
 import { initializeAdk } from '@abapify/adk';
 
 import { createCLI } from '../../src/lib/cli';
@@ -47,6 +48,13 @@ export interface HarnessConnectionArgs {
   username: string;
   password: string;
   client: string;
+}
+
+export interface AdtHarnessOptions {
+  /** Filesystem roots available to workspace-mutating flow MCP tools. */
+  workspaceRoots?: readonly string[];
+  /** Deterministic flow configuration injected into the MCP server. */
+  flowConfig?: FlowConfig;
 }
 
 export interface AdtHarness {
@@ -100,7 +108,9 @@ class ProcessExitError extends Error {
   }
 }
 
-export async function startAdtHarness(): Promise<AdtHarness> {
+export async function startAdtHarness(
+  options: AdtHarnessOptions = {},
+): Promise<AdtHarness> {
   // 1. Start mock ADT HTTP server
   const mock = createMockAdtServer();
   const { port: mockPort } = await mock.start();
@@ -138,6 +148,10 @@ export async function startAdtHarness(): Promise<AdtHarness> {
   // 5. Create MCP server with a clientFactory that returns the SAME client
   const mcpServer = createMcpServer({
     clientFactory: () => client,
+    ...(options.workspaceRoots
+      ? { workspaceRoots: options.workspaceRoots }
+      : {}),
+    ...(options.flowConfig ? { flowConfig: options.flowConfig } : {}),
   });
 
   // 6. Wire an in-memory transport between an MCP client and the server
