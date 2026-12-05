@@ -797,4 +797,50 @@ describe('flow CLI command', () => {
       expect(checkout).not.toHaveBeenCalled();
     },
   );
+
+  it.each([',,', 'Z, ,Y', 'Z*', 'Z PKG'])(
+    'rejects invalid --note-impact-packages tokens (%s) on checkout and index',
+    async (noteImpactPackages) => {
+      const checkout = makeCheckout();
+      const index = makeIndex();
+      const getAdtClient = vi.fn(async () => ({}) as AdtClient);
+      const command = createFlowCommand({
+        getFormat: vi.fn(() => format),
+        createService: vi.fn(() => ({ checkout, index })),
+      });
+      const ctx = {
+        cwd: '/workspace',
+        config: { flow: { format: { id: 'abapgit' } } },
+        logger: {
+          debug: vi.fn(),
+          info: vi.fn(),
+          warn: vi.fn(),
+          error: vi.fn(),
+        },
+        getAdtClient,
+      } satisfies CliContext;
+
+      await expect(
+        leaf(command).execute?.(
+          { transport: 'DEVK900001', noteImpactPackages },
+          ctx,
+        ),
+      ).rejects.toMatchObject({
+        code: 'invalid_input',
+        message: expect.stringContaining('--note-impact-packages'),
+      });
+      await expect(
+        indexLeaf(command).execute?.(
+          { transport: 'DEVK900001', noteImpactPackages },
+          ctx,
+        ),
+      ).rejects.toMatchObject({
+        code: 'invalid_input',
+        message: expect.stringContaining('--note-impact-packages'),
+      });
+      expect(getAdtClient).not.toHaveBeenCalled();
+      expect(checkout).not.toHaveBeenCalled();
+      expect(index).not.toHaveBeenCalled();
+    },
+  );
 });

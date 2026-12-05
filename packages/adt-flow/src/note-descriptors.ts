@@ -17,6 +17,8 @@ import { compareStrings, stableJson } from './deterministic';
 import {
   computeNoteImpact,
   createNoteImpactPorts,
+  mapBounded,
+  NOTE_IMPACT_CONCURRENCY,
   type NoteImpactPorts,
 } from './note-impact';
 import { readText, type DesiredFile } from './repository';
@@ -361,29 +363,29 @@ function buildNoteDescriptor(
   };
 }
 
+/** Per-note inputs for impact resolution. */
+interface NoteImpactInput {
+  touched: NoteTouchedObject[];
+  existing: NoteDescriptor | undefined;
+}
+
 /**
  * Resolve the impact evidence for every in-scope note. When the run opted
- * into impact, each note's MERGED touched objects are analyzed concurrently
- * (per-URI memoized); without the opt-in the previously persisted impact
- * evidence passes through untouched, so re-runs keep it byte-for-byte.
+ * into impact, each note's MERGED touched objects are analyzed with bounded
+ * SAP concurrency (per-URI memoized); without the opt-in the previously
+ * persisted impact evidence passes through untouched, so re-runs keep it
+ * byte-for-byte.
  */
 async function resolveNoteImpacts(
   ports: NoteImpactPorts | undefined,
-  notes: readonly CollectedNote[],
-  existing: readonly (NoteDescriptor | undefined)[],
+  perNote: readonly NoteImpactInput[],
   inventory: readonly NoteInventoryRow[],
 ): Promise<Array<NoteImpact | undefined>> {
   if (!ports) {
-    return existing.map((descriptor) => descriptor?.impact);
+    return perNote.map((entry) => entry.existing?.impact);
   }
-  return Promise.all(
-    notes.map((note, index) =>
-      computeNoteImpact(
-        ports,
-        mergedTouchedObjects(note, existing[index]),
-        inventory,
-      ),
-    ),
+  return mapBounded(perNote, NOTE_IMPACT_CONCURRENCY, (entry) =>
+    computeNoteImpact(ports, entry.touched, inventory),
   );
 }
 
@@ -415,6 +417,14 @@ export async function addNoteDescriptors(
   if (notesInScope.length === 0) return;
 
   const impactPorts = createNoteImpactPorts(ctx);
+  if (ctx.noteImpactPackages.length > 0 && !impactPorts) {
+    // A requested-but-unavailable impact analysis must fail loudly instead
+    // of silently persisting stale evidence without the requested prefixes.
+    throw new AdtFlowError(
+      'invalid_input',
+      'noteImpactPackages was requested, but the flow dependencies provide no where-used impact ports.',
+    );
+  }
 
   // Read every persisted descriptor concurrently; never await inside a loop.
   const existing = await Promise.all(
@@ -422,19 +432,19 @@ export async function addNoteDescriptors(
       readExistingNoteDescriptor(ctx.root, note.noteNumber),
     ),
   );
-  const impacts = await resolveNoteImpacts(
-    impactPorts,
-    notesInScope,
-    existing,
-    inventory,
-  );
+  const perNote = notesInScope.map((note, index) => ({
+    note,
+    existing: existing[index],
+    touched: mergedTouchedObjects(note, existing[index]),
+  }));
+  const impacts = await resolveNoteImpacts(impactPorts, perNote, inventory);
 
-  for (const [index, note] of notesInScope.entries()) {
-    const path = noteDescriptorPath(note.noteNumber);
+  for (const [index, entry] of perNote.entries()) {
+    const path = noteDescriptorPath(entry.note.noteNumber);
     const descriptor = buildNoteDescriptor(
-      note,
-      mergedTouchedObjects(note, existing[index]),
-      existing[index],
+      entry.note,
+      entry.touched,
+      entry.existing,
       ctx.configDigest,
       impacts[index],
     );
@@ -447,7 +457,7 @@ export async function addNoteDescriptors(
     if (!accum.descriptorPaths.includes(path)) {
       accum.descriptorPaths.push(path);
     }
-    if (existing[index]) {
+    if (entry.existing) {
       accum.ownedPaths.add(path);
       accum.ownedOwners.set(path, 'flow-index');
     }

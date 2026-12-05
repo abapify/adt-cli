@@ -6,7 +6,6 @@ export {
 } from './service';
 export {
   createAdtFlowDependencies,
-  extractOwningClassName,
   type AdtFlowAdapterOperations,
 } from './adt-client-adapter';
 export { digest, sha256, stableJson } from './deterministic';

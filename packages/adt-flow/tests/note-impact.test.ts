@@ -209,7 +209,9 @@ describe('optional where-used note impact', () => {
     expect(
       find.mock.calls.filter(([{ uri }]) => uri === CLASS_URI),
     ).toHaveLength(1);
-    expect(find).toHaveBeenCalledWith({ uri: CLASS_URI, maxResults: 500 });
+    // The usage request is deliberately uncapped so package filtering sees
+    // every raw reference.
+    expect(find).toHaveBeenCalledWith({ uri: CLASS_URI });
     expect(resolve).toHaveBeenCalledTimes(3);
 
     const descriptor = await readNoteDescriptor(root);
@@ -376,9 +378,10 @@ describe('optional where-used note impact', () => {
       wbtype: 'CLAS',
       uri: '/sap/bc/adt/oo/classes/cl_demo_std/methods/check',
     });
+    // The usage request is deliberately uncapped so package filtering sees
+    // every raw reference.
     expect(find).toHaveBeenCalledWith({
       uri: '/sap/bc/adt/oo/classes/cl_demo_std/methods/check',
-      maxResults: 500,
     });
   });
 
@@ -439,7 +442,9 @@ describe('optional where-used note impact', () => {
         name: 'Z_BROKEN_FUNCTION',
         status: 'error',
         callers: [],
-        error: 'resolver exploded',
+        // Arbitrary injected error text is never persisted; only the
+        // allowlisted generic phrase survives.
+        error: 'Unrecognized SAP call failure',
       },
       {
         pgmid: 'LIMU',
@@ -455,7 +460,7 @@ describe('optional where-used note impact', () => {
         status: 'error',
         resolvedUri: CLASS_URI,
         callers: [],
-        error: 'usage references unavailable',
+        error: 'Unrecognized SAP call failure',
       },
     ]);
   });
@@ -594,7 +599,7 @@ describe('optional where-used note impact', () => {
     ]);
   });
 
-  it('does not attach impact when the dependency ports are unavailable', async () => {
+  it('fails closed when impact is requested without dependency ports', async () => {
     const root = await workspace();
     const manifest = snoteManifest({
       inventory: [
@@ -617,16 +622,28 @@ describe('optional where-used note impact', () => {
       }),
     });
 
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT_A],
+        mode: 'head',
+        partial: true,
+        verifyInventory: true,
+        noteImpactPackages: ['Z'],
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_input' });
+
+    // Without the opt-in the same dependency set stays fully usable and
+    // writes plain metadata-only descriptors.
     const result = await service.checkout({
       root,
       transports: [TRANSPORT_A],
       mode: 'head',
       partial: true,
       verifyInventory: true,
-      noteImpactPackages: ['Z'],
       config,
     });
-
     expect(result.descriptors).toContain('.adt/notes/0001234567.json');
     const descriptor = await readNoteDescriptor(root);
     expect(descriptor.impact).toBeUndefined();
@@ -779,5 +796,50 @@ describe('optional where-used note impact', () => {
     expect(find).toHaveBeenCalledTimes(2);
     const refreshed = await readNoteDescriptor(root);
     expect(refreshed.impact?.packagePrefixes).toEqual(['Y']);
+  });
+
+  it('filters the full usage result so callers beyond any server cap survive', async () => {
+    const root = await workspace();
+    const manifest = snoteManifest({
+      inventory: [
+        inventoryRow({ pgmid: 'R3TR', type: 'NOTE', name: BARE_NOTE }),
+        inventoryRow({
+          pgmid: 'LIMU',
+          type: 'METH',
+          name: 'CL_DEMO_STD->CHECK',
+          wbtype: 'CLAS',
+        }),
+      ],
+    });
+    const references = [
+      ...Array.from({ length: 500 }, (_, index) => ({
+        name: `SAP_FILLER_${index}`,
+        packageName: 'SAP_BASIS',
+      })),
+      { name: 'ZDEMO_LATE_CALLER', packageName: 'ZPKG_FIN' },
+    ];
+    const resolve = vi.fn(async () => CLASS_URI);
+    const find = vi.fn(async () => usageResult(references, '501'));
+    const service = createAdtFlowService(
+      impactDependencies(manifest, { resolve, find }),
+    );
+
+    await service.checkout({
+      root,
+      transports: [TRANSPORT_A],
+      mode: 'head',
+      partial: true,
+      verifyInventory: true,
+      noteImpactPackages: ['Z'],
+      config,
+    });
+
+    // The request must be uncapped: the package-matching caller sits beyond
+    // the first 500 raw references and is still found.
+    const descriptor = await readNoteDescriptor(root);
+    expect(descriptor.impact?.objects[0]?.callers).toEqual([
+      { name: 'ZDEMO_LATE_CALLER', packageName: 'ZPKG_FIN' },
+    ]);
+    expect(descriptor.impact?.objects[0]?.totalReferences).toBe(501);
   });
 });

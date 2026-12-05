@@ -127,6 +127,16 @@ export function extractOwningClassName(name: string): string | undefined {
   return prefix ? prefix.toUpperCase() : undefined;
 }
 
+/** The main (pre-subtype) part of an ADT/CTS object type. */
+function mainTypeOf(type: string): string {
+  return type.trim().toUpperCase().split('/')[0] ?? '';
+}
+
+/** The quickSearch main type expected for a transport object type. */
+function expectedSearchMainType(type: string): string {
+  return type === 'FUNC' ? 'FUGR' : mainTypeOf(type);
+}
+
 /**
  * Lowercase percent-encoded slashes to match SAP ADT's canonical URI
  * encoding. `encodeURIComponent` emits uppercase `%2F`, while SAP canonical
@@ -137,27 +147,57 @@ export function normalizeAdtUriEncoding(uri: string): string {
   return uri.replaceAll('%2F', '%2f');
 }
 
+/** Known-safe HTTP reason phrases allowed into persisted error summaries. */
+const HTTP_REASON_PHRASES = new Set([
+  'OK',
+  'Created',
+  'Accepted',
+  'No Content',
+  'Moved Permanently',
+  'Found',
+  'Not Modified',
+  'Bad Request',
+  'Unauthorized',
+  'Forbidden',
+  'Not Found',
+  'Method Not Allowed',
+  'Conflict',
+  'Gone',
+  'Precondition Failed',
+  'Unsupported Media Type',
+  'Too Many Requests',
+  'Internal Server Error',
+  'Not Implemented',
+  'Bad Gateway',
+  'Service Unavailable',
+  'Gateway Timeout',
+]);
+
 /**
- * Keep only a short URL-free HTTP reason phrase (e.g. `'Not Found'`); any
- * text carrying URL, hostname or body content is dropped.
+ * Keep only a known-safe HTTP reason phrase (e.g. `'Not Found'`); any other
+ * text — including credential-like word sequences — is dropped.
  */
 function safeHttpStatusText(value: string): string | undefined {
-  const trimmed = value.trim().slice(0, 60);
-  return /^[\w][\w -]*$/.test(trimmed) ? trimmed : undefined;
+  const trimmed = value.trim();
+  return HTTP_REASON_PHRASES.has(trimmed) ? trimmed : undefined;
 }
 
-/** Keep only a short identifier-like ADT exception type name. */
+/**
+ * Keep only a short single-token PascalCase ADT exception type name (e.g.
+ * `ExceptionResourceNoAccess`). Hostname-like, IP-like, and namespaced
+ * dotted values are rejected so infrastructure details cannot be persisted.
+ */
 function safeExceptionType(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim().slice(0, 80);
-  return /^[\w.]+$/.test(trimmed) ? trimmed : undefined;
+  return /^[A-Z][A-Za-z0-9_]*$/.test(trimmed) ? trimmed : undefined;
 }
 
-/** Keep only a short identifier-like error code (e.g. `'ECONNREFUSED'`). */
+/** Keep only a short uppercase system-style error code (e.g. `'ECONNREFUSED'`). */
 function safeErrorCode(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim().slice(0, 60);
-  return /^[A-Za-z][A-Za-z0-9_-]*$/.test(trimmed) ? trimmed : undefined;
+  return /^[A-Z][A-Z0-9_]*$/.test(trimmed) ? trimmed : undefined;
 }
 
 /** Safe `HTTP <status>[ <statusText>]` prefix, or undefined when absent/invalid. */
@@ -218,6 +258,22 @@ interface SearchObjectReference {
   type?: string;
   uri?: string;
   packageName?: string;
+}
+
+/** Whether one search reference's name matches the query exactly. */
+function referenceMatchesName(
+  reference: SearchObjectReference,
+  target: string,
+): boolean {
+  return reference.name?.trim().toUpperCase() === target;
+}
+
+/** Whether one search reference's type matches the expected main type. */
+function referenceMatchesType(
+  reference: SearchObjectReference,
+  expectedMainType: string,
+): boolean {
+  return mainTypeOf(reference.type ?? '') === expectedMainType;
 }
 
 /** The `objectReference` payload of one search-response container shape. */
@@ -350,17 +406,20 @@ export function createAdtFlowDependencies(
     const className = extractOwningClassName(name);
     if (!className) return undefined;
     if (className.includes('/')) {
-      return quickSearchFirstUri(className, 'CLAS', className);
+      return quickSearchFirstUri(className, 'CLAS', 'CLAS', className);
     }
     return getObjectUri('CLAS', className);
   }
 
   /** Registry URI first, quickSearch fallback for plain (non-namespaced) names. */
-  async function resolvePlainUri(
+  function resolvePlainUri(
     hint: string,
     name: string,
   ): Promise<string | undefined> {
-    return getObjectUri(hint, name) ?? (await quickSearchExactUri(name));
+    const direct = getObjectUri(hint, name);
+    return direct !== undefined
+      ? Promise.resolve(direct)
+      : quickSearchExactUri(name);
   }
 
   /**
@@ -373,7 +432,7 @@ export function createAdtFlowDependencies(
     name: string,
   ): Promise<string | undefined> {
     if (name.includes('/')) {
-      return quickSearchFirstUri(name, hint, name);
+      return quickSearchFirstUri(name, mainTypeOf(hint), hint, name);
     }
     return resolvePlainUri(hint, name);
   }
@@ -388,10 +447,17 @@ export function createAdtFlowDependencies(
       return resolveClassSubobjectUri(name);
     }
     if (type === 'FUNC') {
-      return quickSearchExactUri(name);
+      return quickSearchExactUri(name, expectedSearchMainType(type));
     }
     if (isProgramSourceLeaf(pgmid, type)) {
-      return resolveNamespacedAwareUri(ownerTypeHint(object, 'PROG'), name);
+      // A source leaf's owner cannot be derived from the leaf name alone:
+      // keep PROG-family leaves (which share the owner name) registry-first,
+      // and prefer the type-filtered search hit for the leaf object itself
+      // (fallback: the hint-based registry) for every other hint.
+      const hint = ownerTypeHint(object, 'PROG');
+      return mainTypeOf(hint) === 'PROG' && !name.includes('/')
+        ? resolvePlainUri(hint, name)
+        : quickSearchFirstUri(name, 'PROG', hint, name);
     }
     return resolveNamespacedAwareUri(ownerTypeHint(object, type), name);
   }
@@ -416,17 +482,18 @@ export function createAdtFlowDependencies(
   }
 
   /**
-   * Prefer the canonical URI from quickSearch for namespaced object names
+   * Prefer the canonical URI from quickSearch (filtered to `searchType`)
    * and fall back to a registry-constructed URI with SAP's lowercase `%2f`
    * encoding when the search returns nothing or fails.
    */
   async function quickSearchFirstUri(
     query: string,
+    searchType: string,
     fallbackType: string,
     fallbackName: string,
   ): Promise<string | undefined> {
     try {
-      const searched = await quickSearchExactUri(query);
+      const searched = await quickSearchExactUri(query, searchType);
       if (searched) return searched;
     } catch {
       // Search failure falls back to the constructed URI below.
@@ -435,8 +502,15 @@ export function createAdtFlowDependencies(
     return fallback ? normalizeAdtUriEncoding(fallback) : undefined;
   }
 
+  /**
+   * Resolve the canonical URI for one object name through quickSearch. When
+   * `expectedMainType` is given, only references whose type matches that
+   * main type are accepted, so a same-named object of another type can never
+   * hijack the resolution.
+   */
   async function quickSearchExactUri(
     query: string,
+    expectedMainType?: string,
   ): Promise<string | undefined> {
     let searchResult: unknown;
     try {
@@ -456,7 +530,13 @@ export function createAdtFlowDependencies(
     }
     const target = query.trim().toUpperCase();
     for (const reference of extractSearchObjectReferences(searchResult)) {
-      if (reference.name?.trim().toUpperCase() !== target) continue;
+      if (!referenceMatchesName(reference, target)) continue;
+      if (
+        expectedMainType &&
+        !referenceMatchesType(reference, expectedMainType)
+      ) {
+        continue;
+      }
       const uri = reference.uri?.trim();
       if (!uri) continue;
       try {

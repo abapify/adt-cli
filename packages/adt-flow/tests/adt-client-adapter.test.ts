@@ -263,6 +263,7 @@ describe('note impact URI resolution', () => {
         objectReference: [
           {
             name: '/demo/cl_standard',
+            type: 'CLAS/OC',
             uri: '/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard',
           },
         ],
@@ -314,6 +315,7 @@ describe('note impact URI resolution', () => {
           objectReference: [
             {
               name: '/demo/cl_standard',
+              type: 'CLAS/OC',
               uri: '/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard',
             },
           ],
@@ -347,6 +349,84 @@ describe('note impact URI resolution', () => {
     );
   });
 
+  it('rejects same-name references of a different type and typeless references', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'z_demo_object',
+            type: 'PROG/P',
+            uri: '/sap/bc/adt/programs/programs/z_demo_object',
+          },
+          {
+            name: 'Z_DEMO_OBJECT',
+            uri: '/sap/bc/adt/oo/classes/z_demo_object',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    // The PROG same-name hit is skipped (type mismatch) and the typeless hit
+    // cannot prove its type, so the resolution falls back to the constructed
+    // registry URI instead of either search hit.
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: '/DEMO/Z_DEMO_OBJECT',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fz_demo_object');
+  });
+
+  it('resolves function modules only from FUGR-family search hits', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'PROG/P',
+            uri: '/sap/bc/adt/programs/programs/z_demo_function',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('prefers the type-filtered search for source leaves with non-PROG ownership hints', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'zdemo_include',
+            type: 'PROG/I',
+            uri: '/sap/bc/adt/programs/includes/zdemo_include',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_INCLUDE',
+        wbtype: 'CLAS/OC',
+      }),
+    ).resolves.toBe('/sap/bc/adt/programs/includes/zdemo_include');
+    // The class ownership hint must not construct a class URI for the leaf.
+  });
+
   it('uses a safe inventory uri directly and ignores unsafe ones', async () => {
     const quickSearch = vi.fn();
     const dependencies = impactDependencies({ quickSearch });
@@ -378,14 +458,17 @@ describe('note impact URI resolution', () => {
         objectReference: [
           {
             name: 'Z_OTHER_FUNCTION',
+            type: 'FUGR/FF',
             uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_other_function',
           },
           {
             name: 'z_demo_function',
+            type: 'FUGR/FF',
             uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
           },
           {
             name: 'Z_DEMO_FUNCTION',
+            type: 'FUGR/FF',
             uri: 'https://evil.example/nope',
           },
         ],
@@ -590,6 +673,27 @@ describe('summarizeSafeSapError', () => {
     expect(
       summarizeSafeSapError({ exception: { type: 'Raw <xml> body' } }),
     ).toBeUndefined();
+  });
+
+  it('drops credential-like status text, hostnames, IPs, and mixed-case codes', () => {
+    expect(
+      summarizeSafeSapError({ status: 401, statusText: 'Bearer secret123' }),
+    ).toBe('HTTP 401');
+    expect(
+      summarizeSafeSapError({ exception: { type: 'evil.example.com' } }),
+    ).toBeUndefined();
+    expect(
+      summarizeSafeSapError({ exception: { type: '10.0.0.1' } }),
+    ).toBeUndefined();
+    expect(summarizeSafeSapError({ code: 'BearerSecret' })).toBeUndefined();
+    expect(
+      summarizeSafeSapError({
+        status: 404,
+        statusText: 'Not Found',
+        exception: { type: 'ExceptionResourceNotFound' },
+        code: 'ECONNREFUSED',
+      }),
+    ).toBe('HTTP 404 Not Found (ExceptionResourceNotFound) code=ECONNREFUSED');
   });
 
   it('returns undefined for plain errors without safe metadata', () => {

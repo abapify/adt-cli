@@ -181,6 +181,14 @@ function noteImpactPackages(value: unknown): string[] | undefined {
       '--note-impact-packages requires non-empty, comma-separated package prefixes.',
     );
   }
+  // Wildcards never match the prefix-based filter and whitespace never
+  // appears in package names, so both spellings are caller mistakes.
+  if (prefixes.some((item) => /\s/.test(item) || item.includes('*'))) {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires plain package prefixes (no wildcards or whitespace).',
+    );
+  }
   return prefixes;
 }
 

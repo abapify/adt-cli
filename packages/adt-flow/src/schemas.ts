@@ -202,6 +202,13 @@ export const noteImpactedCallerSchema = z
   })
   .strict();
 
+/**
+ * Characters allowed in persisted impact error text (see
+ * `noteImpactErrorMessage`): URLs, credentials, hostnames, and raw protocol
+ * payloads all require characters outside this set.
+ */
+export const SAFE_IMPACT_ERROR_TEXT = /^[A-Za-z0-9 :()._,-]{1,200}$/;
+
 /** Per-object where-used outcome; fail-open statuses keep checkout alive. */
 export const noteObjectImpactSchema = z
   .object({
@@ -212,9 +219,39 @@ export const noteObjectImpactSchema = z
     resolvedUri: z.string().min(1).optional(),
     totalReferences: z.number().int().nonnegative().optional(),
     callers: z.array(noteImpactedCallerSchema),
-    error: z.string().min(1).optional(),
+    error: z.string().regex(SAFE_IMPACT_ERROR_TEXT).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    // Field contracts per status: analyzed objects carry their resolved URI,
+    // errored objects carry the safe error summary, and unresolved objects
+    // carry neither.
+    if (data.status === 'analyzed' && data.resolvedUri === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Analyzed impact must record the resolved URI.',
+        path: ['resolvedUri'],
+      });
+    }
+    if (data.status === 'error' && data.error === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Errored impact must record the safe error summary.',
+        path: ['error'],
+      });
+    }
+    if (
+      data.status === 'unresolved' &&
+      (data.resolvedUri !== undefined || data.error !== undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          'Unresolved impact must not carry resolution or error evidence.',
+        path: ['status'],
+      });
+    }
+  });
 
 /** Optional where-used impact enrichment computed against custom packages. */
 export const noteImpactSchema = z

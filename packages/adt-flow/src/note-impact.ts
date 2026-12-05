@@ -14,13 +14,21 @@ import {
   type UsageReferencesResult,
 } from '@abapify/adt-client';
 import { compareStrings, stableJson } from './deterministic';
-import type {
-  NoteImpactedCaller,
-  NoteImpact,
-  NoteObjectImpact,
-  NoteTouchedObject,
+import { summarizeSafeSapError } from './adt-client-adapter';
+import {
+  SAFE_IMPACT_ERROR_TEXT,
+  type NoteImpactedCaller,
+  type NoteImpact,
+  type NoteObjectImpact,
+  type NoteTouchedObject,
 } from './schemas';
-import type { FlowCheckoutDependencies } from './types';
+import { AdtFlowError, type FlowCheckoutDependencies } from './types';
+
+/**
+ * SAP calls issued concurrently by the impact analysis, matching the
+ * manifest builder's default metadata concurrency.
+ */
+export const NOTE_IMPACT_CONCURRENCY = 4;
 
 /** Structural inventory row shared by manifests and transport descriptors. */
 export interface ImpactInventoryRow {
@@ -47,11 +55,20 @@ export function normalizeNoteImpactPackages(
   ].sort((a, b) => compareStrings(a, b));
 }
 
-/** Fail-open error text for one object's impact evidence. */
+/**
+ * Fail-open error text for one object's impact evidence. Only allowlisted
+ * safe text is persisted: typed flow errors carry adapter-sanitized wording,
+ * everything else is reduced to the adapter's safe SAP error summary or a
+ * generic phrase — raw error messages never reach the descriptor.
+ */
 export function noteImpactErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const trimmed = message.trim();
-  return trimmed || 'Unknown error';
+  if (
+    error instanceof AdtFlowError &&
+    SAFE_IMPACT_ERROR_TEXT.test(error.message)
+  ) {
+    return error.message;
+  }
+  return summarizeSafeSapError(error) ?? 'Unrecognized SAP call failure';
 }
 
 /**
@@ -149,24 +166,51 @@ export function createNoteImpactPorts(ctx: {
   };
 }
 
-/** Memoized usageReferences lookup; failures are cached as typed errors. */
+/** Memoized FULL usageReferences lookup; failures are cached as typed errors. */
 function cachedUsageReferences(
   ports: NoteImpactPorts,
   resolvedUri: string,
 ): Promise<UsageReferencesResult | { error: string }> {
   let entry = ports.usageCache.get(resolvedUri);
   if (!entry) {
-    entry = ports
-      .findUsageReferences({ uri: resolvedUri, maxResults: 500 })
-      .then(
-        (result) => result,
-        (error: unknown): { error: string } => ({
-          error: noteImpactErrorMessage(error),
-        }),
-      );
+    // Deliberately uncapped: package-prefix filtering must see every raw
+    // reference, so matching callers beyond any server-side cap are not
+    // silently dropped.
+    entry = ports.findUsageReferences({ uri: resolvedUri }).then(
+      (result) => result,
+      (error: unknown): { error: string } => ({
+        error: noteImpactErrorMessage(error),
+      }),
+    );
     ports.usageCache.set(resolvedUri, entry);
   }
   return entry;
+}
+
+/**
+ * Run the async worker over values with bounded concurrency, preserving
+ * input order in the results.
+ */
+export async function mapBounded<T, R>(
+  values: readonly T[],
+  limit: number,
+  worker: (value: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(values.length);
+  let nextIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(limit, values.length) },
+    async () => {
+      while (nextIndex < values.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const value = values[index];
+        if (value !== undefined) results[index] = await worker(value);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
 }
 
 /** Normalized (pgmid, type, name) identity key of one object reference. */
@@ -266,9 +310,9 @@ async function computeNoteObjectImpact(
 }
 
 /**
- * Where-used impact for every touched object, computed concurrently with
- * per-URI memoization. Callers pass the touched objects in their persisted
- * (sorted) order so the impact list stays deterministic.
+ * Where-used impact for every touched object, computed with bounded SAP
+ * concurrency and per-URI memoization. Callers pass the touched objects in
+ * their persisted (sorted) order so the impact list stays deterministic.
  */
 export async function computeNoteImpact(
   ports: NoteImpactPorts,
@@ -276,10 +320,10 @@ export async function computeNoteImpact(
   inventory: readonly ImpactInventoryRow[],
 ): Promise<NoteImpact> {
   const uriFor = inventoryUriLookup(inventory);
-  const objects = await Promise.all(
-    touchedObjects.map((touched) =>
-      computeNoteObjectImpact(ports, touched, uriFor(touched)),
-    ),
+  const objects = await mapBounded(
+    touchedObjects,
+    NOTE_IMPACT_CONCURRENCY,
+    (touched) => computeNoteObjectImpact(ports, touched, uriFor(touched)),
   );
   return { packagePrefixes: [...ports.prefixes], objects };
 }
