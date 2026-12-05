@@ -132,9 +132,9 @@ function arrayMismatches(
   path: string,
 ): string[] {
   if (!Array.isArray(actual)) return [`${path}: expected array`];
-  if (actual.length < expected.length) {
+  if (actual.length !== expected.length) {
     return [
-      `${path}: expected at least ${expected.length} entries, got ${actual.length}`,
+      `${path}: expected ${expected.length} entries, got ${actual.length}`,
     ];
   }
   return expected.flatMap((value, index) =>

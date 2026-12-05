@@ -10,7 +10,7 @@
 - [x] 0.5 `aff-coverage` nx target on `adt-plugin-gcts` — emits `type × [handler-kind, versions, body-fields, examples, schema-validated]` matrix; fails under threshold.
 - [x] 0.6 Correct the coverage metric — `dedicated` is an implementation kind, not support; count generic production round-trip support separately from partial/failing/unverified rows and expose companion-file evidence.
 - [x] 0.7 Validate dedicated handlers through real upstream-example round-trips — production file-tree deserialize → ADK construction → registered-handler serialize, with schema validation, recursive metadata-field comparison, companion preservation, and explicit partial/failing/unverified classification.
-- [x] 0.8 Validate every registered AFF handler through the same production round-trip oracle, including schema-aware generic handlers, multi-version fixtures, default-equivalent header fields, and zero partial/failing rows in the coverage gate.
+- [x] 0.8 Evaluate every registered AFF handler through the same production round-trip oracle, including schema-aware generic handlers, multi-version fixtures, default-equivalent header fields, and zero partial/failing rows in the coverage gate; handlers without upstream examples (`http`, `smtg`) are evaluated but remain explicitly unverified.
 
 ## 1. Enrich stubs — AFF families (Wave 1)
 

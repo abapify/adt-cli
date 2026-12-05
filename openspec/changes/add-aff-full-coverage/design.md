@@ -107,11 +107,15 @@ upstream root metadata example, the coverage runner builds an in-memory AFF
 file tree from the pinned example corpus, runs the production
 `deserialize()` generator to construct the ADK object, serializes that
 object through the registered AFF handler, validates the emitted root
-metadata against the pinned schema, recursively compares every upstream
-metadata field, and checks companion-file preservation. Only an all-passing
-type is counted as `dedicated` or `generic-roundtrip`; lossy or invalid rows become `partial` or
-`failing` with example-level findings, and rows without examples remain
-`unverified`.
+metadata against the pinned schema, recursively compares upstream metadata,
+and checks companion-file preservation. Arrays must round-trip with the same
+length and order; object comparison requires every upstream field. One
+schema-default exception is intentional: because every AFF schema declares
+`header.abapLanguageVersion: "standard"` as the default and the serializers
+omit defaults, omission of that exact header field is schema-equivalent
+rather than data loss. Only an all-passing type is counted as `dedicated` or
+`generic-roundtrip`; lossy or invalid rows become `partial` or `failing` with
+example-level findings, and rows without examples remain `unverified`.
 
 Fields that do not yet have a typed ADT semantic model may be preserved as
 explicit format-level projections during this round-trip (for example AFF
