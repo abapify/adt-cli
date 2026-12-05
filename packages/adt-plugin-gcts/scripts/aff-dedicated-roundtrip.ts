@@ -340,16 +340,31 @@ async function validateOneExample(
   }
 }
 
+/** Sequential mapping keeps validation memory bounded without `await` inside loops. */
+function mapSequentially<T, R>(
+  items: readonly T[],
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  return items
+    .reduce(
+      (chain, item, index) =>
+        chain.then(async () => {
+          results[index] = await mapper(item);
+        }),
+      Promise.resolve(),
+    )
+    .then(() => results);
+}
+
 /** Validate every upstream root metadata example for one dedicated type. */
 export async function validateDedicatedType(
   context: TypeExamplesContext,
 ): Promise<DedicatedTypeValidation> {
   const inventory = splitExamples(context);
   const allPaths = [...inventory.metadata, ...inventory.companions];
-  const examples = await Promise.all(
-    inventory.metadata.map((metadataPath) =>
-      validateOneExample({ ...context, metadataPath, allPaths }),
-    ),
+  const examples = await mapSequentially(inventory.metadata, (metadataPath) =>
+    validateOneExample({ ...context, metadataPath, allPaths }),
   );
   const passed = examples.filter(
     (example) => example.status === 'roundtrip',
@@ -385,11 +400,10 @@ export async function validateDedicatedType(
 export async function validateDedicatedTypes(
   contexts: TypeExamplesContext[],
 ): Promise<Map<string, DedicatedTypeValidation>> {
-  const validations = await Promise.all(
-    contexts.map(
-      async (context) =>
-        [context.type, await validateDedicatedType(context)] as const,
-    ),
+  const validations = await mapSequentially(
+    contexts,
+    async (context) =>
+      [context.type, await validateDedicatedType(context)] as const,
   );
   return new Map(validations);
 }
