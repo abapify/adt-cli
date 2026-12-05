@@ -17,7 +17,8 @@ export type TransactionUnsupportedErrorCode =
   | 'TRAN_DISCOVERY_COLLECTION_MISSING'
   | 'TRAN_DISCOVERY_COLLECTION_AMBIGUOUS'
   | 'TRAN_DISCOVERY_HREF_UNSAFE'
-  | 'TRAN_OBJECT_NAME_INVALID';
+  | 'TRAN_OBJECT_NAME_INVALID'
+  | 'TRAN_AFF_INVALID';
 
 export class TransactionUnsupportedError extends Error {
   readonly code: TransactionUnsupportedErrorCode;
@@ -56,6 +57,191 @@ function unsupportedObjectName(): never {
     message:
       'Transaction code must be a non-empty object name without whitespace, control characters, dot segments, or backslashes.',
   });
+}
+
+function invalidAff(path: string): never {
+  throw new TransactionUnsupportedError({
+    code: 'TRAN_AFF_INVALID',
+    message: `Transaction AFF JSON is invalid or incomplete at ${path}.`,
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function requiredString(
+  source: Record<string, unknown>,
+  key: string,
+  path: string,
+): string {
+  const value = source[key];
+  if (typeof value !== 'string' || !value.trim()) invalidAff(path);
+  return value;
+}
+
+function optionalString(
+  source: Record<string, unknown>,
+  key: string,
+  path: string,
+): void {
+  const value = source[key];
+  if (value !== undefined && typeof value !== 'string') invalidAff(path);
+}
+
+function optionalEnum(
+  source: Record<string, unknown>,
+  key: string,
+  allowed: readonly string[],
+  path: string,
+): void {
+  const value = source[key];
+  if (value === undefined) return;
+  if (typeof value !== 'string' || !allowed.includes(value)) invalidAff(path);
+}
+
+function optionalRecord(
+  source: Record<string, unknown>,
+  key: string,
+  path: string,
+): Record<string, unknown> | undefined {
+  const value = source[key];
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) invalidAff(path);
+  return value;
+}
+
+function validateDialogTransaction(
+  source: Record<string, unknown> | undefined,
+): void {
+  if (!source) return;
+  optionalString(source, 'programName', 'dialogTransaction.programName');
+  optionalString(source, 'programDynnr', 'dialogTransaction.programDynnr');
+  optionalEnum(
+    source,
+    'stvMaintenanceMode',
+    ['allowed', 'notAllowed'],
+    'dialogTransaction.stvMaintenanceMode',
+  );
+}
+
+function validateReportTransaction(
+  source: Record<string, unknown> | undefined,
+): void {
+  if (!source) return;
+  optionalString(source, 'reportName', 'reportTransaction.reportName');
+  optionalString(source, 'reportDynnr', 'reportTransaction.reportDynnr');
+  optionalString(
+    source,
+    'reportVariantName',
+    'reportTransaction.reportVariantName',
+  );
+}
+
+function validateUserInterface(source: unknown): void {
+  if (source === undefined) return;
+  if (!isRecord(source)) invalidAff('userInterface');
+  const attributes = optionalRecord(
+    source,
+    'uiAttributes',
+    'userInterface.uiAttributes',
+  );
+  if (!attributes) return;
+  optionalEnum(
+    attributes,
+    'inheritanceMode',
+    ['active', 'inactive'],
+    'userInterface.uiAttributes.inheritanceMode',
+  );
+  optionalEnum(
+    attributes,
+    'uiClassification',
+    ['professionalUserTransaction', 'easyWebTransaction'],
+    'userInterface.uiAttributes.uiClassification',
+  );
+  optionalString(
+    attributes,
+    'iacServiceName',
+    'userInterface.uiAttributes.iacServiceName',
+  );
+  for (const key of [
+    'pervasiveMode',
+    'webguiMode',
+    'platinMode',
+    'win32Mode',
+  ]) {
+    if (key === 'pervasiveMode') {
+      optionalEnum(
+        attributes,
+        key,
+        ['disabled', 'enabled'],
+        `userInterface.uiAttributes.${key}`,
+      );
+    } else {
+      optionalEnum(
+        attributes,
+        key,
+        ['supported', 'notSupported'],
+        `userInterface.uiAttributes.${key}`,
+      );
+    }
+  }
+}
+
+/** Validate the transaction AFF envelope before publishing it as typed JSON. */
+export function validateTransactionAffV1(value: unknown): TransactionAffV1 {
+  if (!isRecord(value)) invalidAff('root');
+  if (value['formatVersion'] !== '1') invalidAff('formatVersion');
+  const header = optionalRecord(value, 'header', 'header');
+  if (!header) invalidAff('header');
+  requiredString(header, 'description', 'header.description');
+  requiredString(header, 'originalLanguage', 'header.originalLanguage');
+  optionalString(header, 'abapLanguageVersion', 'header.abapLanguageVersion');
+
+  const general = optionalRecord(
+    value,
+    'generalInformation',
+    'generalInformation',
+  );
+  if (!general) invalidAff('generalInformation');
+  const transactionType = requiredString(
+    general,
+    'transactionType',
+    'generalInformation.transactionType',
+  );
+  if (
+    ![
+      'dialogTransaction',
+      'ooTransaction',
+      'parameterTransaction',
+      'reportTransaction',
+      'variantTransaction',
+    ].includes(transactionType)
+  ) {
+    invalidAff('generalInformation.transactionType');
+  }
+  optionalEnum(
+    general,
+    'lockStatus',
+    ['locked', 'notLocked'],
+    'generalInformation.lockStatus',
+  );
+  validateDialogTransaction(
+    optionalRecord(
+      general,
+      'dialogTransaction',
+      'generalInformation.dialogTransaction',
+    ),
+  );
+  validateReportTransaction(
+    optionalRecord(
+      general,
+      'reportTransaction',
+      'generalInformation.reportTransaction',
+    ),
+  );
+  validateUserInterface(value['userInterface']);
+  return value as TransactionAffV1;
 }
 
 export function validateTransactionCollectionHref(href: unknown): string {
@@ -120,7 +306,7 @@ export class TransactionsService {
     ]);
     return {
       response,
-      source,
+      source: validateTransactionAffV1(source),
       collectionUri: params.collectionUri,
       objectUri: transactionObjectPath(params),
     };

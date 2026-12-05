@@ -2,9 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AdtClientType } from '@abapify/adt-contracts';
 import { createTransactionsService } from '../src/services/transactions';
 
+const validAff = {
+  formatVersion: '1',
+  header: { description: 'Transaction', originalLanguage: 'en' },
+  generalInformation: {
+    transactionType: 'dialogTransaction',
+    dialogTransaction: { programName: 'ZPROGRAM', programDynnr: '0100' },
+  },
+};
+
 function clientDouble(href = '/sap/bc/adt/discovered/transactions/') {
   const get = vi.fn().mockResolvedValue({ blueSource: {} });
-  const getSource = vi.fn().mockResolvedValue({ formatVersion: '1' });
+  const getSource = vi.fn().mockResolvedValue(validAff);
   const getDiscovery = vi.fn().mockResolvedValue({
     service: {
       workspace: [
@@ -42,7 +51,7 @@ describe('transactions service', () => {
       name: 'ZTRAN_TEST',
     });
     expect(result.response).toEqual({ blueSource: {} });
-    expect(result.source).toEqual({ formatVersion: '1' });
+    expect(result.source).toEqual(validAff);
     expect(result.collectionUri).toBe('/sap/bc/adt/discovered/transactions');
     expect(result.objectUri).toBe(
       '/sap/bc/adt/discovered/transactions/ztran_test',
@@ -125,5 +134,66 @@ describe('transactions service', () => {
     ).rejects.toMatchObject({ code: 'TRAN_OBJECT_NAME_INVALID' });
     expect(get).not.toHaveBeenCalled();
     expect(getSource).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a non-object root', null],
+    ['an array root', []],
+    ['the wrong format version', { ...validAff, formatVersion: '2' }],
+    [
+      'missing required header evidence',
+      { ...validAff, header: { originalLanguage: 'en' } },
+    ],
+    [
+      'an unknown transaction family',
+      {
+        ...validAff,
+        generalInformation: { transactionType: 'unknownTransaction' },
+      },
+    ],
+    [
+      'a malformed nested transaction section',
+      {
+        ...validAff,
+        generalInformation: {
+          transactionType: 'dialogTransaction',
+          dialogTransaction: 'ZPROGRAM',
+        },
+      },
+    ],
+    [
+      'an invalid enum value',
+      {
+        ...validAff,
+        generalInformation: {
+          transactionType: 'dialogTransaction',
+          lockStatus: 'sometimes',
+        },
+      },
+    ],
+  ])('rejects %s as invalid AFF JSON', async (_label, source) => {
+    const { adt, getSource } = clientDouble();
+    getSource.mockResolvedValue(source);
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).rejects.toMatchObject({ code: 'TRAN_AFF_INVALID' });
+  });
+
+  it('preserves unknown AFF extensions while validating known fields', async () => {
+    const extended = {
+      ...validAff,
+      userInterface: {
+        uiAttributes: {
+          inheritanceMode: 'active',
+          webguiMode: 'supported',
+        },
+      },
+      vendorExtension: { nested: true },
+    };
+    const { adt, getSource } = clientDouble();
+    getSource.mockResolvedValue(extended);
+    const result =
+      await createTransactionsService(adt).getWithSource('ZTRAN_TEST');
+    expect(result.source).toEqual(extended);
   });
 });
