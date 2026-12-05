@@ -147,6 +147,18 @@ function outputInformation(
   };
 }
 
+function fixedValueProjections(meta: DomaAff): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if (Array.isArray(meta.fixedValues)) result.fixedValues = meta.fixedValues;
+  if (Array.isArray(meta.fixedValueIntervals)) {
+    result.fixedValueIntervals = meta.fixedValueIntervals;
+  }
+  if (Array.isArray(meta.fixedValueAppends)) {
+    result.fixedValueAppends = meta.fixedValueAppends;
+  }
+  return result;
+}
+
 export const domainHandler = createHandler(AdkDomain, {
   toMetadata(doma: AdkDomain): DomaAff {
     const data = (doma as any).dataSync as DomaData;
@@ -194,15 +206,7 @@ export const domainHandler = createHandler(AdkDomain, {
       language: meta.header.originalLanguage?.toUpperCase(),
       masterLanguage: meta.header.originalLanguage?.toUpperCase(),
       content,
-      ...(Array.isArray(meta.fixedValues)
-        ? { fixedValues: meta.fixedValues }
-        : {}),
-      ...(Array.isArray(meta.fixedValueIntervals)
-        ? { fixedValueIntervals: meta.fixedValueIntervals }
-        : {}),
-      ...(Array.isArray(meta.fixedValueAppends)
-        ? { fixedValueAppends: meta.fixedValueAppends }
-        : {}),
+      ...fixedValueProjections(meta),
     } as { name: string } & Record<string, unknown>;
   },
 });

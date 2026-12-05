@@ -24,29 +24,41 @@ type MsagLike = {
   messages?: Array<{ number?: string; text?: string }>;
 };
 
+function rowRecord(row: unknown): Record<string, unknown> {
+  return row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
+}
+
+function assertMatchingLanguage(
+  record: Record<string, unknown>,
+  originalLanguage: string,
+): void {
+  const rowLanguage = record.language;
+  if (typeof rowLanguage !== 'string' || !originalLanguage) return;
+  if (rowLanguage.toUpperCase() === originalLanguage.toUpperCase()) return;
+  throw new Error(
+    `MSAG message language ${rowLanguage} does not match AFF originalLanguage ${originalLanguage}`,
+  );
+}
+
+function affMessage(
+  row: unknown,
+  originalLanguage: string,
+): { number?: string; text?: string } {
+  const record = rowRecord(row);
+  assertMatchingLanguage(record, originalLanguage);
+  const result: { number?: string; text?: string } = {};
+  if (typeof record.number === 'string') result.number = record.number;
+  if (typeof record.text === 'string') result.text = record.text;
+  return result;
+}
+
 /** AFF carries only number/text; ADT rows may additionally carry language. */
 function affMessages(
   rows: unknown,
   originalLanguage: string,
 ): Array<{ number?: string; text?: string }> {
   if (!Array.isArray(rows)) return [];
-  return rows.map((row) => {
-    const record =
-      row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
-    if (
-      typeof record.language === 'string' &&
-      originalLanguage &&
-      record.language.toUpperCase() !== originalLanguage.toUpperCase()
-    ) {
-      throw new Error(
-        `MSAG message language ${record.language} does not match AFF originalLanguage ${originalLanguage}`,
-      );
-    }
-    return {
-      ...(typeof record.number === 'string' ? { number: record.number } : {}),
-      ...(typeof record.text === 'string' ? { text: record.text } : {}),
-    };
-  });
+  return rows.map((row) => affMessage(row, originalLanguage));
 }
 
 export const messageClassHandler = createHandler('MSAG', {
