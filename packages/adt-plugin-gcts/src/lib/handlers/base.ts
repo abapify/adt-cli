@@ -144,12 +144,15 @@ function buildMetadataFile(meta: GctsMetadata): string {
  * by deserialization is the on-disk truth for the import round-trip and wins
  * over lazy ADT fetching; otherwise delegate to the ADK object's `getSource`.
  */
-export function primarySource(object: {
-  getSource?: () => string | Promise<string>;
-}): string | Promise<string> {
-  const pending = (object as { _pendingSource?: string })._pendingSource;
-  if (pending !== undefined) return pending;
-  return typeof object.getSource === 'function' ? object.getSource() : '';
+export function primarySource(object: unknown): string | Promise<string> {
+  const candidate = object as {
+    getSource?: unknown;
+    _pendingSource?: string;
+  };
+  if (candidate._pendingSource !== undefined) return candidate._pendingSource;
+  return typeof candidate.getSource === 'function'
+    ? (candidate.getSource as () => string | Promise<string>).call(object)
+    : '';
 }
 
 /** Staged source companions → files (extension-aware keys → LIMU names). */
