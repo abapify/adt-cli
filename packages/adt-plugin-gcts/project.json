@@ -25,7 +25,8 @@
       ]
     },
     "aff-coverage": {
-      "command": "bun scripts/aff-coverage.ts",
+      "command": "bun scripts/aff-coverage.ts --fail-under=97",
+      "dependsOn": ["^build"],
       "options": {
         "cwd": "{projectRoot}"
       },

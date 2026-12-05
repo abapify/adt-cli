@@ -3,7 +3,7 @@
  * schema-backed generic emission evidence rather than dedicated file count.
  */
 
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
@@ -40,12 +40,18 @@ function runCoverage(): CoverageReport {
   return JSON.parse(stdout) as CoverageReport;
 }
 
-const report = runCoverage();
+let report: CoverageReport;
+
+before(() => {
+  report = runCoverage();
+});
 
 describe('AFF coverage matrix support metric', () => {
   it('counts dedicated plus schema-backed generic metadata serialization', () => {
     assert.equal(report.total, 87);
     assert.equal(report.covered, report.dedicated + report.schemaBacked);
+    assert.equal(report.dedicated, 12);
+    assert.equal(report.schemaBacked, 73);
     assert.equal(report.coverage, 98);
     assert.equal(report.partial, 0);
     assert.equal(report.failing, 0);

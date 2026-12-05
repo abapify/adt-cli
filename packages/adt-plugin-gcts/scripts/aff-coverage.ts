@@ -23,6 +23,8 @@ import {
   schemaTargetForExample,
 } from '../src/lib/aff/schemas';
 import { genericToMetadata } from '../src/lib/aff/generic';
+import '../src/lib/handlers/objects/index';
+import { getSupportedTypes } from '../src/lib/handlers/base';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
@@ -65,10 +67,18 @@ function wave2Registered(): Set<string> {
   );
 }
 const wave2 = wave2Registered();
+const registeredTypes = new Set(
+  getSupportedTypes().map((type) => type.toLowerCase()),
+);
 
 type HandlerKind = 'dedicated' | 'generic' | 'none';
 type SupportKind =
-  'dedicated' | 'schema-backed' | 'partial' | 'failing' | 'unverified' | 'none';
+  | 'dedicated'
+  | 'schema-backed'
+  | 'partial'
+  | 'failing'
+  | 'unverified'
+  | 'unsupported';
 
 interface ExampleInventory {
   metadata: string[];
@@ -159,7 +169,7 @@ function inventoryExamples(context: TypeContext): ExampleInventory {
   const metadata: string[] = [];
   const companions: string[] = [];
   for (const rel of walkFiles({ dir: examplesDir })) {
-    if (!rel.endsWith('.json')) {
+    if (!rel.toLowerCase().endsWith('.json')) {
       companions.push(rel);
       continue;
     }
@@ -228,7 +238,7 @@ function validateGenericExamples(
 function supportKind(context: SupportContext): SupportKind {
   const { handler, validation } = context;
   if (handler === 'dedicated') return 'dedicated';
-  if (handler === 'none') return 'none';
+  if (handler === 'none') return 'unsupported';
   if (validation.total === 0) return 'unverified';
   if (validation.failures.length === 0) return 'schema-backed';
   return validation.passed > 0 ? 'partial' : 'failing';
@@ -274,11 +284,14 @@ function buildRow(context: TypeContext): Row {
   const versions = schemaVersions({ files: readdirSync(dir), type });
   const inventory = inventoryExamples({ type });
   const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
-  const handler: HandlerKind = dedicated
+  const implementationKind: HandlerKind = dedicated
     ? 'dedicated'
     : wave2.has(type)
       ? 'generic'
       : 'none';
+  const handler: HandlerKind = registeredTypes.has(type)
+    ? implementationKind
+    : 'none';
   const exampleValidation =
     handler === 'generic'
       ? validateGenericExamples({ type, examples: inventory.metadata })
@@ -316,10 +329,10 @@ const schemaBackedCount = rows.filter(
 const partialCount = rows.filter((r) => r.support === 'partial').length;
 const failingCount = rows.filter((r) => r.support === 'failing').length;
 const unverifiedCount = rows.filter((r) => r.support === 'unverified').length;
-const noneCount = rows.filter((r) => r.support === 'none').length;
+const noneCount = rows.filter((r) => r.support === 'unsupported').length;
 const covered = dedicatedCount + schemaBackedCount;
-const coverage =
-  rows.length === 0 ? 0 : Math.round((covered / rows.length) * 100);
+const coverageRatio = rows.length === 0 ? 0 : (covered / rows.length) * 100;
+const coverage = Math.round(coverageRatio);
 if (rows.length === 0) {
   console.error(
     'aff-coverage: no AFF type directories found — is the submodule initialized?',
@@ -400,7 +413,9 @@ if (asJson) {
   );
 }
 
-if (coverage < failUnder) {
-  console.error(`aff-coverage: ${coverage}% < ${failUnder}% threshold`);
+if (coverageRatio < failUnder) {
+  console.error(
+    `aff-coverage: ${coverageRatio.toFixed(1)}% < ${failUnder}% threshold`,
+  );
   process.exit(1);
 }

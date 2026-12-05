@@ -116,20 +116,20 @@ Every type follows the same checklist (automatable for ~80% of types):
 
 ## Wave plan
 
-| Wave | Scope                                                                                                                                     | Size          |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| W0   | Machinery: wire `generate-aff-schemas` codegen, `affValidate` ajv harness over `git_modules` examples, `aff-coverage` nx target + matrix  | infra         |
-| W1   | Enrich stubs — families: AIF ×7, eDoc ×4, FLP/IAM/auth ×5, Notes ×2                                                                       | 18            |
-| W2   | Enrich stubs — metadata singletons: `advc aobj apic aplo apob dcat dmon dobj ilmb intm rvbc saia sco2 sprv srvc sxtg` + `cfdf` (v2)       | 17            |
-| W3   | Enrich stubs — source-bearing/special: `ddla` (`.acds`), `csnm` (`.csn`), `evto`, `ints`, `iwng`, `docu` (root-level schema file, no dir) | 6             |
-| W4   | abapGit AFF-JSON parity for its ~48 legacy-only types (in `adt-plugin-abapgit`, via `toAffJson` derived from `toAbapGit`)                 | ~48           |
-| W5   | Conformance hardening: LIMU naming, `.properties` texts, namespace brackets, multi-`formatVersion`, deserialize parity, docs + CI gate    | cross-cutting |
+| Wave | Scope                                                                                                                                      | Size          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| W0   | Machinery: wire `generate-aff-schemas` codegen, `affValidate` ajv harness over `git_modules` examples, `aff-coverage` nx target + matrix   | infra         |
+| W1   | Validate family semantics — AIF ×7, eDoc ×4, FLP/IAM/auth ×5, Notes ×2; implement only missing mapping/companion behavior, not boilerplate | 18            |
+| W2   | Validate metadata singletons: `advc aobj apic aplo apob dcat dmon dobj ilmb intm rvbc saia sco2 sprv srvc sxtg` + `cfdf` (v2)              | 17            |
+| W3   | Close source-bearing/special companion gaps: `ddla` (`.acds`), `csnm` (`.csn`), `evto`, `ints`, `iwng`, `docu`                             | 6             |
+| W4   | abapGit AFF-JSON parity for its ~48 legacy-only types (in `adt-plugin-abapgit`, via `toAffJson` derived from `toAbapGit`)                  | ~48           |
+| W5   | Conformance hardening: LIMU naming, `.properties` texts, namespace brackets, multi-`formatVersion`, deserialize parity, docs + CI gate     | cross-cutting |
 
-_75 stubs split 18+17+6 in W1–W3; remaining gCTS stubs graduate during
-W4 (abapGit parity sweep) and W5 (cross-cutting hardening), tracked via
-the `aff-coverage` matrix_
-W4/W5 — per-type file shapes are derived from each type's `examples/`
-dir during its wave, not pre-guessed here._
+_Schema-backed generic rows are already metadata-serialization-supported.
+W1–W3 therefore close only evidence-backed semantic, validation, or
+companion gaps; they no longer require every generic type to graduate to a
+dedicated file. Per-type file shapes are derived from each type's
+`examples/` dir during its wave, not pre-guessed here._
 
 ## Spec details the conformance layer must implement
 
