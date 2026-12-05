@@ -1,3 +1,14 @@
+## 0.4.92 (2026-12-05)
+
+### 🩹 Fixes
+
+- **gcts:** emit canonical AFF CDS source extensions ([#424](https://github.com/abapify/adt-cli/pull/424))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.91 (2026-12-05)
 
 ### 🩹 Fixes
