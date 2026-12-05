@@ -1,5 +1,5 @@
 /**
- * gCTS / AFF filename conventions.
+ * AFF filename conventions.
  *
  * gCTS and AFF both use the pattern `<name>.<type>.<ext>` (same as abapGit),
  * but with JSON for metadata instead of XML and with CDS-specific

@@ -3,8 +3,8 @@
  *
  *  1. `import '../../src/index'` — triggers FormatPlugin self-registration
  *     *and* loads every object handler.
- *  2. `getFormatPlugin('gcts')` returns the registered plugin and its
- *     `supportedTypes` covers the 9 AFF types we ship handlers for.
+ *  2. `getFormatPlugin('aff')` returns the canonical AFF plugin, while
+ *     `getFormatPlugin('gcts')` remains the legacy compatibility alias.
  *  3. The concrete `gctsPlugin.format.import(...)` path writes the expected
  *     files to disk for a minimal fake ADK package object. This is the
  *     closest we can get to `adt import package --format gcts <pkg>` in a
@@ -23,11 +23,22 @@ import { getFormatPlugin } from '@abapify/adt-plugin';
 import { gctsPlugin } from '../../src/lib/gcts-plugin.ts';
 
 describe('FormatPlugin registration', () => {
-  it('self-registers under id "gcts"', () => {
-    const p = getFormatPlugin('gcts');
-    assert.ok(p, 'gcts FormatPlugin must be registered after module import');
-    assert.strictEqual(p?.id, 'gcts');
-    assert.ok(p?.description.length > 0);
+  it('self-registers canonical AFF under id "aff"', () => {
+    const p = getFormatPlugin('aff');
+    assert.ok(p, 'AFF FormatPlugin must be registered after module import');
+    assert.strictEqual(p?.id, 'aff');
+    assert.ok(p?.description.includes('AFF'));
+    assert.ok(!p?.description.includes('database-blob'));
+  });
+
+  it('keeps "gcts" as a documented legacy alias for the AFF serializer', () => {
+    const aff = getFormatPlugin('aff');
+    const legacy = getFormatPlugin('gcts');
+    assert.ok(legacy, 'legacy gcts alias must remain registered');
+    assert.strictEqual(legacy?.id, 'gcts');
+    assert.deepEqual(legacy?.supportedTypes, aff?.supportedTypes);
+    assert.ok(legacy?.description.includes('Legacy alias'));
+    assert.ok(legacy?.description.includes('not database-blob gCTS'));
   });
 
   it('exposes the nine handler types shipped in v0.1', () => {
@@ -57,8 +68,8 @@ describe('FormatPlugin registration', () => {
   });
 });
 
-describe('gctsPlugin.format.import — package round-trip', () => {
-  it('writes a gCTS-shaped tree for a package-like object', async () => {
+describe('AFF plugin format.import — package round-trip', () => {
+  it('writes an AFF-shaped tree for a package-like object', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gcts-e2e-'));
     try {
       // Minimal fake package object — only the shape the serializer needs.

@@ -1,5 +1,5 @@
 /**
- * gCTS / AFF format type definitions.
+ * AFF format type definitions.
  *
  * The gCTS on-disk layout is essentially the layout documented by the AFF
  * project (`SAP/abap-file-formats`): object-type subdirectory, JSON metadata,
