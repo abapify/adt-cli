@@ -1,3 +1,13 @@
+## 0.4.94 (2026-12-05)
+
+### 🩹 Fixes
+
+- **flow:** treat FORMAT_SOURCE_COMPONENT_UNSUPPORTED as partial omission under --partial ([#426](https://github.com/abapify/adt-cli/pull/426))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.93 (2026-12-05)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.
