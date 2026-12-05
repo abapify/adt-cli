@@ -1762,6 +1762,127 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
+  it('resolves a URI-less LIMU REPS module-pool leaf to its owning program', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_MODULE_POOL',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/M',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MODULE_POOL', 'PROG');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_MODULE_POOL',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
+  it('resolves a URI-less LIMU REPS subroutine-pool leaf to its owning program', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_SUBROUTINE_POOL',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/S',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_SUBROUTINE_POOL', 'PROG');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_SUBROUTINE_POOL',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
+  it('strips query parameters from a program URI when resolving the REPS owner', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_MODULE_POOL',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/M',
+      metadata: rootSourceMetadata(),
+    });
+    const withQuery = {
+      ...object,
+      uri: `${object.uri as string}?context=p-XYZ`,
+    };
+    mockResolution([withQuery], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_MODULE_POOL', 'PROG');
+    expect(manifest.entries[0]?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name: 'ZDEMO_MODULE_POOL',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
+  it('strips query parameters from an include URI when resolving the REPS owner', async () => {
+    const object = transportObject({
+      name: 'ZDEMO_INCL_01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/I',
+      objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+      metadata: rootSourceMetadata(),
+    });
+    const withQuery = {
+      ...object,
+      uri: `${object.uri as string}?context=p-XYZ`,
+    };
+    mockResolution([withQuery], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
+    expect(manifest.entries[0]?.repositoryObject).toEqual({
+      pgmid: 'R3TR',
+      type: 'PROG/I',
+      name: 'ZDEMO_INCL_01',
+      packageName: 'ZPACKAGE',
+    });
+  });
+
   it('resolves an R3TR PROG entry with PROG/I workbench type to its include', async () => {
     const object = transportObject({
       name: 'ZDEMO_INCL_01',

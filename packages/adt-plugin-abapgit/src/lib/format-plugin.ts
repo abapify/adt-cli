@@ -82,16 +82,21 @@ function assertSupportsExplicitSources(
   );
 }
 
+/** Serialize option key carrying the preserved object XML metadata content. */
+const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
+
 async function buildMaterializedFiles(
   handler: FormatHandler,
   object: unknown,
   packageDir: string,
   sources?: Readonly<Record<string, string>>,
   format?: 'aff' | 'legacy',
+  preservedProgXml?: string,
 ): Promise<MaterializedFormatFile[]> {
   const serialized = await handler.serialize(object, {
     ...(sources !== undefined ? { sources } : {}),
     ...(format !== undefined ? { format } : {}),
+    ...(preservedProgXml !== undefined ? { preservedProgXml } : {}),
   });
   return serialized
     .map((file): MaterializedFormatFile => {
@@ -149,12 +154,16 @@ export const abapgitFormatPlugin: FormatPlugin = {
     const folderLogic =
       parseFolderLogic(input.formatOptions?.folderLogic) ?? 'prefix';
     const packageDir = calculatePackageDir([...input.packagePath], folderLogic);
+    const preservedOption = input.formatOptions?.[PRESERVED_PROG_XML_OPTION];
+    const preservedProgXml =
+      typeof preservedOption === 'string' ? preservedOption : undefined;
     const files = await buildMaterializedFiles(
       handler,
       input.object,
       packageDir,
       input.sources,
       input.formatOptions?.format as 'aff' | 'legacy' | undefined,
+      preservedProgXml,
     );
     return { files };
   },

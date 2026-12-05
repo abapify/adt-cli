@@ -558,7 +558,7 @@ describe('transport checkout', () => {
     const result = await createAdtFlowService(ports).checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
     });
 
     expect(result.changed).toEqual([
@@ -2987,7 +2987,9 @@ describe('pre-resolved metadata skip-fast', () => {
 
     const ctx = {
       calls: { metadata: 0 },
-      config: {},
+      config: {
+        format: { id: 'abapgit', options: { folderLogic: 'prefix' } },
+      },
       dependencies: {
         loadObject: vi.fn(async () => ({ metadataCalls: 1 })),
       },

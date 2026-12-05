@@ -39,8 +39,8 @@ function version(id: string): SourceVersionRef {
 
 const TRANSPORT = 'DEVK900101';
 
-const LEGACY_TEXTPOOL_ERROR =
-  'Program text pools support only AFF .properties output; legacy TPOOL serialization is intentionally unvalidated.';
+const FIXTURE_PROG_TEXTPOOL_ERROR =
+  'The PROG handler of this fixture format cannot serialize text-pool components.';
 
 function formatUnsupportedError(message: string): FormatMaterializationError {
   return new FormatMaterializationError(
@@ -50,9 +50,11 @@ function formatUnsupportedError(message: string): FormatMaterializationError {
 }
 
 /**
- * Mirrors the legacy abapgit format: PROG materializes cleanly, while PROG/PX
- * text pools and TABL fail closed with FORMAT_SOURCE_COMPONENT_UNSUPPORTED
- * unless the AFF output option is set.
+ * Mirrors a format plugin whose PROG handler materializes main source only:
+ * text-pool components and TABL fail closed with
+ * FORMAT_SOURCE_COMPONENT_UNSUPPORTED unless the AFF output option is set.
+ * The flow folds LIMU/REPT leaves into the owning PROG group, so the
+ * limitation surfaces through the folded group's materialization.
  */
 function legacyFormat(): FormatPlugin {
   return {
@@ -98,7 +100,7 @@ function legacyFormat(): FormatPlugin {
       ).toLowerCase();
       if (input.objectType === 'PROG/PX') {
         if (input.formatOptions?.['format'] !== 'aff') {
-          throw formatUnsupportedError(LEGACY_TEXTPOOL_ERROR);
+          throw formatUnsupportedError(FIXTURE_PROG_TEXTPOOL_ERROR);
         }
         const sources = input.sources ?? {};
         return {
@@ -130,6 +132,13 @@ function legacyFormat(): FormatPlugin {
         };
       }
       if (input.objectType === 'PROG') {
+        const textPoolComponent = Object.keys(input.sources ?? {}).find(
+          (key) =>
+            key === 'symbols' || key === 'selections' || key === 'headings',
+        );
+        if (textPoolComponent !== undefined) {
+          throw formatUnsupportedError(FIXTURE_PROG_TEXTPOOL_ERROR);
+        }
         return {
           files: [
             {
@@ -244,7 +253,7 @@ function manifest(
 }
 
 describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
-  it('records a legacy PROG/PX text pool as an omitted partial gap and materializes the rest', async () => {
+  it('records folded text-pool rows as omitted partial gaps when the format cannot serialize them', async () => {
     const workspace = await root();
     const current = manifest([textPoolEntry(), progEntry()]);
     const ports = dependencies(() => current);
@@ -256,8 +265,16 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
       partial: true,
     });
 
-    expect(result.changed).toEqual(['src/feature/zdemo_report.prog.abap']);
+    // The REPT leaf folds into the owning program group in legacy abapgit
+    // mode; a deterministic format limitation omits the group's rows together.
+    expect(result.changed).toEqual([]);
     expect(result.skipped).toEqual([
+      {
+        object: 'PROG/ZDEMO_REPORT',
+        component: 'main',
+        diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        sourceTransport: TRANSPORT,
+      },
       {
         object: 'REPT/ZDEMO_REPORT',
         component: 'symbols',
@@ -265,34 +282,28 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
         sourceTransport: TRANSPORT,
       },
     ]);
-    // Pre-classification must not spend SAP calls on the text pool.
     expect(ports.loadObject).toHaveBeenCalledTimes(1);
     expect(ports.loadObject.mock.calls[0]?.[0].canonical).toBe(
       'R3TR/PROG/ZDEMO_REPORT',
     );
-    expect(ports.readSource).toHaveBeenCalledTimes(1);
-    await expect(
-      readFile(
-        join(workspace, 'src/feature/zdemo_report.prog.texts.en.properties'),
-        'utf8',
-      ),
-    ).rejects.toMatchObject({ code: 'ENOENT' });
-
+    expect(ports.readSource).toHaveBeenCalledTimes(2);
     const omitted = JSON.parse(
       await readFile(
-        join(
-          workspace,
-          '.adt/objects/PROG%2FPX/zdemo_report.prog%2fpx.adt.json',
-        ),
+        join(workspace, '.adt/objects/PROG/zdemo_report.prog.adt.json'),
         'utf8',
       ),
     );
     expect(omitted).toMatchObject({
       state: 'omitted',
-      identity: { canonical: 'R3TR/PROG/PX/ZDEMO_REPORT' },
+      identity: { canonical: 'R3TR/PROG/ZDEMO_REPORT' },
       ownedFiles: [],
       selections: [],
       omissions: [
+        {
+          component: 'main',
+          diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+          sourceTransport: TRANSPORT,
+        },
         {
           component: 'symbols',
           diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
@@ -305,12 +316,11 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
     );
     expect(transport.incomplete).toBe(true);
     expect(transport.objects).toEqual([
-      '.adt/objects/PROG%2FPX/zdemo_report.prog%2fpx.adt.json',
       '.adt/objects/PROG/zdemo_report.prog.adt.json',
     ]);
   });
 
-  it('still fails closed for a legacy PROG/PX text pool without --partial', async () => {
+  it('still fails closed for a text-pool component the format cannot serialize without --partial', async () => {
     const workspace = await root();
     const current = manifest([textPoolEntry(), progEntry()]);
     const ports = dependencies(() => current);
@@ -324,10 +334,11 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
     ).rejects.toMatchObject({
       name: 'FormatMaterializationError',
       code: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
-      message: LEGACY_TEXTPOOL_ERROR,
+      message: FIXTURE_PROG_TEXTPOOL_ERROR,
     });
-    // Both groups attempted materialization: the contract stayed fail-closed.
-    expect(ports.loadObject).toHaveBeenCalledTimes(2);
+    // The folded group attempted materialization once: the contract stayed
+    // fail-closed.
+    expect(ports.loadObject).toHaveBeenCalledTimes(1);
   });
 
   it('records a general FORMAT_SOURCE_COMPONENT_UNSUPPORTED failure as an omission under --partial', async () => {

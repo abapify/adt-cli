@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { AdkInclude } from '../../src/lib/handlers/adk.ts';
+import { programHandler } from '../../src/lib/handlers/objects/prog.ts';
+import {
+  buildProgTpoolItems,
+  parseExistingProgTpool,
+  textSymbolItems,
+  selectionTextItems,
+  headingTextItems,
+} from '../../src/lib/handlers/objects/tpool.ts';
+import type { ProgTpoolItem } from '../../src/lib/handlers/objects/tpool.ts';
+
+function programObject(
+  data: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    name: 'ZPROG_SAMPLE',
+    kind: 'Program',
+    isLoaded: true,
+    dataSync: {
+      name: 'ZPROG_SAMPLE',
+      programType: 'executableProgram',
+      ...data,
+    },
+  };
+}
+
+function serializeExplicit(
+  object: unknown,
+  sources: Record<string, string>,
+  preservedProgXml?: string,
+) {
+  return programHandler.serialize(
+    object as never,
+    {
+      sources,
+      ...(preservedProgXml !== undefined ? { preservedProgXml } : {}),
+    } as never,
+  );
+}
+
+function xmlContent(files: { path: string; content: string }[]): string {
+  const file = files.find((candidate) => candidate.path.endsWith('.prog.xml'));
+  assert.ok(file, 'expected a .prog.xml file');
+  return file.content;
+}
+
+function abapContent(
+  files: { path: string; content: string }[],
+): string | undefined {
+  return files.find((candidate) => candidate.path.endsWith('.prog.abap'))
+    ?.content;
+}
+
+/** Extract parsed TPOOL items from a serialized .prog.xml payload. */
+function tpoolItemsFromXml(xml: string): ProgTpoolItem[] {
+  const values = programValuesFromXml(xml) as {
+    TPOOL?: { item?: ProgTpoolItem | ProgTpoolItem[] };
+  };
+  const raw = values.TPOOL?.item ?? [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+
+function programValuesFromXml(xml: string): unknown {
+  const parsed = programHandler.schema.parse(xml) as {
+    abapGit?: { abap?: { values?: unknown } };
+  };
+  assert.ok(parsed.abapGit?.abap?.values, 'expected abapGit values');
+  return parsed.abapGit.abap.values;
+}
+
+describe('prog legacy TPOOL serialization', () => {
+  it('emits the report title from the program description', () => {
+    const items = buildProgTpoolItems({
+      description: 'Sample report',
+      sources: {},
+      preservedItems: [],
+    });
+    assert.deepEqual(items, [
+      { ID: 'R', ENTRY: 'Sample report', LENGTH: '13' },
+    ]);
+  });
+
+  it('omits the report title while the description is empty', () => {
+    const items = buildProgTpoolItems({
+      description: '',
+      sources: {},
+      preservedItems: [],
+    });
+    assert.deepEqual(items, []);
+  });
+
+  it('parses text symbols with @MaxLength and equals signs inside text', () => {
+    const items = textSymbolItems(
+      '# comment\r\n@MaxLength:20\r\n001=Hello, sanitized world!\r\n\r\n002=A=B=C',
+    );
+    assert.deepEqual(items, [
+      { ID: 'I', KEY: '001', ENTRY: 'Hello, sanitized world!', LENGTH: '20' },
+      { ID: 'I', KEY: '002', ENTRY: 'A=B=C', LENGTH: '5' },
+    ]);
+  });
+
+  it('parses maintained, DDIC-referenced and unmaintained selection texts', () => {
+    const items = selectionTextItems(
+      [
+        'P_CARRID =?Carrier placeholder',
+        '@DDICReference',
+        'P_DATE=.',
+        'P_FLAG=Custom flag',
+      ].join('\r\n'),
+    );
+    assert.deepEqual(items, [
+      { ID: 'S', KEY: 'P_DATE', ENTRY: '.', LENGTH: '9', SPLIT: 'D' },
+      { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Custom flag', LENGTH: '19' },
+    ]);
+  });
+
+  it('parses list and column headers with zero-padded keys', () => {
+    const items = headingTextItems(
+      'listHeader=Sample report header\r\n\r\ncolumnHeader_1=One\r\ncolumnHeader_4=Four\r\ncolumnHeader_9=Ignored',
+    );
+    assert.deepEqual(items, [
+      { ID: 'T', ENTRY: 'Sample report header', LENGTH: '20' },
+      { ID: 'H', KEY: '001', ENTRY: 'One', LENGTH: '3' },
+      { ID: 'H', KEY: '004', ENTRY: 'Four', LENGTH: '4' },
+    ]);
+  });
+
+  it('sorts items deterministically by id and key', () => {
+    const items = buildProgTpoolItems({
+      description: 'Title',
+      sources: {
+        symbols: '002=Second\r\n001=First',
+        selections: 'P_B=B\r\nP_A=A',
+        headings: 'listHeader=Header\r\ncolumnHeader_1=One',
+      },
+      preservedItems: [],
+    });
+    assert.deepEqual(
+      items.map((item) => [item.ID, item.KEY ?? '']),
+      [
+        ['H', '001'],
+        ['I', '001'],
+        ['I', '002'],
+        ['R', ''],
+        ['S', 'P_A'],
+        ['S', 'P_B'],
+        ['T', ''],
+      ],
+    );
+  });
+
+  it('serializes explicit sources into .prog.abap and a TPOOL .prog.xml', async () => {
+    const files = await serializeExplicit(
+      programObject({ description: 'Demo' }),
+      {
+        main: 'REPORT zprog_sample.',
+        symbols: '@MaxLength:9\r\n001=Symbol',
+        selections: 'P_FLAG=Flag',
+        headings: 'listHeader=Header',
+      },
+    );
+    assert.deepEqual(files.map((file) => file.path).sort(), [
+      'zprog_sample.prog.abap',
+      'zprog_sample.prog.xml',
+    ]);
+    assert.equal(abapContent(files), 'REPORT zprog_sample.');
+    const parsed = programValuesFromXml(xmlContent(files)) as {
+      PROGDIR?: { NAME?: string; SUBC?: string };
+    };
+    assert.equal(parsed.PROGDIR?.NAME, 'ZPROG_SAMPLE');
+    assert.equal(parsed.PROGDIR?.SUBC, '1');
+    assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), [
+      { ID: 'I', KEY: '001', ENTRY: 'Symbol', LENGTH: '9' },
+      { ID: 'R', ENTRY: 'Demo', LENGTH: '4' },
+      { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Flag', LENGTH: '12' },
+      { ID: 'T', ENTRY: 'Header', LENGTH: '6' },
+    ]);
+  });
+
+  it('keeps KEY and SPLIT fields through an XML round-trip', async () => {
+    const files = await serializeExplicit(programObject(), {
+      selections: '@DDICReference\r\nP_CARRID=ignored',
+    });
+    const items = tpoolItemsFromXml(xmlContent(files));
+    assert.deepEqual(items, [
+      { ID: 'S', KEY: 'P_CARRID', ENTRY: '.', LENGTH: '9', SPLIT: 'D' },
+    ]);
+  });
+
+  it('does not emit .prog.abap when main is not selected', async () => {
+    const files = await serializeExplicit(programObject(), {
+      symbols: '001=Symbol',
+    });
+    assert.deepEqual(
+      files.map((file) => file.path),
+      ['zprog_sample.prog.xml'],
+    );
+    assert.equal(tpoolItemsFromXml(xmlContent(files)).length, 1);
+  });
+
+  it('preserves unselected TPOOL categories from the existing .prog.xml', async () => {
+    const existingXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<PROGDIR><NAME>ZPROG_SAMPLE</NAME><SUBC>1</SUBC></PROGDIR>',
+      '<TPOOL>',
+      '<item><ID>R</ID><ENTRY>Old title</ENTRY><LENGTH>9</LENGTH></item>',
+      '<item><ID>I</ID><KEY>001</KEY><ENTRY>Old symbol</ENTRY><LENGTH>10</LENGTH></item>',
+      '<item><ID>S</ID><KEY>P_KEEP</KEY><ENTRY>Keep me</ENTRY><LENGTH>15</LENGTH></item>',
+      '<item><ID>T</ID><ENTRY>Old header</ENTRY><LENGTH>10</LENGTH></item>',
+      '</TPOOL>',
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+    const files = await serializeExplicit(
+      programObject({ description: 'New title' }),
+      { selections: 'P_NEW=Fresh', symbols: '' },
+      existingXml,
+    );
+    // `symbols` is explicitly provided (empty) -> cleared; `selections` is
+    // provided -> replaced; the `I` items ride the symbols category (cleared)
+    // while the unselected `headings` category is preserved.
+    assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), [
+      { ID: 'R', ENTRY: 'New title', LENGTH: '9' },
+      { ID: 'S', KEY: 'P_NEW', ENTRY: 'Fresh', LENGTH: '13' },
+      { ID: 'T', ENTRY: 'Old header', LENGTH: '10' },
+    ]);
+  });
+
+  it('extracts existing TPOOL items defensively from arbitrary XML', () => {
+    assert.deepEqual(parseExistingProgTpool('<not-abapgit/>'), []);
+  });
+
+  it('rejects unknown source component keys', async () => {
+    await assert.rejects(
+      serializeExplicit(programObject(), { snippets: 'x' }),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    );
+  });
+
+  it('rejects text-pool components for includes', async () => {
+    const include = {
+      name: 'ZPROG_SAMPLE_INC',
+      kind: AdkInclude.kind,
+      dataSync: { name: 'ZPROG_SAMPLE_INC' },
+    };
+    await assert.rejects(
+      serializeExplicit(include, { symbols: '001=Symbol' }),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    );
+  });
+
+  it('serializes an include with main only and no TPOOL', async () => {
+    const files = await serializeExplicit(
+      { name: 'ZPROG_SAMPLE_INC', kind: AdkInclude.kind },
+      { main: 'INCLUDE zprog_sample_inc.' },
+    );
+    assert.deepEqual(files.map((file) => file.path).sort(), [
+      'zprog_sample_inc.prog.abap',
+      'zprog_sample_inc.prog.xml',
+    ]);
+    const parsed = programValuesFromXml(xmlContent(files)) as {
+      PROGDIR?: { SUBC?: string };
+    };
+    assert.equal(parsed.PROGDIR?.SUBC, 'I');
+    assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), []);
+  });
+
+  it('keeps mutable-mode serialization without TPOOL', async () => {
+    const files = await programHandler.serialize({
+      name: 'ZPROG_SAMPLE',
+      kind: 'Program',
+      isLoaded: true,
+      dataSync: { description: 'Mutable title' },
+      getSource: async () => 'REPORT zprog_sample.',
+    } as never);
+    assert.deepEqual(files.map((file) => file.path).sort(), [
+      'zprog_sample.prog.abap',
+      'zprog_sample.prog.xml',
+    ]);
+    assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), []);
+  });
+});

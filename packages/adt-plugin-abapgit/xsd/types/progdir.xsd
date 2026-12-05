@@ -15,13 +15,17 @@
     </xs:all>
   </xs:complexType>
 
-  <!-- TPOOL item type - Text pool entry -->
+  <!-- TPOOL item type - Text pool entry.
+       Field order follows ABAP zif_abapgit_lang_definitions=>ty_tpool:
+       ID, KEY, ENTRY, LENGTH, SPLIT (serialized as a sequence). -->
   <xs:complexType name="TpoolItemType">
-    <xs:all>
+    <xs:sequence>
       <xs:element name="ID" type="xs:string"/>
+      <xs:element name="KEY" type="xs:string" minOccurs="0"/>
       <xs:element name="ENTRY" type="xs:string" minOccurs="0"/>
       <xs:element name="LENGTH" type="xs:string" minOccurs="0"/>
-    </xs:all>
+      <xs:element name="SPLIT" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
   </xs:complexType>
 
   <!-- TPOOL type - Text pool container -->

@@ -126,11 +126,16 @@ export default {
     },
     {
       name: "TpoolItemType",
-      all: {
+      sequence: {
         element: [
           {
             name: "ID",
             type: "xs:string",
+          },
+          {
+            name: "KEY",
+            type: "xs:string",
+            minOccurs: "0",
           },
           {
             name: "ENTRY",
@@ -139,6 +144,11 @@ export default {
           },
           {
             name: "LENGTH",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "SPLIT",
             type: "xs:string",
             minOccurs: "0",
           },
