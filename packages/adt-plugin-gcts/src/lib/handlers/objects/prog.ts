@@ -16,6 +16,7 @@ import type { ProgAff } from '../../../schemas/generated';
 
 /** ADK sourceObjectStatus → AFF programStatus */
 type GeneralInformation = NonNullable<ProgAff['generalInformation']>;
+type ProgData = Record<string, unknown>;
 
 const STATUS_TO_AFF: Record<string, GeneralInformation['programStatus']> = {
   SAPStandardProduction: 'sapProductionProgram',
@@ -28,72 +29,96 @@ const STATUS_FROM_AFF: Record<string, string> = Object.fromEntries(
   Object.entries(STATUS_TO_AFF).map(([k, v]) => [v, k]),
 );
 
+const BOOLEAN_INFORMATION_KEYS = [
+  'fixPointArithmetic',
+  'editLocked',
+  'startsUsingVariant',
+] as const;
+const STRING_INFORMATION_KEYS = ['authorizationGroup', 'application'] as const;
+
+function copyInformationFields(
+  data: ProgData,
+  target: GeneralInformation,
+): void {
+  for (const key of BOOLEAN_INFORMATION_KEYS) {
+    if (typeof data[key] === 'boolean') {
+      Object.assign(target, { [key]: data[key] });
+    }
+  }
+  for (const key of STRING_INFORMATION_KEYS) {
+    if (typeof data[key] === 'string') {
+      Object.assign(target, { [key]: data[key] });
+    }
+  }
+}
+
+function generalInformation(data: ProgData): GeneralInformation {
+  const result: GeneralInformation = {
+    programType: (data.programType ??
+      'executableProgram') as GeneralInformation['programType'],
+    programStatus: (STATUS_TO_AFF[data.sourceObjectStatus as string] ??
+      'systemProgram') as GeneralInformation['programStatus'],
+  };
+  copyInformationFields(data, result);
+  return result;
+}
+
+function abapLanguageVersion(data: ProgData) {
+  const version = data.abapLanguageVersion;
+  return typeof version === 'string' && version !== 'standard'
+    ? (version as ProgAff['header']['abapLanguageVersion'])
+    : undefined;
+}
+
+function logicalDatabase(data: ProgData): ProgAff['logicalDatabase'] {
+  return data.logicalDatabase && typeof data.logicalDatabase === 'object'
+    ? (data.logicalDatabase as ProgAff['logicalDatabase'])
+    : undefined;
+}
+
 export const programHandler = createHandler(AdkProgram, {
   toMetadata(prog: AdkProgram): ProgAff {
-    const data = (prog as any).dataSync;
-    const lang = (data.language ?? data.masterLanguage ?? '').toLowerCase();
-    const generalInformation: GeneralInformation = {
-      programType: (data.programType ??
-        'executableProgram') as GeneralInformation['programType'],
-      programStatus: (STATUS_TO_AFF[data.sourceObjectStatus ?? ''] ??
-        'systemProgram') as GeneralInformation['programStatus'],
-    };
-    if (typeof data.fixPointArithmetic === 'boolean') {
-      generalInformation.fixPointArithmetic = data.fixPointArithmetic;
-    }
-    if (typeof data.editLocked === 'boolean') {
-      generalInformation.editLocked = data.editLocked;
-    }
-    if (typeof data.startsUsingVariant === 'boolean') {
-      generalInformation.startsUsingVariant = data.startsUsingVariant;
-    }
-    if (typeof data.authorizationGroup === 'string') {
-      generalInformation.authorizationGroup = data.authorizationGroup;
-    }
-    if (typeof data.application === 'string') {
-      generalInformation.application = data.application;
-    }
-    const logicalDatabase =
-      data.logicalDatabase && typeof data.logicalDatabase === 'object'
-        ? (data.logicalDatabase as ProgAff['logicalDatabase'])
-        : undefined;
+    const data = (prog as any).dataSync as ProgData;
+    const version = abapLanguageVersion(data);
+    const database = logicalDatabase(data);
     return {
       formatVersion: '1',
       header: {
         description: (prog as any).description ?? data.description ?? '',
-        originalLanguage: lang,
-        ...(data.abapLanguageVersion && data.abapLanguageVersion !== 'standard'
-          ? {
-              abapLanguageVersion:
-                data.abapLanguageVersion as ProgAff['header']['abapLanguageVersion'],
-            }
-          : {}),
+        originalLanguage: String(
+          data.language ?? data.masterLanguage ?? '',
+        ).toLowerCase(),
+        ...(version ? { abapLanguageVersion: version } : {}),
       },
-      generalInformation,
-      ...(logicalDatabase ? { logicalDatabase } : {}),
+      generalInformation: generalInformation(data),
+      ...(database ? { logicalDatabase: database } : {}),
     };
   },
 
   getSource: (prog: AdkProgram) => primarySource(prog),
 
-  fromMetadata: (meta: ProgAff) => ({
-    name: '',
-    type: 'PROG/P',
-    description: meta.header.description,
-    language: meta.header.originalLanguage?.toUpperCase(),
-    masterLanguage: meta.header.originalLanguage?.toUpperCase(),
-    programType: meta.generalInformation?.programType,
-    sourceObjectStatus: meta.generalInformation?.programStatus
-      ? STATUS_FROM_AFF[meta.generalInformation.programStatus]
-      : undefined,
-    fixPointArithmetic: meta.generalInformation?.fixPointArithmetic,
-    editLocked: meta.generalInformation?.editLocked,
-    startsUsingVariant: meta.generalInformation?.startsUsingVariant,
-    authorizationGroup: meta.generalInformation?.authorizationGroup,
-    application: meta.generalInformation?.application,
-    logicalDatabase: meta.logicalDatabase,
-    abapLanguageVersion: meta.header.abapLanguageVersion,
-  }),
+  fromMetadata: (meta: ProgAff) => {
+    const info = meta.generalInformation ?? {};
+    const status = info.programStatus
+      ? STATUS_FROM_AFF[info.programStatus]
+      : undefined;
+    return {
+      name: '',
+      type: 'PROG/P',
+      description: meta.header.description,
+      language: meta.header.originalLanguage?.toUpperCase(),
+      masterLanguage: meta.header.originalLanguage?.toUpperCase(),
+      programType: info.programType,
+      sourceObjectStatus: status,
+      fixPointArithmetic: info.fixPointArithmetic,
+      editLocked: info.editLocked,
+      startsUsingVariant: info.startsUsingVariant,
+      authorizationGroup: info.authorizationGroup,
+      application: info.application,
+      logicalDatabase: meta.logicalDatabase,
+      abapLanguageVersion: meta.header.abapLanguageVersion,
+    };
+  },
 
   setSources: (prog, sources) => {
     if (sources.main) {

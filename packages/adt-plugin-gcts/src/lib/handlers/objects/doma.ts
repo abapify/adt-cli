@@ -17,66 +17,101 @@ import { createHandler } from '../base';
 import { affDataType } from './ddic-data-type';
 import type { DomaAff } from '../../../schemas/generated';
 
+interface DomaData {
+  content?: DomaContent;
+  fixedValues?: unknown;
+  language?: unknown;
+  masterLanguage?: unknown;
+}
+
+interface DomaContent {
+  typeInformation?: {
+    datatype?: unknown;
+    length?: unknown;
+    decimals?: unknown;
+  };
+  outputInformation?: {
+    length?: unknown;
+    lowercase?: unknown;
+    conversionExit?: unknown;
+  };
+  valueInformation?: {
+    valueTableRef?: { name?: unknown };
+  };
+}
+
+function buildFormat(content: DomaContent | undefined): DomaAff['format'] {
+  const info = content?.typeInformation ?? {};
+  const format: DomaAff['format'] = {
+    dataType: affDataType(info.datatype ?? 'CHAR'),
+    length: typeof info.length === 'number' ? info.length : 1,
+  };
+  if (typeof info.decimals === 'number') format.decimals = info.decimals;
+  return format;
+}
+
+function outputCharacteristics(
+  content: DomaContent | undefined,
+): DomaAff['outputCharacteristics'] {
+  const info = content?.outputInformation ?? {};
+  const result: NonNullable<DomaAff['outputCharacteristics']> = {};
+  if (typeof info.length === 'number') result.length = info.length;
+  if (typeof info.lowercase === 'boolean') {
+    result.caseSensitive = !info.lowercase;
+  }
+  if (typeof info.conversionExit === 'string') {
+    result.conversionRoutine = info.conversionExit as NonNullable<
+      DomaAff['outputCharacteristics']
+    >['conversionRoutine'];
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function valueTable(content: DomaContent | undefined): DomaAff['valueTable'] {
+  const name = content?.valueInformation?.valueTableRef?.name;
+  return typeof name === 'string' && name ? { name } : undefined;
+}
+
+function fixedValues(data: DomaData): DomaAff['fixedValues'] {
+  return Array.isArray(data.fixedValues)
+    ? (data.fixedValues as DomaAff['fixedValues'])
+    : undefined;
+}
+
+function outputInformation(
+  characteristics: DomaAff['outputCharacteristics'],
+): Record<string, unknown> | undefined {
+  if (!characteristics) return undefined;
+  return {
+    length: characteristics.length,
+    lowercase: characteristics.caseSensitive ? false : undefined,
+    conversionExit: characteristics.conversionRoutine,
+  };
+}
+
 export const domainHandler = createHandler(AdkDomain, {
   toMetadata(doma: AdkDomain): DomaAff {
-    const data = (doma as any).dataSync;
-    const content = data.content;
-    const lang = (data.language ?? data.masterLanguage ?? '').toLowerCase();
-    const ti = content?.typeInformation;
-    const oi = content?.outputInformation;
-    const vi = content?.valueInformation;
-
-    const format: DomaAff['format'] = {
-      dataType: affDataType(ti?.datatype ?? 'CHAR'),
-      length: ti?.length ?? 1,
-    };
-    if (typeof ti?.decimals === 'number') {
-      format.decimals = ti.decimals;
-    }
-
-    const result: DomaAff = {
+    const data = (doma as any).dataSync as DomaData;
+    const content = data.content as DomaContent | undefined;
+    const output = outputCharacteristics(content);
+    const table = valueTable(content);
+    const values = fixedValues(data);
+    return {
       formatVersion: '1',
       header: {
         description: (doma as any).description ?? '',
-        originalLanguage: lang,
+        originalLanguage: String(
+          data.language ?? data.masterLanguage ?? '',
+        ).toLowerCase(),
       },
-      format,
+      format: buildFormat(content),
+      ...(output ? { outputCharacteristics: output } : {}),
+      ...(table ? { valueTable: table } : {}),
+      ...(values ? { fixedValues: values } : {}),
     };
-
-    // outputCharacteristics — only emit if we have meaningful values
-    const outChars: NonNullable<DomaAff['outputCharacteristics']> = {};
-    if (typeof oi?.length === 'number') outChars.length = oi.length;
-    if (typeof oi?.lowercase === 'boolean')
-      outChars.caseSensitive = !oi.lowercase;
-    if (oi?.conversionExit) outChars.conversionRoutine = oi.conversionExit;
-    if (Object.keys(outChars).length > 0) {
-      result.outputCharacteristics = outChars;
-    }
-
-    // valueTable
-    const vtRef = vi?.valueTableRef;
-    if (vtRef?.name) {
-      result.valueTable = { name: vtRef.name };
-    }
-
-    // AFF fixed values are format-level metadata not yet represented in
-    // the typed ADT domain payload. Preserve the deserialized projection
-    // so the AFF round-trip does not silently drop them; schema validation
-    // remains the contract for their shape.
-    if (Array.isArray(data.fixedValues)) {
-      result.fixedValues = data.fixedValues as DomaAff['fixedValues'];
-    }
-
-    return result;
   },
 
   fromMetadata: (meta: DomaAff) => {
-    const result: Record<string, unknown> = {
-      name: '',
-      description: meta.header.description,
-      language: meta.header.originalLanguage?.toUpperCase(),
-      masterLanguage: meta.header.originalLanguage?.toUpperCase(),
-    };
     const content: Record<string, unknown> = {
       typeInformation: {
         datatype: meta.format.dataType,
@@ -84,20 +119,22 @@ export const domainHandler = createHandler(AdkDomain, {
         decimals: meta.format.decimals ?? 0,
       },
     };
-    if (meta.outputCharacteristics) {
-      content.outputInformation = {
-        length: meta.outputCharacteristics.length,
-        lowercase: meta.outputCharacteristics.caseSensitive ? false : undefined,
-        conversionExit: meta.outputCharacteristics.conversionRoutine,
-      };
-    }
+    const output = outputInformation(meta.outputCharacteristics);
+    if (output) content.outputInformation = output;
     if (meta.valueTable?.name) {
       content.valueInformation = {
         valueTableRef: { name: meta.valueTable.name },
       };
     }
-    result.content = content;
-    if (Array.isArray(meta.fixedValues)) result.fixedValues = meta.fixedValues;
-    return result as { name: string } & Record<string, unknown>;
+    return {
+      name: '',
+      description: meta.header.description,
+      language: meta.header.originalLanguage?.toUpperCase(),
+      masterLanguage: meta.header.originalLanguage?.toUpperCase(),
+      content,
+      ...(Array.isArray(meta.fixedValues)
+        ? { fixedValues: meta.fixedValues }
+        : {}),
+    } as { name: string } & Record<string, unknown>;
   },
 });
