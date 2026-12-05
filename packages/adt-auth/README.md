@@ -45,12 +45,27 @@ validation):
 
 ```bash
 cf create-service-key <service-instance> <key-name>
-tmp=$(mktemp ./service-key.XXXXXX.json)
-cf service-key <service-instance> <key-name> | sed -n '/^{/,$p' > "$tmp"
-if test -s "$tmp" && jq empty "$tmp"; then
-  mv "$tmp" service-key.json
-else
+raw=$(mktemp ./service-key-raw.XXXXXXXX) || exit 1
+tmp=$(mktemp ./service-key.XXXXXXXX) || { rm -f "$raw"; exit 1; }
+if ! cf service-key <service-instance> <key-name> > "$raw"; then
+  echo "cf service-key failed" >&2
+  rm -f "$raw" "$tmp"
+  exit 1
+fi
+if ! sed -n '/^{/,$p' "$raw" > "$tmp"; then
+  echo "Failed to extract service-key JSON" >&2
+  rm -f "$raw" "$tmp"
+  exit 1
+fi
+rm -f "$raw"
+if ! test -s "$tmp" || ! jq empty "$tmp"; then
+  echo "cf service-key did not return valid JSON" >&2
   rm -f "$tmp"
+  exit 1
+fi
+if ! mv "$tmp" service-key.json; then
+  rm -f "$tmp"
+  exit 1
 fi
 ```
 
