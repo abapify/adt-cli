@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blueSource } from '../../src/schemas';
 import {
+  TransactionAffValidationError,
   transactionAffV1Schema,
   transactionsDiscoveryContract,
 } from '../../src/adt/transactions';
@@ -42,6 +43,12 @@ describe('transaction discovery contract', () => {
       vendorExtension: { nested: true },
     };
     expect(transactionAffV1Schema.parse(JSON.stringify(valid))).toEqual(valid);
+  });
+
+  it('rejects syntactically malformed JSON as invalid AFF', () => {
+    expect(() => transactionAffV1Schema.parse('{')).toThrowError(
+      TransactionAffValidationError,
+    );
   });
 
   it.each([

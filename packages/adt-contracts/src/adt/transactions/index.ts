@@ -61,8 +61,8 @@ export interface TransactionAffV1 {
 export class TransactionAffValidationError extends Error {
   readonly code = 'TRAN_AFF_INVALID';
 
-  constructor(path: string) {
-    super(`Transaction AFF JSON is invalid or incomplete at ${path}.`);
+  constructor(path: string, options?: ErrorOptions) {
+    super(`Transaction AFF JSON is invalid or incomplete at ${path}.`, options);
     this.name = 'TransactionAffValidationError';
   }
 }
@@ -233,8 +233,16 @@ export function validateTransactionAffV1(value: unknown): TransactionAffV1 {
 
 export const transactionAffV1Schema = {
   _infer: undefined as unknown as TransactionAffV1,
-  parse: (raw: string): TransactionAffV1 =>
-    validateTransactionAffV1(JSON.parse(raw)),
+  parse: (raw: string): TransactionAffV1 => {
+    try {
+      return validateTransactionAffV1(JSON.parse(raw));
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new TransactionAffValidationError('root', { cause: error });
+      }
+      throw error;
+    }
+  },
 } as const;
 
 export interface TransactionReadParams {
