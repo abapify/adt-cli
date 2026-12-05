@@ -1,3 +1,14 @@
+## 0.4.90 (2026-12-05)
+
+### 🩹 Fixes
+
+- **client:** validate transaction AFF responses ([#422](https://github.com/abapify/adt-cli/pull/422))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.89 (2026-12-05)
 
 ### 🩹 Fixes
