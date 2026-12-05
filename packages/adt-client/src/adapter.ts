@@ -151,6 +151,17 @@ function executionAbortController(): {
   };
 }
 
+/** Decide whether a response schema is a custom JSON parser. */
+function isJsonResponseSchema(
+  serializableSchema: { parse: (xml: string) => unknown } | undefined,
+): serializableSchema is { parse: (xml: string) => unknown } {
+  if (!serializableSchema) return false;
+  // Typed XML schemas expose their raw XSD shape as `schema`; passing JSON
+  // text to their parser is never valid. Custom JSON schemas intentionally
+  // implement `parse(rawJson)` without that XSD shape and must still run.
+  return !('schema' in serializableSchema);
+}
+
 /** Parse the response body according to its content type. */
 function parseResponseBody(
   contentType: string,
@@ -161,10 +172,7 @@ function parseResponseBody(
   const isJson =
     contentType.includes('application/json') || contentType.includes('+json');
   if (isJson) {
-    // Typed XML schemas expose their raw XSD shape as `schema`; passing JSON
-    // text to their parser is never valid. Custom JSON schemas intentionally
-    // implement `parse(rawJson)` without that XSD shape and must still run.
-    if (serializableSchema && !('schema' in serializableSchema)) {
+    if (isJsonResponseSchema(serializableSchema)) {
       return serializableSchema.parse(rawText);
     }
     return JSON.parse(rawText);
