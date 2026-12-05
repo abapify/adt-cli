@@ -1,7 +1,13 @@
 /**
- * AFF coverage matrix — per official type: schema versions, example
- * fixtures, and handler kind (dedicated objects/{type}.ts vs wave2 stub).
- * Pure filesystem scan — runs with zero builds, exits 1 below threshold.
+ * AFF coverage matrix — per official type: schema versions, upstream
+ * fixtures, companion files, handler implementation kind, and evidence that
+ * the schema-aware generic emitter round-trips upstream metadata examples.
+ *
+ * `dedicated` is an implementation kind, not the coverage metric: a generic
+ * handler is schema-backed when every upstream root metadata example for the
+ * type re-emits as schema-valid AFF JSON. This distinction matters because
+ * most wave2 types intentionally share the generic serializer instead of
+ * carrying near-identical per-type boilerplate.
  *
  * Usage: bun scripts/aff-coverage.ts [--json] [--fail-under=N]
  * Nx target: nx aff-coverage adt-plugin-gcts
@@ -11,6 +17,14 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import {
+  affValidate,
+  readAffExample,
+  schemaTargetForExample,
+} from '../src/lib/aff/schemas';
+import { genericToMetadata } from '../src/lib/aff/generic';
+import '../src/lib/handlers/objects/index';
+import { getSupportedTypes } from '../src/lib/handlers/base';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
@@ -40,7 +54,7 @@ if (
   process.exit(1);
 }
 
-/** Types registered by the wave2 generic stub file. */
+/** Types registered by the wave2 generic handler file. */
 function wave2Registered(): Set<string> {
   const file = join(OBJECTS_DIR, 'wave2-generic.ts');
   // nosemgrep
@@ -53,34 +67,194 @@ function wave2Registered(): Set<string> {
   );
 }
 const wave2 = wave2Registered();
+const registeredTypes = new Set(
+  getSupportedTypes().map((type) => type.toLowerCase()),
+);
+
+type HandlerKind = 'dedicated' | 'generic' | 'none';
+type SupportKind =
+  | 'dedicated'
+  | 'schema-backed'
+  | 'partial'
+  | 'failing'
+  | 'unverified'
+  | 'unsupported';
+
+interface ExampleInventory {
+  metadata: string[];
+  companions: string[];
+  companionKinds: string[];
+}
+
+interface ExampleValidation {
+  total: number;
+  passed: number;
+  failures: string[];
+}
 
 interface Row {
   type: string;
   versions: number[];
   bodyProps: string[];
   examples: number;
-  handler: 'dedicated' | 'stub' | 'none';
+  exampleValidation: ExampleValidation;
+  companions: number;
+  companionKinds: string[];
+  handler: HandlerKind;
+  support: SupportKind;
   docu: boolean;
 }
 
-// Tooling script — paths are repo-derived constants only.
-const types = existsSync(AFF_ROOT) // nosemgrep
-  ? readdirSync(AFF_ROOT, { withFileTypes: true }) // nosemgrep
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort((a, b) => a.localeCompare(b))
-  : [];
+interface TypeContext {
+  type: string;
+}
 
-const rows: Row[] = types.map((type) => {
-  const dir = join(AFF_ROOT, type);
-  const files = readdirSync(dir); // nosemgrep
-  const versions = files
+interface DirectoryContext {
+  dir: string;
+  sub?: string;
+}
+
+interface ValidationContext extends TypeContext {
+  examples: string[];
+}
+
+interface SupportContext {
+  handler: HandlerKind;
+  validation: ExampleValidation;
+}
+
+interface SchemaVersionsContext extends TypeContext {
+  files: string[];
+}
+
+interface SchemaBodyContext extends TypeContext {
+  dir: string;
+  versions: number[];
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function walkFiles(location: DirectoryContext): string[] {
+  if (!existsSync(location.dir)) return [];
+  const sub = location.sub ?? '';
+  // nosemgrep
+  return readdirSync(join(location.dir, sub), { withFileTypes: true }).flatMap(
+    (e) => {
+      const rel = sub ? `${sub}/${e.name}` : e.name;
+      return e.isDirectory()
+        ? walkFiles({ dir: location.dir, sub: rel })
+        : [rel];
+    },
+  );
+}
+
+/** Companion shape used for coverage detail (`docu.json`, `func.json`, ext). */
+function companionKind(file: string): string {
+  if (file.toLowerCase().endsWith('.docu.json')) return 'docu.json';
+  const limu = /\.(reps|sotr|sotu|cpub|cpro|cprt|cpri|func)\.json$/i.exec(file);
+  if (limu) return `${limu[1].toLowerCase()}.json`;
+  return file.split('.').at(-1) ?? file;
+}
+
+/**
+ * Split upstream examples into root metadata documents and companion files.
+ * JSON companions (DOCU/LIMU) are classified through the same routing logic
+ * as the schema-conformance tests; non-JSON files are source companions.
+ */
+function inventoryExamples(context: TypeContext): ExampleInventory {
+  const { type } = context;
+  const examplesDir = join(AFF_ROOT, type, 'examples');
+  const metadata: string[] = [];
+  const companions: string[] = [];
+  for (const rel of walkFiles({ dir: examplesDir })) {
+    if (!rel.toLowerCase().endsWith('.json')) {
+      companions.push(rel);
+      continue;
+    }
+    try {
+      const target = schemaTargetForExample(
+        { type },
+        rel,
+        readAffExample({ type }, rel),
+      );
+      if (target.companion || target.type !== type) companions.push(rel);
+      else metadata.push(rel);
+    } catch {
+      // Keep the file in the metadata bucket so validation reports the
+      // malformed upstream fixture instead of silently dropping it.
+      metadata.push(rel);
+    }
+  }
+  return {
+    metadata,
+    companions,
+    companionKinds: [...new Set(companions.map(companionKind))].sort(),
+  };
+}
+
+/** Re-emit every upstream root metadata example through the generic AFF emitter. */
+function validateGenericExamples(
+  context: ValidationContext,
+): ExampleValidation {
+  const { type, examples } = context;
+  let passed = 0;
+  const failures: string[] = [];
+  for (const rel of examples) {
+    try {
+      const example = readAffExample({ type }, rel) as {
+        formatVersion?: string | number;
+        header?: { description?: string; originalLanguage?: string };
+      };
+      const { formatVersion, header, ...body } = example;
+      const meta = genericToMetadata(type)({
+        name: 'zz_aff_fixture',
+        description: header?.description ?? '',
+        originalLanguage: header?.originalLanguage ?? 'en',
+        data: { formatVersion, ...body },
+      });
+      const version = Number(meta.formatVersion);
+      const result = affValidate(
+        {
+          type,
+          version: Number.isNaN(version) ? undefined : version,
+        },
+        meta,
+      );
+      if (result.valid) passed++;
+      else {
+        failures.push(
+          `${rel}: ${result.errors[0] ?? 'schema validation failed'}`,
+        );
+      }
+    } catch (error) {
+      failures.push(`${rel}: ${errorMessage(error)}`);
+    }
+  }
+  return { total: examples.length, passed, failures };
+}
+
+function supportKind(context: SupportContext): SupportKind {
+  const { handler, validation } = context;
+  if (handler === 'dedicated') return 'dedicated';
+  if (handler === 'none') return 'unsupported';
+  if (validation.total === 0) return 'unverified';
+  if (validation.failures.length === 0) return 'schema-backed';
+  return validation.passed > 0 ? 'partial' : 'failing';
+}
+
+function schemaVersions(context: SchemaVersionsContext): number[] {
+  const { files, type } = context;
+  return files
     .map((f) => SCHEMA_RE.exec(f))
     .filter((m): m is RegExpExecArray => !!m && m[1] === type)
     .map((m) => Number(m[2]))
-    .sort();
+    .sort((a, b) => a - b);
+}
 
-  // Top-level body fields beyond formatVersion+header
+function schemaBodyProps(context: SchemaBodyContext) {
+  const { dir, type, versions } = context;
   let bodyProps: string[] = [];
   for (const v of versions) {
     const file = join(dir, `${type}-v${v}.json`);
@@ -94,46 +268,71 @@ const rows: Row[] = types.map((type) => {
       );
       bodyProps = [...new Set([...bodyProps, ...props])];
     } catch (error) {
-      // A malformed schema must not pass as a normal empty row — surface
-      // it so the matrix can't go green on unreadable upstream content.
       console.error(
-        `aff-coverage: ${type}-v${v}.json unreadable: ${String(error)}`,
+        `aff-coverage: ${type}-v${v}.json unreadable: ${errorMessage(error)}`,
       );
       process.exitCode = 1;
     }
   }
+  return bodyProps;
+}
 
-  const examplesDir = join(dir, 'examples');
-  const exampleFiles: string[] = [];
+function buildRow(context: TypeContext): Row {
+  const { type } = context;
+  const dir = join(AFF_ROOT, type);
   // nosemgrep
-  if (existsSync(examplesDir)) {
-    const walk = (sub: string): void => {
-      // nosemgrep
-      for (const e of readdirSync(join(examplesDir, sub), {
-        withFileTypes: true,
-      })) {
-        const rel = sub ? `${sub}/${e.name}` : e.name;
-        if (e.isDirectory()) walk(rel);
-        else if (e.name.endsWith('.json')) exampleFiles.push(rel);
-      }
-    };
-    walk('');
-  }
-
+  const versions = schemaVersions({ files: readdirSync(dir), type });
+  const inventory = inventoryExamples({ type });
   const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
+  const implementationKind: HandlerKind = dedicated
+    ? 'dedicated'
+    : wave2.has(type)
+      ? 'generic'
+      : 'none';
+  const handler: HandlerKind = registeredTypes.has(type)
+    ? implementationKind
+    : 'none';
+  const exampleValidation =
+    handler === 'generic'
+      ? validateGenericExamples({ type, examples: inventory.metadata })
+      : { total: 0, passed: 0, failures: [] };
   return {
     type,
     versions,
-    bodyProps,
-    examples: exampleFiles.length,
-    handler: dedicated ? 'dedicated' : wave2.has(type) ? 'stub' : 'none',
-    docu: exampleFiles.some((f) => f.endsWith('.docu.json')),
+    bodyProps: schemaBodyProps({ dir, type, versions }),
+    examples: inventory.metadata.length,
+    exampleValidation,
+    companions: inventory.companions.length,
+    companionKinds: inventory.companionKinds,
+    handler,
+    support: supportKind({ handler, validation: exampleValidation }),
+    docu: inventory.companions.some((f) =>
+      f.toLowerCase().endsWith('.docu.json'),
+    ),
   };
-});
+}
 
-const dedicated = rows.filter((r) => r.handler === 'dedicated').length;
-const coverage =
-  rows.length === 0 ? 0 : Math.round((dedicated / rows.length) * 100);
+// Tooling script — paths are repo-derived constants only.
+const types = existsSync(AFF_ROOT) // nosemgrep
+  ? readdirSync(AFF_ROOT, { withFileTypes: true }) // nosemgrep
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b))
+  : [];
+
+const rows: Row[] = types.map((type) => buildRow({ type }));
+
+const dedicatedCount = rows.filter((r) => r.support === 'dedicated').length;
+const schemaBackedCount = rows.filter(
+  (r) => r.support === 'schema-backed',
+).length;
+const partialCount = rows.filter((r) => r.support === 'partial').length;
+const failingCount = rows.filter((r) => r.support === 'failing').length;
+const unverifiedCount = rows.filter((r) => r.support === 'unverified').length;
+const noneCount = rows.filter((r) => r.support === 'unsupported').length;
+const covered = dedicatedCount + schemaBackedCount;
+const coverageRatio = rows.length === 0 ? 0 : (covered / rows.length) * 100;
+const coverage = Math.round(coverageRatio);
 if (rows.length === 0) {
   console.error(
     'aff-coverage: no AFF type directories found — is the submodule initialized?',
@@ -158,28 +357,65 @@ function affPin(): string {
   }
 }
 
+function verificationText(row: Row): string {
+  if (row.support === 'dedicated') return 'dedicated';
+  if (row.support === 'unverified') return 'unverified (no examples)';
+  if (row.exampleValidation.total === 0) return row.support;
+  return `${row.support} ${row.exampleValidation.passed}/${row.exampleValidation.total}`;
+}
+
 if (asJson) {
   console.log(
-    JSON.stringify({ rows, dedicated, total: rows.length, coverage }, null, 2),
+    JSON.stringify(
+      {
+        rows,
+        dedicated: dedicatedCount,
+        schemaBacked: schemaBackedCount,
+        partial: partialCount,
+        failing: failingCount,
+        unverified: unverifiedCount,
+        unsupported: noneCount,
+        covered,
+        total: rows.length,
+        coverage,
+      },
+      null,
+      2,
+    ),
   );
 } else {
   console.log(`# AFF coverage — submodule pin ${affPin()}\n`);
-  console.log('| Type | Versions | Body fields | Examples | Handler | DOCU |');
-  console.log('| ---- | -------- | ----------- | -------- | ------- | ---- |');
+  console.log(
+    '| Type | Handler | Verification | Examples | Companions | Versions | Body fields | DOCU |',
+  );
+  console.log(
+    '| ---- | ------- | ------------ | -------- | ---------- | -------- | ----------- | ---- |',
+  );
   for (const r of rows) {
     console.log(
-      `| ${r.type} | ${r.versions.join(',') || '-'} | ` +
+      `| ${r.type} | ${r.handler} | ${verificationText(r)} | ` +
+        `${r.examples} | ${r.companions} | ${r.versions.join(',') || '-'} | ` +
         `${r.bodyProps.length ? r.bodyProps.join(', ') : '∅'} | ` +
-        `${r.examples} | ${r.handler} | ${r.docu ? '✓' : ''} |`,
+        `${r.docu ? '✓' : ''} |`,
     );
   }
   console.log(
-    `\n**${dedicated}/${rows.length} dedicated handlers (${coverage}%)** — ` +
-      `${rows.length - dedicated} stubs`,
+    `\n**${covered}/${rows.length} metadata-serialization-supported types (${coverage}%)** — ` +
+      `${dedicatedCount} dedicated, ${schemaBackedCount} schema-backed generic, ` +
+      `${partialCount} partial, ${failingCount} failing, ${unverifiedCount} unverified, ` +
+      `${noneCount} unsupported`,
+  );
+  console.log(
+    '\n`schema-backed` means every upstream root metadata example re-emitted ' +
+      'through the generic emitter validates against the pinned AFF schema. ' +
+      'It does not by itself prove ADT fetch/CRUD reachability or complete ' +
+      'companion-file semantics.',
   );
 }
 
-if (coverage < failUnder) {
-  console.error(`aff-coverage: ${coverage}% < ${failUnder}% threshold`);
+if (coverageRatio < failUnder) {
+  console.error(
+    `aff-coverage: ${coverageRatio.toFixed(1)}% < ${failUnder}% threshold`,
+  );
   process.exit(1);
 }

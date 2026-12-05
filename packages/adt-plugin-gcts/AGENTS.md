@@ -119,9 +119,12 @@ consts so a re-sync is always reviewed, never silent.
   routed to their nested schemas (e.g. `fugr/func-v1.json`,
   `fugr/reps-v1.json`).
 - **Coverage**: `bun scripts/aff-coverage.ts` prints the
-  `type × [versions, body-fields, examples, handler-kind]` matrix —
-  dedicated `objects/{type}.ts` vs `wave2-generic.ts` stub. Wave-1..5
-  enrich work = graduating stubs to dedicated handlers; see
+  `type × [versions, body-fields, examples, companions, handler-kind,
+schema-backed verification]` matrix. `dedicated` is an implementation
+  kind, not the support metric: wave2 generic types count as
+  metadata-serialization-supported when every upstream root metadata
+  example re-emits schema-valid AFF JSON. That does not prove ADT
+  fetch/CRUD reachability or complete companion-file semantics; see
   `openspec/changes/add-aff-full-coverage/`.
 
 ## Build / test

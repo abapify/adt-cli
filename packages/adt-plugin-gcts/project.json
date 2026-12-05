@@ -20,17 +20,20 @@
       "inputs": [
         "{projectRoot}/tests/**/*.ts",
         "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/scripts/aff-coverage.ts",
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**"
       ]
     },
     "aff-coverage": {
-      "command": "bun scripts/aff-coverage.ts",
+      "command": "bun scripts/aff-coverage.ts --fail-under=97",
+      "dependsOn": ["^build"],
       "options": {
         "cwd": "{projectRoot}"
       },
       "inputs": [
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**",
         "{projectRoot}/src/lib/handlers/objects/*.ts",
+        "{projectRoot}/src/lib/aff/**/*.ts",
         "{projectRoot}/scripts/aff-coverage.ts"
       ]
     }

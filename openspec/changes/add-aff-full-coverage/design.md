@@ -11,14 +11,22 @@ through handler reuse across the format boundary.
 
 ## Current state (measured, not estimated)
 
-| Metric                                    | Value |
-| ----------------------------------------- | ----- |
-| Official AFF object types (pin `5ed949a`) | 87    |
-| Registered in `adt-plugin-gcts`           | 87    |
-| …dedicated handlers                       | 15    |
-| …`wave2-generic.ts` minimal stubs         | 75    |
-| abapGit emitting AFF JSON today           | ~13   |
-| abapGit legacy-XML only                   | ~48   |
+| Metric                                                    | Value |
+| --------------------------------------------------------- | ----- |
+| Official AFF object types (pin `5ed949a`)                 | 87    |
+| Registered in `adt-plugin-gcts`                           | 87    |
+| …dedicated handlers                                       | 12    |
+| …schema-backed generic handlers                           | 73    |
+| …generic handlers without upstream examples (`http/smtg`) | 2     |
+| abapGit emitting AFF JSON today                           | ~13   |
+| abapGit legacy-XML only                                   | ~48   |
+
+`wave2-generic.ts` is no longer a minimal-envelope stub: it is a
+schema-aware generic emitter. Re-emitting every upstream root metadata
+example validates for 73 of its 75 registered types. Therefore a dedicated
+`objects/{type}.ts` file is an implementation kind, not the coverage
+metric; the coverage gate must distinguish schema-backed serialization
+support from semantic companion fidelity and ADT reachability.
 
 AFF-JSON-capable today: `bdef`, `desd`, `srvd`, and the
 `createCdsAffSourceHandler` family (`ddls`, `dcls`, `ddlx`, `dteb`,
@@ -76,13 +84,19 @@ derivation source; the schema tells us exactly which fields to keep, drop
 but verified per type** — schema validation plus upstream example
 fixtures are the oracle.
 
-### 5. Stubs become conformant handlers — no new registrations
+### 5. Generic schema-backed coverage is real coverage — gaps stay explicit
 
-All 87 types are already registered; the work is **enriching the 75
-wave2 stubs** into schema-conformant emitters: generated model →
-full `toMetadata`/`fromMetadata` (gcts `createHandler` contract) →
-companion sources. A stub graduates to a dedicated `objects/{type}.ts`
-file per family; `wave2-generic` keeps the still-minimal remainder.
+All 87 types are already registered; the work is **not** to graduate every
+wave2 type into near-identical dedicated boilerplate. The schema-aware
+generic emitter is valid metadata-serialization coverage when the pinned
+upstream examples prove it. A type graduates to a dedicated
+`objects/{type}.ts` file only when it needs semantic mapping, source or
+companion behavior beyond generic preservation, fail-closed projection of a
+typed ADK model, or version-specific handling. `wave2-generic` remains the
+intentional implementation for schema-conformant metadata-only types. The
+coverage matrix tracks dedicated vs schema-backed generic vs partial,
+failing, unverified, and unsupported rows instead of equating support with
+file count.
 
 ## Per-type effort model
 
@@ -96,24 +110,26 @@ Every type follows the same checklist (automatable for ~80% of types):
    plain metadata, source-bearing (`.abap`/`.acds`/`.csn`/…), or
    texts-bearing (`.properties`).
 5. Golden test: vendored upstream example parses→emits→validates.
-6. Index + coverage matrix row flips green.
+6. Index + coverage matrix row records the evidence-backed support kind
+   (`dedicated`, `schema-backed`, `partial`, `failing`, `unverified`, or
+   `unsupported`) rather than treating implementation file count as support.
 
 ## Wave plan
 
-| Wave | Scope                                                                                                                                     | Size          |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| W0   | Machinery: wire `generate-aff-schemas` codegen, `affValidate` ajv harness over `git_modules` examples, `aff-coverage` nx target + matrix  | infra         |
-| W1   | Enrich stubs — families: AIF ×7, eDoc ×4, FLP/IAM/auth ×5, Notes ×2                                                                       | 18            |
-| W2   | Enrich stubs — metadata singletons: `advc aobj apic aplo apob dcat dmon dobj ilmb intm rvbc saia sco2 sprv srvc sxtg` + `cfdf` (v2)       | 17            |
-| W3   | Enrich stubs — source-bearing/special: `ddla` (`.acds`), `csnm` (`.csn`), `evto`, `ints`, `iwng`, `docu` (root-level schema file, no dir) | 6             |
-| W4   | abapGit AFF-JSON parity for its ~48 legacy-only types (in `adt-plugin-abapgit`, via `toAffJson` derived from `toAbapGit`)                 | ~48           |
-| W5   | Conformance hardening: LIMU naming, `.properties` texts, namespace brackets, multi-`formatVersion`, deserialize parity, docs + CI gate    | cross-cutting |
+| Wave | Scope                                                                                                                                      | Size          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| W0   | Machinery: wire `generate-aff-schemas` codegen, `affValidate` ajv harness over `git_modules` examples, `aff-coverage` nx target + matrix   | infra         |
+| W1   | Validate family semantics — AIF ×7, eDoc ×4, FLP/IAM/auth ×5, Notes ×2; implement only missing mapping/companion behavior, not boilerplate | 18            |
+| W2   | Validate metadata singletons: `advc aobj apic aplo apob dcat dmon dobj ilmb intm rvbc saia sco2 sprv srvc sxtg` + `cfdf` (v2)              | 17            |
+| W3   | Close source-bearing/special companion gaps: `ddla` (`.acds`), `csnm` (`.csn`), `evto`, `ints`, `iwng`, `docu`                             | 6             |
+| W4   | abapGit AFF-JSON parity for its ~48 legacy-only types (in `adt-plugin-abapgit`, via `toAffJson` derived from `toAbapGit`)                  | ~48           |
+| W5   | Conformance hardening: LIMU naming, `.properties` texts, namespace brackets, multi-`formatVersion`, deserialize parity, docs + CI gate     | cross-cutting |
 
-_75 stubs split 18+17+6 in W1–W3; remaining gCTS stubs graduate during
-W4 (abapGit parity sweep) and W5 (cross-cutting hardening), tracked via
-the `aff-coverage` matrix_
-W4/W5 — per-type file shapes are derived from each type's `examples/`
-dir during its wave, not pre-guessed here._
+_Schema-backed generic rows are already metadata-serialization-supported.
+W1–W3 therefore close only evidence-backed semantic, validation, or
+companion gaps; they no longer require every generic type to graduate to a
+dedicated file. Per-type file shapes are derived from each type's
+`examples/` dir during its wave, not pre-guessed here._
 
 ## Spec details the conformance layer must implement
 
