@@ -161,7 +161,12 @@ function parseResponseBody(
   const isJson =
     contentType.includes('application/json') || contentType.includes('+json');
   if (isJson) {
-    if (serializableSchema) return serializableSchema.parse(rawText);
+    // Typed XML schemas expose their raw XSD shape as `schema`; passing JSON
+    // text to their parser is never valid. Custom JSON schemas intentionally
+    // implement `parse(rawJson)` without that XSD shape and must still run.
+    if (serializableSchema && !('schema' in serializableSchema)) {
+      return serializableSchema.parse(rawText);
+    }
     return JSON.parse(rawText);
   }
   if (serializableSchema) {
