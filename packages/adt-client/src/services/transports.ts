@@ -201,7 +201,38 @@ export class TransportService {
 
   private collectRequests(node: unknown, requests: unknown[]): void {
     const pending: unknown[] = [node];
-    const containers = [
+
+    while (pending.length > 0) {
+      const current = pending.pop();
+      if (Array.isArray(current)) {
+        pending.push(...current);
+        continue;
+      }
+      if (!this.isRecord(current)) continue;
+
+      this.collectDirectRequest(current, requests);
+      this.enqueueRequestContainers(current, pending);
+    }
+  }
+
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
+
+  private collectDirectRequest(
+    data: Record<string, unknown>,
+    requests: unknown[],
+  ): void {
+    const request = data.request;
+    const matches = Array.isArray(request) ? request : [request];
+    requests.push(...matches.filter((item) => this.isRecord(item)));
+  }
+
+  private enqueueRequestContainers(
+    data: Record<string, unknown>,
+    pending: unknown[],
+  ): void {
+    for (const key of [
       'root',
       'workbench',
       'customizing',
@@ -209,24 +240,8 @@ export class TransportService {
       'modifiable',
       'relstarted',
       'released',
-    ];
-
-    while (pending.length > 0) {
-      const current = pending.pop();
-      if (!current || typeof current !== 'object') continue;
-      if (Array.isArray(current)) {
-        pending.push(...current);
-        continue;
-      }
-
-      const data = current as Record<string, unknown>;
-      const request = data.request;
-      if (Array.isArray(request)) {
-        requests.push(...request);
-      } else if (request && typeof request === 'object') {
-        requests.push(request);
-      }
-      for (const key of containers) pending.push(data[key]);
+    ]) {
+      pending.push(data[key]);
     }
   }
 
