@@ -160,10 +160,14 @@ function parseResponseBody(
   // Check for JSON content (including vendor-specific types like application/vnd.sap.*+json)
   const isJson =
     contentType.includes('application/json') || contentType.includes('+json');
-  if (serializableSchema && (isJson || contentType.includes('xml'))) {
-    return serializableSchema.parse(rawText);
+  if (isJson) {
+    if (serializableSchema) return serializableSchema.parse(rawText);
+    return JSON.parse(rawText);
   }
-  return isJson ? JSON.parse(rawText) : rawText;
+  if (serializableSchema) {
+    if (contentType.includes('xml')) return serializableSchema.parse(rawText);
+  }
+  return rawText;
 }
 
 /**

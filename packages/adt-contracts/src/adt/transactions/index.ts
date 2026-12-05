@@ -160,32 +160,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function validateObjectRule(
+  value: unknown,
+  rule: ObjectRule,
+  path: string,
+): void {
+  if (!isRecord(value)) invalidAff(path);
+  validateObjectFields(value, rule.fields, path);
+}
+
+function validateStringRule(
+  value: unknown,
+  rule: ValidationRule & { type: 'string' },
+  path: string,
+): void {
+  if (typeof value !== 'string') invalidAff(path);
+  if (rule.required !== true) return;
+  if (!value.trim()) invalidAff(path);
+}
+
+function validateEnumRule(
+  value: unknown,
+  rule: ValidationRule & { type: 'enum' },
+  path: string,
+): void {
+  if (typeof value !== 'string') invalidAff(path);
+  if (!rule.values.includes(value)) invalidAff(path);
+}
+
 function validateRule(
   value: unknown,
   rule: ValidationRule,
   path: string,
 ): void {
   if (rule.type === 'object') {
-    if (!isRecord(value)) invalidAff(path);
-    validateObjectFields(value, rule.fields, path);
+    validateObjectRule(value, rule, path);
     return;
   }
-  if (rule.type === 'literal' && value !== rule.value) invalidAff(path);
   if (rule.type === 'string') {
-    if (
-      typeof value !== 'string' ||
-      (rule.required === true && !value.trim())
-    ) {
-      invalidAff(path);
-    }
+    validateStringRule(value, rule, path);
     return;
   }
-  if (
-    rule.type === 'enum' &&
-    (typeof value !== 'string' || !rule.values.includes(value))
-  ) {
-    invalidAff(path);
+  if (rule.type === 'enum') {
+    validateEnumRule(value, rule, path);
+    return;
   }
+  if (value !== rule.value) invalidAff(path);
 }
 
 function validateObjectFields(
