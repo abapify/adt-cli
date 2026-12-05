@@ -69,17 +69,17 @@ describe('gctsFilename — source', () => {
     );
   });
 
-  it('DDLS → .asddls extension', () => {
+  it('DDLS → canonical AFF .acds extension', () => {
     assert.strictEqual(
       gctsFilename('ZDDL', 'DDLS', 'source'),
-      'zddl.ddls.asddls',
+      'zddl.ddls.acds',
     );
   });
 
-  it('DCLS → .asdcls extension', () => {
+  it('DCLS → canonical AFF .acds extension', () => {
     assert.strictEqual(
       gctsFilename('ZDCL', 'DCLS', 'source'),
-      'zdcl.dcls.asdcls',
+      'zdcl.dcls.acds',
     );
   });
 

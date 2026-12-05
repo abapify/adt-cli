@@ -62,6 +62,19 @@ describe('parseGctsFilename — upstream example shapes', () => {
     assert.equal(p?.extension, 'acds');
   });
 
+  it('upstream DDLS/DCLS examples use canonical .acds', () => {
+    for (const [file, type] of [
+      ['z_aff_example_ddls.ddls.acds', 'DDLS'],
+      ['z_aff_example_dcls.dcls.acds', 'DCLS'],
+    ] as const) {
+      const p = parseGctsFilename(file);
+      assert.equal(p?.name, `z_aff_example_${type.toLowerCase()}`);
+      assert.equal(p?.type, type);
+      assert.equal(p?.extension, 'acds');
+      assert.equal(p?.suffix, undefined);
+    }
+  });
+
   it('z_aff_example_csnm.csnm.model_inferred.csn', () => {
     const p = parseGctsFilename('z_aff_example_csnm.csnm.model_inferred.csn');
     assert.equal(p?.type, 'CSNM');

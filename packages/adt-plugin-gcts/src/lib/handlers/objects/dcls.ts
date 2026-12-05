@@ -1,7 +1,7 @@
 /**
  * DCLS (CDS access control) handler for gCTS / AFF format.
  *
- * Source-driven: emits `<name>.dcls.asdcls` (source) + `<name>.dcls.json`
+ * Source-driven: emits `<name>.dcls.acds` (source) + `<name>.dcls.json`
  * (metadata per dcls-v1.json schema).
  *
  *   {

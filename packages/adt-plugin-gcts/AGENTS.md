@@ -64,8 +64,7 @@ recommended — consumers may project on them.
 | Source type                   | Extension |
 | ----------------------------- | --------- |
 | ABAP (CLAS, INTF, PROG, FUGR) | `.abap`   |
-| DDL source (DDLS)             | `.asddls` |
-| DCL source (DCLS)             | `.asdcls` |
+| CDS sources (DDLS, DCLS, …)   | `.acds`   |
 
 `gctsFilename(name, type, 'source')` picks the right extension — never hard-
 code the extension in a handler.

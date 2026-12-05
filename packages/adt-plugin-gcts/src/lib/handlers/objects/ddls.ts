@@ -1,7 +1,7 @@
 /**
  * DDLS (CDS view) handler for gCTS / AFF format.
  *
- * Source-driven: emits `<name>.ddls.asddls` (source) + `<name>.ddls.json`
+ * Source-driven: emits `<name>.ddls.acds` (source) + `<name>.ddls.json`
  * (metadata per ddls-v1.json schema).
  *
  *   {

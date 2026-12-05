@@ -9,9 +9,10 @@
  * Layout (matches the writer in `gcts-plugin.ts`):
  *
  *   src/<pkg-lowercased>/<obj>.<type>.json          metadata (AFF JSON)
- *   src/<pkg-lowercased>/<obj>.<type>[.<sfx>].abap  ABAP sources (and
- *                                                   .asddls / .asdcls for
- *                                                   CDS).
+ *   src/<pkg-lowercased>/<obj>.<type>[.<sfx>].abap  ABAP sources (`.acds`
+ *                                                   for CDS; legacy `.asddls`
+ *                                                   and `.asdcls` inputs are
+ *                                                   still recognized).
  *   src/<pkg-lowercased>/package.devc.json          package metadata (skipped
  *                                                   — packages must exist on
  *                                                   target, same convention
@@ -140,7 +141,7 @@ function registerPropertyFile(
   objectMap.get(key)?.propertyFiles.push({ path, suffix: parsed.suffix });
 }
 
-/** Register a source file (.abap/.asddls/.asdcls) with its object group. */
+/** Register a source file (.abap/.acds) with its object group. */
 function registerSourceFile(
   path: string,
   objectMap: Map<string, ObjectFiles>,
@@ -193,7 +194,7 @@ export async function* deserialize(
     registerPropertyFile(path, objectMap);
   }
 
-  // Collect every source file (.abap/.asddls/.asdcls) and group by name:type.
+  // Collect every source file (.abap/.acds) and group by name:type.
   const pathsByExtension = await Promise.all(
     Array.from(SOURCE_EXTENSIONS).map((ext) => fileTree.glob(`**/*.${ext}`)),
   );
