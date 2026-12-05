@@ -27,36 +27,28 @@ adt checkin ./src                    # files → SAP
 Create a service key for the ABAP environment service instance in SAP BTP
 Cockpit, or with the Cloud Foundry CLI:
 
-The safest option is to download the key JSON from BTP Cockpit. With the
-Cloud Foundry CLI, strip its human-readable header, validate the JSON before
-replacing an existing file, and keep the file private (`jq` is required for
-validation):
+The safest option is to download the key JSON from BTP Cockpit. We intentionally
+do not provide a copy-paste `cf service-key` shell recipe: the CLI output includes a
+human-readable header, and automating secret material through temporary files is easy
+to get wrong. If you use the Cloud Foundry CLI, copy only the JSON object into
+`service-key.json` with an editor, keep the file private, and validate the required
+shape before use (`jq` is required):
 
 ```bash
-cf create-service-key <service-instance> <key-name>
-raw=$(mktemp ./service-key-raw.XXXXXXXX) || exit 1
-tmp=$(mktemp ./service-key.XXXXXXXX) || { rm -f "$raw"; exit 1; }
-if ! cf service-key <service-instance> <key-name> > "$raw"; then
-  echo "cf service-key failed" >&2
-  rm -f "$raw" "$tmp"
-  exit 1
-fi
-if ! sed -n '/^{/,$p' "$raw" > "$tmp"; then
-  echo "Failed to extract service-key JSON" >&2
-  rm -f "$raw" "$tmp"
-  exit 1
-fi
-rm -f "$raw"
-if ! test -s "$tmp" || ! jq empty "$tmp"; then
-  echo "cf service-key did not return valid JSON" >&2
-  rm -f "$tmp"
-  exit 1
-fi
-if ! mv "$tmp" service-key.json; then
-  rm -f "$tmp"
-  exit 1
-fi
+chmod 600 service-key.json
+jq -e '
+  type == "object" and
+  (.uaa | type == "object") and
+  (.uaa.clientid | type == "string") and
+  (.uaa.clientsecret | type == "string") and
+  (.uaa.url | type == "string") and
+  (.url | type == "string") and
+  (.systemid | type == "string")
+' service-key.json > /dev/null
 ```
+
+For CI, inject the JSON through the CI secret store instead of writing it through a
+shell export recipe.
 
 Keep the downloaded JSON otherwise unchanged. A real key contains additional fields;
 the fields consumed by the CLI include:
