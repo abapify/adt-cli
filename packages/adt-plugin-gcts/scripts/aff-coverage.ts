@@ -345,7 +345,12 @@ const dedicatedTypes = types.filter(
   (type) =>
     registeredTypes.has(type) && implementationKind(type) === 'dedicated',
 );
-dedicatedValidations = await validateDedicatedTypes(dedicatedTypes, AFF_ROOT);
+dedicatedValidations = await validateDedicatedTypes(
+  dedicatedTypes.map((type) => ({
+    type,
+    examplesRoot: join(AFF_ROOT, type, 'examples'),
+  })),
+);
 
 const rows: Row[] = types.map((type) => buildRow({ type }));
 

@@ -53,17 +53,32 @@ interface ExampleFile {
   content: string;
 }
 
+interface WalkLocation {
+  dir: string;
+  sub?: string;
+}
+
+interface TypeExamplesContext {
+  type: string;
+  examplesRoot: string;
+}
+
+interface ExampleContext extends TypeExamplesContext {
+  metadataPath: string;
+  allPaths: string[];
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function walkFiles(dir: string, sub = ''): string[] {
+function walkFiles({ dir, sub = '' }: WalkLocation): string[] {
   if (!existsSync(dir)) return [];
   const location = sub ? join(dir, sub) : dir;
   // nosemgrep
   return readdirSync(location, { withFileTypes: true }).flatMap((entry) => {
     const rel = sub ? `${sub}/${entry.name}` : entry.name;
-    return entry.isDirectory() ? walkFiles(dir, rel) : [rel];
+    return entry.isDirectory() ? walkFiles({ dir, sub: rel }) : [rel];
   });
 }
 
@@ -106,35 +121,45 @@ function parseJson(raw: string): unknown {
   return JSON.parse(raw) as unknown;
 }
 
+function arrayMismatches(
+  expected: unknown[],
+  actual: unknown,
+  path: string,
+): string[] {
+  if (!Array.isArray(actual)) return [`${path}: expected array`];
+  if (actual.length < expected.length) {
+    return [
+      `${path}: expected at least ${expected.length} entries, got ${actual.length}`,
+    ];
+  }
+  return expected.flatMap((value, index) =>
+    metadataMismatches(value, actual[index], `${path}[${index}]`),
+  );
+}
+
+function objectMismatches(
+  expected: Record<string, unknown>,
+  actual: unknown,
+  path: string,
+): string[] {
+  if (!actual || typeof actual !== 'object' || Array.isArray(actual)) {
+    return [`${path}: expected object`];
+  }
+  const actualRecord = actual as Record<string, unknown>;
+  return Object.entries(expected).flatMap(([key, value]) =>
+    metadataMismatches(value, actualRecord[key], `${path}.${key}`),
+  );
+}
+
 /** Recursive subset comparison: every upstream field/value must survive. */
 function metadataMismatches(
   expected: unknown,
   actual: unknown,
   path = '$',
 ): string[] {
-  if (Array.isArray(expected)) {
-    if (!Array.isArray(actual)) return [`${path}: expected array`];
-    if (actual.length < expected.length) {
-      return [
-        `${path}: expected at least ${expected.length} entries, got ${actual.length}`,
-      ];
-    }
-    return expected.flatMap((value, index) =>
-      metadataMismatches(value, actual[index], `${path}[${index}]`),
-    );
-  }
+  if (Array.isArray(expected)) return arrayMismatches(expected, actual, path);
   if (expected && typeof expected === 'object') {
-    if (!actual || typeof actual !== 'object' || Array.isArray(actual)) {
-      return [`${path}: expected object`];
-    }
-    return Object.entries(expected as Record<string, unknown>).flatMap(
-      ([key, value]) =>
-        metadataMismatches(
-          value,
-          (actual as Record<string, unknown>)[key],
-          `${path}.${key}`,
-        ),
-    );
+    return objectMismatches(expected as Record<string, unknown>, actual, path);
   }
   return Object.is(expected, actual)
     ? []
@@ -173,13 +198,13 @@ function compareCompanion(
     : [`${name}: content differs after round-trip`];
 }
 
-function splitExamples(
-  type: string,
-  examplesRoot: string,
-): { metadata: string[]; companions: string[] } {
+function splitExamples({ type, examplesRoot }: TypeExamplesContext): {
+  metadata: string[];
+  companions: string[];
+} {
   const metadata: string[] = [];
   const companions: string[] = [];
-  for (const rel of walkFiles(examplesRoot)) {
+  for (const rel of walkFiles({ dir: examplesRoot })) {
     if (!rel.toLowerCase().endsWith('.json')) {
       companions.push(rel);
       continue;
@@ -204,11 +229,11 @@ function parsedObjectName(path: string): string | undefined {
 }
 
 /** Companion files belong to the object whose parsed root name matches. */
-function filesForObject(
-  allPaths: string[],
-  examplesRoot: string,
-  metadataPath: string,
-): ExampleFile[] {
+function filesForObject({
+  allPaths,
+  examplesRoot,
+  metadataPath,
+}: ExampleContext): ExampleFile[] {
   const objectName = parsedObjectName(metadataPath);
   if (!objectName) return [];
   return allPaths
@@ -227,13 +252,11 @@ function emittedByBasename(
 }
 
 async function validateOneExample(
-  type: string,
-  examplesRoot: string,
-  metadataPath: string,
-  allPaths: string[],
+  context: ExampleContext,
 ): Promise<DedicatedExampleValidation> {
+  const { type, metadataPath } = context;
   const objectName = parsedObjectName(metadataPath) ?? metadataPath;
-  const objectFiles = filesForObject(allPaths, examplesRoot, metadataPath);
+  const objectFiles = filesForObject(context);
   const fileMap = new Map(objectFiles.map((file) => [file.path, file.content]));
   const result: DedicatedExampleValidation = {
     example: metadataPath,
@@ -305,15 +328,14 @@ async function validateOneExample(
 
 /** Validate every upstream root metadata example for one dedicated type. */
 export async function validateDedicatedType(
-  type: string,
-  examplesRoot: string,
+  context: TypeExamplesContext,
 ): Promise<DedicatedTypeValidation> {
-  const inventory = splitExamples(type, examplesRoot);
+  const inventory = splitExamples(context);
   const allPaths = [...inventory.metadata, ...inventory.companions];
   const examples = [];
   for (const metadataPath of inventory.metadata) {
     examples.push(
-      await validateOneExample(type, examplesRoot, metadataPath, allPaths),
+      await validateOneExample({ ...context, metadataPath, allPaths }),
     );
   }
   const passed = examples.filter(
@@ -331,7 +353,7 @@ export async function validateDedicatedType(
           ? 'partial'
           : 'failing';
   return {
-    type,
+    type: context.type,
     status,
     total: examples.length,
     passed,
@@ -352,15 +374,11 @@ export async function validateDedicatedType(
 
 /** Validate all requested dedicated types sequentially (fs/ajv cache friendly). */
 export async function validateDedicatedTypes(
-  types: string[],
-  affRoot: string,
+  contexts: TypeExamplesContext[],
 ): Promise<Map<string, DedicatedTypeValidation>> {
   const validations = new Map<string, DedicatedTypeValidation>();
-  for (const type of types) {
-    validations.set(
-      type,
-      await validateDedicatedType(type, join(affRoot, type, 'examples')),
-    );
+  for (const context of contexts) {
+    validations.set(context.type, await validateDedicatedType(context));
   }
   return validations;
 }

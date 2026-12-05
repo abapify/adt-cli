@@ -36,20 +36,27 @@ const BOOLEAN_INFORMATION_KEYS = [
 ] as const;
 const STRING_INFORMATION_KEYS = ['authorizationGroup', 'application'] as const;
 
+function typedEntries(
+  data: ProgData,
+  keys: readonly string[],
+  type: 'boolean' | 'string',
+): Array<[string, unknown]> {
+  return keys.flatMap((key) =>
+    typeof data[key] === type ? [[key, data[key]]] : [],
+  );
+}
+
 function copyInformationFields(
   data: ProgData,
   target: GeneralInformation,
 ): void {
-  for (const key of BOOLEAN_INFORMATION_KEYS) {
-    if (typeof data[key] === 'boolean') {
-      Object.assign(target, { [key]: data[key] });
-    }
-  }
-  for (const key of STRING_INFORMATION_KEYS) {
-    if (typeof data[key] === 'string') {
-      Object.assign(target, { [key]: data[key] });
-    }
-  }
+  Object.assign(
+    target,
+    Object.fromEntries([
+      ...typedEntries(data, BOOLEAN_INFORMATION_KEYS, 'boolean'),
+      ...typedEntries(data, STRING_INFORMATION_KEYS, 'string'),
+    ]),
+  );
 }
 
 function generalInformation(data: ProgData): GeneralInformation {
