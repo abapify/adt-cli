@@ -44,11 +44,27 @@ vendored official schema for the emitted `formatVersion`.
 ### Requirement: Coverage is measurable
 
 A coverage target SHALL produce a machine-readable matrix over the
-official catalog (`type × [handler, aff-json, legacy-xml, fixtures,
-schema-validated]`).
+official catalog (`type × [handler-kind, support, versions, body-fields,
+metadata-fixtures, companion-fixtures, schema-validation-evidence]`).
 
 #### Scenario: Coverage regression is caught
 
-- **WHEN** a covered type loses its schema-validation test or handler
+- **WHEN** a covered type loses its schema-validation evidence or handler
   registration
 - **THEN** `aff-coverage` fails and reports the regressed rows
+
+### Requirement: Coverage distinguishes implementation kind from support
+
+Dedicated implementation files SHALL NOT be treated as the support metric.
+A schema-aware generic handler SHALL count as metadata-serialization
+support only when every upstream root metadata example for that type
+re-emits as schema-valid AFF JSON. Rows without upstream examples SHALL
+remain explicitly unverified rather than being counted as proven support.
+
+#### Scenario: Implementation kind is not confused with support
+
+- **WHEN** a wave2 generic type re-emits all upstream root metadata
+  examples as schema-valid AFF JSON
+- **THEN** the coverage matrix reports it as schema-backed
+  metadata-serialization support even though no dedicated
+  `objects/{type}.ts` file exists

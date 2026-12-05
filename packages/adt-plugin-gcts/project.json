@@ -20,6 +20,7 @@
       "inputs": [
         "{projectRoot}/tests/**/*.ts",
         "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/scripts/aff-coverage.ts",
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**"
       ]
     },
@@ -31,6 +32,7 @@
       "inputs": [
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**",
         "{projectRoot}/src/lib/handlers/objects/*.ts",
+        "{projectRoot}/src/lib/aff/**/*.ts",
         "{projectRoot}/scripts/aff-coverage.ts"
       ]
     }
