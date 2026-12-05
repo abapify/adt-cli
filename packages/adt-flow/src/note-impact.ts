@@ -100,18 +100,23 @@ export function noteImpactCallers(
   return callers.sort(compareImpactedCallers);
 }
 
+/** Trimmed string, or undefined when absent or blank. */
+function trimmed(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 /** A typed caller from one usage reference, or undefined without a name. */
 function impactedCallerFrom(
   reference: UsageReference,
 ): NoteImpactedCaller | undefined {
-  const name = reference.name?.trim();
+  const name = trimmed(reference.name);
   if (!name) return undefined;
   return {
     name,
-    type: reference.type?.trim() || undefined,
-    uri: reference.uri?.trim() || undefined,
-    packageName: reference.packageName?.trim() || undefined,
-    usageInformation: reference.usageInformation?.trim() || undefined,
+    type: trimmed(reference.type),
+    uri: trimmed(reference.uri),
+    packageName: trimmed(reference.packageName),
+    usageInformation: trimmed(reference.usageInformation),
   };
 }
 
