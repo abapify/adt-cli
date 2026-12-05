@@ -106,28 +106,13 @@ function impactedCallerFrom(
 ): NoteImpactedCaller | undefined {
   const name = reference.name?.trim();
   if (!name) return undefined;
-  const caller: NoteImpactedCaller = { name };
-  attachOptionalCallerFields(caller, reference);
-  return caller;
-}
-
-/** Optional caller fields copied from a usage reference when present. */
-const CALLER_FIELDS = [
-  'type',
-  'uri',
-  'packageName',
-  'usageInformation',
-] as const;
-
-/** Fill the optional caller fields, dropping blank values. */
-function attachOptionalCallerFields(
-  caller: NoteImpactedCaller,
-  reference: UsageReference,
-): void {
-  for (const field of CALLER_FIELDS) {
-    const value = reference[field]?.trim();
-    if (value) caller[field] = value;
-  }
+  return {
+    name,
+    type: reference.type?.trim() || undefined,
+    uri: reference.uri?.trim() || undefined,
+    packageName: reference.packageName?.trim() || undefined,
+    usageInformation: reference.usageInformation?.trim() || undefined,
+  };
 }
 
 /** Ports that connect note impact enrichment to the authenticated client. */
@@ -196,11 +181,14 @@ function impactIdentityKey(ref: {
 function normalizedInventoryIdentity(
   row: ImpactInventoryRow,
 ): { pgmid: string; type: string; name: string } | undefined {
-  const pgmid = row.pgmid.trim().toUpperCase();
-  const type = row.type.trim().toUpperCase();
-  const name = row.name.trim().toUpperCase();
-  if (!pgmid || !type || !name) return undefined;
-  return { pgmid, type, name };
+  const identity = {
+    pgmid: row.pgmid.trim().toUpperCase(),
+    type: row.type.trim().toUpperCase(),
+    name: row.name.trim().toUpperCase(),
+  };
+  // Rows with a blank identity part carry no addressable identity.
+  if (Object.values(identity).some((part) => !part)) return undefined;
+  return identity;
 }
 
 /**
