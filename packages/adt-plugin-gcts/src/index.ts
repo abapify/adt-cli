@@ -1,24 +1,21 @@
 /**
- * @abapify/adt-plugin-gcts — gCTS / AFF format plugin entry point.
+ * @abapify/adt-plugin-gcts — AFF format plugin entry point.
  *
- * Importing this module self-registers the plugin into the global
- * `FormatPlugin` registry so that `--format gcts` becomes available
- * throughout the `adt` CLI.
+ * Importing this module self-registers the AFF plugin into the global
+ * `FormatPlugin` registry so that `--format aff` becomes available
+ * throughout the `adt` CLI; `--format gcts` remains a legacy alias.
  */
 
-import { registerFormatPlugin } from '@abapify/adt-plugin';
-import { gctsFormatPlugin } from './lib/format/gcts-format';
+import { registerFormatPlugins } from '@abapify/adt-plugin';
+import { affFormatPlugin, gctsFormatPlugin } from './lib/format/gcts-format';
 
-// Self-register on module load. Idempotent — safe against dual module-graph
-// evaluation (the same guard abapGit uses).
-registerFormatPlugin(gctsFormatPlugin);
-
-// Register 'aff' as an alias for the same plugin so `getFormatPlugin('aff')`
-// resolves to the gCTS/AFF plugin (both ids share the same on-disk layout).
-registerFormatPlugin({ ...gctsFormatPlugin, id: 'aff' });
+// Canonical AFF identity plus the legacy `gcts` compatibility alias.
+// Atomic registration avoids exposing AFF if the legacy alias id is already
+// held by a different plugin instance.
+registerFormatPlugins([affFormatPlugin, gctsFormatPlugin]);
 
 // FormatPlugin — preferred public entry-point.
-export { gctsFormatPlugin } from './lib/format/gcts-format';
+export { affFormatPlugin, gctsFormatPlugin } from './lib/format/gcts-format';
 
 // AdtPlugin — needed for dynamic-import code paths in adt-cli.
 export { gctsPlugin, GctsPlugin } from './lib/gcts-plugin';

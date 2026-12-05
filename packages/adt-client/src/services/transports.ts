@@ -194,31 +194,55 @@ export class TransportService {
    * Extract requests array from various response formats
    */
   private extractRequests(response: unknown): unknown[] {
-    if (!response) return [];
+    const requests: unknown[] = [];
+    this.collectRequests(response, requests);
+    return requests;
+  }
 
-    const data = response as Record<string, unknown>;
-
-    // Format 1: { request: [...] }
-    if (Array.isArray(data.request)) {
-      return data.request;
+  private collectRequests(node: unknown, requests: unknown[]): void {
+    if (Array.isArray(node)) {
+      for (const item of node) this.collectRequests(item, requests);
+      return;
     }
+    if (!this.isRecord(node)) return;
 
-    // Format 2: { request: { ... } } (single)
-    if (data.request && typeof data.request === 'object') {
-      return [data.request];
+    if (this.isTransportRequest(node)) requests.push(node);
+    this.collectDirectRequest(node, requests);
+    for (const key of [
+      'root',
+      'workbench',
+      'customizing',
+      'target',
+      'modifiable',
+      'relstarted',
+      'released',
+    ]) {
+      this.collectRequests(node[key], requests);
     }
+  }
 
-    // Format 3: Direct array
-    if (Array.isArray(response)) {
-      return response;
-    }
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
 
-    // Format 4: Root wrapper { root: { request: [...] } }
-    if (data.root && typeof data.root === 'object') {
-      return this.extractRequests(data.root);
-    }
+  private isTransportRequest(data: Record<string, unknown>): boolean {
+    const hasNumber =
+      typeof data.number === 'string' || typeof data.trkorr === 'string';
+    const hasMetadata =
+      'owner' in data ||
+      'as4user' in data ||
+      'status' in data ||
+      'trstatus' in data;
+    return hasNumber && hasMetadata;
+  }
 
-    return [];
+  private collectDirectRequest(
+    data: Record<string, unknown>,
+    requests: unknown[],
+  ): void {
+    const request = data.request;
+    const matches = Array.isArray(request) ? request : [request];
+    requests.push(...matches.filter((item) => this.isRecord(item)));
   }
 
   /**

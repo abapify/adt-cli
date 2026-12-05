@@ -409,7 +409,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     flpTileSingle,
   ] = await Promise.all([
     m.discovery.load(),
-    m.session.load(),
+    fixtures.core.http.session.load(),
     m.systeminfo.load(),
     m.search.load(),
     m.grep.load(),
@@ -430,18 +430,18 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     m.lockResponse.load(),
     m.activationResult.load(),
     m.checkRuns.load(),
-    m.aunit.load(),
+    fixtures.aunit.runResultCoverageLink.load(),
     m.navigationTarget.load(),
     m.usages.load(),
     m.usageReferences.scope.load(),
     m.usageReferences.result.load(),
     m.callers.load(),
     m.callees.load(),
-    m.tableDefinition.load(),
+    fixtures.ddic.tabl.adtSingle.load(),
     m.tableContents.load(),
     m.inactiveObjects.load(),
-    m.fugr.group.load(),
-    m.fugr.module.load(),
+    fixtures.functions.functionGroup.load(),
+    fixtures.functions.functionModule.load(),
     m.objectStructure.load(),
     m.typeHierarchy.load(),
     m.prettySource.load(),
@@ -823,10 +823,10 @@ function matchInformationSystemRoutes(
       return {
         status: 200,
         body: f.badiImplementationsSearch,
-        contentType: 'application/json',
+        contentType: 'application/xml',
       };
     }
-    return { status: 200, body: f.search, contentType: 'application/json' };
+    return { status: 200, body: f.search, contentType: 'application/xml' };
   }
 
   // Usages / references (legacy GET — kept for backwards compatibility)
@@ -920,7 +920,7 @@ function matchPreviewAndDdicTableRoutes(
     return {
       status: 200,
       body: f.tableDefinition,
-      contentType: 'application/json',
+      contentType: 'application/vnd.sap.adt.tables.v2+xml',
     };
   }
 
@@ -1740,7 +1740,7 @@ function matchCtsReadRoutes(
     return {
       status: 200,
       body: f.transportList,
-      contentType: 'application/json',
+      contentType: 'application/vnd.sap.adt.transportorganizer.v1+xml',
     };
   }
 
@@ -1985,7 +1985,11 @@ function matchUsersAndSessionRoutes(
 
   // Session info (catch-all for /core/http/sessions that didn't match above)
   if (m === 'GET' && url.startsWith('/sap/bc/adt/core/http/sessions')) {
-    return { status: 200, body: f.session, contentType: 'application/json' };
+    return {
+      status: 200,
+      body: f.session,
+      contentType: 'application/vnd.sap.adt.core.http.session.v3+xml',
+    };
   }
 
   return undefined;
@@ -2256,7 +2260,11 @@ function matchActivationAndLifecycleRoutes(
 
   // AUnit test run
   if (m === 'POST' && url.startsWith('/sap/bc/adt/abapunit/testruns')) {
-    return { status: 200, body: f.aunit, contentType: 'application/json' };
+    return {
+      status: 200,
+      body: f.aunit,
+      contentType: 'application/vnd.sap.adt.abapunit.testruns.result.v2+xml',
+    };
   }
 
   return undefined;
@@ -2282,7 +2290,7 @@ function matchFunctionGroupRoutes(
     return {
       status: 200,
       body: f.fugrModule,
-      contentType: 'application/json',
+      contentType: 'application/vnd.sap.adt.functions.fmodules.v3+xml',
     };
   }
 
@@ -2306,7 +2314,7 @@ function matchFunctionGroupRoutes(
     return {
       status: 200,
       body: f.fugrGroup,
-      contentType: 'application/json',
+      contentType: 'application/vnd.sap.adt.functions.groups.v3+xml',
     };
   }
 

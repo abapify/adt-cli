@@ -2,24 +2,24 @@
 
 ## Package purpose
 
-Serialize ABAP objects in **gCTS / AFF** layout (`SAP/abap-file-formats`).
-Peer of `@abapify/adt-plugin-abapgit` — only the on-disk representation
-differs (JSON metadata, AFF source extensions).
+Serialize ABAP objects in **AFF** layout (`SAP/abap-file-formats`). Peer of
+`@abapify/adt-plugin-abapgit` — only the on-disk representation differs
+(JSON metadata, AFF source extensions).
 
 This plugin does **not** implement gCTS-specific CLI commands (`repo create`,
 `branch`, `pull`). That is E07, a separate package.
 
 ## Naming: gCTS vs AFF
 
-gCTS (git-enabled CTS) and AFF (`SAP/abap-file-formats`) use **the same**
-on-disk layout — JSON metadata, same object-type subdirectories, same `(ns)`
-folder convention. This plugin targets AFF conventions which also satisfies
-gCTS consumers. The CLI exposes both ids (`--format gcts` and `--format aff`
-— same plugin).
+AFF (`SAP/abap-file-formats`) and the database-blob layout observed in real
+gCTS repositories are **not the same format**. This package is the AFF
+serializer. `aff` is the canonical format id; `gcts` remains only a legacy
+compatibility alias for existing consumers while migration is planned.
 
-If a concrete divergence is discovered, introduce a second plugin id
-(`aff-strict`?) rather than forking. Do not branch on `--format` inside
-this package.
+Do not implement database-blob `.asx.json` gCTS materialization in this
+package. That format gets a separate plugin with its own schema, fixtures,
+parser, and coverage matrix (see
+`openspec/changes/split-aff-from-gcts-blob-layout/`).
 
 ## Directory layout
 

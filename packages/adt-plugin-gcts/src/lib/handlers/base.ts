@@ -1,5 +1,5 @@
 /**
- * gCTS / AFF handler factory.
+ * AFF handler factory.
  *
  * Mirrors the abapGit `createHandler` factory but produces **JSON** metadata
  * (AFF / gCTS convention) instead of abapGit's `.xml` files. Handlers are

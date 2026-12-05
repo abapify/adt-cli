@@ -1,14 +1,13 @@
 /**
- * gCTS / AFF format type definitions.
+ * AFF format type definitions.
  *
- * The gCTS on-disk layout is essentially the layout documented by the AFF
- * project (`SAP/abap-file-formats`): object-type subdirectory, JSON metadata,
+ * This plugin targets the layout documented by the AFF project
+ * (`SAP/abap-file-formats`): object-type subdirectory, JSON metadata, and
  * source files with AFF-specific extensions (`.abap`, `.acds`, ...).
  *
- * This plugin intentionally targets the AFF format so that a single plugin
- * id (`gcts`) covers both gCTS-exported repos and AFF-exported repos. See
- * `AGENTS.md` for the rationale and the open question tracked in
- * `docs/roadmap/epics/e06-gcts-format-plugin.md`.
+ * The legacy `gcts` id remains only as a compatibility alias for this AFF
+ * serializer. It does not mean support for the database-blob `.asx.json`
+ * layout observed in real gCTS repositories.
  */
 
 /** Header common to every AFF/gCTS metadata JSON file. */

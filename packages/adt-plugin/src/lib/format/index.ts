@@ -15,6 +15,7 @@ export { FormatMaterializationError } from './format-plugin';
 
 export {
   registerFormatPlugin,
+  registerFormatPlugins,
   getFormatPlugin,
   requireFormatPlugin,
   listFormatPlugins,

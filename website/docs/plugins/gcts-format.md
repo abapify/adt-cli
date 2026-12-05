@@ -1,22 +1,25 @@
 ---
-title: gCTS / AFF format plugin
+title: AFF format plugin
 sidebar_position: 2
 ---
 
-# gCTS / AFF format plugin
+# AFF format plugin
 
 Package: [`@abapify/adt-plugin-gcts`](../sdk/packages/adt-plugin-gcts) ·
-format names: `gcts`, `aff`
+format names: `aff` (canonical), `gcts` (legacy alias)
 
 Serializes ABAP objects to the [SAP abap-file-formats](https://github.com/SAP/abap-file-formats)
-layout used by gCTS (git-enabled CTS) and SAP's official AFF tooling. Metadata
-is emitted as **JSON**, and CDS artifacts use SAP's canonical AFF `.acds` extension rather than
+layout used by SAP's official AFF tooling. Metadata is emitted as **JSON**,
+and CDS artifacts use SAP's canonical AFF `.acds` extension rather than
 abapGit's `.asddls` / `.asdcls` names.
+
+This is **not** the database-blob `.asx.json` layout observed in real gCTS
+repositories. True gCTS blob materialization is planned as a separate plugin;
+`gcts` is currently only a legacy alias for this AFF serializer.
 
 ## When to use it
 
-- Your SAP system uses **gCTS** as the delivery mechanism and you need its
-  exact on-disk layout.
+- You need SAP AFF `<name>.<type>.json` object serialization.
 - You want compatibility with SAP's own AFF tooling (`abap-file-formats`
   community).
 - You prefer JSON metadata (easier to diff, no XML tooling required).
@@ -30,13 +33,13 @@ For the abapGit-native layout, use
 bun add @abapify/adt-plugin-gcts
 ```
 
-Self-registers on import. Select via `--format gcts` (or the alias `aff`).
+Self-registers on import. Select via canonical `--format aff`; `--format gcts` remains a legacy alias during migration.
 
 ```bash
-bunx adt import package --format gcts ZMY_PKG ./out
+bunx adt import package --format aff ZMY_PKG ./out
 ```
 
-Both names resolve to the same plugin.
+Both names currently resolve to the same AFF serializer. The alias will be migrated or retired only after the separate database-blob gCTS plugin exists.
 
 ## Filename convention
 

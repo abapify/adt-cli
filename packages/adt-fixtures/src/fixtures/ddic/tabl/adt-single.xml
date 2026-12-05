@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Schema-shaped sanitized mock for GET /sap/bc/adt/ddic/tables/{name}; follows the custom blueSource wrapper schema and is not a live SAP capture. -->
+<blue:blueSource
+  xmlns:blue="http://www.sap.com/wbobj/blue"
+  xmlns:abapsource="http://www.sap.com/adt/abapsource"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  abapsource:sourceUri="source/main"
+  abapsource:fixPointArithmetic="true"
+  abapsource:activeUnicodeCheck="true"
+  adtcore:responsible="DEVELOPER"
+  adtcore:masterLanguage="EN"
+  adtcore:masterSystem="DEV"
+  adtcore:name="ZTAB"
+  adtcore:type="TABL/DT"
+  adtcore:changedAt="2025-01-01T12:00:00Z"
+  adtcore:version="active"
+  adtcore:createdAt="2025-01-01T12:00:00Z"
+  adtcore:changedBy="DEVELOPER"
+  adtcore:createdBy="DEVELOPER"
+  adtcore:description="Mock transparent table"
+  adtcore:language="EN"
+>
+  <atom:link
+    xmlns:atom="http://www.w3.org/2005/Atom"
+    href="source/main"
+    rel="http://www.sap.com/adt/relations/source"
+    type="text/plain"
+  />
+  <adtcore:packageRef
+    adtcore:uri="/sap/bc/adt/packages/%24tmp"
+    adtcore:type="DEVC/K"
+    adtcore:name="$TMP"
+  />
+</blue:blueSource>

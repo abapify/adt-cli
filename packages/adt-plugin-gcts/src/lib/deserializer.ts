@@ -1,5 +1,5 @@
 /**
- * gCTS / AFF Deserializer — disk → ADK (format.export direction).
+ * AFF Deserializer — disk → ADK (format.export direction).
  *
  * Reads a gCTS-shaped file tree and yields `AdkObject` instances that the
  * `CheckinService` (E08) drives through the regular diff / plan / apply

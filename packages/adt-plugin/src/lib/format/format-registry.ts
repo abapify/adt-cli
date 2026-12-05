@@ -50,6 +50,52 @@ export function registerFormatPlugin(plugin: FormatPlugin): void {
 }
 
 /**
+ * Register a batch of format plugins atomically.
+ *
+ * All ids are validated before the registry is mutated. If any id is already
+ * held by a different plugin instance, or the batch itself contains two
+ * different instances for the same id, nothing is registered.
+ */
+export function registerFormatPlugins(
+  plugins: ReadonlyArray<FormatPlugin>,
+): void {
+  const store = getStore();
+  const batch = new Map<string, FormatPlugin>();
+
+  for (const plugin of plugins) {
+    assertNoBatchConflict(batch, plugin);
+    assertNoRegistryConflict(store, plugin);
+    batch.set(plugin.id, plugin);
+  }
+
+  for (const plugin of batch.values()) registerFormatPlugin(plugin);
+}
+
+function assertNoBatchConflict(
+  batch: Map<string, FormatPlugin>,
+  plugin: FormatPlugin,
+): void {
+  const prior = batch.get(plugin.id);
+  if (prior && prior !== plugin) {
+    throw new Error(
+      `Format plugin batch contains different instances for id "${plugin.id}".`,
+    );
+  }
+}
+
+function assertNoRegistryConflict(
+  store: RegistryStore,
+  plugin: FormatPlugin,
+): void {
+  const existing = store.plugins.get(plugin.id);
+  if (existing && existing !== plugin) {
+    throw new Error(
+      `Format plugin with id "${plugin.id}" is already registered (different instance).`,
+    );
+  }
+}
+
+/**
  * Look up a registered format plugin by id.
  */
 export function getFormatPlugin(id: string): FormatPlugin | undefined {

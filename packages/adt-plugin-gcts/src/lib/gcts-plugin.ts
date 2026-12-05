@@ -1,5 +1,5 @@
 /**
- * gCTS AdtPlugin.
+ * AFF AdtPlugin with a legacy gCTS-compatible registration name.
  *
  * The `FormatPlugin` in `format/gcts-format.ts` provides the declarative
  * contract (used by registry consumers); this `AdtPlugin` provides the
@@ -23,7 +23,7 @@ import { deserialize } from './deserializer';
 export const gctsPlugin: AdtPlugin = createPlugin({
   name: 'gcts',
   version: '0.1.0',
-  description: 'gCTS / AFF format plugin — JSON metadata + .abap/.acds sources',
+  description: 'AFF format plugin — JSON metadata + .abap/.acds sources',
 
   registry: {
     isSupported,
@@ -39,7 +39,7 @@ export const gctsPlugin: AdtPlugin = createPlugin({
           : (object as { package?: string }).package || object.name || 'ROOT';
         const packagePath = await context.resolvePackagePath(objPackage);
 
-        // gCTS layout: flat per-package directory under src/<package-path>/.
+        // AFF layout: flat per-package directory under src/<package-path>/.
         // Object files live directly inside their package dir (no extra
         // per-object subdirectory — matches AFF's default "flat" layout).
         const packageDir = packagePath.map((p) => p.toLowerCase()).join('/');
@@ -50,7 +50,7 @@ export const gctsPlugin: AdtPlugin = createPlugin({
             success: false,
             filesCreated: [],
             errors: [
-              `No gCTS handler registered for object type: ${object.type}`,
+              `No AFF handler registered for object type: ${object.type}`,
             ],
           };
         }
@@ -77,7 +77,7 @@ export const gctsPlugin: AdtPlugin = createPlugin({
       }
     },
 
-    // Git → SAP: deserialise a gCTS/AFF file tree into AdkObjects. The
+    // Git → SAP: deserialise an AFF file tree into AdkObjects. The
     // apply pipeline (diff/plan/lock/save) lives in CheckinService — this
     // plugin only knows how to decode its own on-disk layout.
     export: (fileTree, client, options?) =>

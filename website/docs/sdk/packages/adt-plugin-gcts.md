@@ -1,12 +1,14 @@
 ---
 title: '@abapify/adt-plugin-gcts'
-description: gCTS / AFF format plugin.
+description: AFF format plugin with a legacy gCTS alias.
 ---
 
 # `@abapify/adt-plugin-gcts`
 
-FormatPlugin implementing the gCTS / AFF (ABAP File Format) on-disk layout.
-Self-registers on import.
+FormatPlugin implementing the AFF (ABAP File Format) on-disk layout. The
+canonical format id is `aff`; `gcts` remains a legacy compatibility alias and
+does not imply database-blob `.asx.json` gCTS layout support. Self-registers
+on import.
 
 ## Install
 
@@ -31,20 +33,20 @@ export {
 ## Usage
 
 ```bash
-adt export --format gcts ./src --transport DEVK900001
+adt export --format aff --source ./src --transport DEVK900001
 ```
 
 ## Dependencies
 
 - `@abapify/adt-plugin`, `@abapify/adk`
 
-## Why a single plugin for both gCTS and AFF?
+## Why does one package expose both `aff` and `gcts`?
 
-gCTS (git-enabled CTS) and AFF (`SAP/abap-file-formats`) use the same
-on-disk layout: JSON metadata, AFF-specific extensions, `(ns)` bracket
-namespace folders. A single `--format gcts` (alias: `--format aff`) serves
-both communities. The open question on naming is tracked in
-`docs/roadmap/epics/e06-gcts-format-plugin.md`.
+This package implements AFF (`SAP/abap-file-formats`): JSON metadata,
+AFF-specific extensions, and `(ns)` bracket namespace folders. `aff` is the
+canonical format id. `gcts` remains only a legacy compatibility alias for
+existing consumers; it does not describe the database-blob `.asx.json`
+layout observed in real gCTS repositories.
 
 ## Filename conventions
 
