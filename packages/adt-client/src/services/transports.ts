@@ -200,38 +200,14 @@ export class TransportService {
   }
 
   private collectRequests(node: unknown, requests: unknown[]): void {
-    const pending: unknown[] = [node];
-
-    while (pending.length > 0) {
-      const current = pending.pop();
-      if (Array.isArray(current)) {
-        pending.push(...current);
-        continue;
-      }
-      if (!this.isRecord(current)) continue;
-
-      this.collectDirectRequest(current, requests);
-      this.enqueueRequestContainers(current, pending);
+    if (Array.isArray(node)) {
+      for (const item of node) this.collectRequests(item, requests);
+      return;
     }
-  }
+    if (!this.isRecord(node)) return;
 
-  private isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
-  }
-
-  private collectDirectRequest(
-    data: Record<string, unknown>,
-    requests: unknown[],
-  ): void {
-    const request = data.request;
-    const matches = Array.isArray(request) ? request : [request];
-    requests.push(...matches.filter((item) => this.isRecord(item)));
-  }
-
-  private enqueueRequestContainers(
-    data: Record<string, unknown>,
-    pending: unknown[],
-  ): void {
+    if (this.isTransportRequest(node)) requests.push(node);
+    this.collectDirectRequest(node, requests);
     for (const key of [
       'root',
       'workbench',
@@ -241,8 +217,32 @@ export class TransportService {
       'relstarted',
       'released',
     ]) {
-      pending.push(data[key]);
+      this.collectRequests(node[key], requests);
     }
+  }
+
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
+
+  private isTransportRequest(data: Record<string, unknown>): boolean {
+    const hasNumber =
+      typeof data.number === 'string' || typeof data.trkorr === 'string';
+    const hasMetadata =
+      'owner' in data ||
+      'as4user' in data ||
+      'status' in data ||
+      'trstatus' in data;
+    return hasNumber && hasMetadata;
+  }
+
+  private collectDirectRequest(
+    data: Record<string, unknown>,
+    requests: unknown[],
+  ): void {
+    const request = data.request;
+    const matches = Array.isArray(request) ? request : [request];
+    requests.push(...matches.filter((item) => this.isRecord(item)));
   }
 
   /**

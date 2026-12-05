@@ -11,7 +11,7 @@
 - [x] Register `aff` as the canonical AFF format identity while preserving `gcts` as a legacy compatibility alias.
 - [x] Add focused registry coverage for canonical `aff` and legacy `gcts` alias behavior.
 - [x] Correct plugin documentation and agent guidance so they no longer claim that AFF layout is the observed gCTS database-blob layout.
-- [ ] Validate strict OpenSpec, focused tests, typecheck/build, lint, format, and CodeScene.
+- [x] Validate strict OpenSpec, focused tests, typecheck/build, lint, format, and CodeScene.
 
 ## 3. Future gCTS blob plugin
 
