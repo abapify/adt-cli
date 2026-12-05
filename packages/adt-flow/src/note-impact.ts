@@ -69,6 +69,20 @@ export function noteImpactTotalReferences(
   return usage.references.length;
 }
 
+/** Deterministic ordering for persisted caller evidence. */
+function compareImpactedCallers(
+  left: NoteImpactedCaller,
+  right: NoteImpactedCaller,
+): number {
+  return (
+    compareStrings(left.packageName ?? '', right.packageName ?? '') ||
+    compareStrings(left.name, right.name) ||
+    compareStrings(left.type ?? '', right.type ?? '') ||
+    compareStrings(left.uri ?? '', right.uri ?? '') ||
+    compareStrings(left.usageInformation ?? '', right.usageInformation ?? '')
+  );
+}
+
 /** Map matching references into sorted, deduplicated caller evidence. */
 export function noteImpactCallers(
   references: readonly UsageReference[],
@@ -76,38 +90,44 @@ export function noteImpactCallers(
   const seen = new Set<string>();
   const callers: NoteImpactedCaller[] = [];
   for (const reference of references) {
-    const name = reference.name?.trim();
-    if (!name) continue;
-    const caller: NoteImpactedCaller = { name };
-    attachOptionalCallerFields(caller, reference);
+    const caller = impactedCallerFrom(reference);
+    if (!caller) continue;
     const key = stableJson(caller);
     if (seen.has(key)) continue;
     seen.add(key);
     callers.push(caller);
   }
-  return callers.sort(
-    (left, right) =>
-      compareStrings(left.packageName ?? '', right.packageName ?? '') ||
-      compareStrings(left.name, right.name) ||
-      compareStrings(left.type ?? '', right.type ?? '') ||
-      compareStrings(left.uri ?? '', right.uri ?? '') ||
-      compareStrings(left.usageInformation ?? '', right.usageInformation ?? ''),
-  );
+  return callers.sort(compareImpactedCallers);
 }
+
+/** A typed caller from one usage reference, or undefined without a name. */
+function impactedCallerFrom(
+  reference: UsageReference,
+): NoteImpactedCaller | undefined {
+  const name = reference.name?.trim();
+  if (!name) return undefined;
+  const caller: NoteImpactedCaller = { name };
+  attachOptionalCallerFields(caller, reference);
+  return caller;
+}
+
+/** Optional caller fields copied from a usage reference when present. */
+const CALLER_FIELDS = [
+  'type',
+  'uri',
+  'packageName',
+  'usageInformation',
+] as const;
 
 /** Fill the optional caller fields, dropping blank values. */
 function attachOptionalCallerFields(
   caller: NoteImpactedCaller,
   reference: UsageReference,
 ): void {
-  const type = reference.type?.trim();
-  if (type) caller.type = type;
-  const uri = reference.uri?.trim();
-  if (uri) caller.uri = uri;
-  const packageName = reference.packageName?.trim();
-  if (packageName) caller.packageName = packageName;
-  const usageInformation = reference.usageInformation?.trim();
-  if (usageInformation) caller.usageInformation = usageInformation;
+  for (const field of CALLER_FIELDS) {
+    const value = reference[field]?.trim();
+    if (value) caller[field] = value;
+  }
 }
 
 /** Ports that connect note impact enrichment to the authenticated client. */
@@ -172,6 +192,17 @@ function impactIdentityKey(ref: {
   ]);
 }
 
+/** Normalized (pgmid, type, name) identity of an inventory row, or undefined when blank. */
+function normalizedInventoryIdentity(
+  row: ImpactInventoryRow,
+): { pgmid: string; type: string; name: string } | undefined {
+  const pgmid = row.pgmid.trim().toUpperCase();
+  const type = row.type.trim().toUpperCase();
+  const name = row.name.trim().toUpperCase();
+  if (!pgmid || !type || !name) return undefined;
+  return { pgmid, type, name };
+}
+
 /**
  * One safe inventory URI per normalized object identity (first wins), as a
  * lookup over touched objects. Inventory URIs are the zero-network
@@ -184,11 +215,9 @@ export function inventoryUriLookup(
   const uris = new Map<string, string>();
   for (const row of inventory) {
     const uri = row.uri?.trim();
-    const pgmid = row.pgmid.trim().toUpperCase();
-    const type = row.type.trim().toUpperCase();
-    const name = row.name.trim().toUpperCase();
-    if (!uri || !pgmid || !type || !name) continue;
-    const key = JSON.stringify([pgmid, type, name]);
+    const identity = normalizedInventoryIdentity(row);
+    if (!uri || !identity) continue;
+    const key = JSON.stringify([identity.pgmid, identity.type, identity.name]);
     if (!uris.has(key)) uris.set(key, uri);
   }
   return (touched) => uris.get(impactIdentityKey(touched));

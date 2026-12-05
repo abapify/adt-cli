@@ -53,13 +53,14 @@ adt flow checkout tr [options] <transport>
 
 **Options**
 
-| Option                    | Description                                                                | Default |
-| ------------------------- | -------------------------------------------------------------------------- | ------- |
-| `--base`                  | Checkout the version immediately before the scope                          |         |
-| `--partial`               | Materialize only objects with exact source-history boundaries              |         |
-| `--partial-report <file>` | Write skipped-object and caveat JSON after a successful partial checkout   |         |
-| `--report <file>`         | Write inventory and materialization evidence after a successful checkout   |         |
-| `--index-on-inexact`      | Persist source-free inventory when an exact source boundary is unavailable |         |
+| Option                              | Description                                                                       | Default |
+| ----------------------------------- | --------------------------------------------------------------------------------- | ------- |
+| `--base`                            | Checkout the version immediately before the scope                                 |         |
+| `--partial`                         | Materialize only objects with exact source-history boundaries                     |         |
+| `--partial-report <file>`           | Write skipped-object and caveat JSON after a successful partial checkout          |         |
+| `--report <file>`                   | Write inventory and materialization evidence after a successful checkout          |         |
+| `--index-on-inexact`                | Persist source-free inventory when an exact source boundary is unavailable        |         |
+| `--note-impact-packages <prefixes>` | Comma-separated package prefixes for optional SAP Note where-used impact analysis |         |
 
 ## `adt flow index`
 
@@ -88,5 +89,11 @@ adt flow index tr [options] <transport>
 | Argument      | Description                                         | Default |
 | ------------- | --------------------------------------------------- | ------- |
 | `<transport>` | Transport number or comma-separated transport scope |         |
+
+**Options**
+
+| Option                              | Description                                                                       | Default |
+| ----------------------------------- | --------------------------------------------------------------------------------- | ------- |
+| `--note-impact-packages <prefixes>` | Comma-separated package prefixes for optional SAP Note where-used impact analysis |         |
 
 Global options (`--sid`, `--config`, `--verbose`, …) are accepted by every command — see the [command reference index](./index.md#global-options).
