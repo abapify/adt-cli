@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Schema-shaped sanitized mock for GET /sap/bc/adt/repository/informationsystem/search?operation=quickSearch. Mirrors the synthetic MCP object inventory; not a live SAP capture. -->
+<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/oo/classes/zcl_example" adtcore:type="CLAS/OC" adtcore:name="ZCL_EXAMPLE" adtcore:description="Example class" adtcore:packageName="ZPACKAGE" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/oo/interfaces/zif_example" adtcore:type="INTF/OI" adtcore:name="ZIF_EXAMPLE" adtcore:description="Example interface" adtcore:packageName="ZPACKAGE" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/ddl/sources/z_aff_ddls" adtcore:type="DDLS/DF" adtcore:name="Z_AFF_DDLS" adtcore:description="Sample CDS view" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/acm/dcl/sources/z_aff_dcls" adtcore:type="DCLS/DL" adtcore:name="Z_AFF_DCLS" adtcore:description="Sample access control" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/ddlx/sources/z_aff_ddlx" adtcore:type="DDLX/DF" adtcore:name="Z_AFF_DDLX" adtcore:description="Sample CDS extension" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dras/sources/z_aff_dras" adtcore:type="DRAS/DF" adtcore:name="Z_AFF_DRAS" adtcore:description="Sample CDS aspect" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/drty/sources/z_aff_drty" adtcore:type="DRTY/DF" adtcore:name="Z_AFF_DRTY" adtcore:description="Sample CDS type" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dsfd/sources/z_aff_dsfd" adtcore:type="DSFD/DF" adtcore:name="Z_AFF_DSFD" adtcore:description="Sample scalar function definition" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dsfi/z_aff_dsfi" adtcore:type="DSFI/DF" adtcore:name="Z_AFF_DSFI" adtcore:description="Sample scalar function implementation" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dteb/sources/z_aff_dteb" adtcore:type="DTEB/DF" adtcore:name="Z_AFF_DTEB" adtcore:description="Sample entity buffer" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dtdc/sources/z_aff_dtdc" adtcore:type="DTDC/DF" adtcore:name="Z_AFF_DTDC" adtcore:description="Sample dynamic cache" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dtix/sources/z_aff_dtix" adtcore:type="DTIX/DF" adtcore:name="Z_AFF_DTIX" adtcore:description="Sample tuning index" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/dtsc/sources/z_aff_dtsc" adtcore:type="DTSC/DF" adtcore:name="Z_AFF_DTSC" adtcore:description="Sample static cache" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/desd/z_aff_desd" adtcore:type="DESD/DF" adtcore:name="Z_AFF_DESD" adtcore:description="Sample external schema" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/bo/behaviordefinitions/z_aff_bdef" adtcore:type="BDEF/DF" adtcore:name="Z_AFF_BDEF" adtcore:description="Sample behavior definition" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/ddic/srvd/sources/z_aff_srvd" adtcore:type="SRVD/DF" adtcore:name="Z_AFF_SRVD" adtcore:description="Sample service definition" adtcore:packageName="$TMP" />
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/businessservices/bindings/z_aff_srvb" adtcore:type="SRVB/DF" adtcore:name="Z_AFF_SRVB" adtcore:description="Sample service binding" adtcore:packageName="$TMP" />
+</adtcore:objectReferences>

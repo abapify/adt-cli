@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Schema-shaped sanitized mock for GET /sap/bc/adt/cts/transportrequests. -->
+<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm">
+  <tm:workbench>
+    <tm:modifiable>
+      <tm:request
+        tm:number="DEVK900001"
+        tm:owner="DEVELOPER"
+        tm:desc="First transport"
+        tm:status="D"
+        tm:uri="/sap/bc/adt/cts/transportrequests/DEVK900001"
+      />
+      <tm:request
+        tm:number="DEVK900002"
+        tm:owner="DEVELOPER"
+        tm:desc="Second transport"
+        tm:status="D"
+        tm:uri="/sap/bc/adt/cts/transportrequests/DEVK900002"
+      />
+    </tm:modifiable>
+    <tm:relstarted />
+    <tm:released />
+  </tm:workbench>
+  <tm:customizing>
+    <tm:modifiable />
+    <tm:relstarted />
+    <tm:released />
+  </tm:customizing>
+  <tm:releasereports xmlns:chkrun="http://www.sap.com/adt/checkrun" />
+</tm:root>

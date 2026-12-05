@@ -61,6 +61,7 @@ export const registry = {
   },
   functions: {
     functionGroup: 'functions/functionGroup.xml',
+    functionModule: 'functions/functionModule.xml',
   },
   core: {
     http: {
@@ -105,7 +106,8 @@ export const registry = {
     },
   },
   badi: {
-    implementationsSearch: 'badi/implementations-search.json',
+    // Schema-shaped sanitized mock quickSearch response, not a live SAP capture.
+    implementationsSearch: 'badi/implementations-search.xml',
   },
   vit: {
     wb: {
@@ -121,6 +123,8 @@ export const registry = {
   },
   ddic: {
     tabl: {
+      // Schema-shaped sanitized ADT blueSource mock, not a live SAP capture.
+      adtSingle: 'ddic/tabl/adt-single.xml',
       structure: 'ddic/tabl/structure.tabl.xml',
       structure1: 'ddic/tabl/structure1.tabl.xml',
       transparent: 'ddic/tabl/transparent.tabl.xml',
@@ -207,10 +211,10 @@ export const registry = {
     discovery: 'mcp/discovery/service.xml',
     session: 'mcp/session/session.json',
     systeminfo: 'mcp/systeminfo/systeminfo.json',
-    search: 'mcp/search/results.json',
+    search: 'mcp/search/results.xml',
     grep: 'mcp/grep/results.json',
     transport: {
-      list: 'mcp/transport/list.json',
+      list: 'mcp/transport/list.xml',
       single: 'mcp/transport/single.json',
       create: 'mcp/transport/create.json',
       release: 'mcp/transport/release.xml',

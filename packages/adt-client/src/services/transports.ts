@@ -194,31 +194,37 @@ export class TransportService {
    * Extract requests array from various response formats
    */
   private extractRequests(response: unknown): unknown[] {
-    if (!response) return [];
+    const requests: unknown[] = [];
+    this.collectRequests(response, requests);
+    return requests;
+  }
 
-    const data = response as Record<string, unknown>;
+  private collectRequests(node: unknown, requests: unknown[]): void {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      for (const item of node) this.collectRequests(item, requests);
+      return;
+    }
+    if (typeof node !== 'object') return;
 
-    // Format 1: { request: [...] }
+    const data = node as Record<string, unknown>;
     if (Array.isArray(data.request)) {
-      return data.request;
+      requests.push(...data.request);
+    } else if (data.request && typeof data.request === 'object') {
+      requests.push(data.request);
     }
 
-    // Format 2: { request: { ... } } (single)
-    if (data.request && typeof data.request === 'object') {
-      return [data.request];
+    for (const key of [
+      'root',
+      'workbench',
+      'customizing',
+      'target',
+      'modifiable',
+      'relstarted',
+      'released',
+    ]) {
+      this.collectRequests(data[key], requests);
     }
-
-    // Format 3: Direct array
-    if (Array.isArray(response)) {
-      return response;
-    }
-
-    // Format 4: Root wrapper { root: { request: [...] } }
-    if (data.root && typeof data.root === 'object') {
-      return this.extractRequests(data.root);
-    }
-
-    return [];
   }
 
   /**
