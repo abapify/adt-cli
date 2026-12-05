@@ -1,3 +1,7 @@
+## 0.4.91 (2026-12-05)
+
+This was a version bump only for adt-cli to align it with other projects, there were no code changes.
+
 ## 0.4.90 (2026-12-05)
 
 This was a version bump only for adt-cli to align it with other projects, there were no code changes.
