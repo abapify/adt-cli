@@ -17,6 +17,12 @@ import { createHandler } from '../base';
 import { affDataType } from './ddic-data-type';
 import type { DomaAff } from '../../../schemas/generated';
 
+function text(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : '';
+}
+
 interface DomaData {
   content?: DomaContent;
   fixedValues?: unknown;
@@ -100,8 +106,8 @@ export const domainHandler = createHandler(AdkDomain, {
       formatVersion: '1',
       header: {
         description: (doma as any).description ?? '',
-        originalLanguage: String(
-          data.language ?? data.masterLanguage ?? '',
+        originalLanguage: text(
+          data.language ?? data.masterLanguage,
         ).toLowerCase(),
       },
       format: buildFormat(content),

@@ -18,6 +18,12 @@ import type { ProgAff } from '../../../schemas/generated';
 type GeneralInformation = NonNullable<ProgAff['generalInformation']>;
 type ProgData = Record<string, unknown>;
 
+function text(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : '';
+}
+
 const STATUS_TO_AFF: Record<string, GeneralInformation['programStatus']> = {
   SAPStandardProduction: 'sapProductionProgram',
   customerProduction: 'customerProductionProgram',
@@ -92,8 +98,8 @@ export const programHandler = createHandler(AdkProgram, {
       formatVersion: '1',
       header: {
         description: (prog as any).description ?? data.description ?? '',
-        originalLanguage: String(
-          data.language ?? data.masterLanguage ?? '',
+        originalLanguage: text(
+          data.language ?? data.masterLanguage,
         ).toLowerCase(),
         ...(version ? { abapLanguageVersion: version } : {}),
       },

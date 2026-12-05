@@ -72,6 +72,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function compareStrings(left: string, right: string): number {
+  return left.localeCompare(right);
+}
+
 function walkFiles({ dir, sub = '' }: WalkLocation): string[] {
   if (!existsSync(dir)) return [];
   const location = sub ? join(dir, sub) : dir;
@@ -95,7 +99,9 @@ function memoryFileTree(files: ReadonlyMap<string, string>): FileTree {
       }
       const suffix = `.${match[1]}`;
       return Promise.resolve(
-        [...files.keys()].filter((path) => path.endsWith(suffix)).sort(),
+        [...files.keys()]
+          .filter((path) => path.endsWith(suffix))
+          .sort(compareStrings),
       );
     },
     read(path: string): Promise<string> {
@@ -112,7 +118,7 @@ function memoryFileTree(files: ReadonlyMap<string, string>): FileTree {
       return Promise.resolve(files.has(path));
     },
     readdir(): Promise<string[]> {
-      return Promise.resolve([...files.keys()].sort());
+      return Promise.resolve([...files.keys()].sort(compareStrings));
     },
   };
 }
@@ -153,18 +159,24 @@ function objectMismatches(
 
 /** Recursive subset comparison: every upstream field/value must survive. */
 function metadataMismatches(
-  expected: unknown,
-  actual: unknown,
+  reference: unknown,
+  candidate: unknown,
   path = '$',
 ): string[] {
-  if (Array.isArray(expected)) return arrayMismatches(expected, actual, path);
-  if (expected && typeof expected === 'object') {
-    return objectMismatches(expected as Record<string, unknown>, actual, path);
+  if (Array.isArray(reference)) {
+    return arrayMismatches(reference, candidate, path);
   }
-  return Object.is(expected, actual)
+  if (reference && typeof reference === 'object') {
+    return objectMismatches(
+      reference as Record<string, unknown>,
+      candidate,
+      path,
+    );
+  }
+  return Object.is(reference, candidate)
     ? []
     : [
-        `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+        `${path}: expected ${JSON.stringify(reference)}, got ${JSON.stringify(candidate)}`,
       ];
 }
 
@@ -221,7 +233,9 @@ function splitExamples({ type, examplesRoot }: TypeExamplesContext): {
       metadata.push(rel);
     }
   }
-  return { metadata: metadata.sort(), companions: companions.sort() };
+  metadata.sort(compareStrings);
+  companions.sort(compareStrings);
+  return { metadata, companions };
 }
 
 function parsedObjectName(path: string): string | undefined {
@@ -332,26 +346,21 @@ export async function validateDedicatedType(
 ): Promise<DedicatedTypeValidation> {
   const inventory = splitExamples(context);
   const allPaths = [...inventory.metadata, ...inventory.companions];
-  const examples = [];
-  for (const metadataPath of inventory.metadata) {
-    examples.push(
-      await validateOneExample({ ...context, metadataPath, allPaths }),
-    );
-  }
+  const examples = await Promise.all(
+    inventory.metadata.map((metadataPath) =>
+      validateOneExample({ ...context, metadataPath, allPaths }),
+    ),
+  );
   const passed = examples.filter(
     (example) => example.status === 'roundtrip',
   ).length;
   const schemaValidCount = examples.filter(
     (example) => example.schemaValid,
   ).length;
-  const status: DedicatedTypeStatus =
-    examples.length === 0
-      ? 'unverified'
-      : passed === examples.length
-        ? 'roundtrip'
-        : schemaValidCount > 0
-          ? 'partial'
-          : 'failing';
+  let status: DedicatedTypeStatus = 'failing';
+  if (examples.length === 0) status = 'unverified';
+  else if (passed === examples.length) status = 'roundtrip';
+  else if (schemaValidCount > 0) status = 'partial';
   return {
     type: context.type,
     status,
@@ -372,13 +381,15 @@ export async function validateDedicatedType(
   };
 }
 
-/** Validate all requested dedicated types sequentially (fs/ajv cache friendly). */
+/** Validate all requested dedicated types and preserve the input-type ordering. */
 export async function validateDedicatedTypes(
   contexts: TypeExamplesContext[],
 ): Promise<Map<string, DedicatedTypeValidation>> {
-  const validations = new Map<string, DedicatedTypeValidation>();
-  for (const context of contexts) {
-    validations.set(context.type, await validateDedicatedType(context));
-  }
-  return validations;
+  const validations = await Promise.all(
+    contexts.map(
+      async (context) =>
+        [context.type, await validateDedicatedType(context)] as const,
+    ),
+  );
+  return new Map(validations);
 }
