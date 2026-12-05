@@ -1,3 +1,14 @@
+## 0.4.86 (2026-12-05)
+
+### 🩹 Fixes
+
+- **auth:** reject unsafe session ids ([#417](https://github.com/abapify/adt-cli/pull/417))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.85 (2026-12-04)
 
 This was a version bump only for adt-auth to align it with other projects, there were no code changes.
