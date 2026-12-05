@@ -57,8 +57,19 @@ async function startMockUaa(): Promise<MockUaa> {
         }
 
         const callback = new URL(redirectUri);
+        const isLoopbackCallback =
+          callback.protocol === 'http:' &&
+          ['127.0.0.1', 'localhost'].includes(callback.hostname) &&
+          callback.pathname === '/callback';
+        if (!isLoopbackCallback) {
+          res.writeHead(400).end('unexpected redirect_uri');
+          return;
+        }
+
         callback.searchParams.set('code', 'mock-auth-code');
         callback.searchParams.set('state', state);
+        // nosemgrep — test-only mock OAuth server; redirect target is
+        // restricted to a loopback CLI callback immediately above.
         res.writeHead(302, { location: callback.toString() });
         res.end();
         return;
@@ -130,7 +141,7 @@ function serviceKey(uaaUrl: string, clientid: string, systemid = 'DEV') {
 interface LoginRun {
   stdout: string;
   stderr: string;
-  exitCode: number;
+  exitCode: number | null;
 }
 
 async function runCliLogin(options: {
@@ -142,14 +153,16 @@ async function runCliLogin(options: {
 }): Promise<LoginRun> {
   const childEnv: Record<string, string> = {
     PATH: process.env.PATH ?? '',
-    HOME: options.home,
-    ADT_CLI_MODE: 'true',
-    // Keep xdg-open deterministic and headless: the test itself follows the
+    ...options.env,
+    // Keep subprocess isolation and xdg-open deterministic regardless of
+    // caller-provided environment entries. The test itself follows the
     // printed OAuth URL instead of launching the desktop browser.
+    HOME: options.home,
+    USERPROFILE: options.home,
+    ADT_CLI_MODE: 'true',
     XDG_CURRENT_DESKTOP: 'X-Generic',
     DISPLAY: '',
     BROWSER: 'true',
-    ...options.env,
   };
   if (process.env.TMPDIR) {
     childEnv.TMPDIR = process.env.TMPDIR;
@@ -207,7 +220,7 @@ async function runCliLogin(options: {
         reject(browserError);
         return;
       }
-      resolvePromise({ stdout, stderr, exitCode: code ?? 0 });
+      resolvePromise({ stdout, stderr, exitCode: code });
     });
   });
 }
@@ -237,64 +250,78 @@ describe('adt auth login service-key dispatch', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('uses explicit --service-key before environment service-key input', async () => {
-    const explicit = serviceKey(uaa.url, 'explicit-client');
-    const environment = serviceKey(uaa.url, 'environment-client');
-    await writeFile(
-      join(cwd, 'service-key.json'),
-      JSON.stringify(explicit),
-      'utf8',
-    );
+  it(
+    'uses explicit --service-key before environment service-key input',
+    async () => {
+      const explicit = serviceKey(uaa.url, 'explicit-client');
+      const environment = serviceKey(uaa.url, 'environment-client');
+      await writeFile(
+        join(cwd, 'service-key.json'),
+        JSON.stringify(explicit),
+        'utf8',
+      );
 
-    const result = await runCliLogin({
-      argv: ['auth', 'login', '--service-key', 'service-key.json'],
-      cwd,
-      home,
-      env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
-      completeAuthUrl: completeBrowserFlow,
-    });
+      const result = await runCliLogin({
+        argv: ['auth', 'login', '--service-key', 'service-key.json'],
+        cwd,
+        home,
+        env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
+        completeAuthUrl: completeBrowserFlow,
+      });
 
-    expect(result.exitCode).toBe(0);
-    expect(uaa.tokenRequests).toEqual([
-      { clientid: 'explicit-client', grantType: 'authorization_code' },
-    ]);
-    expect(result.stdout).toContain('Successfully logged in');
-  });
+      expect(result.exitCode).toBe(0);
+      expect(uaa.tokenRequests).toEqual([
+        { clientid: 'explicit-client', grantType: 'authorization_code' },
+      ]);
+      expect(result.stdout).toContain('Successfully logged in');
+    },
+    LOGIN_TIMEOUT_MS + 5_000,
+  );
 
-  it('uses ADT_SERVICE_KEY when no explicit service-key flag is present', async () => {
-    const environment = serviceKey(uaa.url, 'environment-client');
+  it(
+    'uses ADT_SERVICE_KEY when no explicit service-key flag is present',
+    async () => {
+      const environment = serviceKey(uaa.url, 'environment-client');
 
-    const result = await runCliLogin({
-      argv: ['auth', 'login'],
-      cwd,
-      home,
-      env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
-      completeAuthUrl: completeBrowserFlow,
-    });
+      const result = await runCliLogin({
+        argv: ['auth', 'login'],
+        cwd,
+        home,
+        env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
+        completeAuthUrl: completeBrowserFlow,
+      });
 
-    expect(result.exitCode).toBe(0);
-    expect(uaa.tokenRequests).toEqual([
-      { clientid: 'environment-client', grantType: 'authorization_code' },
-    ]);
-    expect(existsSync(join(home, '.adt', 'sessions', 'DEV.json'))).toBe(true);
-  });
+      expect(result.exitCode).toBe(0);
+      expect(uaa.tokenRequests).toEqual([
+        { clientid: 'environment-client', grantType: 'authorization_code' },
+      ]);
+      expect(existsSync(join(home, '.adt', 'sessions', 'DEV.json'))).toBe(true);
+    },
+    LOGIN_TIMEOUT_MS + 5_000,
+  );
 
-  it('uses explicit --sid as the system id for environment service-key login', async () => {
-    const environment = serviceKey(uaa.url, 'environment-client', 'DEV');
+  it(
+    'uses explicit --sid as the system id for environment service-key login',
+    async () => {
+      const environment = serviceKey(uaa.url, 'environment-client', 'DEV');
 
-    const result = await runCliLogin({
-      argv: ['--sid', 'QAS', 'auth', 'login'],
-      cwd,
-      home,
-      env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
-      completeAuthUrl: completeBrowserFlow,
-    });
+      const result = await runCliLogin({
+        argv: ['--sid', 'QAS', 'auth', 'login'],
+        cwd,
+        home,
+        env: { ADT_SERVICE_KEY: JSON.stringify(environment) },
+        completeAuthUrl: completeBrowserFlow,
+      });
 
-    expect(result.exitCode).toBe(0);
-    expect(uaa.tokenRequests).toEqual([
-      { clientid: 'environment-client', grantType: 'authorization_code' },
-    ]);
-    expect(existsSync(join(home, '.adt', 'sessions', 'QAS.json'))).toBe(true);
-    expect(existsSync(join(home, '.adt', 'sessions', 'DEV.json'))).toBe(false);
-  });
+      expect(result.exitCode).toBe(0);
+      expect(uaa.tokenRequests).toEqual([
+        { clientid: 'environment-client', grantType: 'authorization_code' },
+      ]);
+      expect(existsSync(join(home, '.adt', 'sessions', 'QAS.json'))).toBe(true);
+      expect(existsSync(join(home, '.adt', 'sessions', 'DEV.json'))).toBe(
+        false,
+      );
+    },
+    LOGIN_TIMEOUT_MS + 5_000,
+  );
 });

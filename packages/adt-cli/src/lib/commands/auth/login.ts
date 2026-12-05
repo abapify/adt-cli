@@ -14,11 +14,7 @@ import {
 import { handleCommandError } from '../../utils/command-helpers';
 import { asText } from '../../utils/text';
 import { verifyBasicAuth } from '../../utils/verify-basic-auth';
-import {
-  CALLBACK_SERVER_PORT,
-  OAUTH_REDIRECT_URI,
-  OAUTH_TIMEOUT_MS,
-} from '../../config';
+import { CALLBACK_SERVER_PORT, OAUTH_TIMEOUT_MS } from '../../config';
 import {
   listDestinations,
   getDestination,
@@ -111,9 +107,7 @@ async function loginWithServiceKey(
       },
       callbackPort: CALLBACK_SERVER_PORT,
       redirectUri:
-        (options.redirectUri as string | undefined) ??
-        globalRedirectUri ??
-        OAUTH_REDIRECT_URI,
+        (options.redirectUri as string | undefined) ?? globalRedirectUri,
       timeoutMs: OAUTH_TIMEOUT_MS,
     },
   });
