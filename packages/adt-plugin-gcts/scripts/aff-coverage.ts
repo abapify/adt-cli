@@ -95,17 +95,49 @@ interface Row {
   docu: boolean;
 }
 
+interface TypeContext {
+  type: string;
+}
+
+interface DirectoryContext {
+  dir: string;
+  sub?: string;
+}
+
+interface ValidationContext extends TypeContext {
+  examples: string[];
+}
+
+interface SupportContext {
+  handler: HandlerKind;
+  validation: ExampleValidation;
+}
+
+interface SchemaVersionsContext extends TypeContext {
+  files: string[];
+}
+
+interface SchemaBodyContext extends TypeContext {
+  dir: string;
+  versions: number[];
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function walkFiles(dir: string, sub = ''): string[] {
-  if (!existsSync(dir)) return [];
+function walkFiles(location: DirectoryContext): string[] {
+  if (!existsSync(location.dir)) return [];
+  const sub = location.sub ?? '';
   // nosemgrep
-  return readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
-    const rel = sub ? `${sub}/${e.name}` : e.name;
-    return e.isDirectory() ? walkFiles(dir, rel) : [rel];
-  });
+  return readdirSync(join(location.dir, sub), { withFileTypes: true }).flatMap(
+    (e) => {
+      const rel = sub ? `${sub}/${e.name}` : e.name;
+      return e.isDirectory()
+        ? walkFiles({ dir: location.dir, sub: rel })
+        : [rel];
+    },
+  );
 }
 
 /** Companion shape used for coverage detail (`docu.json`, `func.json`, ext). */
@@ -121,11 +153,12 @@ function companionKind(file: string): string {
  * JSON companions (DOCU/LIMU) are classified through the same routing logic
  * as the schema-conformance tests; non-JSON files are source companions.
  */
-function inventoryExamples(type: string): ExampleInventory {
+function inventoryExamples(context: TypeContext): ExampleInventory {
+  const { type } = context;
   const examplesDir = join(AFF_ROOT, type, 'examples');
   const metadata: string[] = [];
   const companions: string[] = [];
-  for (const rel of walkFiles(examplesDir)) {
+  for (const rel of walkFiles({ dir: examplesDir })) {
     if (!rel.endsWith('.json')) {
       companions.push(rel);
       continue;
@@ -153,9 +186,9 @@ function inventoryExamples(type: string): ExampleInventory {
 
 /** Re-emit every upstream root metadata example through the generic AFF emitter. */
 function validateGenericExamples(
-  type: string,
-  examples: string[],
+  context: ValidationContext,
 ): ExampleValidation {
+  const { type, examples } = context;
   let passed = 0;
   const failures: string[] = [];
   for (const rel of examples) {
@@ -192,10 +225,8 @@ function validateGenericExamples(
   return { total: examples.length, passed, failures };
 }
 
-function supportKind(
-  handler: HandlerKind,
-  validation: ExampleValidation,
-): SupportKind {
+function supportKind(context: SupportContext): SupportKind {
+  const { handler, validation } = context;
   if (handler === 'dedicated') return 'dedicated';
   if (handler === 'none') return 'none';
   if (validation.total === 0) return 'unverified';
@@ -203,7 +234,8 @@ function supportKind(
   return validation.passed > 0 ? 'partial' : 'failing';
 }
 
-function schemaVersions(files: string[], type: string): number[] {
+function schemaVersions(context: SchemaVersionsContext): number[] {
+  const { files, type } = context;
   return files
     .map((f) => SCHEMA_RE.exec(f))
     .filter((m): m is RegExpExecArray => !!m && m[1] === type)
@@ -211,7 +243,8 @@ function schemaVersions(files: string[], type: string): number[] {
     .sort((a, b) => a - b);
 }
 
-function schemaBodyProps(dir: string, type: string, versions: number[]) {
+function schemaBodyProps(context: SchemaBodyContext) {
+  const { dir, type, versions } = context;
   let bodyProps: string[] = [];
   for (const v of versions) {
     const file = join(dir, `${type}-v${v}.json`);
@@ -234,11 +267,12 @@ function schemaBodyProps(dir: string, type: string, versions: number[]) {
   return bodyProps;
 }
 
-function buildRow(type: string): Row {
+function buildRow(context: TypeContext): Row {
+  const { type } = context;
   const dir = join(AFF_ROOT, type);
   // nosemgrep
-  const versions = schemaVersions(readdirSync(dir), type);
-  const inventory = inventoryExamples(type);
+  const versions = schemaVersions({ files: readdirSync(dir), type });
+  const inventory = inventoryExamples({ type });
   const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
   const handler: HandlerKind = dedicated
     ? 'dedicated'
@@ -247,18 +281,18 @@ function buildRow(type: string): Row {
       : 'none';
   const exampleValidation =
     handler === 'generic'
-      ? validateGenericExamples(type, inventory.metadata)
+      ? validateGenericExamples({ type, examples: inventory.metadata })
       : { total: 0, passed: 0, failures: [] };
   return {
     type,
     versions,
-    bodyProps: schemaBodyProps(dir, type, versions),
+    bodyProps: schemaBodyProps({ dir, type, versions }),
     examples: inventory.metadata.length,
     exampleValidation,
     companions: inventory.companions.length,
     companionKinds: inventory.companionKinds,
     handler,
-    support: supportKind(handler, exampleValidation),
+    support: supportKind({ handler, validation: exampleValidation }),
     docu: inventory.companions.some((f) =>
       f.toLowerCase().endsWith('.docu.json'),
     ),
@@ -273,7 +307,7 @@ const types = existsSync(AFF_ROOT) // nosemgrep
       .sort((a, b) => a.localeCompare(b))
   : [];
 
-const rows: Row[] = types.map(buildRow);
+const rows: Row[] = types.map((type) => buildRow({ type }));
 
 const dedicatedCount = rows.filter((r) => r.support === 'dedicated').length;
 const schemaBackedCount = rows.filter(
