@@ -131,6 +131,9 @@
     },
     {
       "path": "./tools/docs-gen"
+    },
+    {
+      "path": "./packages/adt-plugin-gcts-blob"
     }
   ],
   "compilerOptions": {}

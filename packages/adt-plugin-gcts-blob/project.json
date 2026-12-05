@@ -1,0 +1,9 @@
+{
+  "name": "adt-plugin-gcts-blob",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/adt-plugin-gcts-blob/src",
+  "projectType": "library",
+  "release": { "version": { "manifestRootsToUpdate": ["{projectRoot}"] } },
+  "tags": ["type:library"],
+  "targets": {}
+}

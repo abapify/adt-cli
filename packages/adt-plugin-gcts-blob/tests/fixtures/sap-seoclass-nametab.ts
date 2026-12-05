@@ -1,0 +1,49 @@
+// Source evidence: SAP-samples/s4hana-gcts-badi,
+// src/.gctsmetadata/nametabs/SEOCLASS.asx.json (retrieved with authenticated `gh api`).
+// Fixture sanitization: none; this small nametab blob is copied verbatim.
+export const sapSeoclassNametabAsxJson = `[
+ {
+  "table":"SEOCLASS",
+  "nametab":
+  [
+   {
+    "NAME":"CLSNAME",
+    "KEY":"X",
+    "TYPE":"C",
+    "LENGTH":30,
+    "DECIMALS":-1
+   },
+   {
+    "NAME":"CLSTYPE",
+    "KEY":"",
+    "TYPE":"N",
+    "LENGTH":1,
+    "DECIMALS":-1
+   },
+   {
+    "NAME":"UUID",
+    "KEY":"",
+    "TYPE":"X",
+    "LENGTH":16,
+    "DECIMALS":-1
+   },
+   {
+    "NAME":"REMOTE",
+    "KEY":"",
+    "TYPE":"C",
+    "LENGTH":1,
+    "DECIMALS":-1
+   }
+  ],
+  "properties":
+  [
+   {
+    "CLIENTDEPENDENCY":"NO",
+    "DELIVERYCLASS":"W",
+    "TABART":"SSEXC",
+    "TABFORM":"T",
+    "REFNAME":"-"
+   }
+  ]
+ }
+]`;

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../dist/out-tsc/adt-plugin-gcts-blob",
+    "tsBuildInfoFile": "../../dist/out-tsc/adt-plugin-gcts-blob/tsconfig.test.tsbuildinfo",
+    "declaration": true,
+    "types": ["node", "vitest", "vitest/globals"]
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
+  "references": [{ "path": "../adt-plugin/tsconfig.lib.json" }]
+}

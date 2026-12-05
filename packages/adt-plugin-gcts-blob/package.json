@@ -1,0 +1,42 @@
+{
+  "name": "@abapify/adt-plugin-gcts-blob",
+  "version": "0.0.1",
+  "description": "Evidence-backed reader contract for gCTS database-blob .asx.json files — serialization not implemented yet",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "nx": {
+    "name": "adt-plugin-gcts-blob"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "sap",
+    "adt",
+    "abap",
+    "gcts",
+    "asx"
+  ],
+  "dependencies": {
+    "@abapify/adt-plugin": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abapify/adt-cli.git",
+    "directory": "packages/adt-plugin-gcts-blob"
+  },
+  "homepage": "https://github.com/abapify/adt-cli/tree/main/packages/adt-plugin-gcts-blob#readme",
+  "bugs": {
+    "url": "https://github.com/abapify/adt-cli/issues"
+  }
+}

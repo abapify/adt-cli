@@ -383,6 +383,14 @@
         "json-schema-to-typescript": "15.0.4",
       },
     },
+    "packages/adt-plugin-gcts-blob": {
+      "name": "@abapify/adt-plugin-gcts-blob",
+      "version": "0.0.1",
+      "dependencies": {
+        "@abapify/adt-plugin": "workspace:*",
+        "zod": "^4.6.7",
+      },
+    },
     "packages/adt-plugin-gcts-cli": {
       "name": "@abapify/adt-plugin-gcts-cli",
       "version": "0.4.94",
@@ -694,6 +702,8 @@
     "@abapify/adt-plugin-abapgit": ["@abapify/adt-plugin-abapgit@workspace:packages/adt-plugin-abapgit"],
 
     "@abapify/adt-plugin-gcts": ["@abapify/adt-plugin-gcts@workspace:packages/adt-plugin-gcts"],
+
+    "@abapify/adt-plugin-gcts-blob": ["@abapify/adt-plugin-gcts-blob@workspace:packages/adt-plugin-gcts-blob"],
 
     "@abapify/adt-plugin-gcts-cli": ["@abapify/adt-plugin-gcts-cli@workspace:packages/adt-plugin-gcts-cli"],
 
