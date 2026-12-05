@@ -77,6 +77,43 @@ describe('AdkServiceBinding', () => {
     });
   });
 
+  describe('factory hydration', () => {
+    it('hydrates flat metadata projections into the serviceBinding envelope', () => {
+      const { ctx } = createCtx();
+      const obj = new AdkServiceBinding(ctx, {
+        name: 'ZUI_MOCK_SRVB',
+        description: 'AFF-deserialized binding',
+        masterLanguage: 'EN',
+        bindingType: 'ODATA V4',
+        bindingTypeCategory: 'ui',
+        services: [{ name: 'SRVD_HOME', versions: [] }],
+      });
+
+      expect(obj.description).toBe('AFF-deserialized binding');
+      expect(obj.originalLanguage).toBe('EN');
+      expect(obj.bindingType).toBe('ODATA V4');
+      expect(obj.bindingTypeCategory).toBe('ui');
+      expect(obj.services).toEqual([{ name: 'SRVD_HOME', versions: [] }]);
+      expect(obj.dataSync).toMatchObject({ bindingType: 'ODATA V4' });
+    });
+
+    it('exposes nested ADT binding fields and abapLanguageVersion', () => {
+      const { ctx } = createCtx();
+      const obj = new AdkServiceBinding(ctx, {
+        serviceBinding: {
+          name: 'ZUI_MOCK_SRVB',
+          masterLanguage: 'EN',
+          abapLanguageVersion: 'cloudDevelopment',
+          binding: { type: 'ODATA V4', category: 'webApi' },
+        },
+      });
+
+      expect(obj.abapLanguageVersion).toBe('cloudDevelopment');
+      expect(obj.bindingType).toBe('ODATA V4');
+      expect(obj.bindingTypeCategory).toBe('webApi');
+    });
+  });
+
   describe('getMetadata', () => {
     it('calls businessservices.bindings.get with object name', async () => {
       const { ctx, bindings } = createCtx({ foo: 'bar' });

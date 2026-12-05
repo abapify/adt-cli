@@ -51,6 +51,58 @@ function buildFuncMetadata(fm: FmDescriptor): string {
   return JSON.stringify(meta, null, 2) + '\n';
 }
 
+function buildRepsMetadata(description: string): string {
+  return (
+    JSON.stringify(
+      {
+        formatVersion: '1',
+        header: { description },
+        includeType: 'functionGroup',
+      },
+      null,
+      2,
+    ) + '\n'
+  );
+}
+
+type PendingSources = {
+  _pendingSource?: string;
+  _pendingSources?: Record<string, string>;
+};
+
+async function mainIncludeSource(fugr: FugrLike): Promise<string | undefined> {
+  const pending = fugr as PendingSources;
+  if (Object.keys(pending._pendingSources ?? {}).length > 0) {
+    return undefined;
+  }
+  if (pending._pendingSource) return pending._pendingSource;
+  return typeof fugr.getSource === 'function'
+    ? await fugr.getSource()
+    : undefined;
+}
+
+function mainRepsFiles(fugr: FugrLike, source: string): GctsExtraFile[] {
+  if (!source) return [];
+  const parent = affName(fugr.name ?? '');
+  if (parent.startsWith('(')) {
+    throw new Error(
+      `AFF FUGR main include mapping for namespaced function group '${fugr.name}' is not evidence-backed`,
+    );
+  }
+  const include = `sapl${parent}`;
+  const description = fugr.description ?? fugr.name ?? '';
+  return [
+    {
+      path: `${parent}.fugr.${include}.reps.json`,
+      content: buildRepsMetadata(description),
+    },
+    {
+      path: `${parent}.fugr.${include}.reps.abap`,
+      content: source,
+    },
+  ];
+}
+
 export const functionGroupHandler = createHandler(AdkFunctionGroup, {
   toMetadata(fugr: FugrLike): FugrAff {
     const data = (fugr.dataSync ?? {}) as Record<string, unknown>;
@@ -69,12 +121,12 @@ export const functionGroupHandler = createHandler(AdkFunctionGroup, {
     };
   },
 
-  getSource: (fugr: FugrLike) =>
-    typeof fugr.getSource === 'function' ? fugr.getSource() : '',
-
-  getExtraFiles(fugr: FugrLike): GctsExtraFile[] {
+  async getExtraFiles(fugr: FugrLike): Promise<GctsExtraFile[]> {
     const fms = fugr.functionModules ?? [];
-    const files: GctsExtraFile[] = [];
+    const files: GctsExtraFile[] = mainRepsFiles(
+      fugr,
+      (await mainIncludeSource(fugr)) ?? '',
+    );
     // LIMU naming: `{parent}.{ptype}.{sub}.{stype}.{ext}` — the parent
     // prefix keeps the file inside the FUGR object's namespace so the
     // deserializer's suffix routing can re-attach it.

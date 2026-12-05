@@ -78,6 +78,28 @@ describe('AdkDdlSource', () => {
     });
   });
 
+  describe('factory hydration', () => {
+    it('hydrates flat metadata projections into the DDL metadata envelope', () => {
+      const { ctx } = createCtx();
+      const obj = new AdkDdlSource(ctx, {
+        name: 'ZI_MY_VIEW',
+        description: 'AFF-deserialized view',
+        masterLanguage: 'EN',
+        sourceOrigin: 'abapDevelopmentTools',
+        sourceType: 'viewEntity',
+      });
+
+      expect(obj.description).toBe('AFF-deserialized view');
+      expect(obj.originalLanguage).toBe('EN');
+      expect(obj.sourceOrigin).toBe('abapDevelopmentTools');
+      expect(obj.sourceType).toBe('viewEntity');
+      expect(obj.dataSync).toMatchObject({
+        description: 'AFF-deserialized view',
+        sourceType: 'viewEntity',
+      });
+    });
+  });
+
   describe('getSource', () => {
     it('calls ddl.sources.source.main.get with object name', async () => {
       const { ctx, ddlSources } = createCtx(

@@ -1,13 +1,14 @@
 /**
  * AFF coverage matrix — per official type: schema versions, upstream
- * fixtures, companion files, handler implementation kind, and evidence that
- * the schema-aware generic emitter round-trips upstream metadata examples.
+ * fixtures, companion files, handler implementation kind, and evidence for
+ * the registered serializer's upstream-example round-trip.
  *
- * `dedicated` is an implementation kind, not the coverage metric: a generic
- * handler is schema-backed when every upstream root metadata example for the
- * type re-emits as schema-valid AFF JSON. This distinction matters because
- * most wave2 types intentionally share the generic serializer instead of
- * carrying near-identical per-type boilerplate.
+ * A dedicated handler counts as support only when every upstream root
+ * metadata example survives production file-tree deserialization into ADK
+ * and registered-handler serialization with schema-valid, field-preserving
+ * metadata and companions. A generic handler is schema-backed when every
+ * upstream root metadata example re-emits as schema-valid AFF JSON. Both
+ * labels are metadata-serialization evidence, not ADT CRUD reachability.
  *
  * Usage: bun scripts/aff-coverage.ts [--json] [--fail-under=N]
  * Nx target: nx aff-coverage adt-plugin-gcts
@@ -25,6 +26,10 @@ import {
 import { genericToMetadata } from '../src/lib/aff/generic';
 import '../src/lib/handlers/objects/index';
 import { getSupportedTypes } from '../src/lib/handlers/base';
+import {
+  validateDedicatedTypes,
+  type DedicatedTypeValidation,
+} from './aff-dedicated-roundtrip';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, '..');
@@ -70,6 +75,12 @@ const wave2 = wave2Registered();
 const registeredTypes = new Set(
   getSupportedTypes().map((type) => type.toLowerCase()),
 );
+let dedicatedValidations = new Map<string, DedicatedTypeValidation>();
+
+function implementationKind(type: string): HandlerKind {
+  const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
+  return dedicated ? 'dedicated' : wave2.has(type) ? 'generic' : 'none';
+}
 
 type HandlerKind = 'dedicated' | 'generic' | 'none';
 type SupportKind =
@@ -102,6 +113,7 @@ interface Row {
   companionKinds: string[];
   handler: HandlerKind;
   support: SupportKind;
+  dedicatedValidation?: DedicatedTypeValidation;
   docu: boolean;
 }
 
@@ -121,6 +133,7 @@ interface ValidationContext extends TypeContext {
 interface SupportContext {
   handler: HandlerKind;
   validation: ExampleValidation;
+  dedicatedValidation?: DedicatedTypeValidation;
 }
 
 interface SchemaVersionsContext extends TypeContext {
@@ -236,8 +249,14 @@ function validateGenericExamples(
 }
 
 function supportKind(context: SupportContext): SupportKind {
-  const { handler, validation } = context;
-  if (handler === 'dedicated') return 'dedicated';
+  const { handler, validation, dedicatedValidation } = context;
+  if (handler === 'dedicated') {
+    if (!dedicatedValidation || dedicatedValidation.total === 0) {
+      return 'unverified';
+    }
+    if (dedicatedValidation.status === 'roundtrip') return 'dedicated';
+    return dedicatedValidation.status === 'partial' ? 'partial' : 'failing';
+  }
   if (handler === 'none') return 'unsupported';
   if (validation.total === 0) return 'unverified';
   if (validation.failures.length === 0) return 'schema-backed';
@@ -283,19 +302,16 @@ function buildRow(context: TypeContext): Row {
   // nosemgrep
   const versions = schemaVersions({ files: readdirSync(dir), type });
   const inventory = inventoryExamples({ type });
-  const dedicated = existsSync(join(OBJECTS_DIR, `${type}.ts`)); // nosemgrep
-  const implementationKind: HandlerKind = dedicated
-    ? 'dedicated'
-    : wave2.has(type)
-      ? 'generic'
-      : 'none';
+  const implementation = implementationKind(type);
   const handler: HandlerKind = registeredTypes.has(type)
-    ? implementationKind
+    ? implementation
     : 'none';
   const exampleValidation =
     handler === 'generic'
       ? validateGenericExamples({ type, examples: inventory.metadata })
       : { total: 0, passed: 0, failures: [] };
+  const dedicatedValidation =
+    handler === 'dedicated' ? dedicatedValidations.get(type) : undefined;
   return {
     type,
     versions,
@@ -305,7 +321,12 @@ function buildRow(context: TypeContext): Row {
     companions: inventory.companions.length,
     companionKinds: inventory.companionKinds,
     handler,
-    support: supportKind({ handler, validation: exampleValidation }),
+    support: supportKind({
+      handler,
+      validation: exampleValidation,
+      dedicatedValidation,
+    }),
+    dedicatedValidation,
     docu: inventory.companions.some((f) =>
       f.toLowerCase().endsWith('.docu.json'),
     ),
@@ -319,6 +340,17 @@ const types = existsSync(AFF_ROOT) // nosemgrep
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b))
   : [];
+
+const dedicatedTypes = types.filter(
+  (type) =>
+    registeredTypes.has(type) && implementationKind(type) === 'dedicated',
+);
+dedicatedValidations = await validateDedicatedTypes(
+  dedicatedTypes.map((type) => ({
+    type,
+    examplesRoot: join(AFF_ROOT, type, 'examples'),
+  })),
+);
 
 const rows: Row[] = types.map((type) => buildRow({ type }));
 
@@ -358,7 +390,11 @@ function affPin(): string {
 }
 
 function verificationText(row: Row): string {
-  if (row.support === 'dedicated') return 'dedicated';
+  if (row.dedicatedValidation) {
+    const validation = row.dedicatedValidation;
+    if (validation.total === 0) return 'unverified (no examples)';
+    return `${row.support} ${validation.passed}/${validation.total}`;
+  }
   if (row.support === 'unverified') return 'unverified (no examples)';
   if (row.exampleValidation.total === 0) return row.support;
   return `${row.support} ${row.exampleValidation.passed}/${row.exampleValidation.total}`;
@@ -406,11 +442,23 @@ if (asJson) {
       `${noneCount} unsupported`,
   );
   console.log(
-    '\n`schema-backed` means every upstream root metadata example re-emitted ' +
-      'through the generic emitter validates against the pinned AFF schema. ' +
-      'It does not by itself prove ADT fetch/CRUD reachability or complete ' +
-      'companion-file semantics.',
+    '\n`dedicated` means every upstream root metadata example for the type ' +
+      'survived the production file-tree deserialize → ADK → registered-handler ' +
+      'serialize round-trip with schema-valid metadata and preserved companion ' +
+      'files. `schema-backed` means every upstream root metadata example ' +
+      're-emitted through the generic emitter validates against the pinned AFF ' +
+      'schema. Both are metadata-serialization evidence only: neither proves ' +
+      'ADT fetch/CRUD reachability or complete companion semantics.',
   );
+  const dedicatedFailures = rows.flatMap((row) =>
+    (row.dedicatedValidation?.failures ?? []).map(
+      (failure) => `${row.type}: ${failure}`,
+    ),
+  );
+  if (dedicatedFailures.length > 0) {
+    console.log('\nDedicated round-trip findings:');
+    for (const failure of dedicatedFailures) console.log(`- ${failure}`);
+  }
 }
 
 if (coverageRatio < failUnder) {

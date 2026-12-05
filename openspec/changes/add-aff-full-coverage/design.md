@@ -98,6 +98,26 @@ coverage matrix tracks dedicated vs schema-backed generic vs partial,
 failing, unverified, and unsupported rows instead of equating support with
 file count.
 
+### 6. Dedicated support means production round-trip evidence
+
+Dedicated rows use a stronger oracle than handler registration. For each
+upstream root metadata example, the coverage runner builds an in-memory AFF
+file tree from the pinned example corpus, runs the production
+`deserialize()` generator to construct the ADK object, serializes that
+object through the registered AFF handler, validates the emitted root
+metadata against the pinned schema, recursively compares every upstream
+metadata field, and checks companion-file preservation. Only an all-passing
+type is counted as `dedicated`; lossy or invalid rows become `partial` or
+`failing` with example-level findings, and rows without examples remain
+`unverified`.
+
+Fields that do not yet have a typed ADT semantic model may be preserved as
+explicit format-level projections during this round-trip (for example AFF
+fixed values or object-description catalogs). That preservation prevents
+data loss, but the matrix still claims only metadata serialization and
+companion fidelity — not ADT fetch/CRUD reachability or complete semantic
+coverage.
+
 ## Per-type effort model
 
 Every type follows the same checklist (automatable for ~80% of types):

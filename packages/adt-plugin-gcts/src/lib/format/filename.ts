@@ -70,7 +70,7 @@ export function affName(name: string): string {
  * @param name     Object name (case preserved — AFF normalises to lowercase)
  * @param type     ABAP object type code (CLAS, INTF, ...)
  * @param kind     `"metadata"` (default) or `"source"`.
- * @param suffix   Optional sub-include suffix (e.g. `locals_def` for CLAS,
+ * @param suffix   Optional sub-include suffix (e.g. `definitions` for CLAS,
  *                  or `z_func.func` for a LIMU sub-object).
  * @param ext      Source-file extension override — defaults to the type's
  *                  extension (`abap`, `acds`, …). Needed for companions whose

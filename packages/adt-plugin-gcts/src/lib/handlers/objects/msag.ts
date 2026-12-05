@@ -12,6 +12,7 @@
  */
 
 import { createHandler } from '../base';
+import { payloadOf } from '../../aff/generic';
 import type { MsagAff } from '../../../schemas/generated';
 
 type MsagLike = {
@@ -22,6 +23,43 @@ type MsagLike = {
   language?: string;
   messages?: Array<{ number?: string; text?: string }>;
 };
+
+function rowRecord(row: unknown): Record<string, unknown> {
+  return row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
+}
+
+function assertMatchingLanguage(
+  record: Record<string, unknown>,
+  originalLanguage: string,
+): void {
+  const rowLanguage = record.language;
+  if (typeof rowLanguage !== 'string' || !originalLanguage) return;
+  if (rowLanguage.toUpperCase() === originalLanguage.toUpperCase()) return;
+  throw new Error(
+    `MSAG message language ${rowLanguage} does not match AFF originalLanguage ${originalLanguage}`,
+  );
+}
+
+function affMessage(
+  row: unknown,
+  originalLanguage: string,
+): { number?: string; text?: string } {
+  const record = rowRecord(row);
+  assertMatchingLanguage(record, originalLanguage);
+  const result: { number?: string; text?: string } = {};
+  if (typeof record.number === 'string') result.number = record.number;
+  if (typeof record.text === 'string') result.text = record.text;
+  return result;
+}
+
+/** AFF carries only number/text; ADT rows may additionally carry language. */
+function affMessages(
+  rows: unknown,
+  originalLanguage: string,
+): Array<{ number?: string; text?: string }> {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => affMessage(row, originalLanguage));
+}
 
 export const messageClassHandler = createHandler('MSAG', {
   toMetadata(obj: MsagLike): MsagAff {
@@ -37,7 +75,7 @@ export const messageClassHandler = createHandler('MSAG', {
         description: (obj as any).description ?? obj.name ?? '',
         originalLanguage: lang,
       },
-      messages: obj.messages ?? [],
+      messages: affMessages(obj.messages ?? payloadOf(obj)?.messages, lang),
     } as MsagAff;
   },
 

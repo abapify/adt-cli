@@ -163,6 +163,44 @@ describe('PROG handler — AFF prog-v1 alignment', () => {
     assert.strictEqual(recovered.programType, 'modulePool');
     assert.strictEqual(recovered.fixPointArithmetic, true);
   });
+
+  it('preserves AFF unknown programStatus as a format-level projection', async () => {
+    const recovered = programHandler.fromAbapGit!({
+      formatVersion: '1',
+      header: { description: 'Unknown status', originalLanguage: 'en' },
+      generalInformation: {
+        programType: 'executableProgram',
+        programStatus: 'unknown',
+      },
+    });
+    assert.strictEqual(recovered.sourceObjectStatus, undefined);
+    assert.strictEqual(recovered.affProgramStatus, 'unknown');
+    const files = await programHandler.serialize(
+      fakeObj({ name: 'ZTEST', dataSync: recovered }),
+    );
+    assert.strictEqual(meta(files).generalInformation.programStatus, 'unknown');
+  });
+
+  it('maps ADT logicalDatabase.ref.name to the AFF shape', async () => {
+    const m = meta(
+      await programHandler.serialize(
+        fakeObj({
+          name: 'ZTEST',
+          dataSync: {
+            language: 'EN',
+            logicalDatabase: {
+              ref: { name: 'Z_LDB' },
+              selectionScreen: '100',
+            },
+          },
+        }),
+      ),
+    );
+    assert.deepStrictEqual(m.logicalDatabase, {
+      name: 'Z_LDB',
+      selectionScreen: '100',
+    });
+  });
 });
 
 // ============================================================
@@ -237,6 +275,59 @@ describe('DOMA handler — AFF doma-v1 alignment', () => {
     assert.strictEqual(recovered.description, 'Roundtrip domain');
     assert.strictEqual(recovered.content.typeInformation.datatype, 'NUMC');
     assert.strictEqual(recovered.content.typeInformation.length, 8);
+  });
+
+  it('maps nested ADT fixed values and intervals into AFF arrays', async () => {
+    const m = meta(
+      await domainHandler.serialize({
+        name: 'ZTEST',
+        description: 'x',
+        dataSync: {
+          language: 'EN',
+          content: {
+            typeInformation: { datatype: 'CHAR', length: 3 },
+            valueInformation: {
+              fixValues: {
+                fixValue: [
+                  { low: 'ABC', text: 'Fixed ABC' },
+                  { low: 'A', high: 'Z', text: 'A to Z' },
+                ],
+              },
+            },
+          },
+        },
+      } as any),
+    );
+    assert.deepStrictEqual(m.fixedValues, [
+      { fixedValue: 'ABC', description: 'Fixed ABC' },
+    ]);
+    assert.deepStrictEqual(m.fixedValueIntervals, [
+      { lowLimit: 'A', highLimit: 'Z', description: 'A to Z' },
+    ]);
+  });
+
+  it('maps caseSensitive false back to lowercase true', () => {
+    const recovered = domainHandler.fromAbapGit!({
+      formatVersion: '1',
+      header: { description: 'x', originalLanguage: 'en' },
+      format: { dataType: 'CHAR', length: 3 },
+      outputCharacteristics: { caseSensitive: false },
+    });
+    assert.strictEqual(recovered.content.outputInformation.lowercase, true);
+  });
+
+  it('preserves AFF fixed value intervals and appends as flat projections', () => {
+    const recovered = domainHandler.fromAbapGit!({
+      formatVersion: '1',
+      header: { description: 'x', originalLanguage: 'en' },
+      format: { dataType: 'CHAR', length: 3 },
+      fixedValueIntervals: [{ lowLimit: 'A', highLimit: 'Z' }],
+      fixedValueAppends: [{ name: 'Z_APPEND' }],
+    });
+    assert.deepStrictEqual(recovered.fixedValueIntervals, [
+      { lowLimit: 'A', highLimit: 'Z' },
+    ]);
+    assert.deepStrictEqual(recovered.fixedValueAppends, [{ name: 'Z_APPEND' }]);
   });
 });
 

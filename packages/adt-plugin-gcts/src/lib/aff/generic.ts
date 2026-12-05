@@ -74,8 +74,11 @@ export function payloadOf(
 ): Record<string, unknown> | undefined {
   const d = obj.data as unknown;
   if (isRecord(d)) return d;
-  if (typeof d === 'function') return adkPayloadOf(obj);
-  return undefined;
+  // ADK objects expose `data` as an async method, while the lightweight
+  // CDS/RAP models do not expose `data` at all. Both families carry their
+  // hydrated payload behind `dataSync` (or `_data` in the schema-driven
+  // hierarchy), so use that fallback for every non-plain shape.
+  return adkPayloadOf(obj);
 }
 
 export function genericToMetadata(type: string) {

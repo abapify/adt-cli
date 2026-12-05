@@ -12,11 +12,10 @@
  *     descriptions?: { types?, attributes?, events?, methods? }
  *   }
  *
- * Sources are emitted per include (main, definitions, implementations, ...).
- * Abapgit suffix convention is reused for consistency — AFF does not
- * standardise include filenames, but using the same suffixes as abapGit
- * means downstream tooling (diff, round-trip) can treat both formats with
- * the same suffix map.
+ * Sources are emitted per include using the upstream AFF file patterns
+ * (`definitions`, `implementations`, `macros`, `testclasses`). ADK include
+ * keys stay semantic (`definitions`, `implementations`, ...) so the
+ * deserialize → serialize round-trip preserves upstream filenames.
  */
 
 import { AdkClass, type ClassIncludeType } from '@abapify/adk';
@@ -25,8 +24,11 @@ import type { ClasAff } from '../../../schemas/generated';
 
 const SUFFIX: Record<ClassIncludeType, string | undefined> = {
   main: undefined,
-  definitions: 'locals_def',
-  implementations: 'locals_imp',
+  // AFF's clas object-type contract explicitly names these includes
+  // `definitions` and `implementations` (see file-formats/clas/clas.json);
+  // abapGit's `locals_def`/`locals_imp` spelling is not the AFF layout.
+  definitions: 'definitions',
+  implementations: 'implementations',
   localtypes: 'locals_types',
   macros: 'macros',
   testclasses: 'testclasses',
@@ -88,6 +90,12 @@ export const classHandler = createHandler(AdkClass, {
       ...(typeof data.fixPointArithmetic === 'boolean'
         ? { fixPointArithmetic: data.fixPointArithmetic }
         : {}),
+      ...(typeof data.messageClass === 'string'
+        ? { messageClass: data.messageClass }
+        : {}),
+      ...(data.descriptions && typeof data.descriptions === 'object'
+        ? { descriptions: data.descriptions as ClasAff['descriptions'] }
+        : {}),
     };
   },
 
@@ -113,6 +121,8 @@ export const classHandler = createHandler(AdkClass, {
       : undefined,
     abapLanguageVersion: meta.header.abapLanguageVersion,
     fixPointArithmetic: meta.fixPointArithmetic,
+    messageClass: meta.messageClass,
+    descriptions: meta.descriptions,
   }),
 
   setSources: (cls, sources) => {

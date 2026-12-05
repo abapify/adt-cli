@@ -56,6 +56,7 @@ export const serviceBindingHandler = createHandler('SRVB', {
     description: meta.header.description,
     language: meta.header.originalLanguage?.toUpperCase(),
     masterLanguage: meta.header.originalLanguage?.toUpperCase(),
+    abapLanguageVersion: meta.header.abapLanguageVersion,
     bindingType: meta.bindingType,
     bindingTypeCategory: meta.bindingTypeCategory,
     services: meta.services,
