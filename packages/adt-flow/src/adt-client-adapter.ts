@@ -1,13 +1,23 @@
 import {
   buildTransportSourceManifest,
   createAdk,
+  getObjectUri,
   type AdkFactory,
   type TransportObjectSelector,
   type TransportSourceManifest,
 } from '@abapify/adk';
-import type { AdtClient, SourceVersionRef } from '@abapify/adt-client';
+import {
+  assertAdtUri,
+  type AdtClient,
+  type SourceVersionRef,
+  type UsageReferencesResult,
+} from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
-import { AdtFlowError, type FlowCheckoutDependencies } from './types';
+import {
+  AdtFlowError,
+  type FlowCheckoutDependencies,
+  type NoteImpactObjectRef,
+} from './types';
 
 interface LoadableModel {
   load(): Promise<unknown>;
@@ -51,6 +61,253 @@ export function repositoryType(pgmid: string, type: string): string {
   return pgmid.toUpperCase() === 'LIMU' && type.toUpperCase() === 'REPS'
     ? 'PROG'
     : type;
+}
+
+/** LIMU types whose transport name is anchored to an owning ABAP class. */
+const CLASS_SUBOBJECT_TYPES = new Set([
+  'METH',
+  'CLSD',
+  'CPUB',
+  'CPRI',
+  'CPRO',
+  'CINC',
+]);
+
+/** The safe inventory URI, or undefined when absent or unsafe. */
+function safeInventoryUri(uri: string | undefined): string | undefined {
+  const raw = uri?.trim();
+  if (!raw) return undefined;
+  try {
+    return assertAdtUri(raw);
+  } catch {
+    // An unsafe inventory URI is ignored; resolution continues below.
+    return undefined;
+  }
+}
+
+/** Normalized identity of one touched object, or undefined without a name. */
+function normalizedImpactIdentity(
+  object: NoteImpactObjectRef,
+): { pgmid: string; type: string; name: string } | undefined {
+  const name = object.name.trim();
+  if (!name) return undefined;
+  return {
+    pgmid: object.pgmid.trim().toUpperCase(),
+    type: object.type.trim().toUpperCase(),
+    name,
+  };
+}
+
+/** Owner type hint for registry lookups: the wbtype subtype, else the type. */
+function ownerTypeHint(object: NoteImpactObjectRef, fallback: string): string {
+  return object.wbtype?.trim().toUpperCase() || fallback;
+}
+
+/** LIMU sub-objects whose transport name is anchored to an owning class. */
+function isClassSubobject(pgmid: string, type: string): boolean {
+  return pgmid === 'LIMU' && CLASS_SUBOBJECT_TYPES.has(type);
+}
+
+/** LIMU source leaves whose owner is a program or function group. */
+function isProgramSourceLeaf(pgmid: string, type: string): boolean {
+  return pgmid === 'LIMU' && (type === 'REPS' || type === 'REPT');
+}
+
+/**
+ * Extract the owning class name from a class sub-object transport name.
+ * CTS pads names to fixed width and separates the member with `->`, an
+ * equals sign, or whitespace, e.g. `'CL_DEMO_STANDARD     ->CHECK'`.
+ */
+export function extractOwningClassName(name: string): string | undefined {
+  const prefix =
+    name
+      .trim()
+      .split(/->|\s|=/)[0]
+      ?.trim() ?? '';
+  return prefix ? prefix.toUpperCase() : undefined;
+}
+
+/** The main (pre-subtype) part of an ADT/CTS object type. */
+function mainTypeOf(type: string): string {
+  return type.trim().toUpperCase().split('/')[0] ?? '';
+}
+
+/** The quickSearch main type expected for a transport object type. */
+function expectedSearchMainType(type: string): string {
+  return type === 'FUNC' ? 'FUGR' : mainTypeOf(type);
+}
+
+/**
+ * Lowercase percent-encoded slashes to match SAP ADT's canonical URI
+ * encoding. `encodeURIComponent` emits uppercase `%2F`, while SAP canonical
+ * URIs use lowercase `%2f`, e.g.
+ * `/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard`.
+ */
+export function normalizeAdtUriEncoding(uri: string): string {
+  return uri.replaceAll('%2F', '%2f');
+}
+
+/** Known-safe HTTP reason phrases allowed into persisted error summaries. */
+const HTTP_REASON_PHRASES = new Set([
+  'OK',
+  'Created',
+  'Accepted',
+  'No Content',
+  'Moved Permanently',
+  'Found',
+  'Not Modified',
+  'Bad Request',
+  'Unauthorized',
+  'Forbidden',
+  'Not Found',
+  'Method Not Allowed',
+  'Conflict',
+  'Gone',
+  'Precondition Failed',
+  'Unsupported Media Type',
+  'Too Many Requests',
+  'Internal Server Error',
+  'Not Implemented',
+  'Bad Gateway',
+  'Service Unavailable',
+  'Gateway Timeout',
+]);
+
+/**
+ * Keep only a known-safe HTTP reason phrase (e.g. `'Not Found'`); any other
+ * text — including credential-like word sequences — is dropped.
+ */
+function safeHttpStatusText(value: string): string | undefined {
+  const trimmed = value.trim();
+  return HTTP_REASON_PHRASES.has(trimmed) ? trimmed : undefined;
+}
+
+/**
+ * Keep only a short single-token PascalCase ADT exception type name (e.g.
+ * `ExceptionResourceNoAccess`). Hostname-like, IP-like, and namespaced
+ * dotted values are rejected so infrastructure details cannot be persisted.
+ */
+function safeExceptionType(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, 80);
+  return /^[A-Z][A-Za-z0-9_]*$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** Keep only a short uppercase system-style error code (e.g. `'ECONNREFUSED'`). */
+function safeErrorCode(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, 60);
+  return /^[A-Z][A-Z0-9_]*$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** Safe `HTTP <status>[ <statusText>]` prefix, or undefined when absent/invalid. */
+function safeHttpStatusPrefix(
+  record: Record<string, unknown>,
+): string | undefined {
+  const status = record['status'];
+  if (typeof status !== 'number' || !Number.isInteger(status)) return undefined;
+  if (status < 100 || status > 599) return undefined;
+  const statusText =
+    typeof record['statusText'] === 'string'
+      ? safeHttpStatusText(record['statusText'])
+      : undefined;
+  return statusText ? `HTTP ${status} ${statusText}` : `HTTP ${status}`;
+}
+
+/** Safe `(exceptionType)` suffix, or undefined when absent or not identifier-like. */
+function safeExceptionTypeSuffix(
+  record: Record<string, unknown>,
+): string | undefined {
+  const exception = record['exception'];
+  const type =
+    typeof exception === 'object' && exception !== null
+      ? (exception as Record<string, unknown>)['type']
+      : undefined;
+  const safe = safeExceptionType(type);
+  return safe ? `(${safe})` : undefined;
+}
+
+/** Safe `code=<code>` suffix, or undefined when absent or not identifier-like. */
+function safeErrorCodeSuffix(
+  record: Record<string, unknown>,
+): string | undefined {
+  const code = safeErrorCode(record['code']);
+  return code ? `code=${code}` : undefined;
+}
+
+/**
+ * Summarize safe, credential-free diagnostic metadata from a thrown SAP
+ * error: an integer HTTP status with a short status text, the ADT exception
+ * type, and a string error code. Full URLs, hostnames, headers, tokens and
+ * raw bodies are never included, so the summary is safe to embed in
+ * user-facing error messages. Returns undefined when nothing safe is found.
+ */
+export function summarizeSafeSapError(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const record = error as Record<string, unknown>;
+  const parts = [
+    safeHttpStatusPrefix(record),
+    safeExceptionTypeSuffix(record),
+    safeErrorCodeSuffix(record),
+  ].filter((part) => part !== undefined);
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+interface SearchObjectReference {
+  name?: string;
+  type?: string;
+  uri?: string;
+  packageName?: string;
+}
+
+/** Whether one search reference's name matches the query exactly. */
+function referenceMatchesName(
+  reference: SearchObjectReference,
+  target: string,
+): boolean {
+  return reference.name?.trim().toUpperCase() === target;
+}
+
+/** Whether one search reference's type matches the expected main type. */
+function referenceMatchesType(
+  reference: SearchObjectReference,
+  expectedMainType: string,
+): boolean {
+  return mainTypeOf(reference.type ?? '') === expectedMainType;
+}
+
+/** The `objectReference` payload of one search-response container shape. */
+function searchReferencesPayload(record: Record<string, unknown>): unknown {
+  const wrapped = record['objectReferences'];
+  if (wrapped && typeof wrapped === 'object' && !Array.isArray(wrapped)) {
+    return (wrapped as Record<string, unknown>)['objectReference'];
+  }
+  if ('objectReference' in record) return record['objectReference'];
+  const main = record['mainObject'];
+  if (main && typeof main === 'object' && !Array.isArray(main)) {
+    return (main as Record<string, unknown>)['objectReference'];
+  }
+  return undefined;
+}
+
+/**
+ * Extract object references from ADT quickSearch response variants. The
+ * contract parses `adtcore:objectReferences` into a wrapped container, but
+ * callers historically also see flat and `mainObject` shapes — keep all of
+ * them working, mirroring the CLI/MCP search helpers.
+ */
+function extractSearchObjectReferences(
+  results: unknown,
+): SearchObjectReference[] {
+  if (Array.isArray(results)) {
+    return results as SearchObjectReference[];
+  }
+  if (typeof results !== 'object' || results === null) return [];
+  const raw = searchReferencesPayload(results as Record<string, unknown>);
+  if (!raw || typeof raw !== 'object') return [];
+  return Array.isArray(raw)
+    ? (raw as SearchObjectReference[])
+    : [raw as SearchObjectReference];
 }
 
 interface PackageFields {
@@ -138,8 +395,180 @@ export function createAdtFlowDependencies(
     };
   }
 
+  /**
+   * Resolve a class sub-object to its owning class URI. Plain class names go
+   * straight to the registry; namespaced classes prefer the canonical
+   * quickSearch URI with a lowercase-`%2f` registry fallback.
+   */
+  async function resolveClassSubobjectUri(
+    name: string,
+  ): Promise<string | undefined> {
+    const className = extractOwningClassName(name);
+    if (!className) return undefined;
+    if (className.includes('/')) {
+      return quickSearchFirstUri(className, 'CLAS', 'CLAS', className);
+    }
+    return getObjectUri('CLAS', className);
+  }
+
+  /** Registry URI first, quickSearch fallback for plain (non-namespaced) names. */
+  function resolvePlainUri(
+    hint: string,
+    name: string,
+  ): Promise<string | undefined> {
+    const direct = getObjectUri(hint, name);
+    return direct !== undefined
+      ? Promise.resolve(direct)
+      : quickSearchExactUri(name);
+  }
+
+  /**
+   * Namespaced names prefer the canonical quickSearch URI and fall back to a
+   * registry-constructed URI with SAP's lowercase `%2f` encoding; plain
+   * names go registry-first with a quickSearch fallback.
+   */
+  async function resolveNamespacedAwareUri(
+    hint: string,
+    name: string,
+  ): Promise<string | undefined> {
+    if (name.includes('/')) {
+      return quickSearchFirstUri(name, mainTypeOf(hint), hint, name);
+    }
+    return resolvePlainUri(hint, name);
+  }
+
+  /** Route one normalized touched-object identity to its resolver. */
+  async function resolveImpactIdentityUri(
+    object: NoteImpactObjectRef,
+    identity: { pgmid: string; type: string; name: string },
+  ): Promise<string | undefined> {
+    const { pgmid, type, name } = identity;
+    if (isClassSubobject(pgmid, type)) {
+      return resolveClassSubobjectUri(name);
+    }
+    if (type === 'FUNC') {
+      return quickSearchExactUri(name, expectedSearchMainType(type));
+    }
+    if (isProgramSourceLeaf(pgmid, type)) {
+      // A source leaf's owner cannot be derived from the leaf name alone:
+      // keep PROG-family leaves (which share the owner name) registry-first,
+      // and prefer the type-filtered search hit for the leaf object itself
+      // (fallback: the hint-based registry) for every other hint.
+      const hint = ownerTypeHint(object, 'PROG');
+      return mainTypeOf(hint) === 'PROG' && !name.includes('/')
+        ? resolvePlainUri(hint, name)
+        : quickSearchFirstUri(name, 'PROG', hint, name);
+    }
+    return resolveNamespacedAwareUri(ownerTypeHint(object, type), name);
+  }
+
+  /**
+   * Resolve the ADT URI for one SAP Note touched object without throwing on
+   * normal unresolved objects. A safe inventory URI wins with zero network
+   * calls; otherwise registry-based construction is tried before the
+   * quickSearch fallback (function modules and includes have no registry
+   * endpoint of their own). Namespaced names (`/DEMO/...`) prefer the
+   * canonical quickSearch URI and fall back to a registry URI with SAP's
+   * lowercase `%2f` encoding.
+   */
+  async function resolveNoteObjectUri(
+    object: NoteImpactObjectRef,
+  ): Promise<string | undefined> {
+    const fromInventory = safeInventoryUri(object.uri);
+    if (fromInventory) return fromInventory;
+    const identity = normalizedImpactIdentity(object);
+    if (!identity) return undefined;
+    return resolveImpactIdentityUri(object, identity);
+  }
+
+  /**
+   * Prefer the canonical URI from quickSearch (filtered to `searchType`)
+   * and fall back to a registry-constructed URI with SAP's lowercase `%2f`
+   * encoding when the search returns nothing or fails.
+   */
+  async function quickSearchFirstUri(
+    query: string,
+    searchType: string,
+    fallbackType: string,
+    fallbackName: string,
+  ): Promise<string | undefined> {
+    try {
+      const searched = await quickSearchExactUri(query, searchType);
+      if (searched) return searched;
+    } catch {
+      // Search failure falls back to the constructed URI below.
+    }
+    const fallback = getObjectUri(fallbackType, fallbackName);
+    return fallback ? normalizeAdtUriEncoding(fallback) : undefined;
+  }
+
+  /**
+   * Resolve the canonical URI for one object name through quickSearch. When
+   * `expectedMainType` is given, only references whose type matches that
+   * main type are accepted, so a same-named object of another type can never
+   * hijack the resolution.
+   */
+  async function quickSearchExactUri(
+    query: string,
+    expectedMainType?: string,
+  ): Promise<string | undefined> {
+    let searchResult: unknown;
+    try {
+      searchResult =
+        await client.adt.repository.informationsystem.search.quickSearch({
+          query,
+          maxResults: 10,
+        });
+    } catch (error) {
+      const detail = summarizeSafeSapError(error);
+      throw new AdtFlowError(
+        'sap_operation_failed',
+        detail
+          ? `SAP ADT object search failed: ${detail}`
+          : 'SAP ADT object search failed.',
+      );
+    }
+    const target = query.trim().toUpperCase();
+    for (const reference of extractSearchObjectReferences(searchResult)) {
+      if (!referenceMatchesName(reference, target)) continue;
+      if (
+        expectedMainType &&
+        !referenceMatchesType(reference, expectedMainType)
+      ) {
+        continue;
+      }
+      const uri = reference.uri?.trim();
+      if (!uri) continue;
+      try {
+        return assertAdtUri(uri);
+      } catch {
+        // Unsafe search URI — keep looking at the remaining results.
+      }
+    }
+    return undefined;
+  }
+
+  async function findUsageReferences(options: {
+    uri: string;
+    maxResults?: number;
+  }): Promise<UsageReferencesResult> {
+    try {
+      return await client.services.usageReferences.findReferences(options);
+    } catch (error) {
+      const detail = summarizeSafeSapError(error);
+      throw new AdtFlowError(
+        'sap_operation_failed',
+        detail
+          ? `SAP ADT usage-references retrieval failed: ${detail}`
+          : 'SAP ADT usage-references retrieval failed.',
+      );
+    }
+  }
+
   return {
     format,
+    resolveNoteObjectUri,
+    findUsageReferences,
     async buildManifest(transports, options) {
       try {
         return await operations.buildManifest(

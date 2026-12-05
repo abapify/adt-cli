@@ -4,8 +4,12 @@ import type { AdtClient, SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import {
   createAdtFlowDependencies,
+  extractOwningClassName,
+  normalizeAdtUriEncoding,
+  summarizeSafeSapError,
   type AdtFlowAdapterOperations,
 } from '../src/adt-client-adapter';
+import { AdtFlowError, type FlowCheckoutDependencies } from '../src/types';
 
 const format = {
   id: 'abapgit',
@@ -196,5 +200,505 @@ describe('ADT client adapter', () => {
       code: 'sap_operation_failed',
       message: 'SAP ADT transport source-manifest construction failed.',
     });
+  });
+});
+
+function impactClient(options: {
+  quickSearch?: () => Promise<unknown> | unknown;
+  findReferences?: () => Promise<unknown> | unknown;
+}): AdtClient {
+  return {
+    adt: {
+      repository: {
+        informationsystem: {
+          search: {
+            quickSearch: vi.fn(options.quickSearch ?? (async () => ({}))),
+          },
+        },
+      },
+    },
+    services: {
+      sourceHistory: { readVersionSourceBounded: vi.fn(async () => 'source') },
+      usageReferences: {
+        findReferences: vi.fn(options.findReferences ?? (async () => ({}))),
+      },
+    },
+  } as unknown as AdtClient;
+}
+
+function impactDependencies(
+  options: Parameters<typeof impactClient>[0] = {},
+): FlowCheckoutDependencies {
+  return createAdtFlowDependencies(impactClient(options), format);
+}
+
+describe('note impact URI resolution', () => {
+  it('extracts owning class names from padded and separated member names', () => {
+    expect(extractOwningClassName('CL_DEMO_STD->CHECK')).toBe('CL_DEMO_STD');
+    expect(extractOwningClassName(' CL_DEMO_STD        ->CHECK ')).toBe(
+      'CL_DEMO_STD',
+    );
+    expect(extractOwningClassName('CL_DEMO_STD =CHECK')).toBe('CL_DEMO_STD');
+    expect(extractOwningClassName('   ')).toBeUndefined();
+    expect(extractOwningClassName('->CHECK')).toBeUndefined();
+  });
+
+  it('resolves non-namespaced class sub-objects with zero network calls', async () => {
+    const quickSearch = vi.fn();
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: 'CL_DEMO_STD->CHECK',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/cl_demo_std');
+    expect(quickSearch).not.toHaveBeenCalled();
+  });
+
+  it('prefers the quickSearch canonical uri for namespaced class sub-objects', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: '/demo/cl_standard',
+            type: 'CLAS/OC',
+            uri: '/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: '/DEMO/CL_STANDARD     DO_WORK',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard');
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: '/DEMO/CL_STANDARD',
+      maxResults: 10,
+    });
+  });
+
+  it('falls back to a lowercase %2f registry uri when quickSearch is empty or fails for namespaced classes', async () => {
+    const emptySearch = impactDependencies({ quickSearch: async () => ({}) });
+    await expect(
+      emptySearch.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: ' /DEMO/CL_STD ->CHECK',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_std');
+
+    const throwingSearch = impactDependencies({
+      quickSearch: async () => {
+        throw new Error('search backend down');
+      },
+    });
+    await expect(
+      throwingSearch.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: ' /DEMO/CL_STD ->CHECK',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_std');
+  });
+
+  it('resolves namespaced R3TR objects via quickSearch with a lowercase %2f fallback', async () => {
+    const canonical = impactDependencies({
+      quickSearch: async () => ({
+        objectReferences: {
+          objectReference: [
+            {
+              name: '/demo/cl_standard',
+              type: 'CLAS/OC',
+              uri: '/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard',
+            },
+          ],
+        },
+      }),
+    });
+    await expect(
+      canonical.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: '/DEMO/CL_STANDARD',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard');
+
+    const fallback = impactDependencies({ quickSearch: async () => ({}) });
+    await expect(
+      fallback.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: '/DEMO/CL_STANDARD',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_standard');
+  });
+
+  it('lowercases percent-encoded slashes in ADT uris', () => {
+    expect(
+      normalizeAdtUriEncoding('/sap/bc/adt/oo/classes/%2Fdemo%2Fcl_std'),
+    ).toBe('/sap/bc/adt/oo/classes/%2fdemo%2fcl_std');
+    expect(normalizeAdtUriEncoding('/sap/bc/adt/oo/classes/cl_std')).toBe(
+      '/sap/bc/adt/oo/classes/cl_std',
+    );
+  });
+
+  it('rejects same-name references of a different type and typeless references', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'z_demo_object',
+            type: 'PROG/P',
+            uri: '/sap/bc/adt/programs/programs/z_demo_object',
+          },
+          {
+            name: 'Z_DEMO_OBJECT',
+            uri: '/sap/bc/adt/oo/classes/z_demo_object',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    // The PROG same-name hit is skipped (type mismatch) and the typeless hit
+    // cannot prove its type, so the resolution falls back to the constructed
+    // registry URI instead of either search hit.
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: '/DEMO/Z_DEMO_OBJECT',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/%2fdemo%2fz_demo_object');
+  });
+
+  it('resolves function modules only from FUGR-family search hits', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'PROG/P',
+            uri: '/sap/bc/adt/programs/programs/z_demo_function',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('prefers the type-filtered search for source leaves with non-PROG ownership hints', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'zdemo_include',
+            type: 'PROG/I',
+            uri: '/sap/bc/adt/programs/includes/zdemo_include',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_INCLUDE',
+        wbtype: 'CLAS/OC',
+      }),
+    ).resolves.toBe('/sap/bc/adt/programs/includes/zdemo_include');
+    // The class ownership hint must not construct a class URI for the leaf.
+  });
+
+  it('uses a safe inventory uri directly and ignores unsafe ones', async () => {
+    const quickSearch = vi.fn();
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: 'CL_DEMO_STD',
+        uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/cl_demo_std');
+    expect(quickSearch).not.toHaveBeenCalled();
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: 'CL_DEMO_STD',
+        uri: 'https://evil.example/sap/bc/adt/oo/classes/cl_demo_std',
+      }),
+    ).resolves.toBe('/sap/bc/adt/oo/classes/cl_demo_std');
+    expect(quickSearch).not.toHaveBeenCalled();
+  });
+
+  it('resolves function modules through a quickSearch exact match', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'Z_OTHER_FUNCTION',
+            type: 'FUGR/FF',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_other_function',
+          },
+          {
+            name: 'z_demo_function',
+            type: 'FUGR/FF',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+          },
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'FUGR/FF',
+            uri: 'https://evil.example/nope',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).resolves.toBe(
+      '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+    );
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: 'Z_DEMO_FUNCTION',
+      maxResults: 10,
+    });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'FUNC',
+        name: 'Z_MISSING_FUNCTION',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('resolves includes via the PROG registry and falls back to search for unregistered types', async () => {
+    const quickSearch = vi.fn(async () => ({}));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        name: 'ZDEMO_PROG_01',
+      }),
+    ).resolves.toBe('/sap/bc/adt/programs/programs/zdemo_prog_01');
+    expect(quickSearch).not.toHaveBeenCalled();
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'XXXX',
+        name: 'Z_UNKNOWN_OBJECT',
+      }),
+    ).resolves.toBeUndefined();
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: 'Z_UNKNOWN_OBJECT',
+      maxResults: 10,
+    });
+  });
+
+  it('sanitizes search and usage-reference failures', async () => {
+    const dependencies = impactDependencies({
+      quickSearch: async () => {
+        throw new Error('secret host https://prod.sap.internal');
+      },
+      findReferences: async () => {
+        throw new Error('secret session token');
+      },
+    });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).rejects.toMatchObject({
+      code: 'sap_operation_failed',
+      message: 'SAP ADT object search failed.',
+    });
+    await expect(
+      dependencies.findUsageReferences?.({
+        uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+        maxResults: 5,
+      }),
+    ).rejects.toMatchObject({
+      code: 'sap_operation_failed',
+      message: 'SAP ADT usage-references retrieval failed.',
+    });
+  });
+
+  it('keeps safe sap status details in search failures', async () => {
+    const dependencies = impactDependencies({
+      quickSearch: async () => {
+        throw Object.assign(new Error('raw response body'), {
+          status: 500,
+          statusText: 'Internal Server Error',
+          url: 'https://secret.example.com/sap/bc/adt',
+        });
+      },
+    });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'R3TR',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).rejects.toMatchObject({
+      code: 'sap_operation_failed',
+      message: 'SAP ADT object search failed: HTTP 500 Internal Server Error',
+    });
+  });
+
+  it('delegates findUsageReferences to the shared usageReferences service', async () => {
+    const result = {
+      references: [{ name: 'ZDEMO_CALLER_A' }],
+      numberOfResults: '1',
+    };
+    const findReferences = vi.fn(async () => result);
+    const dependencies = impactDependencies({ findReferences });
+
+    await expect(
+      dependencies.findUsageReferences?.({
+        uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+        maxResults: 500,
+      }),
+    ).resolves.toBe(result);
+    expect(findReferences).toHaveBeenCalledWith({
+      uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+      maxResults: 500,
+    });
+  });
+
+  it('propagates safe sap error details in usage-reference failures', async () => {
+    const dependencies = impactDependencies({
+      findReferences: async () => {
+        throw Object.assign(new Error('raw response body'), {
+          status: 403,
+          statusText: 'Forbidden',
+          exception: { type: 'ExceptionResourceNoAccess' },
+          url: 'https://secret.example.com/sap/bc/adt/oo/classes',
+        });
+      },
+    });
+
+    const caught: unknown = await dependencies
+      .findUsageReferences?.({
+        uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+        maxResults: 5,
+      })
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(AdtFlowError);
+    const failure = caught as AdtFlowError;
+    expect(failure.message).toBe(
+      'SAP ADT usage-references retrieval failed: HTTP 403 Forbidden (ExceptionResourceNoAccess)',
+    );
+    expect(failure.message).not.toContain('secret.example.com');
+    expect(failure.message).not.toContain('raw response body');
+  });
+
+  it('stays generic for plain errors without safe metadata', async () => {
+    const dependencies = impactDependencies({
+      findReferences: async () => {
+        throw new Error('boom');
+      },
+    });
+
+    await expect(
+      dependencies.findUsageReferences?.({
+        uri: '/sap/bc/adt/oo/classes/cl_demo_std',
+        maxResults: 5,
+      }),
+    ).rejects.toMatchObject({
+      code: 'sap_operation_failed',
+      message: 'SAP ADT usage-references retrieval failed.',
+    });
+  });
+});
+
+describe('summarizeSafeSapError', () => {
+  it('summarizes safe HTTP and ADT diagnostics without url or body leakage', () => {
+    expect(
+      summarizeSafeSapError({
+        status: 403,
+        statusText: 'Forbidden',
+        exception: { type: 'ExceptionResourceNoAccess' },
+        url: 'https://secret.example.com/sap/bc/adt',
+        headers: { authorization: 'Basic cred' },
+      }),
+    ).toBe('HTTP 403 Forbidden (ExceptionResourceNoAccess)');
+    expect(summarizeSafeSapError({ status: 404 })).toBe('HTTP 404');
+    expect(summarizeSafeSapError({ code: 'ETIMEDOUT' })).toBe('code=ETIMEDOUT');
+  });
+
+  it('drops unsafe status text and non-integer statuses', () => {
+    expect(
+      summarizeSafeSapError({
+        status: 403,
+        statusText: 'https://evil.example/sap/bc/adt',
+      }),
+    ).toBe('HTTP 403');
+    expect(summarizeSafeSapError({ status: 700 })).toBeUndefined();
+    expect(summarizeSafeSapError({ status: 403.5 })).toBeUndefined();
+    expect(summarizeSafeSapError({ status: '403' })).toBeUndefined();
+    expect(
+      summarizeSafeSapError({ exception: { type: 'Raw <xml> body' } }),
+    ).toBeUndefined();
+  });
+
+  it('drops credential-like status text, hostnames, IPs, and mixed-case codes', () => {
+    expect(
+      summarizeSafeSapError({ status: 401, statusText: 'Bearer secret123' }),
+    ).toBe('HTTP 401');
+    expect(
+      summarizeSafeSapError({ exception: { type: 'evil.example.com' } }),
+    ).toBeUndefined();
+    expect(
+      summarizeSafeSapError({ exception: { type: '10.0.0.1' } }),
+    ).toBeUndefined();
+    expect(summarizeSafeSapError({ code: 'BearerSecret' })).toBeUndefined();
+    expect(
+      summarizeSafeSapError({
+        status: 404,
+        statusText: 'Not Found',
+        exception: { type: 'ExceptionResourceNotFound' },
+        code: 'ECONNREFUSED',
+      }),
+    ).toBe('HTTP 404 Not Found (ExceptionResourceNotFound) code=ECONNREFUSED');
+  });
+
+  it('returns undefined for plain errors without safe metadata', () => {
+    expect(summarizeSafeSapError(new Error('boom'))).toBeUndefined();
+    expect(summarizeSafeSapError('plain string failure')).toBeUndefined();
+    expect(summarizeSafeSapError(null)).toBeUndefined();
   });
 });

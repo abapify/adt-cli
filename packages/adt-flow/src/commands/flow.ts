@@ -15,7 +15,11 @@ import {
   createFlowCheckoutReport,
   createFlowPartialReport,
 } from '../checkout-report';
-import { createAdtFlowService, type AdtFlowService } from '../service';
+import {
+  createAdtFlowService,
+  type AdtFlowService,
+  type FlowCheckoutHooks,
+} from '../service';
 import { flowConfigSchema } from '../schemas';
 import { AdtFlowError, type FlowCheckoutInput } from '../types';
 
@@ -39,6 +43,153 @@ function transports(value: unknown): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+/** Resolve the real checkout root, falling back to cwd when realpath fails. */
+function resolveRealRoot(cwd: string): string {
+  try {
+    return realpathSync(cwd);
+  } catch {
+    return cwd;
+  }
+}
+
+/**
+ * Resolve and validate the optional --partial-report / --report targets.
+ * Commander normalizes --partial-report to partialReport at runtime; retain
+ * the dashed spelling for direct plugin callers and tests.
+ */
+function resolveReportTargets(
+  args: Record<string, unknown>,
+  cwd: string,
+  realRoot: string,
+): { report?: string; coverageReport?: string; reportTargets: string[] } {
+  const report = partialReportPath(
+    args['partialReport'] ?? args['partial-report'],
+    cwd,
+    realRoot,
+    '--partial-report',
+  );
+  if (report && args['partial'] !== true) {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--partial-report requires the explicit --partial opt-in.',
+    );
+  }
+  const coverageReport = partialReportPath(
+    args['report'],
+    cwd,
+    realRoot,
+    '--report',
+  );
+  assertReportPathsDistinct(report, coverageReport);
+  if (report) assertReportPathNotManaged(report, realRoot, '--partial-report');
+  if (coverageReport) {
+    assertReportPathNotManaged(coverageReport, realRoot, '--report');
+  }
+  const reportTargets = [report, coverageReport].filter(
+    (path): path is string => path !== undefined,
+  );
+  return { report, coverageReport, reportTargets };
+}
+
+/**
+ * Whether a report-storage failure is environmental (permissions, disk,
+ * transient IO) and must not fail an otherwise successful checkout.
+ */
+function isRecoverableReportError(error: unknown): boolean {
+  const recoverableCodes = [
+    'EACCES',
+    'EPERM',
+    'ENOSPC',
+    'EDQUOT',
+    'EIO',
+    'EROFS',
+    'ENOTDIR',
+    'EEXIST',
+    'ENOENT',
+    'EMFILE',
+    'ENFILE',
+  ];
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    recoverableCodes.includes(String(error.code))
+  );
+}
+
+/** Build the checkout hooks that keep both optional report files fresh. */
+function checkoutReportHooks(
+  reportTargets: readonly string[],
+  report: string | undefined,
+  coverageReport: string | undefined,
+  realRoot: string,
+  logger: CliContext['logger'],
+): FlowCheckoutHooks {
+  return {
+    beforeCheckout: async () => {
+      await Promise.all(reportTargets.map(removeStaleReport));
+    },
+    afterCheckout: async (checkoutResult) => {
+      if (report) {
+        await writePartialReport(
+          report,
+          realRoot,
+          checkoutResult,
+          false,
+          '--partial-report',
+        );
+      }
+      if (!coverageReport) return;
+      try {
+        await writePartialReport(
+          coverageReport,
+          realRoot,
+          checkoutResult,
+          true,
+          '--report',
+        );
+      } catch (error) {
+        if (!isRecoverableReportError(error)) throw error;
+        const outcome = checkoutResult.indexedOnly
+          ? 'index-only succeeded; no sources were materialized'
+          : 'checkout succeeded';
+        logger.warn(
+          `INVENTORY_REPORT_UNAVAILABLE: ${outcome}; completeness is unknown because the diagnostic report could not be stored.`,
+        );
+      }
+    },
+  };
+}
+/**
+ * Parse `--note-impact-packages` into its raw prefix tokens. Empty tokens
+ * (e.g. `Z, ,Y` or a bare comma) are a caller mistake — fail closed before
+ * any SAP interaction instead of silently analyzing nothing.
+ */
+function noteImpactPackages(value: unknown): string[] | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (typeof value !== 'string') {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires a comma-separated list of package prefixes.',
+    );
+  }
+  const prefixes = value.split(',').map((item) => item.trim());
+  if (prefixes.some((item) => !item)) {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires non-empty, comma-separated package prefixes.',
+    );
+  }
+  // Wildcards never match the prefix-based filter and whitespace never
+  // appears in package names, so both spellings are caller mistakes.
+  if (prefixes.some((item) => /\s/.test(item) || item.includes('*'))) {
+    throw new AdtFlowError(
+      'invalid_input',
+      '--note-impact-packages requires plain package prefixes (no wildcards or whitespace).',
+    );
+  }
+  return prefixes;
 }
 
 function flowConfig(ctx: CliContext): FlowConfig {
@@ -350,6 +501,11 @@ function checkoutTrCommand(
         description:
           'Persist source-free inventory when an exact source boundary is unavailable',
       },
+      {
+        flags: '--note-impact-packages <prefixes>',
+        description:
+          'Comma-separated package prefixes for optional SAP Note where-used impact analysis',
+      },
     ],
     async execute(args, ctx) {
       if (!ctx.getAdtClient) {
@@ -366,42 +522,17 @@ function checkoutTrCommand(
           `Format plugin "${config.format?.id ?? ''}" is not registered.`,
         );
       }
+      const noteImpact = noteImpactPackages(
+        args['noteImpactPackages'] ?? args['note-impact-packages'],
+      );
       const client = (await ctx.getAdtClient()) as AdtClient;
       // Resolve the real checkout root once to detect symlink escapes
-      // in --partial-report paths. Fall back to cwd if realpath fails.
-      let realRoot: string;
-      try {
-        realRoot = realpathSync(ctx.cwd);
-      } catch {
-        realRoot = ctx.cwd;
-      }
-      // Commander normalizes --partial-report to partialReport at runtime;
-      // retain the dashed spelling for direct plugin callers and tests.
-      const report = partialReportPath(
-        args['partialReport'] ?? args['partial-report'],
+      // in --partial-report paths.
+      const realRoot = resolveRealRoot(ctx.cwd);
+      const { report, coverageReport, reportTargets } = resolveReportTargets(
+        args,
         ctx.cwd,
         realRoot,
-        '--partial-report',
-      );
-      if (report && args['partial'] !== true) {
-        throw new AdtFlowError(
-          'invalid_input',
-          '--partial-report requires the explicit --partial opt-in.',
-        );
-      }
-      const coverageReport = partialReportPath(
-        args['report'],
-        ctx.cwd,
-        realRoot,
-        '--report',
-      );
-      assertReportPathsDistinct(report, coverageReport);
-      if (report)
-        assertReportPathNotManaged(report, realRoot, '--partial-report');
-      if (coverageReport)
-        assertReportPathNotManaged(coverageReport, realRoot, '--report');
-      const reportTargets = [report, coverageReport].filter(
-        (path): path is string => path !== undefined,
       );
       const checkoutInput: FlowCheckoutInput = {
         root: ctx.cwd,
@@ -410,64 +541,22 @@ function checkoutTrCommand(
         partial: args['partial'] === true,
         ...(coverageReport ? { verifyInventory: true } : {}),
         ...(args['indexOnInexact'] === true ? { indexOnInexact: true } : {}),
+        ...(noteImpact ? { noteImpactPackages: noteImpact } : {}),
         config,
       };
       const service = dependencies.createService(client, format);
       const result =
         reportTargets.length > 0
-          ? await service.checkout(checkoutInput, {
-              beforeCheckout: async () => {
-                await Promise.all(reportTargets.map(removeStaleReport));
-              },
-              afterCheckout: async (checkoutResult) => {
-                if (report)
-                  await writePartialReport(
-                    report,
-                    realRoot,
-                    checkoutResult,
-                    false,
-                    '--partial-report',
-                  );
-                if (coverageReport) {
-                  try {
-                    await writePartialReport(
-                      coverageReport,
-                      realRoot,
-                      checkoutResult,
-                      true,
-                      '--report',
-                    );
-                  } catch (error) {
-                    // Sources have already been reconciled. A diagnostic storage failure
-                    // must not turn that successful checkout into a failed import.
-                    // Unsafe paths and programming errors retain their existing failure semantics.
-                    const recoverable =
-                      error instanceof Error &&
-                      'code' in error &&
-                      [
-                        'EACCES',
-                        'EPERM',
-                        'ENOSPC',
-                        'EDQUOT',
-                        'EIO',
-                        'EROFS',
-                        'ENOTDIR',
-                        'EEXIST',
-                        'ENOENT',
-                        'EMFILE',
-                        'ENFILE',
-                      ].includes(String(error.code));
-                    if (!recoverable) throw error;
-                    const outcome = checkoutResult.indexedOnly
-                      ? 'index-only succeeded; no sources were materialized'
-                      : 'checkout succeeded';
-                    ctx.logger.warn(
-                      `INVENTORY_REPORT_UNAVAILABLE: ${outcome}; completeness is unknown because the diagnostic report could not be stored.`,
-                    );
-                  }
-                }
-              },
-            })
+          ? await service.checkout(
+              checkoutInput,
+              checkoutReportHooks(
+                reportTargets,
+                report,
+                coverageReport,
+                realRoot,
+                ctx.logger,
+              ),
+            )
           : await service.checkout(checkoutInput);
       ctx.logger.info(
         result.indexedOnly
@@ -501,6 +590,13 @@ function indexTrCommand(
         description: 'Transport number or comma-separated transport scope',
       },
     ],
+    options: [
+      {
+        flags: '--note-impact-packages <prefixes>',
+        description:
+          'Comma-separated package prefixes for optional SAP Note where-used impact analysis',
+      },
+    ],
     async execute(args, ctx) {
       if (!ctx.getAdtClient) {
         throw new AdtFlowError(
@@ -516,10 +612,14 @@ function indexTrCommand(
           `Format plugin "${config.format.id}" is not registered.`,
         );
       }
+      const noteImpact = noteImpactPackages(
+        args['noteImpactPackages'] ?? args['note-impact-packages'],
+      );
       const client = (await ctx.getAdtClient()) as AdtClient;
       const result = await dependencies.createService(client, format).index({
         root: ctx.cwd,
         transports: transports(args['transport']),
+        ...(noteImpact ? { noteImpactPackages: noteImpact } : {}),
         config,
       });
       ctx.logger.info(

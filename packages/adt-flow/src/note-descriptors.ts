@@ -14,19 +14,30 @@ import {
   sapNoteUrl,
 } from './identity';
 import { compareStrings, stableJson } from './deterministic';
+import {
+  computeNoteImpact,
+  createNoteImpactPorts,
+  mapBounded,
+  NOTE_IMPACT_CONCURRENCY,
+  type NoteImpactPorts,
+} from './note-impact';
 import { readText, type DesiredFile } from './repository';
 import {
   noteDescriptorSchema,
   type NoteDescriptor,
+  type NoteImpact,
   type NoteTouchedObject,
 } from './schemas';
-import { AdtFlowError } from './types';
+import { AdtFlowError, type FlowCheckoutDependencies } from './types';
 
 /** Inputs `addNoteDescriptors` needs from the flow context. */
 interface NoteDescriptorContext {
   root: string;
   mode: 'base' | 'head';
   configDigest: string;
+  /** Normalized where-used package prefixes; empty means impact is disabled. */
+  noteImpactPackages: readonly string[];
+  dependencies: FlowCheckoutDependencies;
 }
 
 /** Accumulator surface `addNoteDescriptors` appends to. */
@@ -309,19 +320,30 @@ async function readExistingNoteDescriptor(
   return result.data;
 }
 
+/** Union the collected touched objects with the persisted descriptor state. */
+function mergedTouchedObjects(
+  note: CollectedNote,
+  existing: NoteDescriptor | undefined,
+): NoteTouchedObject[] {
+  return existing
+    ? mergeNoteTouchedObjects(existing.touchedObjects, [
+        ...note.touchedObjects.values(),
+      ])
+    : sortNoteTouchedObjects([...note.touchedObjects.values()]);
+}
+
 /** Build one descriptor by unioning the collected evidence with persisted state. */
 function buildNoteDescriptor(
   note: CollectedNote,
+  touchedObjects: readonly NoteTouchedObject[],
   existing: NoteDescriptor | undefined,
   configDigest: string,
+  impact?: NoteImpact,
 ): NoteDescriptor {
   const transports = [...note.transports].sort(compareStrings);
   const correctionInstructions = [...note.correctionInstructions].sort(
     compareStrings,
   );
-  const touchedObjects = sortNoteTouchedObjects([
-    ...note.touchedObjects.values(),
-  ]);
   return {
     schemaVersion: 1,
     noteNumber: note.noteNumber,
@@ -335,11 +357,36 @@ function buildNoteDescriptor(
           ...correctionInstructions,
         ])
       : correctionInstructions,
-    touchedObjects: existing
-      ? mergeNoteTouchedObjects(existing.touchedObjects, touchedObjects)
-      : touchedObjects,
+    touchedObjects: [...touchedObjects],
+    ...(impact ? { impact } : {}),
     configDigest,
   };
+}
+
+/** Per-note inputs for impact resolution. */
+interface NoteImpactInput {
+  touched: NoteTouchedObject[];
+  existing: NoteDescriptor | undefined;
+}
+
+/**
+ * Resolve the impact evidence for every in-scope note. When the run opted
+ * into impact, each note's MERGED touched objects are analyzed with bounded
+ * SAP concurrency (per-URI memoized); without the opt-in the previously
+ * persisted impact evidence passes through untouched, so re-runs keep it
+ * byte-for-byte.
+ */
+async function resolveNoteImpacts(
+  ports: NoteImpactPorts | undefined,
+  perNote: readonly NoteImpactInput[],
+  inventory: readonly NoteInventoryRow[],
+): Promise<Array<NoteImpact | undefined>> {
+  if (!ports) {
+    return perNote.map((entry) => entry.existing?.impact);
+  }
+  return mapBounded(perNote, NOTE_IMPACT_CONCURRENCY, (entry) =>
+    computeNoteImpact(ports, entry.touched, inventory),
+  );
 }
 
 /**
@@ -351,6 +398,10 @@ function buildNoteDescriptor(
  * silently, so normal checkouts pay no overhead. Repeated imports of the
  * same note accumulate deterministically by unioning with the persisted
  * descriptor. Head mode only — a base checkout never writes note state.
+ *
+ * When the run opts into `noteImpactPackages` (and the dependency ports are
+ * available), each touched object is additionally enriched with a fail-open
+ * where-used impact analysis filtered to the requested custom packages.
  */
 export async function addNoteDescriptors(
   ctx: NoteDescriptorContext,
@@ -358,11 +409,22 @@ export async function addNoteDescriptors(
   accum: NoteDescriptorAccumulator,
 ): Promise<void> {
   if (ctx.mode !== 'head') return;
-  const notes = collectNotesFromInventory(manifest.inventory ?? []);
+  const inventory = manifest.inventory ?? [];
+  const notes = collectNotesFromInventory(inventory);
   const notesInScope = [...notes.values()].filter(
     (note) => note.transports.size > 0,
   );
   if (notesInScope.length === 0) return;
+
+  const impactPorts = createNoteImpactPorts(ctx);
+  if (ctx.noteImpactPackages.length > 0 && !impactPorts) {
+    // A requested-but-unavailable impact analysis must fail loudly instead
+    // of silently persisting stale evidence without the requested prefixes.
+    throw new AdtFlowError(
+      'invalid_input',
+      'noteImpactPackages was requested, but the flow dependencies provide no where-used impact ports.',
+    );
+  }
 
   // Read every persisted descriptor concurrently; never await inside a loop.
   const existing = await Promise.all(
@@ -370,13 +432,21 @@ export async function addNoteDescriptors(
       readExistingNoteDescriptor(ctx.root, note.noteNumber),
     ),
   );
+  const perNote = notesInScope.map((note, index) => ({
+    note,
+    existing: existing[index],
+    touched: mergedTouchedObjects(note, existing[index]),
+  }));
+  const impacts = await resolveNoteImpacts(impactPorts, perNote, inventory);
 
-  for (const [index, note] of notesInScope.entries()) {
-    const path = noteDescriptorPath(note.noteNumber);
+  for (const [index, entry] of perNote.entries()) {
+    const path = noteDescriptorPath(entry.note.noteNumber);
     const descriptor = buildNoteDescriptor(
-      note,
-      existing[index],
+      entry.note,
+      entry.touched,
+      entry.existing,
       ctx.configDigest,
+      impacts[index],
     );
     accum.desired.push({
       path,
@@ -387,7 +457,7 @@ export async function addNoteDescriptors(
     if (!accum.descriptorPaths.includes(path)) {
       accum.descriptorPaths.push(path);
     }
-    if (existing[index]) {
+    if (entry.existing) {
       accum.ownedPaths.add(path);
       accum.ownedOwners.set(path, 'flow-index');
     }
