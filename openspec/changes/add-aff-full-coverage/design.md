@@ -16,17 +16,18 @@ through handler reuse across the format boundary.
 | Official AFF object types (pin `5ed949a`)                 | 87    |
 | Registered in `adt-plugin-gcts`                           | 87    |
 | …dedicated handlers                                       | 12    |
-| …schema-backed generic handlers                           | 73    |
+| …generic round-trip handlers                              | 73    |
 | …generic handlers without upstream examples (`http/smtg`) | 2     |
 | abapGit emitting AFF JSON today                           | ~13   |
 | abapGit legacy-XML only                                   | ~48   |
 
 `wave2-generic.ts` is no longer a minimal-envelope stub: it is a
-schema-aware generic emitter. Re-emitting every upstream root metadata
-example validates for 73 of its 75 registered types. Therefore a dedicated
+schema-aware generic emitter. The coverage oracle is stronger than direct
+emitter validation: every upstream example must survive the production
+file-tree → ADK → serialize round-trip. Therefore a dedicated
 `objects/{type}.ts` file is an implementation kind, not the coverage
-metric; the coverage gate must distinguish schema-backed serialization
-support from semantic companion fidelity and ADT reachability.
+metric; the coverage gate distinguishes production round-trip support from
+ADT reachability.
 
 AFF-JSON-capable today: `bdef`, `desd`, `srvd`, and the
 `createCdsAffSourceHandler` family (`ddls`, `dcls`, `ddlx`, `dteb`,
@@ -84,39 +85,43 @@ derivation source; the schema tells us exactly which fields to keep, drop
 but verified per type** — schema validation plus upstream example
 fixtures are the oracle.
 
-### 5. Generic schema-backed coverage is real coverage — gaps stay explicit
+### 5. Generic production round-trip coverage is real coverage — gaps stay explicit
 
 All 87 types are already registered; the work is **not** to graduate every
 wave2 type into near-identical dedicated boilerplate. The schema-aware
-generic emitter is valid metadata-serialization coverage when the pinned
-upstream examples prove it. A type graduates to a dedicated
-`objects/{type}.ts` file only when it needs semantic mapping, source or
-companion behavior beyond generic preservation, fail-closed projection of a
-typed ADK model, or version-specific handling. `wave2-generic` remains the
-intentional implementation for schema-conformant metadata-only types. The
-coverage matrix tracks dedicated vs schema-backed generic vs partial,
-failing, unverified, and unsupported rows instead of equating support with
-file count.
+generic emitter is valid AFF coverage only when the pinned upstream
+examples prove the full production file-tree → ADK → serialize round-trip.
+A type graduates to a dedicated `objects/{type}.ts` file only when it
+needs semantic mapping, source or companion behavior beyond generic
+preservation, fail-closed projection of a typed ADK model, or
+version-specific handling. `wave2-generic` remains the intentional
+implementation for schema-conformant metadata-only types. The coverage
+matrix tracks dedicated vs generic round-trip vs partial, failing,
+unverified, and unsupported rows instead of equating support with file
+count.
 
-### 6. Dedicated support means production round-trip evidence
+### 6. Support means production round-trip evidence
 
-Dedicated rows use a stronger oracle than handler registration. For each
+Every row uses a stronger oracle than handler registration. For each
 upstream root metadata example, the coverage runner builds an in-memory AFF
 file tree from the pinned example corpus, runs the production
 `deserialize()` generator to construct the ADK object, serializes that
 object through the registered AFF handler, validates the emitted root
-metadata against the pinned schema, recursively compares every upstream
-metadata field, and checks companion-file preservation. Only an all-passing
-type is counted as `dedicated`; lossy or invalid rows become `partial` or
-`failing` with example-level findings, and rows without examples remain
-`unverified`.
+metadata against the pinned schema, recursively compares upstream metadata,
+and checks companion-file preservation. Arrays must round-trip with the same
+length and order; object comparison requires every upstream field. One
+schema-default exception is intentional: because every AFF schema declares
+`header.abapLanguageVersion: "standard"` as the default and the serializers
+omit defaults, omission of that exact header field is schema-equivalent
+rather than data loss. Only an all-passing type is counted as `dedicated` or
+`generic-roundtrip`; lossy or invalid rows become `partial` or `failing` with
+example-level findings, and rows without examples remain `unverified`.
 
 Fields that do not yet have a typed ADT semantic model may be preserved as
 explicit format-level projections during this round-trip (for example AFF
 fixed values or object-description catalogs). That preservation prevents
-data loss, but the matrix still claims only metadata serialization and
-companion fidelity — not ADT fetch/CRUD reachability or complete semantic
-coverage.
+data loss, but the matrix still claims only file-format round-trip fidelity — not ADT
+fetch/CRUD reachability or complete semantic coverage.
 
 ## Per-type effort model
 
@@ -131,7 +136,7 @@ Every type follows the same checklist (automatable for ~80% of types):
    texts-bearing (`.properties`).
 5. Golden test: vendored upstream example parses→emits→validates.
 6. Index + coverage matrix row records the evidence-backed support kind
-   (`dedicated`, `schema-backed`, `partial`, `failing`, `unverified`, or
+   (`dedicated`, `generic-roundtrip`, `partial`, `failing`, `unverified`, or
    `unsupported`) rather than treating implementation file count as support.
 
 ## Wave plan
@@ -145,7 +150,7 @@ Every type follows the same checklist (automatable for ~80% of types):
 | W4   | abapGit AFF-JSON parity for its ~48 legacy-only types (in `adt-plugin-abapgit`, via `toAffJson` derived from `toAbapGit`)                  | ~48           |
 | W5   | Conformance hardening: LIMU naming, `.properties` texts, namespace brackets, multi-`formatVersion`, deserialize parity, docs + CI gate     | cross-cutting |
 
-_Schema-backed generic rows are already metadata-serialization-supported.
+_Generic round-trip rows are already AFF serialization-supported.
 W1–W3 therefore close only evidence-backed semantic, validation, or
 companion gaps; they no longer require every generic type to graduate to a
 dedicated file. Per-type file shapes are derived from each type's

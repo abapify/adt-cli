@@ -1,5 +1,5 @@
 /**
- * Dedicated-handler AFF round-trip validation.
+ * AFF upstream-example round-trip validation.
  *
  * The oracle is the pinned upstream `examples/` tree. Every root metadata
  * example is copied into an in-memory file tree together with the companion
@@ -24,14 +24,13 @@ import {
   schemaTargetForExample,
 } from '../src/lib/aff/schemas';
 
-export type DedicatedExampleStatus = 'roundtrip' | 'lossy' | 'invalid';
-export type DedicatedTypeStatus =
-  'roundtrip' | 'partial' | 'failing' | 'unverified';
+export type AffExampleStatus = 'roundtrip' | 'lossy' | 'invalid';
+export type AffTypeStatus = 'roundtrip' | 'partial' | 'failing' | 'unverified';
 
-export interface DedicatedExampleValidation {
+export interface AffExampleValidation {
   example: string;
   objectName: string;
-  status: DedicatedExampleStatus;
+  status: AffExampleStatus;
   schemaValid: boolean;
   schemaErrors: string[];
   metadataMismatches: string[];
@@ -39,12 +38,12 @@ export interface DedicatedExampleValidation {
   error?: string;
 }
 
-export interface DedicatedTypeValidation {
+export interface AffTypeValidation {
   type: string;
-  status: DedicatedTypeStatus;
+  status: AffTypeStatus;
   total: number;
   passed: number;
-  examples: DedicatedExampleValidation[];
+  examples: AffExampleValidation[];
   failures: string[];
 }
 
@@ -133,9 +132,9 @@ function arrayMismatches(
   path: string,
 ): string[] {
   if (!Array.isArray(actual)) return [`${path}: expected array`];
-  if (actual.length < expected.length) {
+  if (actual.length !== expected.length) {
     return [
-      `${path}: expected at least ${expected.length} entries, got ${actual.length}`,
+      `${path}: expected ${expected.length} entries, got ${actual.length}`,
     ];
   }
   return expected.flatMap((value, index) =>
@@ -152,9 +151,20 @@ function objectMismatches(
     return [`${path}: expected object`];
   }
   const actualRecord = actual as Record<string, unknown>;
-  return Object.entries(expected).flatMap(([key, value]) =>
-    metadataMismatches(value, actualRecord[key], `${path}.${key}`),
-  );
+  return Object.entries(expected).flatMap(([key, value]) => {
+    // Every AFF schema declares `standard` as the default ABAP language
+    // version. The serializers intentionally omit that default, so an
+    // omitted field is schema-equivalent rather than data loss.
+    if (
+      path === '$.header' &&
+      key === 'abapLanguageVersion' &&
+      value === 'standard' &&
+      actualRecord[key] === undefined
+    ) {
+      return [];
+    }
+    return metadataMismatches(value, actualRecord[key], `${path}.${key}`);
+  });
 }
 
 /** Recursive subset comparison: every upstream field/value must survive. */
@@ -267,12 +277,12 @@ function emittedByBasename(
 
 async function validateOneExample(
   context: ExampleContext,
-): Promise<DedicatedExampleValidation> {
+): Promise<AffExampleValidation> {
   const { type, metadataPath } = context;
   const objectName = parsedObjectName(metadataPath) ?? metadataPath;
   const objectFiles = filesForObject(context);
   const fileMap = new Map(objectFiles.map((file) => [file.path, file.content]));
-  const result: DedicatedExampleValidation = {
+  const result: AffExampleValidation = {
     example: metadataPath,
     objectName,
     status: 'invalid',
@@ -314,7 +324,20 @@ async function validateOneExample(
 
     const expectedMetadata = readAffExample({ type }, metadataPath);
     const actualMetadata = parseJson(emittedMetadata.content);
-    const validation = affValidate({ type }, actualMetadata);
+    const declaredVersion = (actualMetadata as { formatVersion?: unknown })
+      .formatVersion;
+    const version =
+      typeof declaredVersion === 'string' || typeof declaredVersion === 'number'
+        ? Number(declaredVersion)
+        : undefined;
+    const validation = affValidate(
+      {
+        type,
+        version:
+          version !== undefined && !Number.isNaN(version) ? version : undefined,
+      },
+      actualMetadata,
+    );
     result.schemaValid = validation.valid;
     result.schemaErrors = validation.errors;
     result.metadataMismatches = metadataMismatches(
@@ -357,10 +380,10 @@ function mapSequentially<T, R>(
     .then(() => results);
 }
 
-/** Validate every upstream root metadata example for one dedicated type. */
-export async function validateDedicatedType(
+/** Validate every upstream root metadata example for one AFF type. */
+export async function validateAffType(
   context: TypeExamplesContext,
-): Promise<DedicatedTypeValidation> {
+): Promise<AffTypeValidation> {
   const inventory = splitExamples(context);
   const allPaths = [...inventory.metadata, ...inventory.companions];
   const examples = await mapSequentially(inventory.metadata, (metadataPath) =>
@@ -372,7 +395,7 @@ export async function validateDedicatedType(
   const schemaValidCount = examples.filter(
     (example) => example.schemaValid,
   ).length;
-  let status: DedicatedTypeStatus = 'failing';
+  let status: AffTypeStatus = 'failing';
   if (examples.length === 0) status = 'unverified';
   else if (passed === examples.length) status = 'roundtrip';
   else if (schemaValidCount > 0) status = 'partial';
@@ -396,14 +419,13 @@ export async function validateDedicatedType(
   };
 }
 
-/** Validate all requested dedicated types and preserve the input-type ordering. */
-export async function validateDedicatedTypes(
+/** Validate all requested AFF types and preserve the input-type ordering. */
+export async function validateAffTypes(
   contexts: TypeExamplesContext[],
-): Promise<Map<string, DedicatedTypeValidation>> {
+): Promise<Map<string, AffTypeValidation>> {
   const validations = await mapSequentially(
     contexts,
-    async (context) =>
-      [context.type, await validateDedicatedType(context)] as const,
+    async (context) => [context.type, await validateAffType(context)] as const,
   );
   return new Map(validations);
 }

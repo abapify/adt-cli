@@ -67,7 +67,8 @@ recommended — consumers may project on them.
 | CDS sources (DDLS, DCLS, …)   | `.acds`   |
 
 `gctsFilename(name, type, 'source')` picks the right extension — never hard-
-code the extension in a handler.
+code the extension in a handler. Legacy `.asddls` / `.asdcls` inputs are
+parse-only compatibility inputs and migrate to canonical `.acds` output.
 
 ### 4. Handler registration is side-effectful
 
@@ -119,14 +120,12 @@ consts so a re-sync is always reviewed, never silent.
   `fugr/reps-v1.json`).
 - **Coverage**: `bun scripts/aff-coverage.ts` prints the
   `type × [versions, body-fields, examples, companions, handler-kind,
-verification]` matrix. `dedicated` support now means every upstream root
-  metadata example survived the production file-tree deserialize → ADK →
-  registered-handler serialize round-trip with schema-valid metadata and
-  preserved companions. Wave2 generic types count as schema-backed
-  metadata-serialization-supported when every upstream root metadata
-  example re-emits schema-valid AFF JSON. Neither evidence kind proves ADT
-  fetch/CRUD reachability or complete companion semantics; see
-  `openspec/changes/add-aff-full-coverage/`.
+verification]` matrix. `dedicated` and `generic-roundtrip` support both
+  mean every upstream root metadata example survived the production
+  file-tree deserialize → ADK → registered-handler serialize round-trip
+  with schema-valid metadata and preserved companions; the labels only
+  distinguish implementation kind. Neither evidence kind proves ADT
+  fetch/CRUD reachability; see `openspec/changes/add-aff-full-coverage/`.
 
 ## Build / test
 
@@ -140,5 +139,5 @@ bunx nx aff-coverage adt-plugin-gcts # coverage matrix
 
 ## Open items (tracked in E06)
 
-- FUGR sub-module (FUNC) serialization deferred.
+- ADT-side discovery/population of FUGR function-module companions remains incomplete.
 - Git → SAP direction (`format.export`) deferred to E08.

@@ -1,6 +1,6 @@
 /**
  * Coverage-matrix regression test: the reported support metric must reflect
- * schema-backed generic emission evidence rather than dedicated file count.
+ * production AFF round-trip evidence rather than dedicated file count.
  */
 
 import { before, describe, it } from 'node:test';
@@ -13,10 +13,11 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 interface CoverageRow {
   type: string;
+  handler: string;
   support: string;
   companions: number;
   companionKinds: string[];
-  dedicatedValidation?: {
+  roundtripValidation?: {
     status: string;
     total: number;
     passed: number;
@@ -34,7 +35,7 @@ interface CoverageRow {
 interface CoverageReport {
   rows: CoverageRow[];
   dedicated: number;
-  schemaBacked: number;
+  genericRoundtrip: number;
   partial: number;
   failing: number;
   unverified: number;
@@ -60,23 +61,48 @@ before(() => {
 });
 
 describe('AFF coverage matrix support metric', () => {
-  it('counts dedicated plus schema-backed generic metadata serialization', () => {
+  it('counts dedicated plus generic production round-trips', () => {
     assert.equal(report.total, 87);
-    assert.equal(report.covered, report.dedicated + report.schemaBacked);
+    assert.equal(report.covered, report.dedicated + report.genericRoundtrip);
     assert.equal(report.dedicated, 12);
-    assert.equal(report.schemaBacked, 73);
+    assert.equal(report.genericRoundtrip, 73);
     assert.equal(report.coverage, 98);
     assert.equal(report.partial, 0);
     assert.equal(report.failing, 0);
     assert.equal(report.unsupported, 0);
   });
 
-  it('requires every dedicated handler to pass the upstream ADK round-trip', () => {
-    const dedicated = report.rows.filter(
-      (row) => row.dedicatedValidation !== undefined,
+  it('requires every upstream example to pass the production ADK round-trip', () => {
+    const verified = report.rows.filter(
+      (row) => (row.roundtripValidation?.total ?? 0) > 0,
     );
+    assert.equal(verified.length, 85);
+    for (const row of verified) {
+      const validation = row.roundtripValidation!;
+      assert.equal(
+        validation.status,
+        'roundtrip',
+        `${row.type}: ${validation.failures.join('; ')}`,
+      );
+      assert.equal(validation.passed, validation.total);
+      for (const example of validation.examples) {
+        assert.equal(
+          example.status,
+          'roundtrip',
+          `${row.type}/${example.example}`,
+        );
+        assert.equal(example.schemaValid, true);
+        assert.deepEqual(example.metadataMismatches, []);
+        assert.deepEqual(example.companionMismatches, []);
+      }
+    }
+  });
+
+  it('keeps the dedicated-handler set explicit', () => {
     assert.deepEqual(
-      dedicated.map((row) => row.type),
+      report.rows
+        .filter((row) => row.handler === 'dedicated')
+        .map((row) => row.type),
       [
         'bdef',
         'clas',
@@ -92,26 +118,6 @@ describe('AFF coverage matrix support metric', () => {
         'srvd',
       ],
     );
-    for (const row of dedicated) {
-      const validation = row.dedicatedValidation!;
-      assert.equal(
-        validation.status,
-        'roundtrip',
-        `${row.type}: ${validation.failures.join('; ')}`,
-      );
-      assert.equal(validation.passed, validation.total);
-      assert.ok(validation.total > 0, `${row.type} has no upstream examples`);
-      for (const example of validation.examples) {
-        assert.equal(
-          example.status,
-          'roundtrip',
-          `${row.type}/${example.example}`,
-        );
-        assert.equal(example.schemaValid, true);
-        assert.deepEqual(example.metadataMismatches, []);
-        assert.deepEqual(example.companionMismatches, []);
-      }
-    }
   });
 
   it('keeps types without upstream examples explicitly unverified', () => {
