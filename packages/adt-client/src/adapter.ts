@@ -162,6 +162,7 @@ function parseResponseBody(
     contentType.includes('application/json') ||
     contentType.includes('+json')
   ) {
+    if (serializableSchema) return serializableSchema.parse(rawText);
     return JSON.parse(rawText);
   }
   if (contentType.includes('text/') || contentType.includes('xml')) {
