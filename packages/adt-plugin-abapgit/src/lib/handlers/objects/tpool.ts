@@ -17,8 +17,8 @@
  * - `ID = 'H'` — list column headers (`columnHeader_1..4=`), zero-padded keys.
  */
 
+import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { prog } from '../../../schemas/generated';
-import { normalizeItems } from '../base';
 
 /** One legacy abapGit TPOOL entry (`zif_abapgit_lang_definitions=>ty_tpool`). */
 export interface ProgTpoolItem {
@@ -128,15 +128,24 @@ export function textSymbolItems(symbols: string): ProgTpoolItem[] {
   const items: ProgTpoolItem[] = [];
   let maxLength: number | undefined;
   for (const line of splitLines(symbols)) {
-    if (isSkippableLine(line)) continue;
+    if (isSkippableLine(line)) {
+      maxLength = undefined;
+      continue;
+    }
     const annotation = maxLengthAnnotation(line);
     if (annotation !== undefined) {
       maxLength = annotation;
       continue;
     }
-    if (line.trimStart().startsWith('@')) continue;
+    if (isAnnotationLine(line)) {
+      maxLength = undefined;
+      continue;
+    }
     const entry = parseEntryLine(line);
-    if (!entry) continue;
+    if (!entry) {
+      maxLength = undefined;
+      continue;
+    }
     items.push(textSymbolItem(entry, maxLength));
     maxLength = undefined;
   }
@@ -161,7 +170,9 @@ function nextSelectionState(
   if (annotation !== undefined) {
     return { ...state, ddicReference: annotation };
   }
-  if (isSkippableLine(line) || isAnnotationLine(line)) return state;
+  if (isSkippableLine(line) || isAnnotationLine(line)) {
+    return { ...state, ddicReference: false };
+  }
   const entry = parseEntryLine(line);
   if (!entry) return { ...state, ddicReference: false };
   const item = selectionItem(entry, state.ddicReference);
@@ -231,20 +242,37 @@ export interface BuildProgTpoolInput {
   description?: string;
   sources: Readonly<Record<string, string>>;
   preservedItems: readonly ProgTpoolItem[];
+  /**
+   * Keep the existing report title from `preservedItems` instead of the live
+   * description. Base-boundary checkouts use this: the loaded description
+   * reflects the head state, not the boundary being materialized.
+   */
+  preserveTitle?: boolean;
+}
+
+/** The preserved report title item (`ID = 'R'`), when the existing XML has one. */
+function preservedTitleItem(
+  preservedItems: readonly ProgTpoolItem[],
+): ProgTpoolItem | undefined {
+  return preservedItems.find((item) => item.ID === 'R');
 }
 
 /**
  * Build the deterministic TPOOL item list: the report title from the
- * description, provided source categories parsed from `.properties`, and
- * preserved items for every category the explicit selection did not cover.
- * An explicitly provided category — even as an empty string — replaces the
- * preserved items so cleared text elements are removed.
+ * description (or the preserved title in base-boundary mode), provided
+ * source categories parsed from `.properties`, and preserved items for every
+ * category the explicit selection did not cover. An explicitly provided
+ * category — even as an empty string — replaces the preserved items so
+ * cleared text elements are removed.
  */
 export function buildProgTpoolItems(
   input: BuildProgTpoolInput,
 ): ProgTpoolItem[] {
+  const title = input.preserveTitle
+    ? preservedTitleItem(input.preservedItems)
+    : reportTitleItem(input.description);
   const items = [
-    reportTitleItem(input.description),
+    title,
     ...categoryItems('symbols', input.sources, input.preservedItems),
     ...categoryItems('selections', input.sources, input.preservedItems),
     ...categoryItems('headings', input.sources, input.preservedItems),
@@ -254,23 +282,96 @@ export function buildProgTpoolItems(
 
 /**
  * Extract existing TPOOL items from an owned `<name>.prog.xml` so unselected
- * text-pool categories survive an explicit-source checkout.
+ * text-pool categories survive an explicit-source checkout. A malformed file
+ * fails closed: treating its text pool as empty would silently delete the
+ * unselected categories on the next rewrite.
+ */
+/** Decode the XML entities the serializer escapes, `&amp;` last. */
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_match, dec: string) =>
+      String.fromCodePoint(Number(dec)),
+    )
+    .replace(/&amp;/g, '&');
+}
+
+interface ElementSpan {
+  inner: string;
+}
+
+/**
+ * Inner text of the first `<tag>…</tag>` span at or after `start`. TPOOL
+ * documents never nest a field tag inside itself, so first-match scanning
+ * is exact. Index-based scanning keeps every whitespace byte, which the
+ * schema parser's text normalization would drop.
+ */
+function elementInner(
+  xml: string,
+  tag: string,
+  start: number,
+): ElementSpan | undefined {
+  const open = xml.indexOf(`<${tag}>`, start);
+  if (open === -1) return undefined;
+  const close = xml.indexOf(`</${tag}>`, open + tag.length + 1);
+  if (close === -1) return undefined;
+  return { inner: xml.slice(open + tag.length + 2, close) };
+}
+
+/** Raw, entity-decoded text of one child element, `undefined` when absent. */
+function itemField(itemXml: string, tag: string): string | undefined {
+  const span = elementInner(itemXml, tag, 0);
+  return span === undefined ? undefined : decodeXmlEntities(span.inner);
+}
+
+function itemWithOptionalFields(itemXml: string, id: string): ProgTpoolItem {
+  const item: ProgTpoolItem = { ID: id };
+  for (const tag of ['KEY', 'ENTRY', 'LENGTH', 'SPLIT'] as const) {
+    const value = itemField(itemXml, tag);
+    if (value !== undefined) item[tag] = value;
+  }
+  return item;
+}
+
+function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
+  const tpool = elementInner(tpoolXml, 'TPOOL', 0);
+  if (tpool === undefined) return [];
+  const items: ProgTpoolItem[] = [];
+  let cursor = 0;
+  for (;;) {
+    const open = tpool.inner.indexOf('<item>', cursor);
+    const close = open === -1 ? -1 : tpool.inner.indexOf('</item>', open);
+    if (open === -1 || close === -1) break;
+    const itemXml = tpool.inner.slice(open + 6, close);
+    const id = itemField(itemXml, 'ID');
+    if (id !== undefined) items.push(itemWithOptionalFields(itemXml, id));
+    cursor = close + 7;
+  }
+  return items;
+}
+
+/**
+ * Extract existing TPOOL items from an owned `<name>.prog.xml` so unselected
+ * text-pool categories survive an explicit-source checkout. The schema parse
+ * validates the document shape and fails closed on malformed content; the
+ * item values are then read whitespace-exactly, because the schema parser
+ * normalizes text nodes and would corrupt padded `ENTRY` values.
  */
 export function parseExistingProgTpool(xmlContent: string): ProgTpoolItem[] {
-  let parsed: unknown;
   try {
-    parsed = prog.parse(xmlContent);
-  } catch {
-    return [];
+    prog.parse(xmlContent);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown error';
+    throw new FormatMaterializationError(
+      'FORMAT_MATERIALIZATION_UNSUPPORTED',
+      `The owned program metadata XML cannot be parsed for TPOOL preservation: ${reason}`,
+    );
   }
-  const values = (
-    parsed as
-      | {
-          abapGit?: { abap?: { values?: { TPOOL?: { item?: unknown } } } };
-        }
-      | undefined
-  )?.abapGit?.abap?.values;
-  const rawItems = values?.TPOOL?.item as
-    ProgTpoolItem | ProgTpoolItem[] | undefined;
-  return normalizeItems(rawItems).map((item) => ({ ...item }));
+  return itemsInTpoolSpan(xmlContent);
 }

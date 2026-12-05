@@ -392,12 +392,16 @@ describe('legacy abapgit PROG text-pool checkout', () => {
         { path: 'src/feature/zprog_sample.prog.xml', role: 'metadata' },
       ],
     });
-    await expect(
-      readFile(
+    const includeDescriptor = JSON.parse(
+      await readFile(
         join(workspace, '.adt/objects/PROG/zprog_sample_inc.prog.adt.json'),
         'utf8',
       ),
-    ).resolves.toBeTruthy();
+    );
+    expect(includeDescriptor).toMatchObject({
+      state: 'present',
+      identity: { canonical: 'R3TR/PROG/ZPROG_SAMPLE_INC', type: 'PROG' },
+    });
   });
 
   it('preserves the program on a REPT-only checkout without tombstoning it', async () => {
@@ -449,9 +453,9 @@ describe('legacy abapgit PROG text-pool checkout', () => {
       workspace,
       'src/feature/zprog_sample.prog.xml',
     );
-    expect(tpoolOf(values)).toEqual([
-      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
-    ]);
+    // The base boundary has no title evidence in the owned .prog.xml, so no
+    // report title is invented from the live description.
+    expect(tpoolOf(values)).toEqual([]);
 
     // Head mode: the added text pool materializes into the same .prog.xml.
     const head = await service.checkout({
@@ -707,7 +711,7 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     );
     expect(tpoolOf(values)).toEqual([
       { ID: 'I', KEY: '002', ENTRY: 'Base symbol', LENGTH: '7' },
-      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+      { ID: 'R', ENTRY: 'Old title', LENGTH: '9' },
       { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Base flag', LENGTH: '17' },
       { ID: 'T', ENTRY: 'Base header', LENGTH: '11' },
     ]);
@@ -816,8 +820,116 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     ).rejects.toMatchObject({
       name: 'AdtFlowError',
       code: 'path_invalid',
+      message: 'Flow cannot preserve a symlinked source path.',
     });
     await expect(readFile(target, 'utf8')).resolves.toBe(LEGACY_XML_ENVELOPE);
+  });
+
+  it('re-materializes a folded group when a preserved category must be removed', async () => {
+    const workspace = await root();
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    const mainSource = 'REPORT zprog_sample.\n';
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.abap'),
+      mainSource,
+    );
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.xml'),
+      LEGACY_XML_ENVELOPE,
+    );
+    await writeDescriptor(
+      workspace,
+      presentDescriptor({
+        mainSource,
+        xml: LEGACY_XML_ENVELOPE,
+        selections: [
+          {
+            component: 'main',
+            versionId: 'ZPROG_SAMPLE-head',
+            sourceUri: version('ZPROG_SAMPLE-head').sourceUri,
+          },
+        ],
+      }),
+    );
+    const current = manifest([
+      repsEntry('ZPROG_SAMPLE', 'main'),
+      reptEntry('ZPROG_SAMPLE', 'symbols', 'deleted'),
+    ]);
+    const ports = dependencies(() => current, {
+      ZPROG_SAMPLE: { description: 'Live title' },
+    });
+
+    // The main selection matches the indexed descriptor exactly; indexed
+    // reuse must still not replay the XML that still carries the deleted
+    // symbols category.
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'R', ENTRY: 'Live title', LENGTH: '10' },
+      { ID: 'S', KEY: 'P_KEEP', ENTRY: 'Keep me', LENGTH: '15' },
+      { ID: 'T', ENTRY: 'Old header', LENGTH: '10' },
+    ]);
+  });
+
+  it('preserves the existing report title in base mode', async () => {
+    const workspace = await root();
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    const mainSource = 'REPORT zprog_sample.\n';
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.abap'),
+      mainSource,
+    );
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.xml'),
+      LEGACY_XML_ENVELOPE,
+    );
+    await writeDescriptor(
+      workspace,
+      presentDescriptor({
+        mainSource,
+        xml: LEGACY_XML_ENVELOPE,
+        selections: [
+          {
+            component: 'main',
+            versionId: 'prog-v1',
+            sourceUri: '/sap/bc/adt/programs/programs/zprog_sample/source/main',
+          },
+        ],
+      }),
+    );
+    const current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const ports = dependencies(() => current, {
+      ZPROG_SAMPLE: { description: 'Live title' },
+    });
+
+    await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+    });
+
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    // The live description belongs to the head state; the base boundary
+    // keeps the previously materialized report title.
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'I', KEY: '001', ENTRY: 'Old symbol', LENGTH: '10' },
+      { ID: 'R', ENTRY: 'Old title', LENGTH: '9' },
+      { ID: 'S', KEY: 'P_KEEP', ENTRY: 'Keep me', LENGTH: '15' },
+      { ID: 'T', ENTRY: 'Old header', LENGTH: '10' },
+    ]);
   });
 
   it('keeps AFF-mode PROG/PX identity and properties output untouched', async () => {

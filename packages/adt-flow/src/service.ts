@@ -1034,13 +1034,28 @@ async function buildResultFromMaterializedFiles(
 
 /** Serialize option key carrying the preserved object XML metadata content. */
 const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
+const PROG_TPOOL_PRESERVE_TITLE_OPTION = 'progTpoolPreserveTitle';
 
 function materializeFormatOptions(
-  options: FlowConfig['format']['options'],
+  ctx: ProcessGroupContext,
   preservedProgXml: string | undefined,
 ): FlowConfig['format']['options'] {
-  if (preservedProgXml === undefined) return options;
-  return { ...options, [PRESERVED_PROG_XML_OPTION]: preservedProgXml };
+  // A base-boundary checkout must not stamp the live (head) description into
+  // `<TPOOL>`: the existing report title is preserved instead.
+  const preserveTitle =
+    ctx.mode === 'base' &&
+    ctx.group.identity.type.toUpperCase() === 'PROG' &&
+    isLegacyAbapGitFormat(ctx.config);
+  if (preservedProgXml === undefined && !preserveTitle) {
+    return ctx.config.format.options;
+  }
+  return {
+    ...ctx.config.format.options,
+    ...(preservedProgXml !== undefined
+      ? { [PRESERVED_PROG_XML_OPTION]: preservedProgXml }
+      : {}),
+    ...(preserveTitle ? { [PROG_TPOOL_PRESERVE_TITLE_OPTION]: true } : {}),
+  };
 }
 
 function isOwnedProgXmlPath(ctx: ProcessGroupContext, path: string): boolean {
@@ -1126,10 +1141,7 @@ async function buildMaterializedResult(
       objectType: repositoryType(identity.pgmid, identity.type),
       packagePath: model.packagePath,
       sources,
-      formatOptions: materializeFormatOptions(
-        config.format.options,
-        preservedProgXml,
-      ),
+      formatOptions: materializeFormatOptions(ctx, preservedProgXml),
     });
   } catch (error) {
     // A deterministic format limitation is a reportable omission for partial
@@ -1233,6 +1245,25 @@ function absentTextPoolSources(
     sources[entry.component.id] = '';
   }
   return sources;
+}
+
+/**
+ * Whether this folded legacy PROG group must drop a text-pool category that
+ * is absent at the requested boundary. Indexed reuse replays the previous
+ * owned files verbatim and would keep the removed category inside
+ * `.prog.xml`, so such groups must always re-materialize.
+ */
+function hasPendingTextPoolCategoryRemoval(ctx: ProcessGroupContext): boolean {
+  if (
+    ctx.group.identity.type.toUpperCase() !== 'PROG' ||
+    !isLegacyAbapGitFormat(ctx.config) ||
+    ctx.pending.previous?.state !== 'present'
+  ) {
+    return false;
+  }
+  return (
+    Object.keys(absentTextPoolSources(ctx.group.entries, ctx.mode)).length > 0
+  );
 }
 
 /**
@@ -1437,7 +1468,9 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
   }
 
   const canReuseIndexed =
-    exactIndexedSelection && pending.previous !== undefined;
+    exactIndexedSelection &&
+    pending.previous !== undefined &&
+    !hasPendingTextPoolCategoryRemoval(ctx);
 
   if (canReuseIndexed && !ctx.hasApplicationComponentFilter) {
     return reuseGroupIfExact(ctx, identity, descriptorPath);

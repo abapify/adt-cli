@@ -233,8 +233,69 @@ describe('prog legacy TPOOL serialization', () => {
     ]);
   });
 
-  it('extracts existing TPOOL items defensively from arbitrary XML', () => {
-    assert.deepEqual(parseExistingProgTpool('<not-abapgit/>'), []);
+  it('binds @MaxLength strictly to the immediately following entry', () => {
+    const items = textSymbolItems(
+      '@MaxLength:20\r\n\r\n001=After blank\r\n@MaxLength:30\r\n# note\r\n002=After comment\r\n@MaxLength:40\r\n@Other\r\n003=After annotation',
+    );
+    assert.deepEqual(items, [
+      { ID: 'I', KEY: '001', ENTRY: 'After blank', LENGTH: '11' },
+      { ID: 'I', KEY: '002', ENTRY: 'After comment', LENGTH: '13' },
+      { ID: 'I', KEY: '003', ENTRY: 'After annotation', LENGTH: '16' },
+    ]);
+  });
+
+  it('binds @DDICReference strictly to the immediately following entry', () => {
+    const items = selectionTextItems(
+      '@DDICReference\r\n\r\nP_A=Custom A\r\n@DDICReference\r\n@Other\r\nP_B=Custom B',
+    );
+    assert.deepEqual(items, [
+      { ID: 'S', KEY: 'P_A', ENTRY: 'Custom A', LENGTH: '16' },
+      { ID: 'S', KEY: 'P_B', ENTRY: 'Custom B', LENGTH: '16' },
+    ]);
+  });
+
+  it('fails closed when the preserved metadata XML is malformed', async () => {
+    await assert.rejects(
+      serializeExplicit(
+        programObject({ description: 'Demo' }),
+        {
+          selections: 'P_NEW=Fresh',
+        },
+        '<abapGit version="v1.0.0"',
+      ),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_MATERIALIZATION_UNSUPPORTED',
+    );
+  });
+
+  it('keeps whitespace-padded ENTRY values byte-exact in the XML', async () => {
+    const files = await serializeExplicit(programObject(), {
+      symbols: '001=  padded  ',
+    });
+    const xml = xmlContent(files);
+    assert.ok(xml.includes('<ENTRY>  padded  </ENTRY>'));
+    // The preservation reader must recover the padded value byte-exactly;
+    // the stock schema parser normalizes text nodes and trims it.
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '  padded  ', LENGTH: '10' },
+    ]);
+  });
+
+  it('treats a valid document without TPOOL as having nothing to preserve', () => {
+    const xml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<PROGDIR><NAME>ZPROG_SAMPLE</NAME><SUBC>1</SUBC></PROGDIR>',
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+    assert.deepEqual(parseExistingProgTpool(xml), []);
   });
 
   it('rejects unknown source component keys', async () => {

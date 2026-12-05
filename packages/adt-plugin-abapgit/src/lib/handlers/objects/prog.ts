@@ -30,6 +30,8 @@ type ProgAbapGitType = InferAbapGitType<typeof prog>;
  */
 type ProgramSerializeOptions = FormatSerializeOptions & {
   preservedProgXml?: string;
+  /** Base-boundary checkouts preserve the existing report title. */
+  progTpoolPreserveTitle?: boolean;
 };
 
 function programSubc(obj: AdkProgram | AdkInclude): string {
@@ -90,6 +92,7 @@ function programTpoolItems(
   obj: AdkProgram | AdkInclude,
   sources: Record<string, string>,
   preservedXml: string | undefined,
+  preserveTitle: boolean,
 ): ProgTpoolItem[] | undefined {
   if (rejectsTextPoolSource(obj, sources)) {
     throw new FormatMaterializationError(
@@ -104,6 +107,7 @@ function programTpoolItems(
     description: programDescription(obj),
     sources,
     preservedItems,
+    preserveTitle,
   });
   return items.length > 0 ? items : undefined;
 }
@@ -116,17 +120,17 @@ function programXml(
     ...programDirValues(obj),
     ...(tpool ? { TPOOL: { item: tpool } } : {}),
   };
-  const xml = prog.build(
-    {
-      abap: { version: '1.0', values },
-      version: 'v1.0.0',
-      serializer: 'LCL_OBJECT_PROG',
-      serializer_version: 'v1.0.0',
-      // The `as unknown as` double cast is the established pattern in this
-      // codebase for schema payload literals (see setSources below).
-    } as unknown as ProgAbapGitType,
-    { pretty: true },
-  );
+  // Built without pretty-printing: the ts-xsd formatter trims text tokens,
+  // which would corrupt `ENTRY` values with leading/trailing whitespace and
+  // desynchronize them from `LENGTH`. `formatAbapGitXml` only reflows tags.
+  const xml = prog.build({
+    abap: { version: '1.0', values },
+    version: 'v1.0.0',
+    serializer: 'LCL_OBJECT_PROG',
+    serializer_version: 'v1.0.0',
+    // The `as unknown as` double cast is the established pattern in this
+    // codebase for schema payload literals (see setSources below).
+  } as unknown as ProgAbapGitType);
   return formatAbapGitXml(xml);
 }
 
@@ -135,6 +139,7 @@ async function serializeExplicitProgram(
   objectName: string,
   sources: Record<string, string>,
   preservedXml: string | undefined,
+  preserveTitle: boolean,
 ): Promise<SerializedFile[]> {
   assertProgramSourceKeys(sources);
   const files: SerializedFile[] = [];
@@ -143,7 +148,10 @@ async function serializeExplicitProgram(
   }
   files.push({
     path: `${objectName}.prog.xml`,
-    content: programXml(obj, programTpoolItems(obj, sources, preservedXml)),
+    content: programXml(
+      obj,
+      programTpoolItems(obj, sources, preservedXml, preserveTitle),
+    ),
   });
   return files;
 }
@@ -187,6 +195,7 @@ export const programHandler = createHandler<
         objectName,
         { ...programOptions.sources },
         programOptions.preservedProgXml,
+        programOptions.progTpoolPreserveTitle === true,
       );
     }
     return await serializeMutableProgram(object, objectName);
