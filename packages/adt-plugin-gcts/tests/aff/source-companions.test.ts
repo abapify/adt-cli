@@ -148,6 +148,63 @@ describe('legacy CDS input migration', () => {
       source,
     );
   });
+
+  it('deserializes legacy CLAS locals_def input and re-emits canonical definitions', async () => {
+    const { deserialize } = await import('../../src/lib/deserializer.ts');
+    const { getHandler } = await import('../../src/lib/handlers/base.ts');
+    await import('../../src/lib/handlers/objects/index.ts');
+
+    const source = '* local definitions\n';
+    const files = new Map<string, string>([
+      [
+        'src/zcl_x.clas.json',
+        JSON.stringify({
+          formatVersion: '1',
+          header: { description: 'Class', originalLanguage: 'en' },
+        }),
+      ],
+      ['src/zcl_x.clas.locals_def.abap', source],
+    ]);
+    const fileTree = {
+      root: '/',
+      glob: async (p: string) =>
+        [...files.keys()].filter((f) =>
+          p.startsWith('**/*.') ? f.endsWith(p.slice(4)) : f === p,
+        ),
+      read: async (p: string) => {
+        const content = files.get(p);
+        if (content === undefined) throw new Error(`ENOENT ${p}`);
+        return content;
+      },
+      readBuffer: async (p: string) => Buffer.from(files.get(p) ?? ''),
+      exists: async (p: string) => files.has(p),
+      list: async () => [...files.keys()],
+    };
+
+    const objects = [];
+    for await (const obj of deserialize(fileTree as never, {} as never)) {
+      objects.push(obj);
+    }
+    assert.equal(objects.length, 1);
+
+    const handler = getHandler('CLAS');
+    assert.ok(handler);
+    const out = await handler.serialize(objects[0] as never);
+    const paths = out.map((file) => file.path.toLowerCase());
+    assert.ok(
+      paths.includes('zcl_x.clas.definitions.abap'),
+      `canonical output: ${paths}`,
+    );
+    assert.ok(
+      !paths.includes('zcl_x.clas.locals_def.abap'),
+      `no legacy output: ${paths}`,
+    );
+    assert.equal(
+      out.find((file) => file.path.toLowerCase().endsWith('definitions.abap'))
+        ?.content,
+      source,
+    );
+  });
 });
 
 describe('companion preservation — deserialize → serialize (#243/#244)', () => {

@@ -26,6 +26,8 @@ function text(value: unknown): string {
 interface DomaData {
   content?: DomaContent;
   fixedValues?: unknown;
+  fixedValueIntervals?: unknown;
+  fixedValueAppends?: unknown;
   language?: unknown;
   masterLanguage?: unknown;
 }
@@ -43,6 +45,7 @@ interface DomaContent {
   };
   valueInformation?: {
     valueTableRef?: { name?: unknown };
+    fixValues?: { fixValue?: unknown };
   };
 }
 
@@ -78,9 +81,55 @@ function valueTable(content: DomaContent | undefined): DomaAff['valueTable'] {
   return typeof name === 'string' && name ? { name } : undefined;
 }
 
+function rowArray(value: unknown): Record<string, unknown>[] {
+  const rows = Array.isArray(value) ? value : value ? [value] : [];
+  return rows.filter(
+    (row): row is Record<string, unknown> =>
+      row !== null && typeof row === 'object',
+  );
+}
+
+function fixedValueRows(data: DomaData): Record<string, unknown>[] {
+  return rowArray(data.content?.valueInformation?.fixValues?.fixValue);
+}
+
 function fixedValues(data: DomaData): DomaAff['fixedValues'] {
-  return Array.isArray(data.fixedValues)
-    ? (data.fixedValues as DomaAff['fixedValues'])
+  if (Array.isArray(data.fixedValues)) {
+    return data.fixedValues as DomaAff['fixedValues'];
+  }
+  const rows = fixedValueRows(data).flatMap((row) => {
+    if (typeof row.low !== 'string' || text(row.high)) return [];
+    return [
+      {
+        fixedValue: row.low,
+        ...(typeof row.text === 'string' ? { description: row.text } : {}),
+      },
+    ];
+  });
+  return rows.length > 0 ? (rows as DomaAff['fixedValues']) : undefined;
+}
+
+function fixedValueIntervals(data: DomaData): DomaAff['fixedValueIntervals'] {
+  if (Array.isArray(data.fixedValueIntervals)) {
+    return data.fixedValueIntervals as DomaAff['fixedValueIntervals'];
+  }
+  const rows = fixedValueRows(data).flatMap((row) => {
+    if (typeof row.low !== 'string' || typeof row.high !== 'string') return [];
+    if (!row.high) return [];
+    return [
+      {
+        lowLimit: row.low,
+        highLimit: row.high,
+        ...(typeof row.text === 'string' ? { description: row.text } : {}),
+      },
+    ];
+  });
+  return rows.length > 0 ? (rows as DomaAff['fixedValueIntervals']) : undefined;
+}
+
+function fixedValueAppends(data: DomaData): DomaAff['fixedValueAppends'] {
+  return Array.isArray(data.fixedValueAppends)
+    ? (data.fixedValueAppends as DomaAff['fixedValueAppends'])
     : undefined;
 }
 
@@ -90,7 +139,10 @@ function outputInformation(
   if (!characteristics) return undefined;
   return {
     length: characteristics.length,
-    lowercase: characteristics.caseSensitive ? false : undefined,
+    lowercase:
+      typeof characteristics.caseSensitive === 'boolean'
+        ? !characteristics.caseSensitive
+        : undefined,
     conversionExit: characteristics.conversionRoutine,
   };
 }
@@ -102,6 +154,8 @@ export const domainHandler = createHandler(AdkDomain, {
     const output = outputCharacteristics(content);
     const table = valueTable(content);
     const values = fixedValues(data);
+    const intervals = fixedValueIntervals(data);
+    const appends = fixedValueAppends(data);
     return {
       formatVersion: '1',
       header: {
@@ -114,6 +168,8 @@ export const domainHandler = createHandler(AdkDomain, {
       ...(output ? { outputCharacteristics: output } : {}),
       ...(table ? { valueTable: table } : {}),
       ...(values ? { fixedValues: values } : {}),
+      ...(intervals ? { fixedValueIntervals: intervals } : {}),
+      ...(appends ? { fixedValueAppends: appends } : {}),
     };
   },
 
@@ -140,6 +196,12 @@ export const domainHandler = createHandler(AdkDomain, {
       content,
       ...(Array.isArray(meta.fixedValues)
         ? { fixedValues: meta.fixedValues }
+        : {}),
+      ...(Array.isArray(meta.fixedValueIntervals)
+        ? { fixedValueIntervals: meta.fixedValueIntervals }
+        : {}),
+      ...(Array.isArray(meta.fixedValueAppends)
+        ? { fixedValueAppends: meta.fixedValueAppends }
         : {}),
     } as { name: string } & Record<string, unknown>;
   },

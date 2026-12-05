@@ -69,7 +69,8 @@ function generalInformation(data: ProgData): GeneralInformation {
   const result: GeneralInformation = {
     programType: (data.programType ??
       'executableProgram') as GeneralInformation['programType'],
-    programStatus: (STATUS_TO_AFF[data.sourceObjectStatus as string] ??
+    programStatus: ((data.affProgramStatus as string) ??
+      STATUS_TO_AFF[data.sourceObjectStatus as string] ??
       'systemProgram') as GeneralInformation['programStatus'],
   };
   copyInformationFields(data, result);
@@ -84,9 +85,18 @@ function abapLanguageVersion(data: ProgData) {
 }
 
 function logicalDatabase(data: ProgData): ProgAff['logicalDatabase'] {
-  return data.logicalDatabase && typeof data.logicalDatabase === 'object'
-    ? (data.logicalDatabase as ProgAff['logicalDatabase'])
-    : undefined;
+  const raw = data.logicalDatabase;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const record = raw as Record<string, unknown>;
+  const ref = record.ref as Record<string, unknown> | undefined;
+  const name = typeof record.name === 'string' ? record.name : ref?.name;
+  if (typeof name !== 'string' || !name) return undefined;
+  return {
+    name,
+    ...(typeof record.selectionScreen === 'string'
+      ? { selectionScreen: record.selectionScreen }
+      : {}),
+  };
 }
 
 export const programHandler = createHandler(AdkProgram, {
@@ -123,6 +133,7 @@ export const programHandler = createHandler(AdkProgram, {
       masterLanguage: meta.header.originalLanguage?.toUpperCase(),
       programType: info.programType,
       sourceObjectStatus: status,
+      affProgramStatus: info.programStatus,
       fixPointArithmetic: info.fixPointArithmetic,
       editLocked: info.editLocked,
       startsUsingVariant: info.startsUsingVariant,

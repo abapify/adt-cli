@@ -71,12 +71,25 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
     );
   }
 
+  get abapLanguageVersion(): string | undefined {
+    return asText(this.metadataInner?.abapLanguageVersion ?? '');
+  }
+
+  private get binding(): Record<string, unknown> | undefined {
+    const binding = this.metadataInner?.binding;
+    return binding && typeof binding === 'object'
+      ? (binding as Record<string, unknown>)
+      : undefined;
+  }
+
   get bindingType(): string | undefined {
-    return asText(this.metadataInner?.bindingType ?? '');
+    return asText(this.metadataInner?.bindingType ?? this.binding?.type ?? '');
   }
 
   get bindingTypeCategory(): string | undefined {
-    return asText(this.metadataInner?.bindingTypeCategory ?? '');
+    return asText(
+      this.metadataInner?.bindingTypeCategory ?? this.binding?.category ?? '',
+    );
   }
 
   get services(): unknown[] | undefined {

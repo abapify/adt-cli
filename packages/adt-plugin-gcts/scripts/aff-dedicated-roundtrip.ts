@@ -91,7 +91,7 @@ function memoryFileTree(files: ReadonlyMap<string, string>): FileTree {
   return {
     root: 'memory://aff-roundtrip',
     glob(pattern: string): Promise<string[]> {
-      const match = /^\*\*\/\*\.([a-z0-9]+)$/.exec(pattern);
+      const match = /^\*\*\/\*\.([a-zA-Z0-9]+)$/.exec(pattern);
       if (!match) {
         return Promise.reject(
           new Error(`Unsupported AFF validation glob: ${pattern}`),

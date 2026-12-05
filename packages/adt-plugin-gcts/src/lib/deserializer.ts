@@ -349,6 +349,12 @@ const LEGACY_CDS_SOURCE_EXTS = new Map([
   ['DCLS:asdcls', 'acds'],
 ]);
 
+/** abapGit CLAS include names migrate to their canonical AFF suffixes. */
+const LEGACY_SOURCE_SUFFIXES = new Map([
+  ['CLAS:locals_def', 'definitions'],
+  ['CLAS:locals_imp', 'implementations'],
+]);
+
 /**
  * Read the collected source/companion files into a source-key map.
  * Companions whose extension differs from the type's default encode it
@@ -369,9 +375,13 @@ function collectSources(
       ext;
     let key: string;
     if (suffix) {
+      const normalizedSuffix =
+        LEGACY_SOURCE_SUFFIXES.get(
+          `${objFiles.type.toUpperCase()}:${suffix}`,
+        ) ?? suffix;
       key = sourceKey(
         objFiles.type,
-        handler.suffixToSourceKey?.[suffix] ?? suffix,
+        handler.suffixToSourceKey?.[normalizedSuffix] ?? normalizedSuffix,
         normalizedExt ?? '',
       );
     } else if (normalizedExt && normalizedExt !== 'json') {

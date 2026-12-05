@@ -390,6 +390,21 @@ describe('MSAG handler — AFF msag-v1 alignment', () => {
     assert.strictEqual(recovered.messages.length, 1);
     assert.strictEqual(recovered.messages[0].number, '002');
   });
+
+  it('fails closed instead of labeling source-language rows as master language', async () => {
+    await assert.rejects(
+      messageClassHandler.serialize(
+        fakeObj({
+          name: 'ZTEST',
+          description: 'Message class',
+          masterLanguage: 'EN',
+          language: 'DE',
+          messages: [{ number: '001', text: 'Hallo', language: 'DE' }],
+        }),
+      ),
+      /language DE does not match AFF originalLanguage en/,
+    );
+  });
 });
 
 // ============================================================
