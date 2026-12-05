@@ -59,19 +59,29 @@ function str(v: unknown): string | undefined {
   return typeof v === 'string' || typeof v === 'number' ? String(v) : undefined;
 }
 
-/** ADK-object payload: `dataSync` getter (throws unloaded) or `_data`. */
-function adkPayloadOf(
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
+}
+
+function dataSyncPayload(
   obj: GenericAffLike,
 ): Record<string, unknown> | undefined {
   try {
-    const sync = (obj as { dataSync?: unknown }).dataSync;
-    if (isRecord(sync)) return sync;
+    return recordValue((obj as { dataSync?: unknown }).dataSync);
   } catch {
-    /* not loaded */
+    return undefined;
   }
-  const priv = (obj as { _data?: unknown })._data;
-  if (isRecord(priv)) return priv;
-  return isRecord(obj._affPayload) ? obj._affPayload : undefined;
+}
+
+/** ADK-object payload: `dataSync` getter, `_data`, then staged AFF input. */
+function adkPayloadOf(
+  obj: GenericAffLike,
+): Record<string, unknown> | undefined {
+  return (
+    dataSyncPayload(obj) ??
+    recordValue((obj as { _data?: unknown })._data) ??
+    recordValue(obj._affPayload)
+  );
 }
 
 export function payloadOf(
