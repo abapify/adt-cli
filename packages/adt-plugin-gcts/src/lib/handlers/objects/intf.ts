@@ -32,6 +32,9 @@ export const interfaceHandler = createHandler(AdkInterface, {
             }
           : {}),
       },
+      ...(data.descriptions && typeof data.descriptions === 'object'
+        ? { descriptions: data.descriptions as IntfAff['descriptions'] }
+        : {}),
     };
   },
 
@@ -44,6 +47,7 @@ export const interfaceHandler = createHandler(AdkInterface, {
     language: meta.header.originalLanguage?.toUpperCase(),
     masterLanguage: meta.header.originalLanguage?.toUpperCase(),
     abapLanguageVersion: meta.header.abapLanguageVersion,
+    descriptions: meta.descriptions,
   }),
 
   setSources: (intf, sources) => {

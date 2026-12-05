@@ -69,8 +69,11 @@ export const functionGroupHandler = createHandler(AdkFunctionGroup, {
     };
   },
 
+  // AFF FUGR has no suffix-less main source file; sources live in REPS
+  // includes and FUNC sub-objects. Emit a staged main only when a legacy
+  // input supplied one, and never trigger a lazy ADT read during export.
   getSource: (fugr: FugrLike) =>
-    typeof fugr.getSource === 'function' ? fugr.getSource() : '',
+    (fugr as { _pendingSource?: string })._pendingSource ?? '',
 
   getExtraFiles(fugr: FugrLike): GctsExtraFile[] {
     const fms = fugr.functionModules ?? [];

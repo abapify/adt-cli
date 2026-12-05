@@ -38,6 +38,20 @@ export abstract class AdkCrudSourceObject<
         ? nameOrData
         : asText(nameOrData.name ?? '')
     ).toUpperCase();
+
+    if (typeof nameOrData !== 'string') {
+      // Factory hydration (`getWithData`) passes a flat metadata projection
+      // rather than the ADT envelope returned by load(). Store it under the
+      // family-specific envelope key so the public metadata getters and
+      // format serializers observe the same representation in both flows.
+      const key = this.getMetadataKey();
+      const existing = nameOrData[key];
+      this.metadata = (
+        existing && typeof existing === 'object'
+          ? nameOrData
+          : { [key]: nameOrData }
+      ) as TMetadata;
+    }
   }
 
   get objectUri(): string {
@@ -58,6 +72,21 @@ export abstract class AdkCrudSourceObject<
   metadataSnapshot(): Record<string, unknown> | undefined {
     const key = this.getMetadataKey();
     return asLoadedMetadataDocument(this.metadata?.[key]);
+  }
+
+  /**
+   * Synchronous loaded metadata view aligned with the schema-driven ADK
+   * object hierarchy. Format serializers use it without knowing which
+   * envelope key a CDS/RAP family uses.
+   */
+  get dataSync(): Record<string, unknown> {
+    const snapshot = this.metadataSnapshot();
+    if (!snapshot) {
+      throw new Error(
+        `${this.objectType} '${this.name}' not loaded. Call load() or hydrate the object first.`,
+      );
+    }
+    return snapshot;
   }
 
   get description(): string {

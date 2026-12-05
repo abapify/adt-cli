@@ -1,0 +1,366 @@
+/**
+ * Dedicated-handler AFF round-trip validation.
+ *
+ * The oracle is the pinned upstream `examples/` tree. Every root metadata
+ * example is copied into an in-memory file tree together with the companion
+ * files belonging to the same object, deserialized through the production
+ * `deserialize()` generator into an ADK object, serialized again through the
+ * registered AFF format handler, schema-validated, and compared recursively
+ * against the upstream metadata fields. This is intentionally not a direct
+ * `toMetadata(alreadyAffShapedInput)` test: construction goes through the
+ * same file-tree → ADK staging path used by format export/check-in.
+ */
+
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import type { FileTree, SerializedFile } from '@abapify/adt-plugin';
+import type { AdtClient } from '@abapify/adk';
+import { deserialize } from '../src/lib/deserializer';
+import { affFormatPlugin } from '../src/lib/format/gcts-format';
+import { parseGctsFilename } from '../src/lib/format/filename';
+import {
+  affValidate,
+  readAffExample,
+  schemaTargetForExample,
+} from '../src/lib/aff/schemas';
+
+export type DedicatedExampleStatus = 'roundtrip' | 'lossy' | 'invalid';
+export type DedicatedTypeStatus =
+  'roundtrip' | 'partial' | 'failing' | 'unverified';
+
+export interface DedicatedExampleValidation {
+  example: string;
+  objectName: string;
+  status: DedicatedExampleStatus;
+  schemaValid: boolean;
+  schemaErrors: string[];
+  metadataMismatches: string[];
+  companionMismatches: string[];
+  error?: string;
+}
+
+export interface DedicatedTypeValidation {
+  type: string;
+  status: DedicatedTypeStatus;
+  total: number;
+  passed: number;
+  examples: DedicatedExampleValidation[];
+  failures: string[];
+}
+
+interface ExampleFile {
+  path: string;
+  content: string;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function walkFiles(dir: string, sub = ''): string[] {
+  if (!existsSync(dir)) return [];
+  const location = sub ? join(dir, sub) : dir;
+  // nosemgrep
+  return readdirSync(location, { withFileTypes: true }).flatMap((entry) => {
+    const rel = sub ? `${sub}/${entry.name}` : entry.name;
+    return entry.isDirectory() ? walkFiles(dir, rel) : [rel];
+  });
+}
+
+/** In-memory FileTree for the exact glob shapes used by `deserialize()`. */
+function memoryFileTree(files: ReadonlyMap<string, string>): FileTree {
+  return {
+    root: 'memory://aff-roundtrip',
+    glob(pattern: string): Promise<string[]> {
+      const match = /^\*\*\/\*\.([a-z0-9]+)$/.exec(pattern);
+      if (!match) {
+        return Promise.reject(
+          new Error(`Unsupported AFF validation glob: ${pattern}`),
+        );
+      }
+      const suffix = `.${match[1]}`;
+      return Promise.resolve(
+        [...files.keys()].filter((path) => path.endsWith(suffix)).sort(),
+      );
+    },
+    read(path: string): Promise<string> {
+      const content = files.get(path);
+      if (content === undefined) {
+        return Promise.reject(new Error(`Missing in-memory file: ${path}`));
+      }
+      return Promise.resolve(content);
+    },
+    readBuffer(path: string): Promise<Buffer> {
+      return this.read(path).then((content) => Buffer.from(content, 'utf8'));
+    },
+    exists(path: string): Promise<boolean> {
+      return Promise.resolve(files.has(path));
+    },
+    readdir(): Promise<string[]> {
+      return Promise.resolve([...files.keys()].sort());
+    },
+  };
+}
+
+function parseJson(raw: string): unknown {
+  return JSON.parse(raw) as unknown;
+}
+
+/** Recursive subset comparison: every upstream field/value must survive. */
+function metadataMismatches(
+  expected: unknown,
+  actual: unknown,
+  path = '$',
+): string[] {
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) return [`${path}: expected array`];
+    if (actual.length < expected.length) {
+      return [
+        `${path}: expected at least ${expected.length} entries, got ${actual.length}`,
+      ];
+    }
+    return expected.flatMap((value, index) =>
+      metadataMismatches(value, actual[index], `${path}[${index}]`),
+    );
+  }
+  if (expected && typeof expected === 'object') {
+    if (!actual || typeof actual !== 'object' || Array.isArray(actual)) {
+      return [`${path}: expected object`];
+    }
+    return Object.entries(expected as Record<string, unknown>).flatMap(
+      ([key, value]) =>
+        metadataMismatches(
+          value,
+          (actual as Record<string, unknown>)[key],
+          `${path}.${key}`,
+        ),
+    );
+  }
+  return Object.is(expected, actual)
+    ? []
+    : [
+        `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+      ];
+}
+
+function valuesEqual(expected: unknown, actual: unknown): boolean {
+  return (
+    metadataMismatches(expected, actual).length === 0 &&
+    metadataMismatches(actual, expected).length === 0
+  );
+}
+
+function compareCompanion(
+  expected: ExampleFile,
+  emitted: SerializedFile | undefined,
+): string[] {
+  const name = basename(expected.path);
+  if (!emitted) return [`${name}: missing after round-trip`];
+  if (name.endsWith('.json')) {
+    try {
+      return valuesEqual(
+        parseJson(expected.content),
+        parseJson(emitted.content),
+      )
+        ? []
+        : [`${name}: JSON content differs after round-trip`];
+    } catch (error) {
+      return [`${name}: invalid JSON comparison input: ${errorMessage(error)}`];
+    }
+  }
+  return emitted.content === expected.content
+    ? []
+    : [`${name}: content differs after round-trip`];
+}
+
+function splitExamples(
+  type: string,
+  examplesRoot: string,
+): { metadata: string[]; companions: string[] } {
+  const metadata: string[] = [];
+  const companions: string[] = [];
+  for (const rel of walkFiles(examplesRoot)) {
+    if (!rel.toLowerCase().endsWith('.json')) {
+      companions.push(rel);
+      continue;
+    }
+    try {
+      const target = schemaTargetForExample(
+        { type },
+        rel,
+        readAffExample({ type }, rel),
+      );
+      if (target.companion || target.type !== type) companions.push(rel);
+      else metadata.push(rel);
+    } catch {
+      metadata.push(rel);
+    }
+  }
+  return { metadata: metadata.sort(), companions: companions.sort() };
+}
+
+function parsedObjectName(path: string): string | undefined {
+  return parseGctsFilename(basename(path))?.name.toLowerCase();
+}
+
+/** Companion files belong to the object whose parsed root name matches. */
+function filesForObject(
+  allPaths: string[],
+  examplesRoot: string,
+  metadataPath: string,
+): ExampleFile[] {
+  const objectName = parsedObjectName(metadataPath);
+  if (!objectName) return [];
+  return allPaths
+    .filter((path) => parsedObjectName(path) === objectName)
+    .map((path) => ({
+      path,
+      // nosemgrep
+      content: readFileSync(join(examplesRoot, path), 'utf8'),
+    }));
+}
+
+function emittedByBasename(
+  files: SerializedFile[],
+): ReadonlyMap<string, SerializedFile> {
+  return new Map(files.map((file) => [basename(file.path), file]));
+}
+
+async function validateOneExample(
+  type: string,
+  examplesRoot: string,
+  metadataPath: string,
+  allPaths: string[],
+): Promise<DedicatedExampleValidation> {
+  const objectName = parsedObjectName(metadataPath) ?? metadataPath;
+  const objectFiles = filesForObject(allPaths, examplesRoot, metadataPath);
+  const fileMap = new Map(objectFiles.map((file) => [file.path, file.content]));
+  const result: DedicatedExampleValidation = {
+    example: metadataPath,
+    objectName,
+    status: 'invalid',
+    schemaValid: false,
+    schemaErrors: [],
+    metadataMismatches: [],
+    companionMismatches: [],
+  };
+
+  try {
+    const objects = [];
+    // The inert client is intentional: construction and serialization must
+    // use hydrated/staged data only. A lazy ADT read would fail here and is
+    // therefore reported as a round-trip defect instead of hidden.
+    for await (const object of deserialize(
+      memoryFileTree(fileMap),
+      {} as AdtClient,
+    )) {
+      objects.push(object);
+    }
+    if (objects.length !== 1) {
+      result.error = `deserialize produced ${objects.length} objects (expected 1)`;
+      return result;
+    }
+
+    const handler = affFormatPlugin.getHandler(type);
+    if (!handler) {
+      result.error = `no registered AFF handler for ${type}`;
+      return result;
+    }
+    const emitted = await handler.serialize(objects[0]);
+    const expectedMetadataName = basename(metadataPath);
+    const emittedMetadata =
+      emittedByBasename(emitted).get(expectedMetadataName);
+    if (!emittedMetadata) {
+      result.error = `missing emitted metadata file ${expectedMetadataName}`;
+      return result;
+    }
+
+    const expectedMetadata = readAffExample({ type }, metadataPath);
+    const actualMetadata = parseJson(emittedMetadata.content);
+    const validation = affValidate({ type }, actualMetadata);
+    result.schemaValid = validation.valid;
+    result.schemaErrors = validation.errors;
+    result.metadataMismatches = metadataMismatches(
+      expectedMetadata,
+      actualMetadata,
+    );
+
+    const companions = objectFiles.filter((file) => file.path !== metadataPath);
+    const byName = emittedByBasename(emitted);
+    result.companionMismatches = companions.flatMap((companion) =>
+      compareCompanion(companion, byName.get(basename(companion.path))),
+    );
+
+    const lossless =
+      result.metadataMismatches.length === 0 &&
+      result.companionMismatches.length === 0;
+    if (result.schemaValid && lossless) result.status = 'roundtrip';
+    else if (result.schemaValid) result.status = 'lossy';
+    return result;
+  } catch (error) {
+    result.error = errorMessage(error);
+    return result;
+  }
+}
+
+/** Validate every upstream root metadata example for one dedicated type. */
+export async function validateDedicatedType(
+  type: string,
+  examplesRoot: string,
+): Promise<DedicatedTypeValidation> {
+  const inventory = splitExamples(type, examplesRoot);
+  const allPaths = [...inventory.metadata, ...inventory.companions];
+  const examples = [];
+  for (const metadataPath of inventory.metadata) {
+    examples.push(
+      await validateOneExample(type, examplesRoot, metadataPath, allPaths),
+    );
+  }
+  const passed = examples.filter(
+    (example) => example.status === 'roundtrip',
+  ).length;
+  const schemaValidCount = examples.filter(
+    (example) => example.schemaValid,
+  ).length;
+  const status: DedicatedTypeStatus =
+    examples.length === 0
+      ? 'unverified'
+      : passed === examples.length
+        ? 'roundtrip'
+        : schemaValidCount > 0
+          ? 'partial'
+          : 'failing';
+  return {
+    type,
+    status,
+    total: examples.length,
+    passed,
+    examples,
+    failures: examples.flatMap((example) => {
+      const details = [
+        ...(example.error ? [example.error] : []),
+        ...example.schemaErrors.map((error) => `schema: ${error}`),
+        ...example.metadataMismatches,
+        ...example.companionMismatches,
+      ];
+      return example.status === 'roundtrip'
+        ? []
+        : [`${example.example}: ${details[0] ?? example.status}`];
+    }),
+  };
+}
+
+/** Validate all requested dedicated types sequentially (fs/ajv cache friendly). */
+export async function validateDedicatedTypes(
+  types: string[],
+  affRoot: string,
+): Promise<Map<string, DedicatedTypeValidation>> {
+  const validations = new Map<string, DedicatedTypeValidation>();
+  for (const type of types) {
+    validations.set(
+      type,
+      await validateDedicatedType(type, join(affRoot, type, 'examples')),
+    );
+  }
+  return validations;
+}

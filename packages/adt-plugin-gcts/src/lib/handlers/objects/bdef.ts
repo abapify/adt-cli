@@ -12,6 +12,7 @@
  */
 
 import { createHandler, primarySource } from '../base';
+import { payloadOf } from '../../aff/generic';
 import type { BdefAff } from '../../../schemas/generated';
 
 type BdefLike = {
@@ -25,6 +26,8 @@ type BdefLike = {
 export const behaviorDefinitionHandler = createHandler('BDEF', {
   toMetadata(obj: BdefLike): BdefAff {
     const lang = (obj.originalLanguage ?? '').toLowerCase();
+    const data = payloadOf(obj);
+    const extended = data?.extendedBehaviorDefintion;
     return {
       formatVersion: '1',
       header: {
@@ -34,6 +37,12 @@ export const behaviorDefinitionHandler = createHandler('BDEF', {
           ? { abapLanguageVersion: obj.abapLanguageVersion }
           : {}),
       },
+      ...(extended && typeof extended === 'object'
+        ? {
+            extendedBehaviorDefintion:
+              extended as BdefAff['extendedBehaviorDefintion'],
+          }
+        : {}),
     } as BdefAff;
   },
 
@@ -44,5 +53,6 @@ export const behaviorDefinitionHandler = createHandler('BDEF', {
     description: meta.header.description,
     language: meta.header.originalLanguage?.toUpperCase(),
     masterLanguage: meta.header.originalLanguage?.toUpperCase(),
+    extendedBehaviorDefintion: meta.extendedBehaviorDefintion,
   }),
 });

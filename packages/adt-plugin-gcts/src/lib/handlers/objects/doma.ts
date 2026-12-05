@@ -59,6 +59,14 @@ export const domainHandler = createHandler(AdkDomain, {
       result.valueTable = { name: vtRef.name };
     }
 
+    // AFF fixed values are format-level metadata not yet represented in
+    // the typed ADT domain payload. Preserve the deserialized projection
+    // so the AFF round-trip does not silently drop them; schema validation
+    // remains the contract for their shape.
+    if (Array.isArray(data.fixedValues)) {
+      result.fixedValues = data.fixedValues as DomaAff['fixedValues'];
+    }
+
     return result;
   },
 
@@ -89,6 +97,7 @@ export const domainHandler = createHandler(AdkDomain, {
       };
     }
     result.content = content;
+    if (Array.isArray(meta.fixedValues)) result.fixedValues = meta.fixedValues;
     return result as { name: string } & Record<string, unknown>;
   },
 });

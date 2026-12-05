@@ -51,7 +51,11 @@ export class AdkServiceDefinition extends AdkCrudSourceObject<SrvdMetadata> {
   }
 
   get sourceType(): string | undefined {
-    return this.metadata?.srvdSource?.srvdSourceType;
+    return (
+      this.metadata?.srvdSource?.srvdSourceType ??
+      (this.metadata?.srvdSource as { sourceType?: string } | undefined)
+        ?.sourceType
+    );
   }
 
   // ─── Static Factory Methods ─────────────────────────────────────────────────

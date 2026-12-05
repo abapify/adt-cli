@@ -45,10 +45,18 @@ export class AdkDdlSource extends AdkCrudSourceObject<DdlMetadata> {
   }
 
   get sourceOrigin(): string | undefined {
-    return this.metadata?.ddlSource?.source_origin;
+    return (
+      this.metadata?.ddlSource?.source_origin ??
+      (this.metadata?.ddlSource as { sourceOrigin?: string } | undefined)
+        ?.sourceOrigin
+    );
   }
   get sourceType(): string | undefined {
-    return this.metadata?.ddlSource?.source_type;
+    return (
+      this.metadata?.ddlSource?.source_type ??
+      (this.metadata?.ddlSource as { sourceType?: string } | undefined)
+        ?.sourceType
+    );
   }
 
   // ─── Static Factory Methods ─────────────────────────────────────────────────

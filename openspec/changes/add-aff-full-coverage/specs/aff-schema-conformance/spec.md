@@ -68,3 +68,37 @@ remain explicitly unverified rather than being counted as proven support.
 - **THEN** the coverage matrix reports it as schema-backed
   metadata-serialization support even though no dedicated
   `objects/{type}.ts` file exists
+
+### Requirement: Dedicated handlers prove production round-trip fidelity
+
+A dedicated `objects/{type}.ts` handler SHALL count as dedicated support
+only when every upstream root metadata example survives the production
+file-tree deserialize → ADK → registered-handler serialize path. Emitted
+metadata SHALL be schema-valid, recursively preserve every upstream field,
+and preserve companion files. Other rows SHALL be partial, failing, or
+unverified with concrete findings.
+
+#### Scenario: Dedicated handler round-trip
+
+- **GIVEN** a vendored upstream example and its companion files for a type
+  with a dedicated handler
+- **WHEN** the files are deserialized through the plugin file-tree → ADK
+  path and the resulting object is serialized through the registered AFF
+  handler
+- **THEN** the emitted root metadata validates against the official schema
+- **AND** every upstream metadata field is present with the same value
+- **AND** every upstream companion file is present with equivalent content
+
+#### Scenario: Dedicated regression is explicit
+
+- **WHEN** a dedicated handler drops an upstream metadata field, emits
+  schema-invalid JSON, loses a companion, or cannot construct a usable ADK
+  object from the production deserialization path
+- **THEN** the coverage row is partial or failing and reports the concrete
+  example-level finding; it SHALL NOT be counted as proven dedicated support
+
+#### Scenario: Round-trip evidence does not overclaim ADT semantics
+
+- **WHEN** a type passes the dedicated round-trip gate
+- **THEN** the matrix treats it as metadata-serialization evidence only and
+  does not infer ADT fetch/CRUD reachability or complete companion semantics

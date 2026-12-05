@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.test.json",
+  "include": ["src/**/*.ts", "scripts/aff-*.ts"],
+  "references": [
+    { "path": "../adt-plugin/tsconfig.lib.json" },
+    { "path": "../adk/tsconfig.lib.json" }
+  ]
+}

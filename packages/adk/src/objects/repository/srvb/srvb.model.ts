@@ -41,15 +41,59 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
         ? nameOrData
         : asText(nameOrData.name ?? '')
     ).toUpperCase();
+    if (typeof nameOrData !== 'string') {
+      // Factory hydration supplies a flat metadata projection; store it in
+      // the same envelope shape load() uses so both construction paths are
+      // visible to metadataSnapshot() and format serializers.
+      this.metadata = nameOrData.serviceBinding
+        ? nameOrData
+        : { serviceBinding: nameOrData };
+    }
+  }
+
+  private get metadataInner(): Record<string, unknown> | undefined {
+    return this.metadata?.['serviceBinding'] as
+      Record<string, unknown> | undefined;
   }
 
   get objectUri(): string {
     return `/sap/bc/adt/businessservices/bindings/${encodeURIComponent(this.name.toLowerCase())}`;
   }
 
-  /** Placeholder description — full metadata requires additional SAP fetch */
+  /** Description from hydrated/loaded metadata, falling back to the object name. */
   get description(): string {
-    return this.name;
+    return asText(this.metadataInner?.description ?? '') || this.name;
+  }
+
+  get originalLanguage(): string | undefined {
+    return asText(
+      this.metadataInner?.masterLanguage ?? this.metadataInner?.language ?? '',
+    );
+  }
+
+  get bindingType(): string | undefined {
+    return asText(this.metadataInner?.bindingType ?? '');
+  }
+
+  get bindingTypeCategory(): string | undefined {
+    return asText(this.metadataInner?.bindingTypeCategory ?? '');
+  }
+
+  get services(): unknown[] | undefined {
+    return Array.isArray(this.metadataInner?.services)
+      ? (this.metadataInner.services as unknown[])
+      : undefined;
+  }
+
+  /** Synchronous loaded metadata view aligned with schema-driven ADK objects. */
+  get dataSync(): Record<string, unknown> {
+    const snapshot = this.metadataSnapshot();
+    if (!snapshot) {
+      throw new Error(
+        `SRVB '${this.name}' not loaded. Call load() or hydrate the object first.`,
+      );
+    }
+    return snapshot;
   }
 
   private get contract(): any {

@@ -12,6 +12,7 @@
  */
 
 import { createHandler } from '../base';
+import { payloadOf } from '../../aff/generic';
 import type { MsagAff } from '../../../schemas/generated';
 
 type MsagLike = {
@@ -22,6 +23,19 @@ type MsagLike = {
   language?: string;
   messages?: Array<{ number?: string; text?: string }>;
 };
+
+/** AFF carries only number/text; ADT rows may additionally carry language. */
+function affMessages(rows: unknown): Array<{ number?: string; text?: string }> {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => {
+    const record =
+      row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
+    return {
+      ...(typeof record.number === 'string' ? { number: record.number } : {}),
+      ...(typeof record.text === 'string' ? { text: record.text } : {}),
+    };
+  });
+}
 
 export const messageClassHandler = createHandler('MSAG', {
   toMetadata(obj: MsagLike): MsagAff {
@@ -37,7 +51,7 @@ export const messageClassHandler = createHandler('MSAG', {
         description: (obj as any).description ?? obj.name ?? '',
         originalLanguage: lang,
       },
-      messages: obj.messages ?? [],
+      messages: affMessages(obj.messages ?? payloadOf(obj)?.messages),
     } as MsagAff;
   },
 

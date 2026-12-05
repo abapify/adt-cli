@@ -9,6 +9,7 @@
 - [x] 0.4a Route `.reps.`/`.func.` LIMU sub-object examples to their nested schemas (`fugr/func-v1.json` etc.) — currently counted but not schema-validated.
 - [x] 0.5 `aff-coverage` nx target on `adt-plugin-gcts` — emits `type × [handler-kind, versions, body-fields, examples, schema-validated]` matrix; fails under threshold.
 - [x] 0.6 Correct the coverage metric — `dedicated` is an implementation kind, not support; count schema-backed generic metadata serialization separately from partial/failing/unverified rows and expose companion-file evidence.
+- [x] 0.7 Validate dedicated handlers through real upstream-example round-trips — production file-tree deserialize → ADK construction → registered-handler serialize, with schema validation, recursive metadata-field comparison, companion preservation, and explicit partial/failing/unverified classification.
 
 ## 1. Enrich stubs — AFF families (Wave 1)
 

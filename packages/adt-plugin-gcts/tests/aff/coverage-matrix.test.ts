@@ -16,6 +16,19 @@ interface CoverageRow {
   support: string;
   companions: number;
   companionKinds: string[];
+  dedicatedValidation?: {
+    status: string;
+    total: number;
+    passed: number;
+    failures: string[];
+    examples: Array<{
+      example: string;
+      status: string;
+      schemaValid: boolean;
+      metadataMismatches: string[];
+      companionMismatches: string[];
+    }>;
+  };
 }
 
 interface CoverageReport {
@@ -56,6 +69,49 @@ describe('AFF coverage matrix support metric', () => {
     assert.equal(report.partial, 0);
     assert.equal(report.failing, 0);
     assert.equal(report.unsupported, 0);
+  });
+
+  it('requires every dedicated handler to pass the upstream ADK round-trip', () => {
+    const dedicated = report.rows.filter(
+      (row) => row.dedicatedValidation !== undefined,
+    );
+    assert.deepEqual(
+      dedicated.map((row) => row.type),
+      [
+        'bdef',
+        'clas',
+        'dcls',
+        'ddls',
+        'doma',
+        'dtel',
+        'fugr',
+        'intf',
+        'msag',
+        'prog',
+        'srvb',
+        'srvd',
+      ],
+    );
+    for (const row of dedicated) {
+      const validation = row.dedicatedValidation!;
+      assert.equal(
+        validation.status,
+        'roundtrip',
+        `${row.type}: ${validation.failures.join('; ')}`,
+      );
+      assert.equal(validation.passed, validation.total);
+      assert.ok(validation.total > 0, `${row.type} has no upstream examples`);
+      for (const example of validation.examples) {
+        assert.equal(
+          example.status,
+          'roundtrip',
+          `${row.type}/${example.example}`,
+        );
+        assert.equal(example.schemaValid, true);
+        assert.deepEqual(example.metadataMismatches, []);
+        assert.deepEqual(example.companionMismatches, []);
+      }
+    }
   });
 
   it('keeps types without upstream examples explicitly unverified', () => {

@@ -11,7 +11,7 @@
  */
 
 import { AdkProgram } from '@abapify/adk';
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { ProgAff } from '../../../schemas/generated';
 
 /** ADK sourceObjectStatus → AFF programStatus */
@@ -41,6 +41,22 @@ export const programHandler = createHandler(AdkProgram, {
     if (typeof data.fixPointArithmetic === 'boolean') {
       generalInformation.fixPointArithmetic = data.fixPointArithmetic;
     }
+    if (typeof data.editLocked === 'boolean') {
+      generalInformation.editLocked = data.editLocked;
+    }
+    if (typeof data.startsUsingVariant === 'boolean') {
+      generalInformation.startsUsingVariant = data.startsUsingVariant;
+    }
+    if (typeof data.authorizationGroup === 'string') {
+      generalInformation.authorizationGroup = data.authorizationGroup;
+    }
+    if (typeof data.application === 'string') {
+      generalInformation.application = data.application;
+    }
+    const logicalDatabase =
+      data.logicalDatabase && typeof data.logicalDatabase === 'object'
+        ? (data.logicalDatabase as ProgAff['logicalDatabase'])
+        : undefined;
     return {
       formatVersion: '1',
       header: {
@@ -54,10 +70,11 @@ export const programHandler = createHandler(AdkProgram, {
           : {}),
       },
       generalInformation,
+      ...(logicalDatabase ? { logicalDatabase } : {}),
     };
   },
 
-  getSource: (prog: AdkProgram) => (prog as any).getSource(),
+  getSource: (prog: AdkProgram) => primarySource(prog),
 
   fromMetadata: (meta: ProgAff) => ({
     name: '',
@@ -70,6 +87,11 @@ export const programHandler = createHandler(AdkProgram, {
       ? STATUS_FROM_AFF[meta.generalInformation.programStatus]
       : undefined,
     fixPointArithmetic: meta.generalInformation?.fixPointArithmetic,
+    editLocked: meta.generalInformation?.editLocked,
+    startsUsingVariant: meta.generalInformation?.startsUsingVariant,
+    authorizationGroup: meta.generalInformation?.authorizationGroup,
+    application: meta.generalInformation?.application,
+    logicalDatabase: meta.logicalDatabase,
     abapLanguageVersion: meta.header.abapLanguageVersion,
   }),
 

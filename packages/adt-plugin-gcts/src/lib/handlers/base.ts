@@ -173,7 +173,8 @@ function sourceCompanionFiles(
   };
   if (pending._pendingSource && !map.main) map.main = pending._pendingSource;
   // Staged keys are ADK include/source names — the file suffix is the
-  // inverse of `suffixToSourceKey` (CLAS `locals_def` → `definitions`).
+  // inverse of `suffixToSourceKey` (for example an AFF file suffix such as
+  // CLAS `definitions` round-trips through the same ADK include key).
   const keyToSuffix = Object.fromEntries(
     Object.entries(suffixToSourceKey ?? {}).map(([suffix, key]) => [
       key,
