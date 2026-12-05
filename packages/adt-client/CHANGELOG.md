@@ -1,3 +1,14 @@
+## 0.4.93 (2026-12-05)
+
+### 🚀 Features
+
+- **gcts:** establish canonical AFF format identity ([#425](https://github.com/abapify/adt-cli/pull/425))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.92 (2026-12-05)
 
 This was a version bump only for @abapify/adt-client to align it with other projects, there were no code changes.

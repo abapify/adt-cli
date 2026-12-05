@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-fixtures",
-  "version": "0.4.92",
+  "version": "0.4.93",
   "description": "SAP ADT XML fixtures for testing",
   "license": "MIT",
   "private": true,
