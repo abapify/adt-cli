@@ -1,3 +1,14 @@
+## 0.4.89 (2026-12-05)
+
+### 🩹 Fixes
+
+- **mcp:** expose flow checkout reports ([#421](https://github.com/abapify/adt-cli/pull/421))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.88 (2026-12-05)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
