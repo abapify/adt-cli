@@ -182,14 +182,14 @@ export const programHandler = createHandler<
     const objectName = ctx.getObjectName(object);
     const programOptions = options as ProgramSerializeOptions | undefined;
     if (programOptions?.sources !== undefined) {
-      return serializeExplicitProgram(
+      return await serializeExplicitProgram(
         object,
         objectName,
         { ...programOptions.sources },
         programOptions.preservedProgXml,
       );
     }
-    return serializeMutableProgram(object, objectName);
+    return await serializeMutableProgram(object, objectName);
   },
 
   // Git → SAP: Map abapGit values to ADK data

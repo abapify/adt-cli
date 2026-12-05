@@ -6,7 +6,11 @@ import { parseOwnedProgTextPoolFilename } from './prog-text-pool';
 import { AdtFlowError, type FlowObjectIdentity } from './types';
 
 /** Text-pool components whose legacy items live inside `<name>.prog.xml`. */
-const PROG_TEXT_POOL_COMPONENTS = ['headings', 'selections', 'symbols'];
+const PROG_TEXT_POOL_COMPONENTS: ReadonlySet<string> = new Set([
+  'headings',
+  'selections',
+  'symbols',
+]);
 
 interface PreservationInput {
   root: string;
@@ -152,7 +156,7 @@ function preservedTextPoolSelections(
   if (!isLegacyProgTextPoolOwner(input) || !input.previous) return [];
   return input.previous.selections.filter(
     (selection) =>
-      PROG_TEXT_POOL_COMPONENTS.includes(selection.component) &&
+      PROG_TEXT_POOL_COMPONENTS.has(selection.component) &&
       !input.selectedComponents.has(selection.component),
   );
 }

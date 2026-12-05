@@ -172,7 +172,10 @@ function nextSelectionState(
 /** Parse the ADT textelements `selections` source into `ID = 'S'` items. */
 export function selectionTextItems(selections: string): ProgTpoolItem[] {
   const initial: SelectionParseState = { items: [], ddicReference: false };
-  return splitLines(selections).reduce(nextSelectionState, initial).items;
+  return splitLines(selections).reduce(
+    (state, line) => nextSelectionState(state, line),
+    initial,
+  ).items;
 }
 
 /** Parse the ADT textelements `headings` source into `ID = 'T'/'H'` items. */
