@@ -30,17 +30,17 @@ export interface ParsedGctsNametabPath {
 }
 
 const ROOT_SEGMENT = String.raw`[A-Za-z0-9_-]+`;
-const ROOT_PREFIX_PATTERN = String.raw`(?:(?<root>${ROOT_SEGMENT}(?:\/${ROOT_SEGMENT})*)\/)?`;
+const ROOT_PREFIX_PATTERN = String.raw`(?:(?<root>${ROOT_SEGMENT}(?:/${ROOT_SEGMENT})*)/)?`;
 
 const OBJECT_BLOB_PATH = new RegExp(
-  `^${ROOT_PREFIX_PATTERN}objects\/` +
-    String.raw`(?<objectType>[A-Z0-9]+)\/(?<objectName>[A-Z0-9_]+)\/` +
+  `^${ROOT_PREFIX_PATTERN}objects/` +
+    String.raw`(?<objectType>[A-Z0-9]+)/(?<objectName>[A-Z0-9_]+)/` +
     String.raw`(?<artifactType>[A-Z0-9]+) (?<artifactName>\S+)\.asx\.json$`,
 );
 
 const NAMETAB_PATH = new RegExp(
   `^${ROOT_PREFIX_PATTERN}` +
-    String.raw`\.gctsmetadata\/nametabs\/(?<table>[A-Z0-9_]+)\.asx\.json$`,
+    String.raw`\.gctsmetadata/nametabs/(?<table>[A-Z0-9_]+)\.asx\.json$`,
 );
 
 /**
