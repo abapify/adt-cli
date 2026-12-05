@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blueSource } from '../../src/schemas';
 import {
+  TransactionAffValidationError,
   transactionAffV1Schema,
   transactionsDiscoveryContract,
 } from '../../src/adt/transactions';
@@ -32,5 +33,37 @@ describe('transaction discovery contract', () => {
     );
     expect(descriptor.headers?.['Accept']).toBe('application/json');
     expect(descriptor.responses?.[200]).toBe(transactionAffV1Schema);
+  });
+
+  it('validates AFF JSON at runtime and preserves unknown extensions', () => {
+    const valid = {
+      formatVersion: '1',
+      header: { description: 'Transaction', originalLanguage: 'en' },
+      generalInformation: { transactionType: 'dialogTransaction' },
+      vendorExtension: { nested: true },
+    };
+    expect(transactionAffV1Schema.parse(JSON.stringify(valid))).toEqual(valid);
+  });
+
+  it('rejects syntactically malformed JSON as invalid AFF', () => {
+    expect(() => transactionAffV1Schema.parse('{')).toThrowError(
+      TransactionAffValidationError,
+    );
+  });
+
+  it.each([
+    ['wrong format version', { formatVersion: '2' }],
+    [
+      'unknown transaction family',
+      {
+        formatVersion: '1',
+        header: { description: 'Transaction', originalLanguage: 'en' },
+        generalInformation: { transactionType: 'unknownTransaction' },
+      },
+    ],
+  ])('rejects %s', (_label, payload) => {
+    expect(() =>
+      transactionAffV1Schema.parse(JSON.stringify(payload)),
+    ).toThrowError(/Transaction AFF JSON is invalid or incomplete/);
   });
 });

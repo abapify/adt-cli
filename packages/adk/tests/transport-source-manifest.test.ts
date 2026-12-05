@@ -4859,6 +4859,12 @@ describe('metadata load failure classification', () => {
       'ECONNREFUSED',
     ],
     [
+      'transaction AFF validation becomes OBJECT_METADATA_INVALID',
+      Object.assign(new Error('invalid AFF'), { code: 'TRAN_AFF_INVALID' }),
+      'OBJECT_METADATA_INVALID',
+      'TRAN_AFF_INVALID',
+    ],
+    [
       'an untyped error stays OBJECT_METADATA_LOAD_FAILED',
       new Error('parser exploded'),
       'OBJECT_METADATA_LOAD_FAILED',

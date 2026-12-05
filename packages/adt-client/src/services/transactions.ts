@@ -1,5 +1,6 @@
 import {
   transactionObjectPath,
+  validateTransactionAffV1,
   type AdtClientType,
   type TransactionAffV1,
   type TransactionMetadataResponse,
@@ -120,7 +121,7 @@ export class TransactionsService {
     ]);
     return {
       response,
-      source,
+      source: validateTransactionAffV1(source),
       collectionUri: params.collectionUri,
       objectUri: transactionObjectPath(params),
     };
