@@ -12,11 +12,12 @@ import { z } from 'zod';
 export type GctsAsxRow = Record<string, unknown>;
 
 const isRow = (value: unknown): value is GctsAsxRow => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
+  if (typeof value !== 'object') return false;
+  if (value === null) return false;
+  if (Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  if (prototype === null) return true;
+  return prototype === Object.prototype;
 };
 
 const rowSchema = z.custom<GctsAsxRow>(isRow, 'Expected a JSON object row.');
