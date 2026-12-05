@@ -2,9 +2,9 @@
  * CLI-level service-key login dispatch coverage.
  *
  * Drives the compiled CLI as a subprocess with an isolated HOME and a local
- * mock XSUAA server. The test follows the printed OAuth authorization URL
- * like a browser would, so it exercises the real command wiring rather than
- * mocking commander or AuthManager internals.
+ * mock XSUAA server. The test completes the redirect contract from the
+ * printed OAuth authorization URL, so it exercises the real command wiring
+ * rather than mocking commander or AuthManager internals.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -47,33 +47,6 @@ async function startMockUaa(): Promise<MockUaa> {
   const server: Server = createServer((req, res) => {
     void (async () => {
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-
-      if (requestUrl.pathname === '/oauth/authorize') {
-        const redirectUri = requestUrl.searchParams.get('redirect_uri');
-        const state = requestUrl.searchParams.get('state');
-        if (!redirectUri || !state) {
-          res.writeHead(400).end('missing redirect_uri or state');
-          return;
-        }
-
-        const callback = new URL(redirectUri);
-        const isLoopbackCallback =
-          callback.protocol === 'http:' &&
-          ['127.0.0.1', 'localhost'].includes(callback.hostname) &&
-          callback.pathname === '/callback';
-        if (!isLoopbackCallback) {
-          res.writeHead(400).end('unexpected redirect_uri');
-          return;
-        }
-
-        callback.searchParams.set('code', 'mock-auth-code');
-        callback.searchParams.set('state', state);
-        // nosemgrep — test-only mock OAuth server; redirect target is
-        // restricted to a loopback CLI callback immediately above.
-        res.writeHead(302, { location: callback.toString() });
-        res.end();
-        return;
-      }
 
       if (requestUrl.pathname === '/oauth/token' && req.method === 'POST') {
         const body = new URLSearchParams(await readBody(req));
@@ -226,7 +199,25 @@ async function runCliLogin(options: {
 }
 
 async function completeBrowserFlow(url: string): Promise<void> {
-  const response = await fetch(url);
+  const authUrl = new URL(url);
+  const redirectUri = authUrl.searchParams.get('redirect_uri');
+  const state = authUrl.searchParams.get('state');
+  if (!redirectUri || !state) {
+    throw new Error('Authorization URL is missing redirect_uri or state');
+  }
+
+  const callback = new URL(redirectUri);
+  const isLoopbackCallback =
+    callback.protocol === 'http:' &&
+    ['127.0.0.1', 'localhost'].includes(callback.hostname) &&
+    callback.pathname === '/callback';
+  if (!isLoopbackCallback) {
+    throw new Error(`Unexpected OAuth redirect URI: ${redirectUri}`);
+  }
+
+  callback.searchParams.set('code', 'mock-auth-code');
+  callback.searchParams.set('state', state);
+  const response = await fetch(callback);
   await response.text();
   if (!response.ok) {
     throw new Error(`Browser flow failed with HTTP ${response.status}`);
