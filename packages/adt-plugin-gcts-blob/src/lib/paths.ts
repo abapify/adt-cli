@@ -30,10 +30,10 @@ export interface ParsedGctsNametabPath {
 }
 
 const OBJECT_BLOB_PATH =
-  /^(?:(?<root>[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)\/)?objects\/(?<objectType>[A-Z0-9]+)\/(?<objectName>[A-Z0-9_]+)\/(?<artifactType>[A-Z0-9]+) (?<artifactName>\S+)\.asx\.json$/;
+  /^(?:(?<root>[A-Za-z0-9_-]+)\/)?objects\/(?<objectType>[A-Z0-9]+)\/(?<objectName>[A-Z0-9_]+)\/(?<artifactType>[A-Z0-9]+) (?<artifactName>[^\\/\s]+)\.asx\.json$/;
 
 const NAMETAB_PATH =
-  /^(?:(?<root>[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)\/)?\.gctsmetadata\/nametabs\/(?<table>[A-Z0-9_]+)\.asx\.json$/;
+  /^(?:(?<root>[A-Za-z0-9_-]+)\/)?\.gctsmetadata\/nametabs\/(?<table>[A-Z0-9_]+)\.asx\.json$/;
 
 /**
  * Parse an evidenced object blob path such as:

@@ -73,7 +73,10 @@ const nametabPath = parseGctsNametabPath(
 - scalar, array, or null rows.
 
 Unknown envelope fields, table names, and row fields are preserved as
-`unknown` JSON values.
+`unknown` JSON values using JavaScript `JSON.parse` semantics. Numeric values
+outside JavaScript's safe-integer range therefore follow normal JavaScript
+number behavior; lossless database-number decoding is outside this evidence
+slice.
 
 ### Path behavior
 
@@ -96,7 +99,11 @@ skeleton:
 
 - `supportedTypes` is empty;
 - `getHandler(...)` always returns `undefined`;
-- `materialize(...)` throws `FORMAT_MATERIALIZATION_UNSUPPORTED`.
+- `materialize(...)` throws `FORMAT_MATERIALIZATION_UNSUPPORTED`;
+- `parseFilename` is deliberately absent because the generic format API is
+  basename-only, while gCTS blob ownership and sub-object identity require
+  repository-relative path context. Use `parseGctsBlobPath` for the
+  evidence-backed path contract.
 
 The package exports the plugin but does **not** self-register it, and the CLI
 does not import this package. Even though zero supported types is fail-closed,

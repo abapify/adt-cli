@@ -4,14 +4,16 @@
  * This package currently proves only the `.asx.json` reader/path contract.
  * No object-type-specific database-blob serialization mapping has been
  * implemented, so the plugin exposes zero supported types and materialization
- * fails closed.
+ * fails closed. It intentionally does not implement `parseFilename`: the
+ * generic format API receives only a basename, while blob ownership and
+ * sub-object identity require the repository-relative path parsed by
+ * `parseGctsBlobPath`.
  */
 
 import {
   FormatMaterializationError,
   type FormatPlugin,
 } from '@abapify/adt-plugin';
-import { parseGctsBlobPath } from './paths';
 
 export const GCTS_BLOB_FORMAT_ID = 'gcts-blob';
 
@@ -23,19 +25,6 @@ export const gctsBlobFormatPlugin: FormatPlugin = {
 
   getHandler() {
     return undefined;
-  },
-
-  parseFilename(filename: string) {
-    const parsed = parseGctsBlobPath(filename);
-    if (!parsed) return undefined;
-    return {
-      name: parsed.objectName,
-      type: parsed.objectType,
-      ...(parsed.artifactKind === 'subobject'
-        ? { suffix: `${parsed.artifactType} ${parsed.artifactName}` }
-        : {}),
-      extension: 'asx.json',
-    };
   },
 
   async materialize() {

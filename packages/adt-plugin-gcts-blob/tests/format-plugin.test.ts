@@ -20,33 +20,8 @@ describe('gctsBlobFormatPlugin', () => {
     expect(gctsBlobFormatPlugin.getHandler('CLAS')).toBeUndefined();
   });
 
-  it('maps evidenced blob paths through the generic filename contract', () => {
-    expect(
-      gctsBlobFormatPlugin.parseFilename?.(
-        'objects/PROG/ZPROGRAM/DYNP 1000.asx.json',
-      ),
-    ).toEqual({
-      name: 'ZPROGRAM',
-      type: 'PROG',
-      suffix: 'DYNP 1000',
-      extension: 'asx.json',
-    });
-
-    expect(
-      gctsBlobFormatPlugin.parseFilename?.(
-        'objects/PROG/ZPROGRAM/PROG ZPROGRAM.asx.json',
-      ),
-    ).toEqual({
-      name: 'ZPROGRAM',
-      type: 'PROG',
-      extension: 'asx.json',
-    });
-  });
-
-  it('returns no generic filename parse result for unrecognized input', () => {
-    expect(
-      gctsBlobFormatPlugin.parseFilename?.('zprogram.prog.json'),
-    ).toBeUndefined();
+  it('does not implement the basename-only generic filename contract', () => {
+    expect(gctsBlobFormatPlugin.parseFilename).toBeUndefined();
   });
 
   it('materialization rejects explicitly as unsupported', async () => {

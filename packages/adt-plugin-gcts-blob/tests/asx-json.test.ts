@@ -132,6 +132,7 @@ describe('parseGctsAsxJson', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(GctsAsxParseError);
       expect((error as GctsAsxParseError).code).toBe('GCTS_ASX_INVALID_JSON');
+      expect((error as GctsAsxParseError).cause).toBeInstanceOf(SyntaxError);
     }
 
     try {

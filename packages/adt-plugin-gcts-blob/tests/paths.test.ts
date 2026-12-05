@@ -49,6 +49,8 @@ describe('parseGctsBlobPath', () => {
     'objects/PROG/ZPROGRAM/PROG OTHER.asx.json',
     'objects//ZPROGRAM/PROG ZPROGRAM.asx.json',
     'objects/PROG/ZPROGRAM/extra/PROG ZPROGRAM.asx.json',
+    'objects/PROG/ZPROGRAM/DYNP nested/1000.asx.json',
+    'nested/root/objects/PROG/ZPROGRAM/PROG ZPROGRAM.asx.json',
     '/objects/PROG/ZPROGRAM/PROG ZPROGRAM.asx.json',
     '../objects/PROG/ZPROGRAM/PROG ZPROGRAM.asx.json',
     'objects/PROG/%2FNS%2FPROG/PROG %2FNS%2FPROG.asx.json',
@@ -75,6 +77,7 @@ describe('parseGctsNametabPath', () => {
     '.gctsmetadata/other/TADIR.asx.json',
     'objects/PROG/ZPROGRAM/PROG ZPROGRAM.asx.json',
     'complex-root/.gctsmetadata/nametabs/TADIR.asx.json/extra',
+    'nested/root/.gctsmetadata/nametabs/TADIR.asx.json',
   ])('returns undefined for unsupported nametab path %s', (path) => {
     expect(parseGctsNametabPath(path)).toBeUndefined();
   });

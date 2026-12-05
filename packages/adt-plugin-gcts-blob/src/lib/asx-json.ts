@@ -48,8 +48,23 @@ const tableEntrySchema = z
 
 export const gctsAsxEnvelopeSchema = z.array(tableEntrySchema);
 
-export type GctsAsxTableEntry = z.output<typeof tableEntrySchema>;
-export type GctsAsxEnvelope = z.output<typeof gctsAsxEnvelopeSchema>;
+interface GctsAsxTableEntryBase {
+  table: string;
+  properties?: GctsAsxRow[];
+  [key: string]: unknown;
+}
+
+/**
+ * Validated table-entry contract. Zod expresses the required `data`/`nametab`
+ * alternative as a runtime refinement; this union exposes the same invariant
+ * to TypeScript consumers.
+ */
+export type GctsAsxTableEntry = GctsAsxTableEntryBase &
+  (
+    | { data: GctsAsxRow[]; nametab?: GctsAsxRow[] }
+    | { nametab: GctsAsxRow[]; data?: GctsAsxRow[] }
+  );
+export type GctsAsxEnvelope = GctsAsxTableEntry[];
 
 export type GctsAsxParseErrorCode =
   'GCTS_ASX_INVALID_JSON' | 'GCTS_ASX_INVALID_ENVELOPE';
@@ -61,8 +76,9 @@ export class GctsAsxParseError extends Error {
     readonly code: GctsAsxParseErrorCode,
     message: string,
     readonly issues: readonly string[] = [],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -88,6 +104,8 @@ export function parseGctsAsxJson(text: string): GctsAsxEnvelope {
     throw new GctsAsxParseError(
       'GCTS_ASX_INVALID_JSON',
       `Invalid gCTS .asx.json: malformed JSON (${error instanceof Error ? error.message : String(error)}).`,
+      [],
+      { cause: error },
     );
   }
 
@@ -109,5 +127,5 @@ export function parseGctsAsxJson(text: string): GctsAsxEnvelope {
     );
   }
 
-  return result.data;
+  return result.data as GctsAsxEnvelope;
 }
