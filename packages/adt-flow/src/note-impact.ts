@@ -205,28 +205,19 @@ function cachedUsageSummary(
 }
 
 /**
- * Run the async worker over values with bounded concurrency, preserving
- * input order in the results.
+ * Run the async worker over values with bounded concurrency (sequential
+ * batches of `limit`), preserving input order in the results.
  */
 export async function mapBounded<T, R>(
   values: readonly T[],
   limit: number,
   worker: (value: T) => Promise<R>,
 ): Promise<R[]> {
-  const results = new Array<R>(values.length);
-  let nextIndex = 0;
-  const workers = Array.from(
-    { length: Math.min(limit, values.length) },
-    async () => {
-      while (nextIndex < values.length) {
-        const index = nextIndex;
-        nextIndex += 1;
-        const value = values[index];
-        if (value !== undefined) results[index] = await worker(value);
-      }
-    },
-  );
-  await Promise.all(workers);
+  const results: R[] = [];
+  for (let start = 0; start < values.length; start += limit) {
+    const batch = values.slice(start, start + limit);
+    results.push(...(await Promise.all(batch.map((value) => worker(value)))));
+  }
   return results;
 }
 
