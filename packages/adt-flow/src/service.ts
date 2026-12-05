@@ -11,7 +11,12 @@ import type {
   TransportSourceManifestEntry,
 } from '@abapify/adk';
 import type { SourceVersionRef } from '@abapify/adt-client';
-import type { FormatPlugin, MaterializedFormatFile } from '@abapify/adt-plugin';
+import {
+  FormatMaterializationError,
+  type FormatMaterializationResult,
+  type FormatPlugin,
+  type MaterializedFormatFile,
+} from '@abapify/adt-plugin';
 import { compareStrings, digest, sha256, stableJson } from './deterministic';
 import { preserveUnselectedClassComponents } from './class-component-preservation';
 import {
@@ -184,6 +189,51 @@ function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
 
 function isProgramTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
   return materializedObject(entry).type.trim().toUpperCase() === 'PROG/PX';
+}
+
+/**
+ * Whether the entry contributes a present version that materialization must
+ * serialize; deleted rows and absent boundaries never reach format output.
+ */
+function hasMaterializableBoundary(
+  entry: TransportSourceManifestEntry,
+  mode: 'base' | 'head',
+): boolean {
+  if (mode === 'base') {
+    return entry.changeKind !== 'added' && entry.base?.id !== undefined;
+  }
+  return entry.changeKind !== 'deleted' && entry.head?.id !== undefined;
+}
+
+/**
+ * The legacy abapgit format cannot serialize program text pools: its PROG/PX
+ * handler fails closed with FORMAT_SOURCE_COMPONENT_UNSUPPORTED unless the
+ * AFF output option is selected. The failure is a deterministic format
+ * limitation, so a partial checkout can pre-classify it without spending SAP
+ * metadata or source calls on the object.
+ */
+function isFormatUnsupportedProgramTextPool(
+  entry: TransportSourceManifestEntry,
+  config: FlowConfig,
+): boolean {
+  return (
+    isProgramTextPoolEntry(entry) &&
+    config.format.id === 'abapgit' &&
+    config.format.options?.['format'] !== 'aff'
+  );
+}
+
+function toFormatUnsupportedSkipped(
+  entry: TransportSourceManifestEntry,
+): FlowSkippedObject {
+  return {
+    object: `${entry.object.type}/${entry.object.name}`,
+    component: entry.component.id,
+    diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+  };
 }
 
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
@@ -643,6 +693,8 @@ interface ProcessGroupContext {
     entries: TransportSourceManifestEntry[];
   };
   mode: 'base' | 'head';
+  /** Partial checkouts record deterministic format omissions instead of failing. */
+  partial: boolean;
   config: FlowConfig;
   configDigest: string;
   formatDigest: string;
@@ -962,13 +1014,30 @@ async function buildMaterializedResult(
   const { model, sources } = input;
   const { group, config, materialize } = ctx;
   const { identity } = group;
-  const materialized = await materialize({
-    object: model.object,
-    objectType: repositoryType(identity.pgmid, identity.type),
-    packagePath: model.packagePath,
-    sources,
-    formatOptions: config.format.options,
-  });
+  let materialized: FormatMaterializationResult;
+  try {
+    materialized = await materialize({
+      object: model.object,
+      objectType: repositoryType(identity.pgmid, identity.type),
+      packagePath: model.packagePath,
+      sources,
+      formatOptions: config.format.options,
+    });
+  } catch (error) {
+    // A deterministic format limitation is a reportable omission for partial
+    // checkouts, while non-partial callers keep the fail-closed contract.
+    if (
+      ctx.partial &&
+      error instanceof FormatMaterializationError &&
+      error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'
+    ) {
+      return {
+        ...emptyGroupResult(),
+        skippedUnowned: group.entries.map(toFormatUnsupportedSkipped),
+      };
+    }
+    throw error;
+  }
   return buildResultFromMaterializedFiles(
     ctx,
     {
@@ -1164,6 +1233,10 @@ async function processMetadataSnapshotGroup(
     presentSelections: [],
     reusedIndexedSource: false,
   });
+  // Snapshot caveats evidence successfully materialized content; a group that
+  // resolved without a present object (for example a deterministic format
+  // omission) must not carry them.
+  if (!result.hasPresentObject) return result;
   return {
     ...result,
     caveats: uniqueByKey(group.entries.map(metadataSnapshotCaveat), (caveat) =>
@@ -1671,6 +1744,39 @@ interface ScopedEntryClassification {
   materializable: TransportSourceManifestEntry[];
 }
 
+interface FormatUnsupportedClassification {
+  /** Entries pre-classified as format-unsupported; never materializable. */
+  entries: TransportSourceManifestEntry[];
+  skipped: FlowCheckoutResult['skipped'];
+}
+
+async function formatUnsupportedClassification(
+  entries: readonly TransportSourceManifestEntry[],
+  inexactSet: ReadonlySet<TransportSourceManifestEntry>,
+  ctx: FlowContext,
+  metadataLimiter: Limiter,
+  hasApplicationComponentFilter: boolean,
+): Promise<FormatUnsupportedClassification> {
+  if (!ctx.partial) return { entries: [], skipped: [] };
+  const unsupported = entries.filter(
+    (entry) =>
+      !isUnsupportedEntry(entry) &&
+      !isDerivedEntry(entry) &&
+      !inexactSet.has(entry) &&
+      hasMaterializableBoundary(entry, ctx.mode) &&
+      isFormatUnsupportedProgramTextPool(entry, ctx.config),
+  );
+  const skipped = hasApplicationComponentFilter
+    ? await filterSkippedByApplicationComponent(
+        unsupported,
+        ctx,
+        metadataLimiter,
+        toFormatUnsupportedSkipped,
+      )
+    : unsupported.map(toFormatUnsupportedSkipped);
+  return { entries: unsupported, skipped };
+}
+
 async function classifyScopedEntries(
   scopedEntries: readonly TransportSourceManifestEntry[],
   ctx: FlowContext,
@@ -1699,11 +1805,23 @@ async function classifyScopedEntries(
     )),
   );
   const inexactSet = new Set(inexact);
+  const formatUnsupported = await formatUnsupportedClassification(
+    scopedEntries,
+    inexactSet,
+    ctx,
+    metadataLimiter,
+    hasApplicationComponentFilter,
+  );
+  skipped.push(...formatUnsupported.skipped);
+  const formatUnsupportedSet = new Set(formatUnsupported.entries);
   return {
     skipped,
     inexact,
     materializable: scopedEntries.filter(
-      (entry) => !isUnsupportedEntry(entry) && !inexactSet.has(entry),
+      (entry) =>
+        !isUnsupportedEntry(entry) &&
+        !inexactSet.has(entry) &&
+        !formatUnsupportedSet.has(entry),
     ),
   };
 }
@@ -1987,6 +2105,7 @@ async function processAllGroups(
         root: ctx.root,
         group,
         mode: ctx.mode,
+        partial: ctx.partial,
         config: ctx.config,
         configDigest: ctx.configDigest,
         formatDigest: ctx.formatDigest,
@@ -2101,17 +2220,25 @@ async function addTransportDescriptors(
   }
 }
 
+function matchedSkippedEntry(
+  entry: TransportSourceManifestEntry,
+  skipped: FlowCheckoutResult['skipped'],
+): FlowSkippedObject | undefined {
+  return skipped.find(
+    (item) =>
+      item.object === `${entry.object.type}/${entry.object.name}` &&
+      item.component === entry.component.id &&
+      item.sourceTransport === entry.sourceTransport &&
+      (item.diagnostic === omissionDiagnostic(entry) ||
+        item.diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'),
+  );
+}
+
 function skippedEntryMatches(
   entry: TransportSourceManifestEntry,
   skipped: FlowCheckoutResult['skipped'],
 ): boolean {
-  return skipped.some(
-    (item) =>
-      item.object === `${entry.object.type}/${entry.object.name}` &&
-      item.component === entry.component.id &&
-      item.diagnostic === omissionDiagnostic(entry) &&
-      item.sourceTransport === entry.sourceTransport,
-  );
+  return matchedSkippedEntry(entry, skipped) !== undefined;
 }
 
 /**
@@ -2177,7 +2304,9 @@ async function addOmittedObjectDescriptors(
         omissions: entries
           .map((entry) => ({
             component: entry.component.id,
-            diagnostic: omissionDiagnostic(entry),
+            diagnostic:
+              matchedSkippedEntry(entry, skipped)?.diagnostic ??
+              omissionDiagnostic(entry),
             ...(entry.sourceTransport
               ? { sourceTransport: entry.sourceTransport }
               : {}),
@@ -2349,14 +2478,16 @@ async function checkoutFlow(
   await addOmittedObjectDescriptors(
     ctx,
     manifestContext.manifest,
-    manifestContext.skipped,
+    [...manifestContext.skipped, ...processed.skippedUnowned],
     processed,
   );
   await addTransportDescriptors(
     ctx,
     manifestContext.manifest,
     processed,
-    manifestContext.skipped.length > 0 && ctx.partial,
+    (manifestContext.skipped.length > 0 ||
+      processed.skippedUnowned.length > 0) &&
+      ctx.partial,
   );
   await addNoteDescriptors(ctx, manifestContext.manifest, processed);
   processed.desired.sort((left, right) =>
@@ -2463,7 +2594,7 @@ async function indexFlow(
   await addOmittedObjectDescriptors(
     ctx,
     manifestContext.manifest,
-    manifestContext.skipped,
+    [...manifestContext.skipped, ...indexed.skippedUnowned],
     indexed,
   );
   const presentDescriptors = await addExistingObjectDescriptors(
