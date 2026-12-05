@@ -6,13 +6,13 @@
  * throughout the `adt` CLI; `--format gcts` remains a legacy alias.
  */
 
-import { registerFormatPlugin } from '@abapify/adt-plugin';
+import { registerFormatPlugins } from '@abapify/adt-plugin';
 import { affFormatPlugin, gctsFormatPlugin } from './lib/format/gcts-format';
 
 // Canonical AFF identity plus the legacy `gcts` compatibility alias.
-// Registration is idempotent — safe against dual module-graph evaluation.
-registerFormatPlugin(affFormatPlugin);
-registerFormatPlugin(gctsFormatPlugin);
+// Atomic registration avoids exposing AFF if the legacy alias id is already
+// held by a different plugin instance.
+registerFormatPlugins([affFormatPlugin, gctsFormatPlugin]);
 
 // FormatPlugin — preferred public entry-point.
 export { affFormatPlugin, gctsFormatPlugin } from './lib/format/gcts-format';

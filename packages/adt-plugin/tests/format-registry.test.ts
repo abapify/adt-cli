@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import {
   registerFormatPlugin,
+  registerFormatPlugins,
   getFormatPlugin,
   requireFormatPlugin,
   listFormatPlugins,
@@ -81,6 +82,30 @@ describe('format-registry', () => {
       () => registerFormatPlugin(makePlugin({ id: 'dup' })),
       /already registered/,
     );
+  });
+
+  it('registers a batch atomically when an id conflicts', () => {
+    const first = makePlugin({ id: 'first' });
+    const conflicting = makePlugin({ id: 'conflict' });
+    registerFormatPlugin(conflicting);
+
+    assert.throws(
+      () => registerFormatPlugins([first, makePlugin({ id: 'conflict' })]),
+      /already registered/,
+    );
+    assert.strictEqual(getFormatPlugin('first'), undefined);
+    assert.strictEqual(getFormatPlugin('conflict'), conflicting);
+  });
+
+  it('registers a batch when ids are free or held by the same instances', () => {
+    const first = makePlugin({ id: 'batch-a' });
+    const second = makePlugin({ id: 'batch-b' });
+
+    registerFormatPlugins([first, second]);
+    registerFormatPlugins([first, second]);
+
+    assert.strictEqual(getFormatPlugin('batch-a'), first);
+    assert.strictEqual(getFormatPlugin('batch-b'), second);
   });
 
   it('getHandler delegates to the plugin', () => {

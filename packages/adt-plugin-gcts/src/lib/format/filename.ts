@@ -1,9 +1,10 @@
 /**
  * AFF filename conventions.
  *
- * gCTS and AFF both use the pattern `<name>.<type>.<ext>` (same as abapGit),
- * but with JSON for metadata instead of XML and with CDS-specific
- * extensions (`.acds`, `.csn`, ...) for CDS sources.
+ * AFF uses the pattern `<name>.<type>.<ext>` (similar to abapGit), but with
+ * JSON for metadata instead of XML and with CDS-specific extensions
+ * (`.acds`, `.csn`, ...) for CDS sources. This is not the database-blob
+ * `.asx.json` layout observed in real gCTS repositories.
  *
  * Packages use a fixed `package.devc.json` filename (mirrors abapGit's
  * `package.devc.xml`).

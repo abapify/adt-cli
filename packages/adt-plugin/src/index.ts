@@ -62,6 +62,7 @@ export type {
 export {
   FormatMaterializationError,
   registerFormatPlugin,
+  registerFormatPlugins,
   getFormatPlugin,
   requireFormatPlugin,
   listFormatPlugins,
