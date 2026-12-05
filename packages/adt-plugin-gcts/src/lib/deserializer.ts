@@ -35,7 +35,6 @@ import {
 import {
   parseGctsFilename,
   PACKAGE_FILENAME,
-  gctsSourceExt,
   sourceKey,
 } from './format/filename';
 
@@ -342,20 +341,13 @@ async function buildObject(
 
 /**
  * Legacy pre-conformance CDS inputs used `.asddls` / `.asdcls`; AFF uses
- * `.acds` for every CDS-bearing type. Normalize those two extensions at the
- * source-key boundary so deserialize→serialize migrates old files instead
- * of re-emitting non-canonical names.
+ * `.acds` for every CDS-bearing type. Normalizing at the source-key boundary
+ * migrates old files instead of re-emitting non-canonical names.
  */
-function canonicalSourceExt(type: string, ext: string): string {
-  const upperType = type.toUpperCase();
-  if (
-    (upperType === 'DDLS' && ext === 'asddls') ||
-    (upperType === 'DCLS' && ext === 'asdcls')
-  ) {
-    return gctsSourceExt(upperType);
-  }
-  return ext;
-}
+const LEGACY_CDS_SOURCE_EXTS = new Map([
+  ['DDLS:asddls', 'acds'],
+  ['DCLS:asdcls', 'acds'],
+]);
 
 /**
  * Read the collected source/companion files into a source-key map.
@@ -372,7 +364,9 @@ function collectSources(
   for (const { path, suffix, ext } of objFiles.sourceFiles) {
     const content = contents.get(path);
     if (content === undefined) continue;
-    const normalizedExt = ext ? canonicalSourceExt(objFiles.type, ext) : ext;
+    const normalizedExt =
+      LEGACY_CDS_SOURCE_EXTS.get(`${objFiles.type.toUpperCase()}:${ext}`) ??
+      ext;
     let key: string;
     if (suffix) {
       key = sourceKey(
