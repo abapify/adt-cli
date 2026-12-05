@@ -63,23 +63,36 @@ export function registerFormatPlugins(
   const batch = new Map<string, FormatPlugin>();
 
   for (const plugin of plugins) {
-    const prior = batch.get(plugin.id);
-    if (prior && prior !== plugin) {
-      throw new Error(
-        `Format plugin batch contains different instances for id "${plugin.id}".`,
-      );
-    }
+    assertNoBatchConflict(batch, plugin);
+    assertNoRegistryConflict(store, plugin);
     batch.set(plugin.id, plugin);
-
-    const existing = store.plugins.get(plugin.id);
-    if (existing && existing !== plugin) {
-      throw new Error(
-        `Format plugin with id "${plugin.id}" is already registered (different instance).`,
-      );
-    }
   }
 
   for (const plugin of batch.values()) registerFormatPlugin(plugin);
+}
+
+function assertNoBatchConflict(
+  batch: Map<string, FormatPlugin>,
+  plugin: FormatPlugin,
+): void {
+  const prior = batch.get(plugin.id);
+  if (prior && prior !== plugin) {
+    throw new Error(
+      `Format plugin batch contains different instances for id "${plugin.id}".`,
+    );
+  }
+}
+
+function assertNoRegistryConflict(
+  store: RegistryStore,
+  plugin: FormatPlugin,
+): void {
+  const existing = store.plugins.get(plugin.id);
+  if (existing && existing !== plugin) {
+    throw new Error(
+      `Format plugin with id "${plugin.id}" is already registered (different instance).`,
+    );
+  }
 }
 
 /**
