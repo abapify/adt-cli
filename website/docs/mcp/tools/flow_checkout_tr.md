@@ -24,6 +24,8 @@ Defined in [`packages/adt-mcp/src/lib/tools/flow-checkout-tr.ts`](https://github
 | `transports`      | `string[]` | yes              | Length: 0–∞. Items: 1–∞.                                                                                       |
 | `base`            | `boolean`  | no               | Length: 0–∞. Items: 0–∞.                                                                                       |
 | `partial`         | `boolean`  | no               | Materialize only objects with exact source-history boundaries Length: 0–∞. Items: 0–∞.                         |
+| `partialReport`   | `boolean`  | no               | Include the versioned partial omission report in the response; requires partial=true Length: 0–∞. Items: 0–∞.  |
+| `report`          | `boolean`  | no               | Include versioned inventory and materialization evidence in the response Length: 0–∞. Items: 0–∞.              |
 | `indexOnInexact`  | `boolean`  | no               | Persist source-free inventory when an exact source boundary is unavailable Length: 0–∞. Items: 0–∞.            |
 | `verifyInventory` | `boolean`  | no               | Recompute transport inventory instead of reusing an exact-head index Length: 0–∞. Items: 0–∞.                  |
 | `workspaceRoot`   | `string`   | yes              | Absolute target directory within a server-owned root Length: 1–∞. Items: 0–∞.                                  |

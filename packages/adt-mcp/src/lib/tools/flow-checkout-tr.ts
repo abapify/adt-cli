@@ -1,5 +1,13 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  AdtFlowError,
+  createFlowCheckoutReport,
+  createFlowPartialReport,
+  type FlowCheckoutReport,
+  type FlowCheckoutResult,
+  type FlowPartialReport,
+} from '@abapify/adt-flow';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import {
@@ -28,6 +36,18 @@ export function registerFlowCheckoutTrTool(
         .optional()
         .describe(
           'Materialize only objects with exact source-history boundaries',
+        ),
+      partialReport: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include the versioned partial omission report in the response; requires partial=true',
+        ),
+      report: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include versioned inventory and materialization evidence in the response',
         ),
       indexOnInexact: z
         .boolean()
@@ -64,16 +84,36 @@ export function registerFlowCheckoutTrTool(
           failureCode: 'FLOW_CHECKOUT_FAILED',
           failureMessage:
             'Could not materialize the requested transport boundary.',
-          run: (service, input) =>
-            service.checkout({
+          run: async (service, input) => {
+            if (args.partialReport === true && args.partial !== true) {
+              throw new AdtFlowError(
+                'invalid_input',
+                'partialReport requires the explicit partial=true opt-in.',
+              );
+            }
+            const result = await service.checkout({
               ...input,
               mode: args.base ? 'base' : 'head',
               ...(args.partial === true ? { partial: true } : {}),
               ...(args.indexOnInexact === true ? { indexOnInexact: true } : {}),
-              ...(args.verifyInventory === true
+              ...(args.verifyInventory === true || args.report === true
                 ? { verifyInventory: true }
                 : {}),
-            }),
+            });
+            const enriched: FlowCheckoutResult & {
+              partialReport?: FlowPartialReport;
+              report?: FlowCheckoutReport;
+            } = {
+              ...result,
+              ...(args.partialReport === true
+                ? { partialReport: createFlowPartialReport(result) }
+                : {}),
+              ...(args.report === true
+                ? { report: createFlowCheckoutReport(result) }
+                : {}),
+            };
+            return enriched;
+          },
         },
       }),
   );
