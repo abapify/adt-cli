@@ -1,3 +1,13 @@
+## 0.4.87 (2026-12-05)
+
+### 🚀 Features
+
+- **flow:** enrich .adt/notes descriptors with where-used impact analysis ([#416](https://github.com/abapify/adt-cli/pull/416))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.86 (2026-12-05)
 
 ### 🩹 Fixes
