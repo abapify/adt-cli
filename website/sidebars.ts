@@ -64,6 +64,7 @@ const sdkPackages = [
   'sdk/packages/adt-plugin',
   'sdk/packages/adt-plugin-abapgit',
   'sdk/packages/adt-plugin-gcts',
+  'sdk/packages/adt-plugin-gcts-blob',
   'sdk/packages/adt-plugin-gcts-cli',
   'sdk/packages/adt-proxy',
   'sdk/packages/adt-puppeteer',
