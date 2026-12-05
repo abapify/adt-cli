@@ -6,6 +6,9 @@
     "access": "public"
   },
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./dist/index.mjs",

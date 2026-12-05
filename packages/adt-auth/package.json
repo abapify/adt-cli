@@ -6,6 +6,9 @@
   "version": "0.4.87",
   "description": "Authentication package for SAP ADT systems - supports multiple auth methods",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./dist/index.mjs",
