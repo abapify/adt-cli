@@ -29,78 +29,20 @@ export interface ParsedGctsNametabPath {
   repositoryRoot?: string;
 }
 
-const SIMPLE_SEGMENT = /^[A-Za-z0-9_-]+$/;
-const OBJECT_TYPE = /^[A-Z0-9]+$/;
-const OBJECT_NAME = /^[A-Z0-9_]+$/;
-const TABLE_NAME = /^[A-Z0-9_]+$/;
-const BLOB_FILENAME = /^([A-Z0-9]+) (\S+)\.asx\.json$/;
+const ROOT_SEGMENT = String.raw`[A-Za-z0-9_-]+`;
+const ROOT_PREFIX_PATTERN = String.raw`(?:(?<root>${ROOT_SEGMENT}(?:\/${ROOT_SEGMENT})*)\/)?`;
 
-function splitRepositoryPath(path: string): string[] | undefined {
-  if (isUnsafeRepositoryPath(path)) return undefined;
-  const normalized = path.startsWith('./') ? path.slice(2) : path;
-  const segments = normalized
-    .split('/')
-    .filter((segment) => segment.length > 0);
-  return segments.length > 0 ? segments : undefined;
-}
+const OBJECT_BLOB_PATH = new RegExp(
+  `^${ROOT_PREFIX_PATTERN}objects\/` +
+    String.raw`(?<objectType>[A-Z0-9]+)\/(?<objectName>[A-Z0-9_]+)\/` +
+    String.raw`(?<artifactType>[A-Z0-9]+) (?<artifactName>\S+)\.asx\.json$`,
+);
 
-function isUnsafeRepositoryPath(path: string): boolean {
-  if (path.length === 0) return true;
-  if (path.startsWith('/')) return true;
-  if (path.includes('\\')) return true;
-  return path.split('/').includes('..');
-}
+const NAMETAB_PATH = new RegExp(
+  `^${ROOT_PREFIX_PATTERN}` +
+    String.raw`\.gctsmetadata\/nametabs\/(?<table>[A-Z0-9_]+)\.asx\.json$`,
+);
 
-function repositoryRoot(
-  segments: readonly string[],
-  markerIndex: number,
-): string | undefined | null {
-  const root = segments.slice(0, markerIndex);
-  if (root.length === 0) return undefined;
-  if (!root.every((segment) => SIMPLE_SEGMENT.test(segment))) return null;
-  return root.join('/');
-}
-
-interface ObjectPathSegments {
-  objectType: string;
-  objectName: string;
-  filename: string;
-}
-
-function readObjectPathSegments(
-  segments: readonly string[],
-  objectsIndex: number,
-): ObjectPathSegments | undefined {
-  const objectType = segments[objectsIndex + 1];
-  const objectName = segments[objectsIndex + 2];
-  const filename = segments[objectsIndex + 3];
-  if (!OBJECT_TYPE.test(objectType)) return undefined;
-  if (!OBJECT_NAME.test(objectName)) return undefined;
-  return { objectType, objectName, filename };
-}
-
-interface BlobArtifact {
-  artifactType: string;
-  artifactName: string;
-}
-
-function parseBlobArtifact(filename: string): BlobArtifact | undefined {
-  const match = BLOB_FILENAME.exec(filename);
-  if (!match) return undefined;
-  const [, artifactType, artifactName] = match;
-  if (!OBJECT_TYPE.test(artifactType)) return undefined;
-  if (artifactName.trim().length === 0) return undefined;
-  return { artifactType, artifactName };
-}
-
-function classifyArtifact(
-  artifact: BlobArtifact,
-  objectPath: ObjectPathSegments,
-): ParsedGctsBlobPath['artifactKind'] | undefined {
-  if (artifact.artifactType !== objectPath.objectType) return 'subobject';
-  if (artifact.artifactName !== objectPath.objectName) return undefined;
-  return 'object';
-}
 /**
  * Parse an evidenced object blob path such as:
  *
@@ -113,32 +55,25 @@ function classifyArtifact(
 export function parseGctsBlobPath(
   path: string,
 ): ParsedGctsBlobPath | undefined {
-  const segments = splitRepositoryPath(path);
-  if (!segments) return undefined;
+  const groups = OBJECT_BLOB_PATH.exec(path)?.groups;
+  if (!groups) return undefined;
 
-  const objectsIndex = segments.lastIndexOf('objects');
-  if (objectsIndex < 0) return undefined;
-  if (segments.length !== objectsIndex + 4) return undefined;
+  const objectType = groups.objectType;
+  const objectName = groups.objectName;
+  const artifactType = groups.artifactType;
+  const artifactName = groups.artifactName;
 
-  const objectPath = readObjectPathSegments(segments, objectsIndex);
-  if (!objectPath) return undefined;
-
-  const root = repositoryRoot(segments, objectsIndex);
-  if (root === null) return undefined;
-
-  const artifact = parseBlobArtifact(objectPath.filename);
-  if (!artifact) return undefined;
-
-  const artifactKind = classifyArtifact(artifact, objectPath);
-  if (!artifactKind) return undefined;
+  if (artifactType === objectType && artifactName !== objectName) {
+    return undefined;
+  }
 
   return {
-    objectType: objectPath.objectType,
-    objectName: objectPath.objectName,
-    artifactType: artifact.artifactType,
-    artifactName: artifact.artifactName,
-    artifactKind,
-    ...(root === undefined ? {} : { repositoryRoot: root }),
+    objectType,
+    objectName,
+    artifactType,
+    artifactName,
+    artifactKind: artifactType === objectType ? 'object' : 'subobject',
+    ...(groups.root === undefined ? {} : { repositoryRoot: groups.root }),
   };
 }
 
@@ -153,35 +88,11 @@ export function parseGctsBlobPath(
 export function parseGctsNametabPath(
   path: string,
 ): ParsedGctsNametabPath | undefined {
-  const segments = splitRepositoryPath(path);
-  if (!segments) return undefined;
-
-  const metadataIndex = segments.lastIndexOf('.gctsmetadata');
-  if (!hasNametabShape(segments, metadataIndex)) return undefined;
-
-  const table = parseNametabTable(segments[metadataIndex + 2]);
-  if (!table) return undefined;
-
-  const root = repositoryRoot(segments, metadataIndex);
-  if (root === null) return undefined;
+  const groups = NAMETAB_PATH.exec(path)?.groups;
+  if (!groups) return undefined;
 
   return {
-    table,
-    ...(root === undefined ? {} : { repositoryRoot: root }),
+    table: groups.table,
+    ...(groups.root === undefined ? {} : { repositoryRoot: groups.root }),
   };
-}
-
-function hasNametabShape(
-  segments: readonly string[],
-  metadataIndex: number,
-): boolean {
-  if (metadataIndex < 0) return false;
-  if (segments.length !== metadataIndex + 3) return false;
-  return segments[metadataIndex + 1] === 'nametabs';
-}
-
-function parseNametabTable(filename: string): string | undefined {
-  if (!filename.endsWith('.asx.json')) return undefined;
-  const table = filename.slice(0, -'.asx.json'.length);
-  return TABLE_NAME.test(table) ? table : undefined;
 }
