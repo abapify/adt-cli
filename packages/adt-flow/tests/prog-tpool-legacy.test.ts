@@ -203,8 +203,11 @@ async function progXmlValues(
   const parsed = abapgitFormatPlugin.getHandler('PROG')?.schema.parse(xml) as {
     abapGit?: { abap?: { values?: Record<string, unknown> } };
   };
-  expect(parsed.abapGit?.abap?.values).toBeDefined();
-  return parsed.abapGit!.abap!.values!;
+  const values = parsed.abapGit?.abap?.values;
+  if (values === undefined) {
+    throw new Error('Expected abapGit values in the serialized .prog.xml');
+  }
+  return values;
 }
 
 function tpoolOf(

@@ -1091,7 +1091,8 @@ async function preservedProgXmlContent(
       { object: ctx.group.identity.canonical, paths },
     );
   }
-  const xmlPath = paths[0]!;
+  const xmlPath = paths[0];
+  if (xmlPath === undefined) return undefined;
   const content = await readRegularText(ctx.root, xmlPath);
   if (content !== undefined) return content;
   if (ctx.pending.previous?.state === 'present') {
