@@ -351,6 +351,13 @@ const config = {
   include: { objectTypes: ['CLAS'] },
 };
 
+// The real abapgit plugin serializes PROG/PX text pools only with the AFF
+// output option (rept handler fails closed otherwise). Text-pool mechanics
+// scenarios below presuppose that supported configuration.
+const affTextPoolConfig = {
+  format: { id: 'abapgit', options: { folderLogic: 'prefix', format: 'aff' } },
+};
+
 describe('transport checkout', () => {
   it('serializes workspace checkout through after-checkout report publication', async () => {
     const workspace = await root();
@@ -615,7 +622,7 @@ describe('transport checkout', () => {
     await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
       partial: true,
     });
     const selectionsPath =
@@ -632,7 +639,7 @@ describe('transport checkout', () => {
     const result = await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
       partial: true,
     });
 
@@ -686,7 +693,7 @@ describe('transport checkout', () => {
     await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
       partial: true,
     });
 
@@ -697,7 +704,7 @@ describe('transport checkout', () => {
     const result = await flow.checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
       partial: true,
     });
 
@@ -845,7 +852,7 @@ describe('transport checkout', () => {
     const result = await createAdtFlowService(ports).checkout({
       root: workspace,
       transports: ['DEVK900001'],
-      config,
+      config: affTextPoolConfig,
       partial: true,
     });
 
