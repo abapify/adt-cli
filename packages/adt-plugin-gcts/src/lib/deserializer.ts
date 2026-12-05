@@ -35,6 +35,7 @@ import {
 import {
   parseGctsFilename,
   PACKAGE_FILENAME,
+  gctsSourceExt,
   sourceKey,
 } from './format/filename';
 
@@ -340,6 +341,23 @@ async function buildObject(
 }
 
 /**
+ * Legacy pre-conformance CDS inputs used `.asddls` / `.asdcls`; AFF uses
+ * `.acds` for every CDS-bearing type. Normalize those two extensions at the
+ * source-key boundary so deserialize→serialize migrates old files instead
+ * of re-emitting non-canonical names.
+ */
+function canonicalSourceExt(type: string, ext: string): string {
+  const upperType = type.toUpperCase();
+  if (
+    (upperType === 'DDLS' && ext === 'asddls') ||
+    (upperType === 'DCLS' && ext === 'asdcls')
+  ) {
+    return gctsSourceExt(upperType);
+  }
+  return ext;
+}
+
+/**
  * Read the collected source/companion files into a source-key map.
  * Companions whose extension differs from the type's default encode it
  * into the key (`{suffix}.{ext}`) — LIMU `.json` metadata and
@@ -354,15 +372,16 @@ function collectSources(
   for (const { path, suffix, ext } of objFiles.sourceFiles) {
     const content = contents.get(path);
     if (content === undefined) continue;
+    const normalizedExt = ext ? canonicalSourceExt(objFiles.type, ext) : ext;
     let key: string;
     if (suffix) {
       key = sourceKey(
         objFiles.type,
         handler.suffixToSourceKey?.[suffix] ?? suffix,
-        ext ?? '',
+        normalizedExt ?? '',
       );
-    } else if (ext && ext !== 'json') {
-      key = sourceKey(objFiles.type, 'main', ext);
+    } else if (normalizedExt && normalizedExt !== 'json') {
+      key = sourceKey(objFiles.type, 'main', normalizedExt);
     } else {
       key = 'main';
     }

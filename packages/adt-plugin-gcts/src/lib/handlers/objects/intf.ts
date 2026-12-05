@@ -13,7 +13,7 @@
  */
 
 import { AdkInterface } from '@abapify/adk';
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { IntfAff } from '../../../schemas/generated';
 
 export const interfaceHandler = createHandler(AdkInterface, {
@@ -35,7 +35,7 @@ export const interfaceHandler = createHandler(AdkInterface, {
     };
   },
 
-  getSource: (obj) => (obj as any).getSource(),
+  getSource: (obj) => primarySource(obj),
 
   fromMetadata: (meta: IntfAff) => ({
     name: '',

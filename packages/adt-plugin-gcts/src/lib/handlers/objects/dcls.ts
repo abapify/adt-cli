@@ -10,7 +10,7 @@
  *   }
  */
 
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { DclsAff } from '../../../schemas/generated';
 
 type DclsLike = {
@@ -36,10 +36,7 @@ export const dclSourceHandler = createHandler('DCLS', {
     } as DclsAff;
   },
 
-  getSource: (obj: DclsLike) =>
-    typeof (obj as any).getSource === 'function'
-      ? (obj as any).getSource()
-      : '',
+  getSource: (obj) => primarySource(obj),
 
   fromMetadata: (meta: DclsAff) => ({
     name: '',

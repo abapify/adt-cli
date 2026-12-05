@@ -11,7 +11,7 @@
  *   }
  */
 
-import { createHandler } from '../base';
+import { createHandler, primarySource } from '../base';
 import type { BdefAff } from '../../../schemas/generated';
 
 type BdefLike = {
@@ -37,10 +37,7 @@ export const behaviorDefinitionHandler = createHandler('BDEF', {
     } as BdefAff;
   },
 
-  getSource: (obj: BdefLike) =>
-    typeof (obj as any).getSource === 'function'
-      ? (obj as any).getSource()
-      : '',
+  getSource: (obj) => primarySource(obj),
 
   fromMetadata: (meta: BdefAff) => ({
     name: '',

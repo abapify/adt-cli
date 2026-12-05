@@ -96,6 +96,60 @@ describe('DOCU companions', () => {
   });
 });
 
+describe('legacy CDS input migration', () => {
+  it('deserializes legacy DDLS .asddls input and re-emits canonical .acds', async () => {
+    const { deserialize } = await import('../../src/lib/deserializer.ts');
+    const { getHandler } = await import('../../src/lib/handlers/base.ts');
+    await import('../../src/lib/handlers/objects/index.ts');
+
+    const source = 'define view entity Z as select from tadir { key object }';
+    const files = new Map<string, string>([
+      [
+        'src/z.ddls.json',
+        JSON.stringify({
+          formatVersion: '1',
+          header: { description: 'DDL', originalLanguage: 'en' },
+          sourceOrigin: 'abapDevelopmentTools',
+          sourceType: 'viewEntity',
+        }),
+      ],
+      ['src/z.ddls.asddls', source],
+    ]);
+    const fileTree = {
+      root: '/',
+      glob: async (p: string) =>
+        [...files.keys()].filter((f) =>
+          p.startsWith('**/*.') ? f.endsWith(p.slice(4)) : f === p,
+        ),
+      read: async (p: string) => {
+        const content = files.get(p);
+        if (content === undefined) throw new Error(`ENOENT ${p}`);
+        return content;
+      },
+      readBuffer: async (p: string) => Buffer.from(files.get(p) ?? ''),
+      exists: async (p: string) => files.has(p),
+      list: async () => [...files.keys()],
+    };
+
+    const objects = [];
+    for await (const obj of deserialize(fileTree as never, {} as never)) {
+      objects.push(obj);
+    }
+    assert.equal(objects.length, 1);
+
+    const handler = getHandler('DDLS');
+    assert.ok(handler);
+    const out = await handler.serialize(objects[0] as never);
+    const paths = out.map((file) => file.path);
+    assert.ok(paths.includes('z.ddls.acds'), `canonical output: ${paths}`);
+    assert.ok(!paths.includes('z.ddls.asddls'), `no legacy output: ${paths}`);
+    assert.equal(
+      out.find((file) => file.path === 'z.ddls.acds')?.content,
+      source,
+    );
+  });
+});
+
 describe('companion preservation — deserialize → serialize (#243/#244)', () => {
   it('generic wave2 handler round-trips docu + .properties', async () => {
     const { deserialize } = await import('../../src/lib/deserializer.ts');
