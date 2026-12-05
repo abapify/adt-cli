@@ -1,3 +1,14 @@
+## 0.4.95 (2026-12-05)
+
+### 🚀 Features
+
+- **gcts-blob:** add evidence-backed asx reader contract ([#427](https://github.com/abapify/adt-cli/pull/427))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.94 (2026-12-05)
 
 This was a version bump only for @abapify/adt-client to align it with other projects, there were no code changes.
