@@ -200,21 +200,8 @@ export class TransportService {
   }
 
   private collectRequests(node: unknown, requests: unknown[]): void {
-    if (!node) return;
-    if (Array.isArray(node)) {
-      for (const item of node) this.collectRequests(item, requests);
-      return;
-    }
-    if (typeof node !== 'object') return;
-
-    const data = node as Record<string, unknown>;
-    if (Array.isArray(data.request)) {
-      requests.push(...data.request);
-    } else if (data.request && typeof data.request === 'object') {
-      requests.push(data.request);
-    }
-
-    for (const key of [
+    const pending: unknown[] = [node];
+    const containers = [
       'root',
       'workbench',
       'customizing',
@@ -222,8 +209,24 @@ export class TransportService {
       'modifiable',
       'relstarted',
       'released',
-    ]) {
-      this.collectRequests(data[key], requests);
+    ];
+
+    while (pending.length > 0) {
+      const current = pending.pop();
+      if (!current || typeof current !== 'object') continue;
+      if (Array.isArray(current)) {
+        pending.push(...current);
+        continue;
+      }
+
+      const data = current as Record<string, unknown>;
+      const request = data.request;
+      if (Array.isArray(request)) {
+        requests.push(...request);
+      } else if (request && typeof request === 'object') {
+        requests.push(request);
+      }
+      for (const key of containers) pending.push(data[key]);
     }
   }
 
