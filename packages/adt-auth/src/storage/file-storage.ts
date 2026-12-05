@@ -21,6 +21,13 @@ interface Config {
   defaultSid?: string;
 }
 
+function hasUnsafeSessionIdCharacter(sid: string): boolean {
+  return [...sid].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return char === '/' || char === '\\' || code < 32 || code === 127;
+  });
+}
+
 export class FileStorage {
   private readonly baseDir: string;
   private readonly storageDir: string;
@@ -131,7 +138,7 @@ export class FileStorage {
   // ===========================================================================
 
   private getSessionPath(sid: string): string {
-    if (!sid.trim() || /[/\\\0]/.test(sid)) {
+    if (!sid.trim() || sid !== sid.trim() || hasUnsafeSessionIdCharacter(sid)) {
       throw new Error(`Unsafe session id: ${sid}`);
     }
 
