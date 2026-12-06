@@ -4,10 +4,14 @@
  */
 
 import { genericPage } from '../pages/GenericPage';
+import { objectStructurePage } from '../pages/_ObjectStructurePage';
 import { matchRoute } from '../pages/_routes';
 import type { PageProps, PageResult } from './types';
 
 export function selectPageResult(props: PageProps): PageResult {
+  const objectStructure = objectStructurePage(props);
+  if (objectStructure) return objectStructure;
+
   const fileRoute = matchRoute(props.url);
   const pageFn = fileRoute?.page ?? genericPage;
   return pageFn(props) ?? genericPage(props);
