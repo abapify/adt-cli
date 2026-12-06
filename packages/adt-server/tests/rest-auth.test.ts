@@ -22,3 +22,19 @@ test('loads a REST bearer authorizer only from a non-empty mounted secret', asyn
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('rejects explicit traversal in REST bearer token file paths', async () => {
+  for (const tokenFile of [
+    '../rest-token',
+    'mounted/../rest-token',
+    '/run/secrets/../rest-token',
+  ]) {
+    await assert.rejects(
+      () => loadOptionalRestBearerAuthorizer(tokenFile),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message ===
+          'REST bearer token file path must not contain path traversal segments',
+    );
+  }
+});

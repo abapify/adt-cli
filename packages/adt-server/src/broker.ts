@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { request as httpsRequest } from 'node:https';
 import {
   AdtResponseTooLargeError,
@@ -25,6 +24,7 @@ import type {
   AdtServerOperations,
   ReadinessProbe,
 } from './server';
+import { resolveMountedSecretPath } from './mounted-secret';
 import {
   destinationSummaryResponse,
   MAX_PACKAGE_SEARCH_RESULTS,
@@ -1052,13 +1052,10 @@ function brokerLeaseHelpers(options: HttpBrokerOptions) {
   const fetcher = options.fetch ?? globalThis.fetch;
   const readBrokerToken = async (signal?: AbortSignal): Promise<string> => {
     signal?.throwIfAborted();
-    const baseDir = path.parse(process.cwd()).root;
-    const resolvedTokenFile = path.resolve(baseDir, options.tokenFile);
-    if (!resolvedTokenFile.startsWith(baseDir)) {
-      throw new Error(
-        'Broker token file path must not contain path traversal segments',
-      );
-    }
+    const resolvedTokenFile = resolveMountedSecretPath(
+      options.tokenFile,
+      'Broker token file path',
+    );
     const token = (
       await readFile(resolvedTokenFile, { encoding: 'utf8', signal })
     ).trim();
