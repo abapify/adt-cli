@@ -18,6 +18,8 @@
  *     out of package manifests
  *   - the project's own package name (self-referencing imports)
  *   - node builtins, `#private` import-map specifiers, relative paths
+ *   - framework-owned virtual aliases, when the project declares the
+ *     framework package that provides them (currently Docusaurus)
  *
  * Everything else — including packages that would resolve through the
  * root `dependencies` — is a phantom and fails the check.
@@ -35,6 +37,69 @@ import {
 } from './imports.js';
 
 const projectRoot = process.cwd();
+
+type VirtualAliasProvider = {
+  /** The declared package that makes the virtual aliases available. */
+  dependency: string;
+  /** Exact virtual module specifiers. */
+  exact?: ReadonlySet<string>;
+  /** Virtual module namespaces. */
+  prefixes?: readonly string[];
+};
+
+// Docusaurus creates fine-grained aliases for its client exports. They share
+// the @docusaurus scope with real npm packages (@docusaurus/types, plugins,
+// themes), so they must be matched exactly rather than as a scope-wide prefix.
+const DOCUSAURUS_CLIENT_EXPORTS = new Set([
+  '@docusaurus/BrowserOnly',
+  '@docusaurus/ComponentCreator',
+  '@docusaurus/ErrorBoundary',
+  '@docusaurus/ExecutionEnvironment',
+  '@docusaurus/Head',
+  '@docusaurus/Interpolate',
+  '@docusaurus/Link',
+  '@docusaurus/Noop',
+  '@docusaurus/Translate',
+  '@docusaurus/constants',
+  '@docusaurus/isInternalUrl',
+  '@docusaurus/renderRoutes',
+  '@docusaurus/router',
+  '@docusaurus/useBaseUrl',
+  '@docusaurus/useBrokenLinks',
+  '@docusaurus/useDocusaurusContext',
+  '@docusaurus/useGlobalData',
+  '@docusaurus/useIsBrowser',
+  '@docusaurus/useIsomorphicLayoutEffect',
+  '@docusaurus/useRouteContext',
+]);
+
+const VIRTUAL_ALIAS_PROVIDERS: readonly VirtualAliasProvider[] = [
+  {
+    dependency: '@docusaurus/core',
+    exact: DOCUSAURUS_CLIENT_EXPORTS,
+    prefixes: [
+      '@generated/',
+      '@site/',
+      '@theme/',
+      '@theme-init/',
+      '@theme-original/',
+    ],
+  },
+];
+
+function virtualDependencyFor(
+  spec: string,
+  declared: ReadonlySet<string>,
+): string | null {
+  const bare = spec.split('?')[0];
+  for (const provider of VIRTUAL_ALIAS_PROVIDERS) {
+    if (!declared.has(provider.dependency)) continue;
+    if (provider.exact?.has(bare)) return provider.dependency;
+    if (provider.prefixes?.some((prefix) => bare.startsWith(prefix)))
+      return provider.dependency;
+  }
+  return null;
+}
 
 function findWorkspaceRoot(dir: string): string {
   let cur = resolve(dir);
@@ -134,7 +199,7 @@ for (const file of scanFiles(projectRoot)) {
   // private project's prod file can't silently pull a sibling package.
   const devContext = isPrivate || fileDev;
   for (const { spec, pos } of importSpecs(sf)) {
-    const pkg = toPackageName(spec);
+    const pkg = virtualDependencyFor(spec, declared) ?? toPackageName(spec);
     if (!pkg) continue;
     if (NODE_BUILTINS.has(pkg)) continue;
     if (selfName && pkg === selfName) continue;
