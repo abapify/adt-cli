@@ -78,12 +78,13 @@ function buildSourceObjectMenu<T extends SourceObjectMetadata>(
   ];
   const seen = new Set<string>();
 
+  const sourceUri = object.sourceUri || 'source/main';
   addLinkMenuItem({
     menu,
     seen,
     url,
-    href: object.sourceUri || 'source/main',
-    label: 'Source: main',
+    href: sourceUri,
+    label: `Source: ${sourceUri.replace(/^\.\//, '').split('/').filter(Boolean).at(-1) ?? sourceUri}`,
     icon: '📝',
     info: object.version,
   });
@@ -91,6 +92,7 @@ function buildSourceObjectMenu<T extends SourceObjectMetadata>(
   addPackageItem(menu, seen, url, object.packageRef);
 
   for (const ref of config.relatedLinks?.(object) ?? []) {
+    if (!ref.uri) continue;
     addLinkMenuItem({
       menu,
       seen,
@@ -140,7 +142,14 @@ function SourceObjectContent<T extends SourceObjectMetadata>({
   return (
     <Box flexDirection="column">
       {metadataFields(metadataRows(object, config))}
-      <Text dimColor>Source: main</Text>
+      <Text dimColor>
+        Source:{' '}
+        {(object.sourceUri || 'source/main')
+          .replace(/^\.\//, '')
+          .split('/')
+          .filter(Boolean)
+          .at(-1) ?? 'main'}
+      </Text>
     </Box>
   );
 }

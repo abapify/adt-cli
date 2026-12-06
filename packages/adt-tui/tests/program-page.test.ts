@@ -48,7 +48,7 @@ test('exposes read-only program source, structure, and package navigation', () =
 });
 
 test('declines program metadata without a required name', () => {
-  const xml = loadProgramXml().replace(' adtcore:name="ZTEST_PROGRAM"', '');
+  const xml = loadProgramXml().replace('  adtcore:name="ZTEST_PROGRAM"', '');
   const response = parseResponse(xml);
   assert.equal(programPage({ url: programUrl, response }), null);
 });

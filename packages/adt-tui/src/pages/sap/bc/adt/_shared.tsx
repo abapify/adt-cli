@@ -126,7 +126,8 @@ export function firstText(
 export function lifecycleText(
   user: string | undefined,
   timestamp: string | undefined,
-): string {
+): string | undefined {
+  if (!user && !timestamp) return undefined;
   return `${user ?? '-'} · ${timestamp ?? '-'}`;
 }
 
