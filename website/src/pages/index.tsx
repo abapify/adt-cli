@@ -123,6 +123,12 @@ function Hero() {
           >
             MCP setup
           </Link>
+          <Link
+            className="button button--secondary button--lg"
+            to="/comparison"
+          >
+            View comparison
+          </Link>
         </div>
         <div className={styles.installStrip}>
           <code>npm i -g @abapify/adt-cli && adt auth login</code>
