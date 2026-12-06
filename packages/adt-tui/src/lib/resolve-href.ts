@@ -10,7 +10,7 @@ export function resolveAdtHref(currentUrl: string, href: string): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return href;
 
   try {
-    const currentPath = currentUrl.split('?')[0].split('#')[0];
+    const currentPath = new URL(currentUrl, 'https://adt.invalid').pathname;
     const resourceRoot = currentPath.endsWith('/')
       ? currentPath
       : `${currentPath}/`;

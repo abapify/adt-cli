@@ -37,6 +37,10 @@ test('resolves ADT object-relative hypermedia hrefs', () => {
     resolveAdtHref(classUrl, '/sap/bc/adt/packages/%24test'),
     '/sap/bc/adt/packages/%24test',
   );
+  assert.equal(
+    resolveAdtHref(`https://sap.example.com${classUrl}`, 'objectstructure'),
+    `${classUrl}/objectstructure`,
+  );
 });
 
 test('renders typed class metadata from the real XML fixture', () => {
