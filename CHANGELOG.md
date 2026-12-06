@@ -1,3 +1,15 @@
+## 0.4.108 (2026-12-06)
+
+### 🚀 Features
+
+- **website:** add factual ARC-1 comparison page ([#442](https://github.com/abapify/adt-cli/pull/442))
+- **website:** publish REST OpenAPI artifact ([#444](https://github.com/abapify/adt-cli/pull/444))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.107 (2026-12-06)
 
 ### 🚀 Features

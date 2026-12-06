@@ -1,3 +1,14 @@
+## 0.4.108 (2026-12-06)
+
+### 🚀 Features
+
+- **website:** publish REST OpenAPI artifact ([#444](https://github.com/abapify/adt-cli/pull/444))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.107 (2026-12-06)
 
 This was a version bump only for adt-server to align it with other projects, there were no code changes.

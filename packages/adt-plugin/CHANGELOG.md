@@ -1,3 +1,7 @@
+## 0.4.108 (2026-12-06)
+
+This was a version bump only for adt-plugin to align it with other projects, there were no code changes.
+
 ## 0.4.107 (2026-12-06)
 
 This was a version bump only for adt-plugin to align it with other projects, there were no code changes.
