@@ -1,3 +1,16 @@
+## 0.4.109 (2026-12-06)
+
+### 🩹 Fixes
+
+- **auth:** bind service-key OAuth callback to the loopback IP it advertises ([#445](https://github.com/abapify/adt-cli/pull/445))
+- **flow:** reconcile orphaned AFF PROG/PX descriptors in legacy abapGit mode ([#443](https://github.com/abapify/adt-cli/pull/443))
+- **server:** enforce mounted secret traversal validation ([#447](https://github.com/abapify/adt-cli/pull/447))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.108 (2026-12-06)
 
 ### 🚀 Features

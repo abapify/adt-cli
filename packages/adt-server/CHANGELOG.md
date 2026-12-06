@@ -1,3 +1,14 @@
+## 0.4.109 (2026-12-06)
+
+### 🩹 Fixes
+
+- **server:** enforce mounted secret traversal validation ([#447](https://github.com/abapify/adt-cli/pull/447))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.108 (2026-12-06)
 
 ### 🚀 Features

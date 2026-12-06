@@ -1,3 +1,13 @@
+## 0.4.109 (2026-12-06)
+
+### 🩹 Fixes
+
+- **auth:** bind service-key OAuth callback to the loopback IP it advertises ([#445](https://github.com/abapify/adt-cli/pull/445))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.108 (2026-12-06)
 
 This was a version bump only for adt-cli to align it with other projects, there were no code changes.

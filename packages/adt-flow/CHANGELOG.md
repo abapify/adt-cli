@@ -1,3 +1,13 @@
+## 0.4.109 (2026-12-06)
+
+### 🩹 Fixes
+
+- **flow:** reconcile orphaned AFF PROG/PX descriptors in legacy abapGit mode ([#443](https://github.com/abapify/adt-cli/pull/443))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.108 (2026-12-06)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.
