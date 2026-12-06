@@ -8,11 +8,11 @@
  */
 
 // React import not needed with JSX transform
-import { useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import type { PageProps, PageResult, MenuItem } from '../lib/types';
 import { getActionName } from '../lib/parser';
 import { objectEndpointForUrl } from '../lib/object-endpoints';
+import { TextPreview } from './TextPreview';
 
 interface SummaryItem {
   key: string;
@@ -45,47 +45,6 @@ function buildMenu(url: string, response: PageProps['response']): MenuItem[] {
     });
   }
   return menu;
-}
-
-function TextPreview({ raw }: Readonly<{ raw: string }>) {
-  const pageSize = 30;
-  const lines = raw.split('\n');
-  const maxOffset = Math.max(0, lines.length - pageSize);
-  const [offset, setOffset] = useState(0);
-  const boundedOffset = Math.min(offset, maxOffset);
-  const visible = lines.slice(boundedOffset, boundedOffset + pageSize);
-
-  useInput((input) => {
-    if (input === 'n') {
-      setOffset((current) => Math.min(maxOffset, current + pageSize));
-    } else if (input === 'p') {
-      setOffset((current) => Math.max(0, current - pageSize));
-    }
-  });
-
-  return (
-    <Box
-      flexDirection="column"
-      marginTop={1}
-    >
-      {visible.map((line, index) => {
-        const lineNumber = boundedOffset + index + 1;
-        return (
-          <Text
-            key={lineNumber}
-            wrap="truncate-end"
-          >
-            <Text dimColor>{String(lineNumber).padStart(4)} </Text>
-            {line}
-          </Text>
-        );
-      })}
-      <Text dimColor>
-        lines {boundedOffset + 1}–{boundedOffset + visible.length} of{' '}
-        {lines.length} · [n] next page [p] previous page
-      </Text>
-    </Box>
-  );
 }
 
 function SummaryList({ summary }: Readonly<{ summary: SummaryItem[] }>) {
