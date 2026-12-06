@@ -91,6 +91,7 @@ const config: Config = {
         {
           title: 'More',
           items: [
+            { label: 'Compare with ARC-1', to: '/comparison' },
             {
               label: 'About the project',
               href: 'https://github.com/abapify/adt-cli#readme',

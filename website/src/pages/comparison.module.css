@@ -1,0 +1,191 @@
+.hero {
+  padding: 3.5rem 0 2.5rem;
+  text-align: center;
+  background: linear-gradient(
+    180deg,
+    var(--ifm-color-primary-lightest) 0%,
+    transparent 100%
+  );
+}
+
+[data-theme='dark'] .hero {
+  background: linear-gradient(
+    180deg,
+    rgba(78, 160, 240, 0.12) 0%,
+    transparent 100%
+  );
+}
+
+.heroTitle {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  margin-bottom: 0.8rem;
+}
+
+.heroSubtitle {
+  font-size: 1.15rem;
+  color: var(--ifm-color-emphasis-700);
+  max-width: 70ch;
+  margin: 0 auto;
+}
+
+.section {
+  padding: 3rem 0;
+}
+
+.sectionAlt {
+  padding: 3rem 0;
+  background: var(--ifm-color-emphasis-100);
+}
+
+[data-theme='dark'] .sectionAlt {
+  background: var(--ifm-background-surface-color);
+}
+
+.sectionTitle {
+  font-size: 1.8rem;
+  margin-bottom: 1.25rem;
+}
+
+.sectionLead {
+  font-size: 1.02rem;
+  color: var(--ifm-color-emphasis-700);
+  max-width: 78ch;
+  margin-bottom: 1.5rem;
+}
+
+.scopeNote {
+  max-width: 82rem;
+  margin: 0 auto 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-left: 4px solid var(--ifm-color-primary);
+  border-radius: 8px;
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 10px;
+  background: var(--ifm-background-surface-color);
+}
+
+.comparisonTable {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  margin: 0;
+  display: table;
+}
+
+.comparisonTable th,
+.comparisonTable td {
+  vertical-align: top;
+  padding: 1rem;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  line-height: 1.55;
+}
+
+.comparisonTable thead th {
+  background: var(--ifm-color-emphasis-100);
+  text-align: left;
+  font-size: 0.95rem;
+}
+
+[data-theme='dark'] .comparisonTable thead th {
+  background: var(--ifm-color-emphasis-200);
+}
+
+.comparisonTable tbody th {
+  width: 15%;
+  min-width: 9rem;
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.comparisonTable tbody td {
+  width: 42.5%;
+  font-size: 0.92rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.evidenceLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+  font-size: 0.78rem;
+  color: var(--ifm-color-emphasis-600);
+}
+
+.evidenceLink {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pointGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.pointCard {
+  padding: 1.2rem;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 10px;
+  background: var(--ifm-background-surface-color);
+}
+
+.pointCard h3 {
+  font-size: 1.05rem;
+  margin-bottom: 0.45rem;
+}
+
+.pointCard p {
+  margin: 0;
+  font-size: 0.93rem;
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.55;
+}
+
+.evaluateList {
+  margin: 0;
+  padding-left: 1.3rem;
+  max-width: 82rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.evaluateList li {
+  line-height: 1.6;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.evaluateList .evidenceLink {
+  white-space: normal;
+}
+
+@media screen and (max-width: 996px) {
+  .hero {
+    padding: 2.5rem 0 2rem;
+  }
+
+  .heroTitle {
+    font-size: 2rem;
+  }
+
+  .section,
+  .sectionAlt {
+    padding: 2.25rem 0;
+  }
+
+  .pointGrid {
+    grid-template-columns: 1fr;
+  }
+}
