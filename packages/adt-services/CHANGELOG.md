@@ -1,3 +1,14 @@
+## 0.4.110 (2026-12-06)
+
+### 🚀 Features
+
+- **services:** classify mutation operations for write safety ([#448](https://github.com/abapify/adt-cli/pull/448))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.109 (2026-12-06)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
