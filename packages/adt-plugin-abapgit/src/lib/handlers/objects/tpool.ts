@@ -131,7 +131,8 @@ interface SymbolParseState {
 /**
  * Next parse state after one `symbols` line: `@MaxLength:<N>` arms the
  * following entry, blank/comment/other-annotation lines reset the pending
- * length, and an entry line consumes the armed length.
+ * length, and an entry line consumes the armed length. The accumulator is
+ * mutated in place so large sources stay linear.
  */
 function nextSymbolState(
   state: SymbolParseState,
@@ -139,19 +140,21 @@ function nextSymbolState(
 ): SymbolParseState {
   const annotation = maxLengthAnnotation(line);
   if (annotation !== undefined) {
-    return { ...state, maxLength: annotation };
+    state.maxLength = annotation;
+    return state;
   }
   if (isSkippableLine(line) || isAnnotationLine(line)) {
-    return { ...state, maxLength: undefined };
+    state.maxLength = undefined;
+    return state;
   }
   const entry = parseEntryLine(line);
   if (!entry) {
-    return { ...state, maxLength: undefined };
+    state.maxLength = undefined;
+    return state;
   }
-  return {
-    items: [...state.items, textSymbolItem(entry, state.maxLength)],
-    maxLength: undefined,
-  };
+  state.items.push(textSymbolItem(entry, state.maxLength));
+  state.maxLength = undefined;
+  return state;
 }
 
 /** Parse the ADT textelements `symbols` source into `ID = 'I'` items. */
@@ -179,16 +182,29 @@ function nextSelectionState(
 ): SelectionParseState {
   const annotation = ddicAnnotation(line);
   if (annotation !== undefined) {
-    return { ...state, ddicReference: annotation };
+    state.ddicReference = annotation;
+    return state;
   }
   if (isSkippableLine(line) || isAnnotationLine(line)) {
-    return { ...state, ddicReference: false };
+    state.ddicReference = false;
+    return state;
   }
-  const entry = parseEntryLine(line);
-  if (!entry) return { ...state, ddicReference: false };
-  const item = selectionItem(entry, state.ddicReference);
-  if (!item) return { ...state, ddicReference: false };
-  return { items: [...state.items, item], ddicReference: false };
+  return addSelectionEntry(state, parseEntryLine(line));
+}
+
+/**
+ * Append the entry's item (when maintained) and close the DDIC scope. The
+ * accumulator is mutated in place so large sources stay linear.
+ */
+function addSelectionEntry(
+  state: SelectionParseState,
+  entry: ParsedEntry | undefined,
+): SelectionParseState {
+  const item =
+    entry === undefined ? undefined : selectionItem(entry, state.ddicReference);
+  state.ddicReference = false;
+  if (item !== undefined) state.items.push(item);
+  return state;
 }
 
 /** Parse the ADT textelements `selections` source into `ID = 'S'` items. */
@@ -311,13 +327,25 @@ const NAMED_XML_ENTITIES: Record<string, string> = {
 const XML_ENTITY_PATTERN =
   /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g;
 
-/** True when the code point is an XML `Char` worth decoding. */
+/** XML 1.0 `Char` production as the allowed inclusive code point ranges. */
+const XML_CHAR_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x9, 0xa],
+  [0xd, 0xd],
+  [0x20, 0xd7ff],
+  [0xe000, 0xfffd],
+  [0x10000, 0x10ffff],
+];
+
+/**
+ * True when the code point is an XML 1.0 `Char` worth decoding. Forbidden
+ * code points (control characters other than tab/LF/CR, surrogates,
+ * noncharacters such as U+FFFE/U+FFFF) stay undecoded so the raw reference
+ * survives verbatim and re-serializes as valid escaped text.
+ */
 function isXmlCharCode(code: number): boolean {
   return (
     Number.isInteger(code) &&
-    code >= 1 &&
-    code <= 0x10ffff &&
-    !(code >= 0xd800 && code <= 0xdfff)
+    XML_CHAR_RANGES.some(([min, max]) => code >= min && code <= max)
   );
 }
 
@@ -351,20 +379,47 @@ function decodeXmlEntities(text: string): string {
   );
 }
 
-/** First CDATA or comment start at or after `cursor`, -1 when neither. */
+/** Smallest non-negative index, ignoring -1 "not found" entries. */
+function earliestIndex(indexes: number[]): number {
+  const found = indexes.filter((index) => index !== -1);
+  return found.length === 0 ? -1 : Math.min(...found);
+}
+
+/** First CDATA, comment or processing-instruction start at or after `cursor`. */
 function nextMarkupIndex(inner: string, cursor: number): number {
-  const cdata = inner.indexOf('<![CDATA[', cursor);
-  const comment = inner.indexOf('<!--', cursor);
-  if (cdata === -1) return comment;
-  if (comment === -1) return cdata;
-  return Math.min(cdata, comment);
+  return earliestIndex([
+    inner.indexOf('<![CDATA[', cursor),
+    inner.indexOf('<!--', cursor),
+    inner.indexOf('<?', cursor),
+  ]);
+}
+
+/** Verbatim contribution and resume index of the markup starting at `start`. */
+function markupContribution(
+  inner: string,
+  start: number,
+): {
+  text: string;
+  end: number;
+} {
+  if (inner.startsWith('<![CDATA[', start)) {
+    const bodyEnd = cdataBodyEnd(inner, start);
+    return {
+      text: inner.slice(start + 9, bodyEnd),
+      end: bodyEnd === inner.length ? inner.length : bodyEnd + 3,
+    };
+  }
+  if (inner.startsWith('<!--', start)) {
+    return { text: '', end: afterComment(inner, start) };
+  }
+  return { text: '', end: afterProcessingInstruction(inner, start) };
 }
 
 /**
  * Decoded value of an element's inner text: `<![CDATA[…]]>` sections keep
  * their bytes verbatim (no entity decoding inside CDATA), `<!--…-->`
- * comments are dropped, and the remaining text slices are decoded in one
- * pass by `decodeXmlEntities`.
+ * comments and `<?…?>` processing instructions are dropped, and the
+ * remaining text slices are decoded in one pass by `decodeXmlEntities`.
  */
 function decodeElementText(inner: string): string {
   let text = '';
@@ -372,15 +427,10 @@ function decodeElementText(inner: string): string {
   for (;;) {
     const start = nextMarkupIndex(inner, cursor);
     if (start === -1) return text + decodeXmlEntities(inner.slice(cursor));
-    if (inner.startsWith('<![CDATA[', start)) {
-      text += decodeXmlEntities(inner.slice(cursor, start));
-      const bodyEnd = cdataBodyEnd(inner, start);
-      text += inner.slice(start + 9, bodyEnd);
-      cursor = bodyEnd === inner.length ? inner.length : bodyEnd + 3;
-      continue;
-    }
     text += decodeXmlEntities(inner.slice(cursor, start));
-    cursor = afterComment(inner, start);
+    const markup = markupContribution(inner, start);
+    text += markup.text;
+    cursor = markup.end;
   }
 }
 
@@ -418,10 +468,15 @@ function localTagName(markup: string): string | undefined {
   return ELEMENT_NAME_PATTERN.exec(markup)?.[1];
 }
 
+/** Index just past the first `terminator` at or after `start`. */
+function afterMarkup(xml: string, start: number, terminator: string): number {
+  const close = xml.indexOf(terminator, start);
+  return close === -1 ? xml.length : close + terminator.length;
+}
+
 /** Index just past the `]]>` closing the CDATA section opened at `start`. */
 function afterCdata(xml: string, start: number): number {
-  const close = xml.indexOf(']]>', start + 9);
-  return close === -1 ? xml.length : close + 3;
+  return afterMarkup(xml, start + 9, ']]>');
 }
 
 /**
@@ -437,17 +492,26 @@ function cdataBodyEnd(xml: string, start: number): number {
 
 /** Index just past the `-->` closing the comment opened at `start`. */
 function afterComment(xml: string, start: number): number {
-  const close = xml.indexOf('-->', start + 4);
-  return close === -1 ? xml.length : close + 3;
+  return afterMarkup(xml, start + 4, '-->');
+}
+
+/** Index just past the `?>` closing the processing instruction at `start`. */
+function afterProcessingInstruction(xml: string, start: number): number {
+  return afterMarkup(xml, start + 2, '?>');
 }
 
 /**
- * Index to resume scanning at when the `<` at `open` is comment or CDATA
- * markup instead of an element tag; `open` itself for a real element tag.
+ * Index to resume scanning at when the `<` at `open` is comment, CDATA
+ * section, processing instruction, declaration or other non-element markup;
+ * `open` itself for a real element tag. Processing instructions per XML end
+ * at the first `?>`, and comments and CDATA sections are skipped whole, so
+ * tag-like text inside them is never scanned.
  */
 function skipNonElementMarkup(xml: string, open: number): number {
   if (xml.startsWith('<!--', open)) return afterComment(xml, open);
   if (xml.startsWith('<![CDATA[', open)) return afterCdata(xml, open);
+  if (xml.startsWith('<?', open)) return afterProcessingInstruction(xml, open);
+  if (xml.startsWith('<!', open)) return afterMarkup(xml, open, '>');
   return open;
 }
 
@@ -505,16 +569,24 @@ function readTagTokenAt(xml: string, open: number): TagToken | undefined {
 }
 
 /**
- * Next real tag token, skipping comments, CDATA sections and other markup.
- * The recursion visits only skipped markup positions (comments, CDATA
- * sections, processing instructions), never single characters.
+ * Next real tag token, skipping comments, CDATA sections, processing
+ * instructions and other non-element markup with a flat loop, so arbitrarily
+ * long markup sequences cost no call stack. The document is schema-parse
+ * validated before scanning, so a `<` that survives `skipNonElementMarkup`
+ * is a real element tag and always yields a token.
  */
 function nextTagToken(xml: string, start: number): TagToken | undefined {
-  const open = xml.indexOf('<', start);
-  if (open === -1) return undefined;
-  const skipped = skipNonElementMarkup(xml, open);
-  if (skipped !== open) return nextTagToken(xml, skipped);
-  return readTagTokenAt(xml, open) ?? nextTagToken(xml, open + 1);
+  let cursor = start;
+  for (;;) {
+    const open = xml.indexOf('<', cursor);
+    if (open === -1) return undefined;
+    const skipped = skipNonElementMarkup(xml, open);
+    if (skipped !== open) {
+      cursor = skipped;
+      continue;
+    }
+    return readTagTokenAt(xml, open);
+  }
 }
 
 /** Span of the `</tag>` element closing the element opened at `innerStart`. */
