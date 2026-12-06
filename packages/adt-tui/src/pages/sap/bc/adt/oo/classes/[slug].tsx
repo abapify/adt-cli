@@ -1,0 +1,207 @@
+/**
+ * Typed read-only ABAP class page.
+ */
+
+import * as React from 'react';
+import { Box, Text } from 'ink';
+import type {
+  MenuItem,
+  PageProps,
+  PageResult,
+} from '../../../../../../lib/types';
+import { getActionName } from '../../../../../../lib/parser';
+import { resolveAdtHref } from '../../../../../../lib/resolve-href';
+import { loadClass, type ClassMetadata } from './[slug].loader';
+
+function yesNo(value: boolean | undefined): string {
+  return value ? 'yes' : 'no';
+}
+
+function textField(label: string, value: unknown): React.ReactNode {
+  if (value === undefined || value === null || value === '') return null;
+  return (
+    <Text key={label}>
+      <Text color="yellow">{label}:</Text> {String(value)}
+    </Text>
+  );
+}
+
+function asArray<T>(value: T | T[] | undefined): T[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function includeTypeOf(value: unknown): string {
+  return typeof value === 'string' && value ? value : 'include';
+}
+
+function addLinkMenuItem(
+  menu: MenuItem[],
+  seen: Set<string>,
+  url: string,
+  href: string | undefined,
+  label: string,
+  icon: string,
+  info?: string,
+): void {
+  if (!href) return;
+  const resolved = resolveAdtHref(url, href);
+  if (seen.has(resolved)) return;
+  seen.add(resolved);
+  menu.push({ key: `link-${resolved}`, label, icon, href: resolved, info });
+}
+
+function classIncludes(
+  cls: ClassMetadata,
+): NonNullable<ClassMetadata['include']> {
+  return asArray(cls.include);
+}
+
+function buildClassMenu(
+  url: string,
+  cls: ClassMetadata,
+  response: PageProps['response'],
+): MenuItem[] {
+  const menu: MenuItem[] = [
+    { key: 'back', label: 'Back', icon: '←', isBack: true },
+  ];
+  const seen = new Set<string>();
+
+  for (const include of classIncludes(cls)) {
+    const includeType = includeTypeOf(include.includeType);
+    addLinkMenuItem(
+      menu,
+      seen,
+      url,
+      include.sourceUri ?? `includes/${includeType}`,
+      `Source: ${includeType}`,
+      '📝',
+      include.version,
+    );
+  }
+
+  const objectStructure = response.links.find((link) =>
+    link.rel.endsWith('/objectstructure'),
+  );
+  addLinkMenuItem(
+    menu,
+    seen,
+    url,
+    objectStructure?.href,
+    'Object Structure',
+    '🌳',
+  );
+
+  if (cls.packageRef?.uri) {
+    addLinkMenuItem(
+      menu,
+      seen,
+      url,
+      cls.packageRef.uri,
+      `Package: ${cls.packageRef.name ?? cls.packageRef.uri}`,
+      '📦',
+    );
+  }
+
+  const related = [
+    ['superClassRef', 'Super Class', '⬆️'],
+    ['messageClassRef', 'Message Class', '💬'],
+    ['rootEntityRef', 'Root Entity', '🧩'],
+  ] as const;
+  for (const [field, label, icon] of related) {
+    const ref = cls[field];
+    if (ref?.uri) {
+      addLinkMenuItem(menu, seen, url, ref.uri, `${label}: ${ref.name}`, icon);
+    }
+  }
+
+  for (const ref of cls.interfaceRef ?? []) {
+    if (ref.uri) {
+      addLinkMenuItem(
+        menu,
+        seen,
+        url,
+        ref.uri,
+        `Interface: ${ref.name ?? ref.uri}`,
+        '🔌',
+      );
+    }
+  }
+
+  for (const link of response.links) {
+    addLinkMenuItem(
+      menu,
+      seen,
+      url,
+      link.href,
+      link.title || getActionName(link.rel),
+      '🔗',
+    );
+  }
+
+  return menu;
+}
+
+function firstText(...values: Array<string | undefined>): string | undefined {
+  return values.find((value) => value !== undefined && value !== '');
+}
+
+function lifecycleText(
+  user: string | undefined,
+  timestamp: string | undefined,
+): string {
+  return `${user ?? '-'} · ${timestamp ?? '-'}`;
+}
+
+function metadataRows(cls: ClassMetadata): Array<[string, unknown]> {
+  const language = cls.syntaxConfiguration?.language;
+  return [
+    ['Description', cls.description],
+    ['Type', cls.type],
+    ['Visibility', cls.visibility],
+    ['Category', cls.category],
+    ['Final', yesNo(cls.final)],
+    ['Abstract', yesNo(cls.abstract)],
+    ['Package', cls.packageRef?.name],
+    ['Responsible', cls.responsible],
+    ['Version', cls.version],
+    ['Master Language', cls.masterLanguage],
+    ['Language', cls.language],
+    [
+      'ABAP Language',
+      firstText(language?.description, cls.abapLanguageVersion),
+    ],
+    ['Created', lifecycleText(cls.createdBy, cls.createdAt)],
+    ['Changed', lifecycleText(cls.changedBy, cls.changedAt)],
+  ];
+}
+
+function ClassContent({ cls }: Readonly<{ cls: ClassMetadata }>) {
+  return (
+    <Box flexDirection="column">
+      {metadataRows(cls).map(([label, value]) => textField(label, value))}
+      <Text dimColor>Includes: {classIncludes(cls).length}</Text>
+    </Box>
+  );
+}
+
+export function classPage({ url, response }: PageProps): PageResult | null {
+  let cls: ClassMetadata;
+  try {
+    cls = loadClass(response.raw);
+  } catch {
+    return null;
+  }
+
+  return {
+    title: `Class: ${cls.name}`,
+    icon: '🔷',
+    color: 'blue',
+    subtitle: cls.visibility,
+    content: <ClassContent cls={cls} />,
+    menu: buildClassMenu(url, cls, response),
+    footer: '[o] raw body | [e] Eclipse ADT | read-only class navigation',
+  };
+}
+
+export default classPage;

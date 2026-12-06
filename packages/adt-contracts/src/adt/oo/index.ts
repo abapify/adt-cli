@@ -16,6 +16,7 @@ export {
   type ClassesContract,
   type ClassIncludeType,
   type ClassResponse,
+  classesSchema,
 } from './classes';
 export {
   interfacesContract,

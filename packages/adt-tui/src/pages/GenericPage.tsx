@@ -13,6 +13,7 @@ import type { PageProps, PageResult, MenuItem } from '../lib/types';
 import { getActionName } from '../lib/parser';
 import { objectEndpointForUrl } from '../lib/object-endpoints';
 import { TextPreview } from './_TextPreview';
+import { resolveAdtHref } from '../lib/resolve-href';
 
 interface SummaryItem {
   key: string;
@@ -37,12 +38,13 @@ function buildMenu(url: string, response: PageProps['response']): MenuItem[] {
   ];
 
   for (const link of response.links) {
+    const href = resolveAdtHref(url, link.href);
     menu.push({
-      key: link.href,
+      key: href,
       label: link.title || getActionName(link.rel),
       icon: '🔗',
-      href: link.href,
-      info: shortDisplayPath(url, link.href),
+      href,
+      info: shortDisplayPath(url, href),
     });
   }
   return menu;

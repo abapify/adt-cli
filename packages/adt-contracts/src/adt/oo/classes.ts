@@ -31,6 +31,8 @@ export type ClassIncludeType =
  */
 export type ClassResponse = InferTypedSchema<typeof classesSchema>;
 
+export { classes as classesSchema } from '../../schemas';
+
 /**
  * /sap/bc/adt/oo/classes
  * Full CRUD operations for ABAP classes

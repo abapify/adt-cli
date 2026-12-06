@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { parseResponse } from '../src/lib/parser';
+import { resolveAdtHref } from '../src/lib/resolve-href';
+import { classPage } from '../src/pages/sap/bc/adt/oo/classes/[slug]';
+
+const classUrl = '/sap/bc/adt/oo/classes/zcl_age_sample_class';
+
+function loadClassPage() {
+  const xml = readFileSync(
+    '../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
+    'utf8',
+  );
+  const response = parseResponse(xml);
+  const result = classPage({ url: classUrl, response });
+  assert.ok(result);
+  return result;
+}
+
+test('resolves ADT object-relative hypermedia hrefs', () => {
+  assert.equal(
+    resolveAdtHref(classUrl, 'includes/definitions'),
+    `${classUrl}/includes/definitions`,
+  );
+  assert.equal(
+    resolveAdtHref(classUrl, 'objectstructure'),
+    `${classUrl}/objectstructure`,
+  );
+  assert.equal(
+    resolveAdtHref(classUrl, '/sap/bc/adt/packages/%24test'),
+    '/sap/bc/adt/packages/%24test',
+  );
+});
+
+test('renders typed class metadata from the real XML fixture', () => {
+  const result = loadClassPage();
+  assert.equal(result.title, 'Class: ZCL_AGE_SAMPLE_CLASS');
+  assert.equal(result.icon, '🔷');
+  assert.match(result.footer ?? '', /read-only class navigation/);
+});
+
+test('exposes read-only class includes and object structure navigation', () => {
+  const result = loadClassPage();
+  const byLabel = new Map(result.menu.map((item) => [item.label, item.href]));
+
+  assert.equal(
+    byLabel.get('Source: definitions'),
+    `${classUrl}/includes/definitions`,
+  );
+  assert.equal(
+    byLabel.get('Source: implementations'),
+    `${classUrl}/includes/implementations`,
+  );
+  assert.equal(byLabel.get('Source: macros'), `${classUrl}/includes/macros`);
+  assert.equal(
+    byLabel.get('Source: testclasses'),
+    `${classUrl}/includes/testclasses`,
+  );
+  assert.equal(byLabel.get('Object Structure'), `${classUrl}/objectstructure`);
+  assert.equal(
+    byLabel.get('Package: $ABAPGIT_EXAMPLES_CLAS'),
+    '/sap/bc/adt/packages/%24abapgit_examples_clas',
+  );
+});
