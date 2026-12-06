@@ -31,6 +31,20 @@ function serviceKey(uaaUrl: string, clientid: string): BTPServiceKey {
   };
 }
 
+/** The mock only redirects to loopback callbacks — never an open redirect. */
+function isLoopbackCallbackTarget(redirect: string): boolean {
+  try {
+    const { hostname } = new URL(redirect);
+    return (
+      hostname === '127.0.0.1' ||
+      hostname === 'localhost' ||
+      hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function startMockUaa(): Promise<MockUaa> {
   const tokenRequests: string[] = [];
 
@@ -61,9 +75,21 @@ async function startMockUaa(): Promise<MockUaa> {
     if (requestUrl.pathname === '/oauth/authorize') {
       const redirect = requestUrl.searchParams.get('redirect_uri');
       const state = requestUrl.searchParams.get('state');
-      res.writeHead(302, {
-        Location: `${redirect}?code=mock-auth-code&state=${state}`,
-      });
+      // Only loopback callbacks are honored: the mock must never act as an
+      // open redirect, so the destination host is validated and the target
+      // rebuilt from a parsed URL.
+      const target =
+        redirect !== null && isLoopbackCallbackTarget(redirect)
+          ? new URL(redirect)
+          : undefined;
+      if (!target) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('redirect_uri must be a loopback callback');
+        return;
+      }
+      target.searchParams.set('code', 'mock-auth-code');
+      target.searchParams.set('state', state ?? '');
+      res.writeHead(302, { Location: target.toString() });
       res.end();
       return;
     }
@@ -227,6 +253,34 @@ describe('service-key OAuth callback binding', () => {
       uaa = mock;
       const port = await getFreeLoopbackPort();
       const redirectUri = `http://localhost:${port}/callback`;
+      const browser = createBrowserStub(fetchAdvertisedRedirect);
+
+      const result = await serviceKeyPlugin.authenticate({
+        url: 'https://abap.example.com',
+        serviceKey: serviceKey(mock.url, 'unit-client'),
+        openBrowser: browser.openBrowser,
+        callbackPort: port,
+        redirectUri,
+        timeoutMs: 15_000,
+        log: vi.fn(),
+      });
+
+      expect(browser.capturedAuthUrl().searchParams.get('redirect_uri')).toBe(
+        redirectUri,
+      );
+      expect(result.method).toBe('cookie');
+      expect(mock.tokenRequests).toEqual(['unit-client']);
+    },
+  );
+
+  it(
+    'binds an IPv6 loopback redirect URI to ::1',
+    { retry: 2, timeout: 15_000 },
+    async () => {
+      const mock = await startMockUaa();
+      uaa = mock;
+      const port = await getFreeLoopbackPort();
+      const redirectUri = `http://[::1]:${port}/callback`;
       const browser = createBrowserStub(fetchAdvertisedRedirect);
 
       const result = await serviceKeyPlugin.authenticate({

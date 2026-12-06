@@ -138,7 +138,10 @@ function resolveCallbackBindHost(resolvedRedirectUri: string): string {
   } catch {
     return '127.0.0.1';
   }
-  if (hostname === '[::1]' || hostname === '::1') {
+  // WHATWG URL serializes IPv6 hostnames WITH brackets (verified on Node
+  // v26: new URL('http://[::1]:1/').hostname === '[::1]'); the unbracketed
+  // form is not a parseable URL host and lands in the catch above.
+  if (hostname === '[::1]') {
     return '::1';
   }
   return '127.0.0.1';
