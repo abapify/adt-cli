@@ -6,7 +6,10 @@
  */
 
 import { crud } from '../../base';
-import { programs, type InferTypedSchema } from '../../schemas';
+import {
+  programs as programsSchema,
+  type InferTypedSchema,
+} from '../../schemas';
 
 /**
  * Program response type - exported for consumers (ADK, etc.)
@@ -14,7 +17,9 @@ import { programs, type InferTypedSchema } from '../../schemas';
  * This is the canonical type for program metadata.
  * Uses pre-generated type from adt-schemas.
  */
-export type ProgramResponse = InferTypedSchema<typeof programs>;
+export type ProgramResponse = InferTypedSchema<typeof programsSchema>;
+
+export { programs as programsSchema } from '../../schemas';
 
 /**
  * /sap/bc/adt/programs/programs
@@ -28,7 +33,7 @@ export type ProgramResponse = InferTypedSchema<typeof programs>;
  */
 export const programsContract = crud({
   basePath: '/sap/bc/adt/programs/programs',
-  schema: programs,
+  schema: programsSchema,
   contentType: 'application/vnd.sap.adt.programs.programs.v2+xml',
   accept:
     'application/vnd.sap.adt.programs.programs.v2+xml, application/vnd.sap.adt.programs.programs.v1+xml',

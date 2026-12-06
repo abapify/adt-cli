@@ -4,9 +4,9 @@
 
 import * as React from 'react';
 import { Text } from 'ink';
-import type { MenuItem, PageProps } from '../../../../../lib/types';
-import { getActionName } from '../../../../../lib/parser';
-import { resolveAdtHref } from '../../../../../lib/resolve-href';
+import type { MenuItem, PageProps } from '../../../../lib/types';
+import { getActionName } from '../../../../lib/parser';
+import { resolveAdtHref } from '../../../../lib/resolve-href';
 
 export function yesNo(value: boolean | undefined): string | undefined {
   if (value === undefined) return undefined;

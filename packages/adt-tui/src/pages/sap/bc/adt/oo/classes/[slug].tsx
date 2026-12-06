@@ -20,7 +20,7 @@ import {
   lifecycleText,
   metadataFields,
   yesNo,
-} from '../_shared';
+} from '../../_shared';
 
 function includeTypeOf(value: unknown): string {
   return typeof value === 'string' && value ? value : 'include';
