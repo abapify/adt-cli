@@ -1,0 +1,303 @@
+import React from 'react';
+import Layout from '@theme/Layout';
+import Link from '@docusaurus/Link';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import styles from './index.module.css';
+
+type Surface = {
+  name: string;
+  tag: string;
+  description: string;
+  link: string;
+  linkLabel: string;
+};
+
+const surfaces: Surface[] = [
+  {
+    name: 'CLI',
+    tag: 'Primary surface',
+    description:
+      'The adt binary: 55 generated command groups covering auth, objects, source, transports, ATC, AUnit, gCTS, and more — built for developers and CI pipelines.',
+    link: '/cli/overview',
+    linkLabel: 'CLI documentation',
+  },
+  {
+    name: 'TypeScript SDK',
+    tag: 'The platform core',
+    description:
+      'XSD-generated typed contracts, a schema-driven ADT client, and composable packages under @abapify/* — build your own tooling on the same types the CLI uses.',
+    link: '/sdk/packages/overview',
+    linkLabel: 'SDK documentation',
+  },
+  {
+    name: 'OpenAPI REST',
+    tag: 'Operational integration',
+    description:
+      'A destination-aware sidecar exposing a valid OpenAPI 3.1 specification. Intentionally read-only today — safe to point at real systems.',
+    link: '/sdk/packages/adt-server',
+    linkLabel: 'REST server documentation',
+  },
+  {
+    name: 'MCP',
+    tag: 'AI-agent surface',
+    description:
+      'A Model Context Protocol server over the same typed contracts, with CLI↔MCP parity tests keeping both surfaces honest.',
+    link: '/mcp/overview',
+    linkLabel: 'MCP documentation',
+  },
+  {
+    name: 'TUI',
+    tag: 'Emerging surface',
+    description:
+      'An Ink/React terminal UI for navigating ADT interactively. Early, typed, read-only — and growing.',
+    link: '/sdk/packages/adt-tui',
+    linkLabel: 'TUI documentation',
+  },
+];
+
+type ProofItem = {
+  claim: string;
+  evidence: string;
+  href: string;
+  external?: boolean;
+};
+
+const proofItems: ProofItem[] = [
+  {
+    claim: '55 generated CLI command groups',
+    evidence: 'CLI reference',
+    href: '/cli/overview',
+  },
+  {
+    claim: 'XSD-generated typed contracts',
+    evidence: 'Contracts catalog',
+    href: '/sdk/contracts/overview',
+  },
+  {
+    claim: 'Valid OpenAPI 3.1 read-only operational API',
+    evidence: 'OpenAPI validation tests',
+    href: 'https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/openapi.test.ts',
+    external: true,
+  },
+  {
+    claim: 'CLI↔MCP parity test suite',
+    evidence: 'Parity tests',
+    href: 'https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e',
+    external: true,
+  },
+  {
+    claim: 'AFF file-format round-trip evidence',
+    evidence: 'Round-trip tests',
+    href: 'https://github.com/abapify/adt-cli/blob/main/packages/adt-plugin-abapgit/tests/handlers/intf-clas-roundtrip.test.ts',
+    external: true,
+  },
+];
+
+function Hero() {
+  return (
+    <header className={styles.hero}>
+      <div className="container">
+        <h1 className={styles.heroTitle}>
+          The open, typed ADT platform for ABAP teams.
+        </h1>
+        <p className={styles.heroSubtitle}>
+          CLI-first SAP ADT automation powered by typed contracts — available as
+          CLI, TypeScript SDK, OpenAPI REST, MCP, and terminal UI.
+        </p>
+        <div className={styles.heroCtas}>
+          <Link
+            className="button button--primary button--lg"
+            to="/getting-started/installation"
+          >
+            Install the CLI
+          </Link>
+          <Link
+            className="button button--secondary button--lg"
+            to="/sdk/packages/overview"
+          >
+            Explore the SDK
+          </Link>
+          <Link
+            className="button button--secondary button--lg"
+            to="/getting-started/mcp-setup"
+          >
+            MCP setup
+          </Link>
+        </div>
+        <div className={styles.installStrip}>
+          <code>npm i -g @abapify/adt-cli && adt auth login</code>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function StatusStrip() {
+  return (
+    <section className={styles.statusStrip}>
+      <div className="container">
+        <div className={styles.statusGrid}>
+          <div className={styles.statusItem}>
+            <strong>Pre-1.0, fast-moving.</strong> Typed contracts and the CLI
+            are the stable core; releases are frequent and documented.
+          </div>
+          <div className={styles.statusItem}>
+            <strong>REST is read-only by design.</strong> The OpenAPI surface is
+            safe to run against real systems today; writes arrive with the
+            shared policy layer.
+          </div>
+          <div className={styles.statusItem}>
+            <strong>TUI is emerging.</strong> Typed, read-only exploration now —
+            broader coverage as the platform matures.
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Surfaces() {
+  return (
+    <section className={styles.section}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>One platform, five surfaces</h2>
+        <p className={styles.sectionLead}>
+          Every surface is powered by the same XSD-generated typed contracts.
+          What you script in the CLI is what an agent calls through MCP is what
+          your own code imports from the SDK.
+        </p>
+        <div className={styles.cardGrid}>
+          {surfaces.map((surface) => (
+            <Link
+              key={surface.name}
+              to={surface.link}
+              className={styles.card}
+            >
+              <div className={styles.cardTag}>{surface.tag}</div>
+              <h3 className={styles.cardTitle}>{surface.name}</h3>
+              <p className={styles.cardDescription}>{surface.description}</p>
+              <span className={styles.cardLink}>{surface.linkLabel} →</span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Proof() {
+  return (
+    <section className={styles.sectionAlt}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>Proof, not claims</h2>
+        <p className={styles.sectionLead}>
+          Every statement below links to the code, tests, or documentation that
+          back it.
+        </p>
+        <ul className={styles.proofList}>
+          {proofItems.map((item) => (
+            <li
+              key={item.claim}
+              className={styles.proofItem}
+            >
+              <span className={styles.proofClaim}>{item.claim}</span>
+              <Link
+                to={item.href}
+                className={styles.proofLink}
+                {...(item.external
+                  ? { target: '_blank', rel: 'noopener noreferrer' }
+                  : {})}
+              >
+                {item.evidence} →
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Brand() {
+  return (
+    <section className={styles.section}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>What is what</h2>
+        <div className={styles.brandGrid}>
+          <div className={styles.brandItem}>
+            <h3>abapify</h3>
+            <p>
+              The open-source platform and organization. Everything on this site
+              — contracts, SDK, CLI, server, MCP, TUI — is built and published
+              under abapify.
+            </p>
+          </div>
+          <div className={styles.brandItem}>
+            <h3>adt-cli</h3>
+            <p>
+              The CLI component of the platform, published as{' '}
+              <code>@abapify/adt-cli</code>. It is the primary way developers
+              and CI pipelines drive ADT.
+            </p>
+          </div>
+          <div className={styles.brandItem}>
+            <h3>
+              <code>adt</code>
+            </h3>
+            <p>
+              The binary you type. <code>adt auth login</code>,{' '}
+              <code>adt get class/CL_SALV_TABLE</code>,{' '}
+              <code>adt cts-transport …</code> — one command away after install.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DocsCta() {
+  return (
+    <section className={styles.sectionAlt}>
+      <div
+        className="container"
+        style={{ textAlign: 'center' }}
+      >
+        <h2 className={styles.sectionTitle}>Ready to dive in?</h2>
+        <div className={styles.heroCtas}>
+          <Link
+            className="button button--primary button--lg"
+            to="/getting-started/installation"
+          >
+            Getting started
+          </Link>
+          <Link
+            className="button button--secondary button--lg"
+            to="/introduction"
+          >
+            Browse the docs
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default function Home(): React.JSX.Element {
+  const { siteConfig } = useDocusaurusContext();
+  return (
+    <Layout
+      title={siteConfig.title}
+      description="The open, typed ADT platform for ABAP teams — CLI-first SAP ADT automation as CLI, TypeScript SDK, OpenAPI REST, MCP, and terminal UI."
+    >
+      <Hero />
+      <StatusStrip />
+      <main>
+        <Surfaces />
+        <Proof />
+        <Brand />
+        <DocsCta />
+      </main>
+    </Layout>
+  );
+}
