@@ -588,6 +588,109 @@ async function exactHeadFastPath(
   };
 }
 
+/** Descriptor path of the orphaned AFF sibling for one program name. */
+function progPxDescriptorPath(name: string): string {
+  return objectDescriptorPath(
+    orphanedProgPxIdentity({ pgmid: 'R3TR', type: 'PROG', name }),
+  );
+}
+
+/** Record REPT/PROG/PX inventory rows as supersession evidence. */
+function collectInventoryProgPx(
+  inventory: readonly { type: string; name: string }[],
+  superseded: Set<string>,
+): void {
+  for (const row of inventory) {
+    const type = row.type.trim().toUpperCase();
+    if (type === 'REPT' || type === 'PROG/PX') {
+      superseded.add(row.name.trim().toUpperCase());
+    }
+  }
+}
+
+/** Record the supersession evidence one scoped object descriptor carries. */
+function collectSupersessionEvidence(
+  descriptor: ObjectDescriptor,
+  superseded: Set<string>,
+): void {
+  if (descriptor.identity.type.toUpperCase() !== 'PROG') return;
+  if (
+    descriptor.state === 'deleted' ||
+    descriptor.selections.some((selection) =>
+      PROG_TEXT_POOL_COMPONENTS.has(selection.component),
+    )
+  ) {
+    superseded.add(descriptor.identity.name.toUpperCase());
+  }
+}
+
+/** Whether any superseded program still has a live orphaned PX descriptor. */
+async function hasLiveOrphanForPrograms(
+  root: string,
+  programs: ReadonlySet<string>,
+): Promise<boolean> {
+  for (const name of programs) {
+    const pxDescriptor = await readDescriptor(
+      root,
+      progPxDescriptorPath(name),
+      objectDescriptorSchema,
+    );
+    if (pxDescriptor && pxDescriptor.state !== 'deleted') return true;
+  }
+  return false;
+}
+
+/** Collect supersession evidence from the scoped transport inventories. */
+async function collectTransportSupersession(
+  root: string,
+  descriptorPaths: readonly string[],
+  superseded: Set<string>,
+): Promise<void> {
+  for (const path of descriptorPaths.filter((item) =>
+    item.startsWith('.adt/tr/'),
+  )) {
+    const transport = await readDescriptor(
+      root,
+      path,
+      transportDescriptorSchema,
+    );
+    if (transport) {
+      collectInventoryProgPx(transport.inventory ?? [], superseded);
+    }
+  }
+}
+
+/** Collect supersession evidence from the scoped object descriptors. */
+async function collectObjectSupersession(
+  root: string,
+  descriptorPaths: readonly string[],
+  superseded: Set<string>,
+): Promise<void> {
+  for (const path of descriptorPaths.filter(
+    (item) => !item.startsWith('.adt/tr/'),
+  )) {
+    const descriptor = await readDescriptor(root, path, objectDescriptorSchema);
+    if (descriptor) collectSupersessionEvidence(descriptor, superseded);
+  }
+}
+
+/**
+ * The exact-head fast path must yield exactly when this checkout would
+ * supersede a live orphaned AFF `R3TR/PROG/PX` descriptor: a scoped PROG
+ * descriptor tombstoned, carrying text-pool selections, or a scoped
+ * inventory `REPT`/`PROG/PX` row for the same program. Orphans outside that
+ * supersession scope stay recoverable islands and keep the fast path.
+ */
+async function hasOrphanedProgPxDescriptor(
+  root: string,
+  descriptorPaths: readonly string[],
+): Promise<boolean> {
+  const superseded = new Set<string>();
+  await collectTransportSupersession(root, descriptorPaths, superseded);
+  await collectObjectSupersession(root, descriptorPaths, superseded);
+  return hasLiveOrphanForPrograms(root, superseded);
+}
+
 function buildObjectFileIndex(
   files: string[],
   format: FormatPlugin,
@@ -738,6 +841,8 @@ interface GroupResult {
   reusedIndexedComponent: boolean;
   hasPresentObject?: boolean;
   excludedByApplicationComponent?: boolean;
+  /** Per-path owner overrides for reconciliation bookkeeping. */
+  ownedOwners?: Record<string, string>;
   /** Unowned files a tombstone retry left in place, for typed reporting. */
   skippedUnowned?: FlowSkippedObject[];
   /** Successfully materialized explicit inexact evidence. */
@@ -1284,6 +1389,152 @@ function withAbsentTextPoolSources(
   };
 }
 
+/**
+ * The AFF text-pool sibling identity that legacy abapGit output folds away:
+ * an `R3TR/PROG` group in legacy mode supersedes an earlier `R3TR/PROG/PX`
+ * descriptor written by AFF output.
+ */
+function orphanedProgPxIdentity(
+  identity: Pick<FlowObjectIdentity, 'pgmid' | 'name'> & { type: string },
+): FlowObjectIdentity {
+  return {
+    ...identity,
+    type: 'PROG/PX',
+    canonical: `${identity.pgmid}/PROG/PX/${identity.name}`,
+  };
+}
+
+/**
+ * Recorded ownership must still match the working tree before reconciliation
+ * removes anything. Each owned file is read through `readRegularText` —
+ * refusing symlinked leaves and symlinked parent segments — and re-hashed:
+ * a missing, tampered, or symlinked owned file fails closed instead of
+ * clobbering uncommitted edits.
+ */
+async function assertReconcilableOwnership(
+  ctx: ProcessGroupContext,
+  identity: FlowObjectIdentity,
+  descriptor: ObjectDescriptor,
+): Promise<OwnedFile[]> {
+  const ownedFiles = filterOwnedFiles(
+    descriptor.ownedFiles,
+    identity,
+    ctx.dependencies.format,
+  );
+  for (const file of ownedFiles) {
+    const content = await readRegularText(ctx.root, file.path);
+    if (content === undefined || sha256(content) !== file.hash) {
+      throw new AdtFlowError(
+        'working_tree_diverged',
+        'An indexed file differs from its recorded content hash.',
+        { object: identity.canonical, path: file.path },
+      );
+    }
+  }
+  return ownedFiles;
+}
+
+/**
+ * Whether this group's outcome settles the orphaned AFF sibling's fate:
+ * either no present object was produced (whole-program tombstone or
+ * boundary absence) or the materialization carried text-pool evidence into
+ * the legacy files. A present object without text-pool evidence is the
+ * REPS-only case: its `.prog.xml` carries no TPOOL, so removing the AFF
+ * family would destroy the only local copy of the text pool instead of
+ * folding it into the replacement.
+ */
+function supersedesOrphanedProgPx(
+  ctx: ProcessGroupContext,
+  result: GroupResult,
+): boolean {
+  return (
+    result.hasPresentObject !== true ||
+    ctx.group.entries.some((entry) =>
+      PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
+    )
+  );
+}
+
+/** Whether this processed group must reconcile its orphaned AFF sibling. */
+function isProgPxReconciliationCandidate(
+  ctx: ProcessGroupContext,
+  result: GroupResult,
+): boolean {
+  return (
+    isLegacyAbapGitFormat(ctx.config) &&
+    ctx.group.identity.type.toUpperCase() === 'PROG' &&
+    ctx.group.identity.adtType === undefined &&
+    result.excludedByApplicationComponent !== true &&
+    // A partial checkout that could not materialize the legacy replacement
+    // (FORMAT_SOURCE_COMPONENT_UNSUPPORTED) kept the previous object: its
+    // AFF text-pool files must survive until a replacement is written.
+    result.formatUnsupported !== true &&
+    supersedesOrphanedProgPx(ctx, result)
+  );
+}
+
+/**
+ * Legacy abapGit output reads `R3TR/PROG` only, so an AFF-era
+ * `R3TR/PROG/PX` descriptor and its `.prog.*.properties` family become
+ * unreferenced residue. When a legacy checkout processes the program —
+ * materialized, tombstoned, or resolved empty at either boundary — validate
+ * the recorded AFF ownership and fold the orphaned descriptor into the same
+ * atomic plan: tombstone the descriptor and remove its owned files. The
+ * tombstone persists through `desired` only; the transport descriptor's
+ * legacy object set stays `R3TR/PROG/<NAME>` so repeat checkouts rewrite it
+ * byte-identically.
+ */
+async function withOrphanedProgPxReconciliation(
+  ctx: ProcessGroupContext,
+  result: GroupResult,
+): Promise<GroupResult> {
+  if (!isProgPxReconciliationCandidate(ctx, result)) {
+    return result;
+  }
+  const identity = orphanedProgPxIdentity(ctx.group.identity);
+  const descriptorPath = objectDescriptorPath(identity);
+  const previous = await readDescriptor(
+    ctx.root,
+    descriptorPath,
+    objectDescriptorSchema,
+  );
+  if (!previous || previous.state === 'deleted') return result;
+  if (previous.identity.canonical !== identity.canonical) {
+    throw new AdtFlowError(
+      'working_tree_diverged',
+      'An indexed descriptor identity does not match the expected object.',
+      { object: identity.canonical },
+    );
+  }
+  const ownedFiles = await assertReconcilableOwnership(ctx, identity, previous);
+  const tombstone = createTombstoneDescriptor(
+    identity,
+    previous,
+    ctx.configDigest,
+    ctx.formatDigest,
+  );
+  const orphanPaths = [...ownedFiles.map((file) => file.path), descriptorPath];
+  return {
+    ...result,
+    desired: [
+      ...result.desired,
+      {
+        path: descriptorPath,
+        content: stableJson(tombstone),
+        role: 'metadata',
+        owner: identity.canonical,
+      },
+    ],
+    ownedPaths: [...result.ownedPaths, ...orphanPaths],
+    ownedOwners: {
+      ...result.ownedOwners,
+      ...Object.fromEntries(
+        orphanPaths.map((path) => [path, identity.canonical]),
+      ),
+    },
+  };
+}
+
 function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
   const absentKind = ctx.mode === 'head' ? 'deleted' : 'added';
   const type = ctx.group.identity.type.toUpperCase();
@@ -1751,6 +2002,14 @@ async function tryExactHeadFastPath(
     ctx.dependencies.format,
   );
   if (!fast) return undefined;
+  // The exact-head fast path must not hide an orphaned AFF PROG/PX
+  // descriptor this checkout supersedes: the full checkout reconciles it.
+  if (
+    isLegacyAbapGitFormat(ctx.config) &&
+    (await hasOrphanedProgPxDescriptor(ctx.root, fast.descriptorPaths))
+  ) {
+    return undefined;
+  }
   return {
     mode: ctx.mode,
     requestedTransports: ctx.requested,
@@ -2124,15 +2383,14 @@ async function buildManifestAndGroups(
   };
 }
 
-type PendingOwnership = Map<
-  string,
-  {
-    previous?: ObjectDescriptor;
-    ownedPaths: string[];
-    /** Matching src files that recorded ownership never covered. */
-    unownedMatching: string[];
-  }
->;
+interface PendingObjectOwnership {
+  previous?: ObjectDescriptor;
+  ownedPaths: string[];
+  /** Matching src files that recorded ownership never covered. */
+  unownedMatching: string[];
+}
+
+type PendingOwnership = Map<string, PendingObjectOwnership>;
 
 async function validateIndexedOwnership(
   ctx: FlowContext,
@@ -2234,83 +2492,145 @@ type ProcessedGroups = CheckoutAccumulator & {
   caveats: FlowSkippedObject[];
 };
 
+/** Assemble the per-group processing context shared by processGroup and reconciliation. */
+function buildGroupContext(
+  ctx: CheckoutContext,
+  manifestContext: ManifestContext,
+  group: ManifestContext['groups'][number],
+  pending: PendingObjectOwnership,
+): ProcessGroupContext {
+  return {
+    root: ctx.root,
+    group,
+    mode: ctx.mode,
+    partial: ctx.partial,
+    config: ctx.config,
+    configDigest: ctx.configDigest,
+    formatDigest: ctx.formatDigest,
+    dependencies: ctx.dependencies,
+    limiters: {
+      metadata: manifestContext.metadataLimiter,
+      source: manifestContext.sourceLimiter,
+    },
+    maxSourceBytes: manifestContext.maxSourceBytes,
+    materialize: ctx.materialize,
+    pending,
+    hasApplicationComponentFilter:
+      manifestContext.hasApplicationComponentFilter,
+    calls: ctx.calls,
+  };
+}
+
+/** Mutable cross-group accumulation state shared by parallel group processing. */
+interface GroupAccumulator {
+  desired: DesiredFile[];
+  descriptorPaths: string[];
+  ownedPaths: Set<string>;
+  ownedOwners: Map<string, string>;
+  absentObjects: Set<string>;
+  skippedUnowned: FlowSkippedObject[];
+  caveats: FlowSkippedObject[];
+  reusedIndexedComponent: boolean;
+}
+
+function accumulateGroupResult(
+  accum: GroupAccumulator,
+  group: ManifestContext['groups'][number],
+  result: GroupResult,
+): void {
+  for (const file of result.desired) accum.desired.push(file);
+  for (const path of result.descriptorPaths) accum.descriptorPaths.push(path);
+  for (const path of result.ownedPaths) {
+    accum.ownedPaths.add(path);
+    accum.ownedOwners.set(
+      path,
+      result.ownedOwners?.[path] ?? group.identity.canonical,
+    );
+  }
+  if (result.skippedUnowned) {
+    accum.skippedUnowned.push(...result.skippedUnowned);
+  }
+  if (result.caveats) accum.caveats.push(...result.caveats);
+  if (result.reusedIndexedComponent) accum.reusedIndexedComponent = true;
+}
+
+/**
+ * A base boundary reports an object as absent when the transport only adds
+ * it and nothing materialized or carried it over from the index.
+ */
+function isBaseAbsentCandidate(
+  ctx: CheckoutContext,
+  group: ManifestContext['groups'][number],
+  result: GroupResult,
+): boolean {
+  return (
+    ctx.mode === 'base' &&
+    group.entries.every(
+      (entry) => entry.exact && entry.changeKind === 'added',
+    ) &&
+    result.excludedByApplicationComponent !== true &&
+    result.hasPresentObject !== true &&
+    result.formatUnsupported !== true
+  );
+}
+
+/** Process one group and merge its result into the shared accumulator. */
+async function accumulateGroup(
+  ctx: CheckoutContext,
+  manifestContext: ManifestContext,
+  pendingOwnership: PendingOwnership,
+  group: ManifestContext['groups'][number],
+  accum: GroupAccumulator,
+): Promise<void> {
+  const pending = pendingOwnership.get(group.identity.canonical);
+  if (!pending) {
+    throw new AdtFlowError(
+      'configuration_invalid',
+      'Object ownership state is missing for a group.',
+      { object: group.identity.canonical },
+    );
+  }
+  const groupContext = buildGroupContext(ctx, manifestContext, group, pending);
+  const processed = await processGroup(groupContext);
+  const reconciled = await withOrphanedProgPxReconciliation(
+    groupContext,
+    processed,
+  );
+  accumulateGroupResult(accum, group, reconciled);
+  if (isBaseAbsentCandidate(ctx, group, reconciled)) {
+    accum.absentObjects.add(group.identity.canonical);
+  }
+}
+
 async function processAllGroups(
   ctx: CheckoutContext,
   manifestContext: ManifestContext,
   pendingOwnership: PendingOwnership,
 ): Promise<ProcessedGroups> {
-  const {
-    metadataLimiter,
-    sourceLimiter,
-    maxSourceBytes,
-    hasApplicationComponentFilter,
-    groups,
-  } = manifestContext;
-  const desired: DesiredFile[] = [];
-  const ownedPaths = new Set<string>();
-  const ownedOwners = new Map<string, string>();
-  const descriptorPaths: string[] = [];
-  const absentObjects = new Set<string>();
-  const skippedUnowned: FlowSkippedObject[] = [];
-  const caveats: FlowSkippedObject[] = [];
-  let reusedIndexedComponent = false;
+  const accum: GroupAccumulator = {
+    desired: [],
+    descriptorPaths: [],
+    ownedPaths: new Set(),
+    ownedOwners: new Map(),
+    absentObjects: new Set(),
+    skippedUnowned: [],
+    caveats: [],
+    reusedIndexedComponent: false,
+  };
   await Promise.all(
-    groups.map(async (group) => {
-      const pending = pendingOwnership.get(group.identity.canonical);
-      if (!pending) {
-        throw new AdtFlowError(
-          'configuration_invalid',
-          'Object ownership state is missing for a group.',
-          { object: group.identity.canonical },
-        );
-      }
-      const result = await processGroup({
-        root: ctx.root,
-        group,
-        mode: ctx.mode,
-        partial: ctx.partial,
-        config: ctx.config,
-        configDigest: ctx.configDigest,
-        formatDigest: ctx.formatDigest,
-        dependencies: ctx.dependencies,
-        limiters: { metadata: metadataLimiter, source: sourceLimiter },
-        maxSourceBytes,
-        materialize: ctx.materialize,
-        pending,
-        hasApplicationComponentFilter,
-        calls: ctx.calls,
-      });
-      for (const file of result.desired) desired.push(file);
-      for (const path of result.descriptorPaths) descriptorPaths.push(path);
-      for (const path of result.ownedPaths) {
-        ownedPaths.add(path);
-        ownedOwners.set(path, group.identity.canonical);
-      }
-      if (result.skippedUnowned) skippedUnowned.push(...result.skippedUnowned);
-      if (result.caveats) caveats.push(...result.caveats);
-      if (result.reusedIndexedComponent) reusedIndexedComponent = true;
-      if (
-        ctx.mode === 'base' &&
-        group.entries.every(
-          (entry) => entry.exact && entry.changeKind === 'added',
-        ) &&
-        !result.excludedByApplicationComponent &&
-        !result.hasPresentObject &&
-        !result.formatUnsupported
-      ) {
-        absentObjects.add(group.identity.canonical);
-      }
-    }),
+    manifestContext.groups.map(async (group) =>
+      accumulateGroup(ctx, manifestContext, pendingOwnership, group, accum),
+    ),
   );
   return {
-    desired,
-    descriptorPaths,
-    ownedPaths,
-    ownedOwners,
-    reusedIndexedComponent,
-    absentObjects: [...absentObjects].sort(compareStrings),
-    skippedUnowned,
-    caveats,
+    desired: accum.desired,
+    descriptorPaths: accum.descriptorPaths,
+    ownedPaths: accum.ownedPaths,
+    ownedOwners: accum.ownedOwners,
+    reusedIndexedComponent: accum.reusedIndexedComponent,
+    absentObjects: [...accum.absentObjects].sort(compareStrings),
+    skippedUnowned: accum.skippedUnowned,
+    caveats: accum.caveats,
   };
 }
 
