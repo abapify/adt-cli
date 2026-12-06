@@ -41,6 +41,38 @@ function readBody(req: NodeJS.ReadableStream): Promise<string> {
   });
 }
 
+/**
+ * Bind the mock server to the IPv4 loopback on an OS-assigned port. WSL2's
+ * relay layer occasionally refuses even a port-0 bind with a transient
+ * EADDRINUSE, so retry a few times before giving up.
+ */
+async function listenLoopbackWithRetry(
+  server: Server,
+  attempts = 5,
+): Promise<void> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      await new Promise<void>((resolvePromise, rejectPromise) => {
+        server.once('error', rejectPromise);
+        server.listen(0, '127.0.0.1', () => resolvePromise());
+      });
+      return;
+    } catch (error) {
+      const isAddrInUse =
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error as NodeJS.ErrnoException).code === 'EADDRINUSE';
+      if (!isAddrInUse || attempt === attempts - 1) {
+        throw error;
+      }
+      await new Promise((resolveBackoff) =>
+        setTimeout(resolveBackoff, 100 * (attempt + 1)),
+      );
+    }
+  }
+}
+
 async function startMockUaa(): Promise<MockUaa> {
   const tokenRequests: TokenRequest[] = [];
 
@@ -78,10 +110,7 @@ async function startMockUaa(): Promise<MockUaa> {
     });
   });
 
-  await new Promise<void>((resolvePromise, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolvePromise());
-  });
+  await listenLoopbackWithRetry(server);
 
   const address = server.address();
   if (!address || typeof address === 'string') {
@@ -159,10 +188,12 @@ async function runCliLogin(options: {
 
     child.stdout?.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8');
-      const match = /https?:\/\/\S+\/oauth\/authorize\S*/.exec(stdout);
+      // Anchor the match to a line break: under parallel worker load stdout
+      // can flush mid-URL, and a partial match would truncate the state.
+      const match = /(https?:\/\/\S+\/oauth\/authorize\S*)\r?\n/.exec(stdout);
       if (match && !browserStarted) {
         browserStarted = true;
-        options.completeAuthUrl(match[0]).catch((error: unknown) => {
+        options.completeAuthUrl(match[1]).catch((error: unknown) => {
           browserError =
             error instanceof Error ? error : new Error(String(error));
           child.kill('SIGKILL');
@@ -227,16 +258,21 @@ async function completeBrowserFlow(url: string): Promise<void> {
 describe('adt auth login service-key dispatch', () => {
   let cwd: string;
   let home: string;
-  let uaa: MockUaa;
+  let uaa: MockUaa | undefined;
 
   beforeEach(async () => {
     cwd = await mkdtemp(join(tmpdir(), 'adt-login-cwd-'));
     home = await mkdtemp(join(tmpdir(), 'adt-login-home-'));
-    uaa = await startMockUaa();
   });
 
   afterEach(async () => {
-    await uaa.close();
+    // A failed beforeEach (or a retried test) may leave no mock to close —
+    // clear the slot first so afterEach never double-closes a server.
+    const current = uaa;
+    uaa = undefined;
+    if (current) {
+      await current.close();
+    }
     await rm(cwd, { recursive: true, force: true });
     await rm(home, { recursive: true, force: true });
   });
@@ -244,7 +280,9 @@ describe('adt auth login service-key dispatch', () => {
   it(
     'uses explicit --service-key before environment service-key input',
     async () => {
-      const explicit = serviceKey(uaa.url, 'explicit-client');
+      const mock = await startMockUaa();
+      uaa = mock;
+      const explicit = serviceKey(mock.url, 'explicit-client');
       const environment = serviceKey(uaa.url, 'environment-client');
       await writeFile(
         join(cwd, 'service-key.json'),
@@ -260,8 +298,11 @@ describe('adt auth login service-key dispatch', () => {
         completeAuthUrl: completeBrowserFlow,
       });
 
-      expect(result.exitCode).toBe(0);
-      expect(uaa.tokenRequests).toEqual([
+      expect(
+        result.exitCode,
+        `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+      ).toBe(0);
+      expect(mock.tokenRequests).toEqual([
         { clientid: 'explicit-client', grantType: 'authorization_code' },
       ]);
       expect(result.stdout).toContain('Successfully logged in');
@@ -272,7 +313,9 @@ describe('adt auth login service-key dispatch', () => {
   it(
     'uses ADT_SERVICE_KEY when no explicit service-key flag is present',
     async () => {
-      const environment = serviceKey(uaa.url, 'environment-client');
+      const mock = await startMockUaa();
+      uaa = mock;
+      const environment = serviceKey(mock.url, 'environment-client');
 
       const result = await runCliLogin({
         argv: ['auth', 'login'],
@@ -282,8 +325,11 @@ describe('adt auth login service-key dispatch', () => {
         completeAuthUrl: completeBrowserFlow,
       });
 
-      expect(result.exitCode).toBe(0);
-      expect(uaa.tokenRequests).toEqual([
+      expect(
+        result.exitCode,
+        `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+      ).toBe(0);
+      expect(mock.tokenRequests).toEqual([
         { clientid: 'environment-client', grantType: 'authorization_code' },
       ]);
       expect(existsSync(join(home, '.adt', 'sessions', 'DEV.json'))).toBe(true);
@@ -294,7 +340,9 @@ describe('adt auth login service-key dispatch', () => {
   it(
     'uses explicit --sid as the system id for environment service-key login',
     async () => {
-      const environment = serviceKey(uaa.url, 'environment-client', 'DEV');
+      const mock = await startMockUaa();
+      uaa = mock;
+      const environment = serviceKey(mock.url, 'environment-client', 'DEV');
 
       const result = await runCliLogin({
         argv: ['--sid', 'QAS', 'auth', 'login'],
@@ -304,8 +352,11 @@ describe('adt auth login service-key dispatch', () => {
         completeAuthUrl: completeBrowserFlow,
       });
 
-      expect(result.exitCode).toBe(0);
-      expect(uaa.tokenRequests).toEqual([
+      expect(
+        result.exitCode,
+        `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+      ).toBe(0);
+      expect(mock.tokenRequests).toEqual([
         { clientid: 'environment-client', grantType: 'authorization_code' },
       ]);
       expect(existsSync(join(home, '.adt', 'sessions', 'QAS.json'))).toBe(true);

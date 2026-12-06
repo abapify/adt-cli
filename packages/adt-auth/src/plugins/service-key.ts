@@ -1,4 +1,9 @@
-import { createServer, type Server } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import { spawn } from 'node:child_process';
 import { parse as parseUrl } from 'node:url';
 import type { AuthPlugin, AuthPluginOptions, CookieAuthResult } from '../types';
@@ -48,6 +53,12 @@ async function copyToClipboard(text: string): Promise<void> {
             ? resolve()
             : reject(new Error(`${cmd} exited with code ${code}`)),
         );
+        child.stdin.on('error', () => {
+          // copyToClipboard is best-effort: a clipboard consumer dying
+          // mid-write surfaces as EPIPE on the pipe — swallow it so the
+          // login flow keeps running; the close handler rejects instead.
+          child.stdin.destroy();
+        });
         child.stdin.write(text);
         child.stdin.end();
       });
@@ -110,6 +121,139 @@ async function exchangeCodeForToken(
 }
 
 /**
+ * Resolve the host the OAuth callback server binds to from the redirect URI.
+ *
+ * `server.listen(port)` without a host binds the IPv6 wildcard `::`, which on
+ * some systems (e.g. WSL2 kernels without IPv4-mapped dual-stack accepts)
+ * never accepts connections addressed to `127.0.0.1` — the address
+ * `localhost` resolves to there, so the printed callback URL could never be
+ * reached. Binding a concrete loopback address keeps the callback reachable
+ * on exactly the interface loopback clients dial, and a wildcard bind is
+ * never used: the OAuth callback only ever needs to arrive on this host.
+ */
+function resolveCallbackBindHost(resolvedRedirectUri: string): string {
+  let hostname: string;
+  try {
+    hostname = new URL(resolvedRedirectUri).hostname;
+  } catch {
+    return '127.0.0.1';
+  }
+  if (hostname === '[::1]' || hostname === '::1') {
+    return '::1';
+  }
+  return '127.0.0.1';
+}
+
+/** Derive the pathname the callback server must answer on. */
+function resolveCallbackPath(resolvedRedirectUri: string): string {
+  try {
+    const pathname = new URL(resolvedRedirectUri).pathname;
+    return pathname && pathname.length > 0 ? pathname : '/';
+  } catch {
+    return DEFAULT_REDIRECT_PATH;
+  }
+}
+
+/** Escape untrusted text before embedding it into the HTML result page. */
+function escapeHtml(text: string): string {
+  return text.replaceAll(/[&<>"']/g, (c) => {
+    switch (c) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+interface CallbackContext {
+  callbackPath: string;
+  codeVerifier: string;
+  resolvedRedirectUri: string;
+  server: Server;
+  serviceKey: BTPServiceKey;
+  state: string;
+  timeout: NodeJS.Timeout;
+  reject: (error: unknown) => void;
+  resolve: (tokenData: OAuthTokenResponse) => void;
+}
+
+/** Answer one OAuth callback request and complete (or fail) the flow. */
+async function handleCallbackRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  context: CallbackContext,
+): Promise<void> {
+  const url = parseUrl(req.url || '', true);
+
+  if (url.pathname !== context.callbackPath) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not Found');
+    return;
+  }
+
+  const { code, state: returnedState, error, error_description } = url.query;
+
+  try {
+    if (error) {
+      const errorSuffix = error_description ? ` - ${error_description}` : '';
+      throw new Error(`OAuth error: ${error}${errorSuffix}`);
+    }
+
+    if (returnedState !== context.state) {
+      throw new Error('State mismatch - possible CSRF attack');
+    }
+
+    if (!code) {
+      throw new Error('No authorization code received');
+    }
+
+    const tokenData = await exchangeCodeForToken(
+      context.serviceKey,
+      code as string,
+      context.codeVerifier,
+      context.resolvedRedirectUri,
+    );
+
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      '<html><body style="font-family:Arial;text-align:center;padding:50px">' +
+        '<h2>Authentication successful!</h2>' +
+        '<p>You can close this window and return to the terminal.</p>' +
+        '<script>setTimeout(()=>window.close(),2000)</script>' +
+        '</body></html>',
+    );
+
+    clearTimeout(context.timeout);
+    setTimeout(() => {
+      context.server.close();
+      context.resolve(tokenData);
+    }, 500);
+  } catch (err) {
+    // Escape error message before embedding into HTML response to prevent
+    // reflected XSS / XSS-through-exception. The error message may contain
+    // data derived from the (attacker-controllable) OAuth callback URL
+    // (e.g. error_description) and must never be treated as trusted.
+    const rawMessage = err instanceof Error ? err.message : String(err);
+    res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      '<html><body style="font-family:Arial;text-align:center;padding:50px">' +
+        `<h2>Authentication failed</h2><p>${escapeHtml(rawMessage)}</p>` +
+        '</body></html>',
+    );
+
+    clearTimeout(context.timeout);
+    context.server.close(() => context.reject(err));
+  }
+}
+
+/**
  * Run the OAuth PKCE authorization code flow:
  * 1. Start local callback server
  * 2. Build XSUAA authorize URL with PKCE
@@ -128,16 +272,13 @@ async function performPkceFlow(
   const codeChallenge = generateCodeChallenge(codeVerifier);
   const state = generateState();
 
+  // XSUAA's UaaUrlUtils allowlists loopback redirects by literal hostname, so
+  // the default redirect must stay `http://localhost:<port>/callback`; the
+  // callback server binds the concrete loopback address clients resolve that
+  // hostname to (see resolveCallbackBindHost).
   const resolvedRedirectUri =
     redirectUri ?? `http://localhost:${port}${DEFAULT_REDIRECT_PATH}`;
-  const callbackPath = (() => {
-    try {
-      const pathname = new URL(resolvedRedirectUri).pathname;
-      return pathname && pathname.length > 0 ? pathname : '/';
-    } catch {
-      return DEFAULT_REDIRECT_PATH;
-    }
-  })();
+  const callbackPath = resolveCallbackPath(resolvedRedirectUri);
 
   // Build XSUAA authorize URL
   const authUrl = new URL(`${serviceKey.uaa.url}/oauth/authorize`);
@@ -158,89 +299,18 @@ async function performPkceFlow(
       reject(new Error('Authentication timed out'));
     }, timeoutMs);
 
-    server = createServer(async (req, res) => {
-      try {
-        const url = parseUrl(req.url || '', true);
-
-        if (url.pathname !== callbackPath) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
-          res.end('Not Found');
-          return;
-        }
-
-        const {
-          code,
-          state: returnedState,
-          error,
-          error_description,
-        } = url.query;
-
-        if (error) {
-          const errorSuffix = error_description
-            ? ` - ${error_description}`
-            : '';
-          throw new Error(`OAuth error: ${error}${errorSuffix}`);
-        }
-
-        if (returnedState !== state) {
-          throw new Error('State mismatch - possible CSRF attack');
-        }
-
-        if (!code) {
-          throw new Error('No authorization code received');
-        }
-
-        const tokenData = await exchangeCodeForToken(
-          serviceKey,
-          code as string,
-          codeVerifier,
-          resolvedRedirectUri,
-        );
-
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          '<html><body style="font-family:Arial;text-align:center;padding:50px">' +
-            '<h2>Authentication successful!</h2>' +
-            '<p>You can close this window and return to the terminal.</p>' +
-            '<script>setTimeout(()=>window.close(),2000)</script>' +
-            '</body></html>',
-        );
-
-        clearTimeout(timeout);
-        setTimeout(() => {
-          server.close();
-          resolve(tokenData);
-        }, 500);
-      } catch (err) {
-        // Escape error message before embedding into HTML response to prevent
-        // reflected XSS / XSS-through-exception. The error message may contain
-        // data derived from the (attacker-controllable) OAuth callback URL
-        // (e.g. error_description) and must never be treated as trusted.
-        const rawMessage = err instanceof Error ? err.message : String(err);
-        const escaped = rawMessage.replaceAll(/[&<>"']/g, (c) => {
-          switch (c) {
-            case '&':
-              return '&amp;';
-            case '<':
-              return '&lt;';
-            case '>':
-              return '&gt;';
-            case '"':
-              return '&quot;';
-            default:
-              return '&#39;';
-          }
-        });
-        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          '<html><body style="font-family:Arial;text-align:center;padding:50px">' +
-            `<h2>Authentication failed</h2><p>${escaped}</p>` +
-            '</body></html>',
-        );
-
-        clearTimeout(timeout);
-        server.close(() => reject(err));
-      }
+    server = createServer((req, res) => {
+      void handleCallbackRequest(req, res, {
+        callbackPath,
+        codeVerifier,
+        resolvedRedirectUri,
+        server,
+        serviceKey,
+        state,
+        timeout,
+        reject,
+        resolve,
+      });
     });
 
     server.on('error', (err) => {
@@ -248,17 +318,20 @@ async function performPkceFlow(
       reject(err);
     });
 
-    server.listen(port, () => {
-      openBrowser(authUrl.toString()).catch((err) => {
-        clearTimeout(timeout);
-        server.close();
-        reject(
-          new Error('Could not open browser for authentication', {
-            cause: err,
-          }),
-        );
-      });
-    });
+    server.listen(
+      { port, host: resolveCallbackBindHost(resolvedRedirectUri) },
+      () => {
+        openBrowser(authUrl.toString()).catch((err) => {
+          clearTimeout(timeout);
+          server.close();
+          reject(
+            new Error('Could not open browser for authentication', {
+              cause: err,
+            }),
+          );
+        });
+      },
+    );
   });
 }
 
