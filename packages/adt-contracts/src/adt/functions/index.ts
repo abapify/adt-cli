@@ -10,6 +10,7 @@ export {
   functionGroupsContract,
   type FunctionGroupsContract,
   type FunctionGroupResponse,
+  groupsSchema,
 } from './groups';
 
 export {
