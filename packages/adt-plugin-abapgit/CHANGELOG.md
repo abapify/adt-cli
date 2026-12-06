@@ -1,3 +1,13 @@
+## 0.4.97 (2026-12-06)
+
+### 🚀 Features
+
+- **flow,abapgit:** serialize program text pools into legacy abapGit TPOOL ([#430](https://github.com/abapify/adt-cli/pull/430))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.96 (2026-12-06)
 
 This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
