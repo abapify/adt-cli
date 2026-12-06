@@ -588,28 +588,90 @@ async function exactHeadFastPath(
   };
 }
 
-/**
- * An orphaned AFF `R3TR/PROG/PX` descriptor can outlive the transport
- * inventory when earlier checkouts never materialized its program: the
- * exact-head fast path must yield so the full checkout reconciles it. The
- * scan reads the dedicated `PROG%2FPX` descriptor directory directly, so no
- * object identity — including `PROG/I` includes — ever probes `PROG/PX`;
- * a tombstoned descriptor is already reconciled and keeps the fast path.
- */
-async function hasOrphanedProgPxDescriptor(root: string): Promise<boolean> {
-  const paths = await walkFiles(root, '.adt/objects/PROG%2FPX');
-  for (const path of paths) {
-    let descriptor: ObjectDescriptor | undefined;
-    try {
-      descriptor = await readDescriptor(root, path, objectDescriptorSchema);
-    } catch {
-      // An unreadable file in the descriptor directory is suspicious: the
-      // full checkout decides instead of the descriptor-only fast path.
-      return true;
+/** Descriptor path of the orphaned AFF sibling for one program name. */
+function progPxDescriptorPath(name: string): string {
+  return objectDescriptorPath(
+    orphanedProgPxIdentity({ pgmid: 'R3TR', type: 'PROG', name }),
+  );
+}
+
+/** Record REPT/PROG/PX inventory rows as supersession evidence. */
+function collectInventoryProgPx(
+  inventory: readonly { type: string; name: string }[],
+  superseded: Set<string>,
+): void {
+  for (const row of inventory) {
+    const type = row.type.trim().toUpperCase();
+    if (type === 'REPT' || type === 'PROG/PX') {
+      superseded.add(row.name.trim().toUpperCase());
     }
-    if (descriptor && descriptor.state !== 'deleted') return true;
+  }
+}
+
+/** Record the supersession evidence one scoped object descriptor carries. */
+function collectSupersessionEvidence(
+  descriptor: ObjectDescriptor,
+  superseded: Set<string>,
+): void {
+  if (descriptor.identity.type.toUpperCase() !== 'PROG') return;
+  if (
+    descriptor.state === 'deleted' ||
+    descriptor.selections.some((selection) =>
+      PROG_TEXT_POOL_COMPONENTS.has(selection.component),
+    )
+  ) {
+    superseded.add(descriptor.identity.name.toUpperCase());
+  }
+}
+
+/** Whether any superseded program still has a live orphaned PX descriptor. */
+async function hasLiveOrphanForPrograms(
+  root: string,
+  programs: ReadonlySet<string>,
+): Promise<boolean> {
+  for (const name of programs) {
+    const pxDescriptor = await readDescriptor(
+      root,
+      progPxDescriptorPath(name),
+      objectDescriptorSchema,
+    );
+    if (pxDescriptor && pxDescriptor.state !== 'deleted') return true;
   }
   return false;
+}
+
+/**
+ * The exact-head fast path must yield exactly when this checkout would
+ * supersede a live orphaned AFF `R3TR/PROG/PX` descriptor: a scoped PROG
+ * descriptor tombstoned, carrying text-pool selections, or a scoped
+ * inventory `REPT`/`PROG/PX` row for the same program. Orphans outside that
+ * supersession scope stay recoverable islands and keep the fast path.
+ */
+async function hasOrphanedProgPxDescriptor(
+  root: string,
+  descriptorPaths: readonly string[],
+): Promise<boolean> {
+  const superseded = new Set<string>();
+  for (const path of descriptorPaths) {
+    if (path.startsWith('.adt/tr/')) {
+      const transport = await readDescriptor(
+        root,
+        path,
+        transportDescriptorSchema,
+      );
+      if (transport) {
+        collectInventoryProgPx(transport.inventory ?? [], superseded);
+      }
+    } else {
+      const descriptor = await readDescriptor(
+        root,
+        path,
+        objectDescriptorSchema,
+      );
+      if (descriptor) collectSupersessionEvidence(descriptor, superseded);
+    }
+  }
+  return hasLiveOrphanForPrograms(root, superseded);
 }
 
 function buildObjectFileIndex(
@@ -1355,6 +1417,27 @@ async function assertReconcilableOwnership(
   return ownedFiles;
 }
 
+/**
+ * Whether this group's outcome settles the orphaned AFF sibling's fate:
+ * either no present object was produced (whole-program tombstone or
+ * boundary absence) or the materialization carried text-pool evidence into
+ * the legacy files. A present object without text-pool evidence is the
+ * REPS-only case: its `.prog.xml` carries no TPOOL, so removing the AFF
+ * family would destroy the only local copy of the text pool instead of
+ * folding it into the replacement.
+ */
+function supersedesOrphanedProgPx(
+  ctx: ProcessGroupContext,
+  result: GroupResult,
+): boolean {
+  return (
+    result.hasPresentObject !== true ||
+    ctx.group.entries.some((entry) =>
+      PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
+    )
+  );
+}
+
 /** Whether this processed group must reconcile its orphaned AFF sibling. */
 function isProgPxReconciliationCandidate(
   ctx: ProcessGroupContext,
@@ -1369,13 +1452,7 @@ function isProgPxReconciliationCandidate(
     // (FORMAT_SOURCE_COMPONENT_UNSUPPORTED) kept the previous object: its
     // AFF text-pool files must survive until a replacement is written.
     result.formatUnsupported !== true &&
-    // Only reconcile when the checkout itself carried text-pool evidence:
-    // a REPS-only group materializes `.prog.xml` without any TPOOL, so
-    // removing the AFF family would destroy the only local copy of the
-    // text pool instead of folding it into the replacement.
-    ctx.group.entries.some((entry) =>
-      PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
-    )
+    supersedesOrphanedProgPx(ctx, result)
   );
 }
 
@@ -1908,11 +1985,11 @@ async function tryExactHeadFastPath(
     ctx.dependencies.format,
   );
   if (!fast) return undefined;
-  // Legacy abapGit output must not hide an orphaned AFF PROG/PX descriptor
-  // behind descriptor-only reuse: the full checkout reconciles it.
+  // The exact-head fast path must not hide an orphaned AFF PROG/PX
+  // descriptor this checkout supersedes: the full checkout reconciles it.
   if (
     isLegacyAbapGitFormat(ctx.config) &&
-    (await hasOrphanedProgPxDescriptor(ctx.root))
+    (await hasOrphanedProgPxDescriptor(ctx.root, fast.descriptorPaths))
   ) {
     return undefined;
   }

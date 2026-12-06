@@ -94,6 +94,27 @@ function repsEntry(
   };
 }
 
+function repsDeletedEntry(name: string): ManifestEntry {
+  return {
+    object: {
+      pgmid: 'LIMU',
+      type: 'REPS',
+      name,
+      packageName: 'ZROOT_FEATURE',
+    },
+    repositoryObject: {
+      pgmid: 'R3TR',
+      type: 'PROG',
+      name,
+      packageName: 'ZROOT_FEATURE',
+    },
+    component: { id: 'main' },
+    sourceTransport: TRANSPORT,
+    changeKind: 'deleted',
+    exact: true,
+  };
+}
+
 function reptEntry(
   name: string,
   component: 'symbols' | 'selections' | 'headings',
@@ -1565,5 +1586,79 @@ describe('legacy abapgit PROG text-pool checkout', () => {
       state: 'present',
       identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
     });
+
+    // The retained island must not disable descriptor-only reuse: the
+    // REPS-only repeat does not supersede the live orphan.
+    const repeat = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+    expect(repeat.fastPath).toBe('exact-head');
+    expect(repeat.changed).toEqual([]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
+  });
+
+  it('reconciles the orphaned AFF descriptor when the whole program is deleted', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Head boundary: the whole program is deleted and the manifest carries
+    // no REPT rows — the tombstone still supersedes the orphaned sibling.
+    current = manifest([repsDeletedEntry('ZPROG_SAMPLE')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.removed).toEqual(AFF_PROPERTIES);
+    const pxDescriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(pxDescriptor).toMatchObject({
+      state: 'deleted',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+      ownedFiles: [],
+    });
+    const progDescriptor = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/PROG/zprog_sample.prog.adt.json'),
+        'utf8',
+      ),
+    );
+    expect(progDescriptor).toMatchObject({
+      state: 'deleted',
+      identity: { canonical: 'R3TR/PROG/ZPROG_SAMPLE' },
+    });
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    }
   });
 });
