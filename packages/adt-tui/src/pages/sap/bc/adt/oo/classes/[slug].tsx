@@ -13,7 +13,8 @@ import { getActionName } from '../../../../../../lib/parser';
 import { resolveAdtHref } from '../../../../../../lib/resolve-href';
 import { loadClass, type ClassMetadata } from './[slug].loader';
 
-function yesNo(value: boolean | undefined): string {
+function yesNo(value: boolean | undefined): string | undefined {
+  if (value === undefined) return undefined;
   return value ? 'yes' : 'no';
 }
 
@@ -129,7 +130,7 @@ function buildClassMenu(
         seen,
         url,
         href: ref.uri,
-        label: `${label}: ${ref.name}`,
+        label: `${label}: ${ref.name ?? ref.uri}`,
         icon,
       });
     }

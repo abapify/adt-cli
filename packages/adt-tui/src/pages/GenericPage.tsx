@@ -37,8 +37,11 @@ function buildMenu(url: string, response: PageProps['response']): MenuItem[] {
     { key: 'back', label: 'Back', icon: '←', isBack: true },
   ];
 
+  const seen = new Set<string>();
   for (const link of response.links) {
     const href = resolveAdtHref(url, link.href);
+    if (seen.has(href)) continue;
+    seen.add(href);
     menu.push({
       key: href,
       label: link.title || getActionName(link.rel),

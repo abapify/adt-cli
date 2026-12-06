@@ -10,7 +10,7 @@ export type ClassMetadata = Extract<
 >['abapClass'];
 
 export function loadClass(xml: string): ClassMetadata {
-  const parsed = classesSchema.parse(xml) as ClassResponse;
+  const parsed = classesSchema.parse(xml);
   if (!('abapClass' in parsed)) {
     throw new Error('Class metadata response does not contain abapClass');
   }

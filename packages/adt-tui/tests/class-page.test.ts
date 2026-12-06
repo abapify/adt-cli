@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { parseResponse } from '../src/lib/parser';
 import { resolveAdtHref } from '../src/lib/resolve-href';
@@ -9,7 +10,12 @@ const classUrl = '/sap/bc/adt/oo/classes/zcl_age_sample_class';
 
 function loadClassPage() {
   const xml = readFileSync(
-    '../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
+    fileURLToPath(
+      new URL(
+        '../../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
+        import.meta.url,
+      ),
+    ),
     'utf8',
   );
   const response = parseResponse(xml);
