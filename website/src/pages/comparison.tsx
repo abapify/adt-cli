@@ -281,8 +281,8 @@ function CompatibilityProofRow(): React.JSX.Element {
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             parity tests
           </Evidence>
-          <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-plugin-abapgit/tests/handlers/intf-clas-roundtrip.test.ts">
-            round-trip test
+          <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-plugin-gcts/tests/aff/generic-roundtrip.test.ts">
+            AFF round-trip test
           </Evidence>
         </EvidenceLine>
       </td>
