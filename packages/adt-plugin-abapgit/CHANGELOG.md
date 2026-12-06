@@ -1,3 +1,13 @@
+## 0.4.106 (2026-12-06)
+
+### 🩹 Fixes
+
+- **abapgit:** decode XML entities in one pass and match TPOOL tags tolerantly ([#441](https://github.com/abapify/adt-cli/pull/441))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.105 (2026-12-06)
 
 This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.

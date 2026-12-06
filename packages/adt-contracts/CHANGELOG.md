@@ -1,3 +1,7 @@
+## 0.4.106 (2026-12-06)
+
+This was a version bump only for adt-contracts to align it with other projects, there were no code changes.
+
 ## 0.4.105 (2026-12-06)
 
 ### 🚀 Features
