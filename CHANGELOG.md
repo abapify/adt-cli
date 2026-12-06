@@ -1,3 +1,14 @@
+## 0.4.99 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add typed read-only class page ([#433](https://github.com/abapify/adt-cli/pull/433))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.98 (2026-12-06)
 
 ### 🚀 Features
