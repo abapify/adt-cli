@@ -1,3 +1,14 @@
+## 0.4.101 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add object structure outline ([#435](https://github.com/abapify/adt-cli/pull/435))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.100 (2026-12-06)
 
 ### 🚀 Features
