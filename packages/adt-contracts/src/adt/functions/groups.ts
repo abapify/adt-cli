@@ -6,7 +6,7 @@
  */
 
 import { crud } from '../../base';
-import { groups, type InferTypedSchema } from '../../schemas';
+import { groups as groupsSchema, type InferTypedSchema } from '../../schemas';
 
 /**
  * Function group response type - exported for consumers (ADK, etc.)
@@ -14,7 +14,9 @@ import { groups, type InferTypedSchema } from '../../schemas';
  * This is the canonical type for function group metadata.
  * Uses pre-generated type from adt-schemas.
  */
-export type FunctionGroupResponse = InferTypedSchema<typeof groups>;
+export type FunctionGroupResponse = InferTypedSchema<typeof groupsSchema>;
+
+export { groups as groupsSchema } from '../../schemas';
 
 /**
  * /sap/bc/adt/functions/groups
@@ -28,7 +30,7 @@ export type FunctionGroupResponse = InferTypedSchema<typeof groups>;
  */
 export const functionGroupsContract = crud({
   basePath: '/sap/bc/adt/functions/groups',
-  schema: groups,
+  schema: groupsSchema,
   contentType: 'application/vnd.sap.adt.functions.groups.v3+xml',
   accept:
     'application/vnd.sap.adt.functions.groups.v3+xml, application/vnd.sap.adt.functions.groups.v2+xml, application/vnd.sap.adt.functions.groups.v1+xml',
