@@ -1,3 +1,14 @@
+## 0.4.107 (2026-12-06)
+
+### 🚀 Features
+
+- **website:** add truthful product landing page ([#440](https://github.com/abapify/adt-cli/pull/440))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.106 (2026-12-06)
 
 This was a version bump only for adt-plugin-gcts-blob to align it with other projects, there were no code changes.
