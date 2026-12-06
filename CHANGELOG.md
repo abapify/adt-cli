@@ -1,3 +1,14 @@
+## 0.4.104 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add typed read-only function group page ([#438](https://github.com/abapify/adt-cli/pull/438))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.103 (2026-12-06)
 
 ### 🚀 Features
