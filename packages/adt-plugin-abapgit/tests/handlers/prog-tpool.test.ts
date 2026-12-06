@@ -285,7 +285,7 @@ describe('prog legacy TPOOL serialization', () => {
 
   it('emits multi-line indented .prog.xml with exact padded and escaped ENTRY values', async () => {
     const files = await serializeExplicit(programObject(), {
-      symbols: '001=  padded & <text>  \r\n002=   ',
+      symbols: '001=  padded & <text>  \r\n002=   \r\n003=Cost $$ and $& end',
     });
     const xml = xmlContent(files);
     // Pretty indentation identical to the other abapGit handlers.
@@ -294,9 +294,12 @@ describe('prog legacy TPOOL serialization', () => {
     // Padded, entity-bearing, and whitespace-only entries stay byte-exact.
     assert.ok(xml.includes('<ENTRY>  padded &amp; &lt;text&gt;  </ENTRY>'));
     assert.ok(xml.includes('<ENTRY>   </ENTRY>'));
+    // JS replacement patterns ($$, $&) stay literal text in the XML.
+    assert.ok(xml.includes('<ENTRY>Cost $$ and $&amp; end</ENTRY>'));
     assert.deepEqual(parseExistingProgTpool(xml), [
       { ID: 'I', KEY: '001', ENTRY: '  padded & <text>  ', LENGTH: '19' },
       { ID: 'I', KEY: '002', ENTRY: '   ', LENGTH: '3' },
+      { ID: 'I', KEY: '003', ENTRY: 'Cost $$ and $& end', LENGTH: '18' },
     ]);
   });
 

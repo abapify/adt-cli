@@ -148,10 +148,13 @@ function restoreEntryValues(
 ): string {
   let restored = xml;
   items.forEach((item, index) => {
-    if (item.ENTRY === undefined) return;
+    const entry = item.ENTRY;
+    if (entry === undefined) return;
     restored = restored.replace(
       `<ENTRY>${sentinel}${index}__</ENTRY>`,
-      `<ENTRY>${escapeXmlText(item.ENTRY)}</ENTRY>`,
+      // A replacer callback keeps JS replacement patterns (`$$`, `$&`, `$'`)
+      // in ABAP text symbols literal instead of corrupting the XML bytes.
+      () => `<ENTRY>${escapeXmlText(entry)}</ENTRY>`,
     );
   });
   return restored;
