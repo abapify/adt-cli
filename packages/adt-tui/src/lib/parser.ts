@@ -19,24 +19,31 @@ const parser = new XMLParser({
  * Push all `atom:link` entries from a single link element (or array of them)
  * onto `links`.
  */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function hypermediaLinkOf(link: unknown): HypermediaLink | undefined {
+  if (!link || typeof link !== 'object') return undefined;
+  const linkObj = link as Record<string, unknown>;
+  const href = nonEmptyString(linkObj['@_href']);
+  const rel = nonEmptyString(linkObj['@_rel']);
+  if (!href || !rel) return undefined;
+
+  return {
+    href,
+    rel,
+    type: nonEmptyString(linkObj['@_type']),
+    title: nonEmptyString(linkObj['@_title']),
+  };
+}
+
 function pushLinkEntries(linkData: unknown, links: HypermediaLink[]): void {
   const linkArray = Array.isArray(linkData) ? linkData : [linkData];
 
   for (const link of linkArray) {
-    if (link && typeof link === 'object') {
-      const linkObj = link as Record<string, unknown>;
-      const href = linkObj['@_href'] as string;
-      const rel = linkObj['@_rel'] as string;
-
-      if (href && rel) {
-        links.push({
-          href,
-          rel,
-          type: linkObj['@_type'] as string | undefined,
-          title: linkObj['@_title'] as string | undefined,
-        });
-      }
-    }
+    const normalized = hypermediaLinkOf(link);
+    if (normalized) links.push(normalized);
   }
 }
 
@@ -135,16 +142,49 @@ function detectRootInfo(data: Record<string, unknown>): {
   return { rootElement: rootKey };
 }
 
+function jsonDataOf(parsed: unknown): Record<string, unknown> {
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : { value: parsed };
+}
+
+function parseJsonResponse(raw: string): ParsedResponse | undefined {
+  try {
+    const data = jsonDataOf(JSON.parse(raw) as unknown);
+    return { raw, kind: 'json', data, links: extractLinks(data) };
+  } catch {
+    return undefined;
+  }
+}
+
+function textResponse(raw: string): ParsedResponse {
+  return { raw, kind: 'text', data: {}, links: [] };
+}
+
+function parseNonXmlResponse(raw: string, trimmed: string): ParsedResponse {
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return parseJsonResponse(raw) ?? textResponse(raw);
+  }
+  return textResponse(raw);
+}
+
 /**
- * Parse ADT XML response
+ * Parse an ADT response body. ADT endpoints are heterogeneous: hypermedia and
+ * object metadata are usually XML, some modern endpoints return JSON, and
+ * source endpoints return plain text. The caller does not currently expose a
+ * content-type header, so detection deliberately uses the payload shape.
  */
-export function parseResponse(xml: string): ParsedResponse {
-  const data = parser.parse(xml) as Record<string, unknown>;
+export function parseResponse(raw: string): ParsedResponse {
+  const trimmed = raw.trimStart();
+  if (!trimmed.startsWith('<')) return parseNonXmlResponse(raw, trimmed);
+
+  const data = parser.parse(raw) as Record<string, unknown>;
   const links = extractLinks(data);
   const { namespace, rootElement } = detectRootInfo(data);
 
   return {
-    raw: xml,
+    raw,
+    kind: 'xml',
     data,
     links,
     namespace,

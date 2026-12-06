@@ -14,11 +14,14 @@ export interface HypermediaLink {
   title?: string;
 }
 
+export type ResponseKind = 'xml' | 'json' | 'text';
+
 /**
  * Parsed ADT response
  */
 export interface ParsedResponse {
   raw: string;
+  kind: ResponseKind;
   data: Record<string, unknown>;
   links: HypermediaLink[];
   namespace?: string;
