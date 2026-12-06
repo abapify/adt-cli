@@ -223,6 +223,7 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
       ...mcp(['gcts_config'], 'unset'),
       ...cli(['gcts config'], 'set'),
       ...cli(['gcts config'], 'unset'),
+      ...cli(['gcts config'], 'delete'),
     ],
     objectRelevance: 'none',
     packageRelevance: 'none',

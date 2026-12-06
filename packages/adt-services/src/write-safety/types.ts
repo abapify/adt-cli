@@ -134,6 +134,8 @@ export interface WriteSafetyInventoryEntry {
   readonly sideEffects: readonly WriteSafetySideEffect[];
   readonly evidence: readonly WriteSafetyEvidence[];
   readonly confidence: WriteSafetyConfidence;
+  /** Additional risk classes possible only for specific invocation inputs. */
+  readonly conditionalRiskClasses?: readonly WriteSafetyRiskClass[];
   /** Input-dependent behavior that a later evaluator must inspect. */
   readonly inputDependent?: string;
   readonly notes?: string;

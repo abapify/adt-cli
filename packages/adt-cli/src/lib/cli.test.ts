@@ -33,7 +33,7 @@ function isActionableCommand(command: Command): boolean {
 
 function mutationShapedCliPath(path: string): boolean {
   if (path === 'gcts config' || path === 'cts tree config') return true;
-  return /(?:^| )(create|write|put|delete|activate|release|reassign|set|set-default|unset|cleanup|clear|commit|pull|push|checkout|clone|switch|checkin|run|rfc|fetch|repl|proxy|login|logout|refresh|publish|unpublish|import)(?:$| )/u.test(
+  return /(?:^| )(create|write|put|delete|activate|release|reassign|set|set-default|unset|cleanup|clear|commit|pull|push|checkout|clone|switch|checkin|run|rfc|fetch|repl|proxy|login|logout|refresh|publish|unpublish|import|lock|unlock|begin|add)(?:$| )/u.test(
     path,
   );
 }

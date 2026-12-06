@@ -31,6 +31,15 @@ function captureRegisteredToolNames(): readonly string[] {
   return server.names;
 }
 
+test('every registered MCP tool is represented in the operation-class catalogue', () => {
+  for (const name of captureRegisteredToolNames()) {
+    assert.ok(
+      name in MCP_TOOL_SCOPE_CATALOGUE,
+      `${name} is registered but missing from MCP_TOOL_SCOPE_CATALOGUE`,
+    );
+  }
+});
+
 test('every write/safe_execute MCP scope-catalogue operation has mutation inventory coverage', () => {
   const registered = new Set(captureRegisteredToolNames());
 

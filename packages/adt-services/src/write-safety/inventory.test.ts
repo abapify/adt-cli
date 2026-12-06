@@ -170,6 +170,12 @@ describe('write-safety mutation inventory', () => {
     ).toEqual([]);
   });
 
+  it('exposes conditional activation risk for source writes', () => {
+    const [entry] = findWriteSafetyOperations('mcp', 'update_source');
+    expect(entry.conditionalRiskClasses).toContain('activation');
+    expect(entry.sideEffects).toContain('local_filesystem');
+  });
+
   it('separates mixed-action gCTS configuration reads from writes', () => {
     expect(findWriteSafetyBinding('mcp', 'gcts_config', 'get')?.riskClass).toBe(
       'read',
@@ -179,6 +185,9 @@ describe('write-safety mutation inventory', () => {
     );
     expect(
       findWriteSafetyBinding('mcp', 'gcts_config', 'unset')?.mutationKind,
+    ).toBe('configure');
+    expect(
+      findWriteSafetyBinding('cli', 'gcts config', 'delete')?.mutationKind,
     ).toBe('configure');
   });
 

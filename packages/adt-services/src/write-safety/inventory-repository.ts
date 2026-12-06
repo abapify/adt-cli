@@ -125,7 +125,13 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
         'ENHO',
         'SRVD',
       ],
-      sideEffects: ['sap_repository', 'sap_lock', 'sap_transport'],
+      sideEffects: [
+        'sap_repository',
+        'sap_lock',
+        'sap_transport',
+        'local_filesystem',
+      ],
+      conditionalRiskClasses: ['activation'],
       evidence: [
         ev(
           'mcp',
@@ -150,7 +156,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       ],
       confidence: 'source-backed',
       inputDependent:
-        'Some CLI object write commands accept --activate; input evaluation must treat those invocations as activation as well.',
+        'Some CLI object write commands accept --activate; input evaluation must treat those invocations as activation as well. CLI changeset add also persists local changeset state, while MCP stores it in session memory.',
       notes:
         'Lock correlation can record the object in the supplied transport even though no separate transport-object endpoint is invoked.',
     },
@@ -226,10 +232,15 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'packages/adt-export/src/commands/export-deploy.ts',
           'deployAndMapResults',
         ),
+        ev(
+          'plugin',
+          'packages/adt-export/src/commands/export-predeploy.ts',
+          'deleteObjectsInWrongPackage',
+        ),
       ],
       confidence: 'source-backed',
       inputDependent:
-        'dryRun=true performs no SAP mutation; activate defaults true and controls whether activation occurs after save.',
+        'dryRun=true performs no SAP mutation; activate defaults true and controls whether activation occurs after save. Export/deploy can delete an existing object before deployment when its current package differs from the target package, and that deletion is not rolled back if deployment later fails.',
       notes:
         'Classed as activation because activation is the default terminal effect; mutationKind preserves the upsert nature. The first-party export/deploy command plugin is a config-loaded equivalent surface with additional package-preparation behavior.',
     },
@@ -348,7 +359,12 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       objectRelevance: 'derived',
       packageRelevance: 'derived',
       transportRelevance: 'optional-input',
-      sideEffects: ['sap_activation', 'sap_repository', 'sap_lock'],
+      sideEffects: [
+        'sap_activation',
+        'sap_repository',
+        'sap_lock',
+        'local_filesystem',
+      ],
       evidence: [
         ev(
           'mcp',
@@ -363,7 +379,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       ],
       confidence: 'source-backed',
       notes:
-        'The objects are derived from previously staged changeset entries rather than direct command arguments.',
+        'The objects are derived from previously staged changeset entries rather than direct command arguments. CLI commits persist/delete local changeset files; MCP stores changesets in session memory.',
     },
     {
       id: 'sap.repository.object.delete',
@@ -583,7 +599,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'none',
-      sideEffects: ['local_session_state', 'sap_lock'],
+      sideEffects: ['local_session_state', 'sap_lock', 'local_filesystem'],
       evidence: [
         ev(
           'mcp',
@@ -598,7 +614,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       ],
       confidence: 'source-backed',
       inputDependent:
-        'force=true first rolls back an existing changeset and may release SAP locks.',
+        'force=true first rolls back an existing changeset and may release SAP locks. CLI persists changeset state on the local filesystem; MCP stores it in session memory.',
     },
     {
       id: 'sap.changeset.rollback',
@@ -613,7 +629,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       objectRelevance: 'derived',
       packageRelevance: 'derived',
       transportRelevance: 'optional-input',
-      sideEffects: ['sap_lock', 'local_session_state'],
+      sideEffects: ['sap_lock', 'local_session_state', 'local_filesystem'],
       evidence: [
         ev(
           'mcp',
@@ -628,6 +644,6 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       ],
       confidence: 'source-backed',
       notes:
-        'SAP source PUTs are not reverted; rollback releases locks and changes local/session state only.',
+        'SAP source PUTs are not reverted; rollback releases locks and changes local/session state only. CLI rollback deletes the local changeset file; MCP stores changesets in session memory.',
     },
   ];

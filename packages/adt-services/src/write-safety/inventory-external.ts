@@ -82,7 +82,7 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       inputDependent:
-        'keepClass=true leaves the temporary class behind; otherwise deletion is attempted after execution.',
+        'MCP attempts deletion only when it created the temporary class and keepClass=false; reusing an existing class leaves it in place even when keepClass=false. CLI cleanup has no keepClass option.',
       notes:
         'The executed ABAP can perform arbitrary SAP and external side effects beyond the create/activate/delete lifecycle visible here.',
     },
