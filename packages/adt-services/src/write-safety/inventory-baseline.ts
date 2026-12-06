@@ -1,0 +1,137 @@
+import { cli, mcp, sdk, ev } from './entry-utils';
+import type { WriteSafetyInventoryEntry } from './types';
+
+export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[] =
+  [
+    {
+      id: 'control.read.source',
+      title: 'Read ABAP source (baseline control)',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['get_source']),
+        ...cli(['source get']),
+        ...sdk(['getSource']),
+      ],
+      objectRelevance: 'direct-input',
+      packageRelevance: 'derived',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/get-source.ts',
+          'registerGetSourceTool',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/source/service.ts',
+          'getSource',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Sparse read-only control; read operations are not exhaustively inventoried.',
+    },
+    {
+      id: 'control.read.transport',
+      title: 'Read transport metadata (baseline control)',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['cts_get_transport', 'cts_list_transports']),
+        ...cli(['cts tr get', 'cts tr list']),
+        ...sdk(['CtsTransportLifecycleService.getTransport']),
+      ],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'direct-input',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/cts-get-transport.ts',
+          'registerCtsGetTransportTool',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-lifecycle.ts',
+          'CtsTransportLifecycleService',
+        ),
+      ],
+      confidence: 'source-backed',
+    },
+    {
+      id: 'control.read.gcts_config',
+      title: 'Read gCTS repository configuration (mixed-action baseline)',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['gcts_config'], 'get'),
+        ...mcp(['gcts_config'], 'list'),
+        ...cli(['gcts config'], 'get'),
+        ...cli(['gcts config'], 'list'),
+      ],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'derived',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-tools.ts',
+          'registerGctsConfigTool',
+        ),
+        ev(
+          'plugin',
+          'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
+          'gctsCommand',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Present because gcts_config is mixed-action; write actions are inventoried separately.',
+    },
+    {
+      id: 'local.auth.credentials.write',
+      title: 'Write local ADT authentication state',
+      riskClass: 'write',
+      mutationKind: 'local_state',
+      surfaceBindings: [
+        ...cli([
+          'auth login',
+          'auth logout',
+          'auth set-default',
+          'auth refresh',
+        ]),
+      ],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'none',
+      sideEffects: [
+        'local_credentials',
+        'local_filesystem',
+        'external_network',
+      ],
+      evidence: [
+        ev(
+          'cli',
+          'packages/adt-cli/src/lib/commands/auth/login.ts',
+          'loginCommand',
+        ),
+        ev(
+          'cli',
+          'packages/adt-cli/src/lib/commands/auth/logout.ts',
+          'logoutCommand',
+        ),
+        ev(
+          'cli',
+          'packages/adt-cli/src/lib/commands/auth/refresh.ts',
+          'refreshCommand',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Credential creation, refresh, default selection, and removal are local operational mutations, not SAP repository mutations.',
+    },
+  ];
