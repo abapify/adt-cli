@@ -57,6 +57,13 @@ export interface RelatedObjectLink {
   icon: string;
 }
 
+function sourceDisplayName(sourceUri: string): string {
+  return (
+    sourceUri.replace(/^\.\//, '').split('/').filter(Boolean).at(-1) ??
+    sourceUri
+  );
+}
+
 interface SourceObjectPageConfig<T extends SourceObjectMetadata> {
   objectLabel: string;
   icon: string;
@@ -84,7 +91,7 @@ function buildSourceObjectMenu<T extends SourceObjectMetadata>(
     seen,
     url,
     href: sourceUri,
-    label: `Source: ${sourceUri.replace(/^\.\//, '').split('/').filter(Boolean).at(-1) ?? sourceUri}`,
+    label: `Source: ${sourceDisplayName(sourceUri)}`,
     icon: '📝',
     info: object.version,
   });
@@ -143,12 +150,7 @@ function SourceObjectContent<T extends SourceObjectMetadata>({
     <Box flexDirection="column">
       {metadataFields(metadataRows(object, config))}
       <Text dimColor>
-        Source:{' '}
-        {(object.sourceUri || 'source/main')
-          .replace(/^\.\//, '')
-          .split('/')
-          .filter(Boolean)
-          .at(-1) ?? 'main'}
+        Source: {sourceDisplayName(object.sourceUri || 'source/main')}
       </Text>
     </Box>
   );
