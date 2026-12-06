@@ -149,8 +149,9 @@ function StatusStrip() {
           </div>
           <div className={styles.statusItem}>
             <strong>REST has no ABAP object write surface today.</strong>{' '}
-            Operational endpoints may start analysis jobs such as ATC; object
-            writes arrive with the shared policy layer.
+            Operational endpoints may start analysis jobs such as ATC; review
+            the <Link to="/security">security posture</Link> for current
+            controls and gaps.
           </div>
           <div className={styles.statusItem}>
             <strong>TUI is emerging.</strong> Typed, read-only exploration now —

@@ -1,13 +1,14 @@
 ---
 title: REST API and OpenAPI
-description: Destination-aware read-only ADT REST sidecar, exact endpoint coverage, local authentication, and the generated OpenAPI artifact.
+description: Destination-aware ADT REST sidecar for canonical object reads and bounded operational endpoints, exact endpoint coverage, local authentication, and the generated OpenAPI artifact.
 ---
 
 # REST API and OpenAPI
 
 `@abapify/adt-server` is a destination-aware sidecar. It exposes a small,
-canonical HTTP API while SAP destinations, credentials, and raw ADT URIs stay
-behind the broker boundary. The OpenAPI contract is the owned source of truth:
+canonical HTTP API; SAP destination details and credential material are
+excluded from the public REST contract, and inputs use canonical identities
+rather than caller-supplied SAP URIs. The OpenAPI contract is the owned source of truth:
 [`packages/adt-server/src/openapi.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts),
 with route behavior in
 [`request-handler.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/request-handler.ts)
