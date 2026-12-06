@@ -4,15 +4,24 @@ import type {
   WriteSafetyRiskClass,
 } from './types';
 
+function bindingSummary(
+  binding: WriteSafetyMutationInventory['entries'][number]['surfaceBindings'][number],
+): string {
+  const actionSuffix = binding.action ? `#${binding.action}` : '';
+  return `${binding.surface}:${binding.operation}${actionSuffix}`;
+}
+
 function surfaceSummary(
   entry: WriteSafetyMutationInventory['entries'][number],
 ): string {
-  return entry.surfaceBindings
-    .map(
-      (binding) =>
-        `${binding.surface}:${binding.operation}${binding.action ? `#${binding.action}` : ''}`,
-    )
-    .join(', ');
+  return entry.surfaceBindings.map(bindingSummary).join(', ');
+}
+
+function sideEffectsSummary(
+  entry: WriteSafetyMutationInventory['entries'][number],
+): string {
+  if (entry.sideEffects.length === 0) return 'none';
+  return entry.sideEffects.map((effect) => `\`${effect}\``).join(', ');
 }
 
 /** Render a compact deterministic Markdown report for humans reviewing the artifact. */
@@ -48,7 +57,7 @@ export function renderWriteSafetyInventoryReport(
       `- Risk: \`${entry.riskClass}\`; mutation: \`${entry.mutationKind}\`; confidence: \`${entry.confidence}\``,
       `- Surfaces: ${surfaceSummary(entry)}`,
       `- Relevance: object=\`${entry.objectRelevance}\`, package=\`${entry.packageRelevance}\`, transport=\`${entry.transportRelevance}\``,
-      `- Side effects: ${entry.sideEffects.length > 0 ? entry.sideEffects.map((effect) => `\`${effect}\``).join(', ') : 'none'}`,
+      `- Side effects: ${sideEffectsSummary(entry)}`,
     );
     if (entry.inputDependent) {
       lines.push(`- Input-dependent: ${entry.inputDependent}`);

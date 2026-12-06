@@ -62,9 +62,7 @@ export function findWriteSafetyOperations(
       (binding) =>
         binding.surface === surface &&
         binding.operation === operation &&
-        (action === undefined ||
-          binding.action === undefined ||
-          binding.action === action),
+        (action === undefined || binding.action === action),
     );
     if (matched && !seen.has(entry.id)) {
       seen.add(entry.id);

@@ -161,6 +161,15 @@ describe('write-safety mutation inventory', () => {
     }
   });
 
+  it('does not treat actionless bindings as matching a requested action', () => {
+    expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
+      0,
+    );
+    expect(
+      findWriteSafetyOperations('mcp', 'update_source', 'unexpected-action'),
+    ).toEqual([]);
+  });
+
   it('separates mixed-action gCTS configuration reads from writes', () => {
     expect(findWriteSafetyBinding('mcp', 'gcts_config', 'get')?.riskClass).toBe(
       'read',
