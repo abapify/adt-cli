@@ -28,6 +28,8 @@ await run({
 ## Features
 
 - Ink-based terminal UI for browsing ADT resources
+- Discovery-first ADT command center for read-only navigation
+- Operational-area grouping for repository, transport, quality, workbench, security, runtime, and system services
 - Page-based navigation with link following
 
 ## Documentation

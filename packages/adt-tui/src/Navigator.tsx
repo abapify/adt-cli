@@ -174,7 +174,7 @@ export function Navigator({
     <NavigationProvider
       fetch={fetch}
       parseResponse={parseResponse}
-      initialUrl={startUrl}
+      initialUrl={startUrl ?? '/sap/bc/adt/discovery'}
     >
       <NavigatorInner systemName={systemName} />
     </NavigationProvider>

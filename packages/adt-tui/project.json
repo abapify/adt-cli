@@ -10,6 +10,17 @@
       "options": {
         "cwd": "packages/adt-tui"
       }
+    },
+    "test": {
+      "command": "node --import tsx --test tests/**/*.test.ts",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "inputs": [
+        "{projectRoot}/tests/**/*.ts",
+        "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/src/**/*.tsx"
+      ]
     }
   }
 }
