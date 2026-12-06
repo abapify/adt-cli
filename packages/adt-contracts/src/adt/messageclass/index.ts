@@ -7,9 +7,14 @@
  */
 
 import { contract, http } from '../../base';
-import { messageClass, type InferTypedSchema } from '../../schemas';
+import {
+  messageClass as messageClassSchema,
+  type InferTypedSchema,
+} from '../../schemas';
 
-export type MessageClassResponse = InferTypedSchema<typeof messageClass>;
+export type MessageClassResponse = InferTypedSchema<typeof messageClassSchema>;
+
+export { messageClass as messageClassSchema } from '../../schemas';
 
 const contentType = 'application/vnd.sap.adt.mc.messageclass+xml';
 const objectName = (name: string) => encodeURIComponent(name.toLowerCase());
@@ -17,7 +22,7 @@ const objectName = (name: string) => encodeURIComponent(name.toLowerCase());
 export const messageclassContract = contract({
   get: (name: string) =>
     http.get(`/sap/bc/adt/messageclass/${objectName(name)}`, {
-      responses: { 200: messageClass },
+      responses: { 200: messageClassSchema },
       headers: { Accept: contentType },
     }),
 });
