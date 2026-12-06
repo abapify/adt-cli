@@ -193,17 +193,17 @@ async function handleCallbackRequest(
   res: ServerResponse,
   context: CallbackContext,
 ): Promise<void> {
-  const url = parseUrl(req.url || '', true);
-
-  if (url.pathname !== context.callbackPath) {
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('Not Found');
-    return;
-  }
-
-  const { code, state: returnedState, error, error_description } = url.query;
-
   try {
+    const url = parseUrl(req.url || '', true);
+
+    if (url.pathname !== context.callbackPath) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not Found');
+      return;
+    }
+
+    const { code, state: returnedState, error, error_description } = url.query;
+
     if (error) {
       const errorSuffix = error_description ? ` - ${error_description}` : '';
       throw new Error(`OAuth error: ${error}${errorSuffix}`);
