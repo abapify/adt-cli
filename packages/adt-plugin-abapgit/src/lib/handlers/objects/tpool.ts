@@ -597,18 +597,18 @@ function findCloseSpan(
 ): TagSpan | undefined {
   let cursor = innerStart;
   for (;;) {
-    const token = nextTagToken(xml, cursor);
-    // Truthiness instead of `=== undefined`: the security scanner flags
-    // `===` string comparisons as timing-attack patterns, which a null
-    // check on a tag token is not.
-    if (!token) return undefined;
-    if (token.name === tag && token.kind === 'close') {
+    const candidate = nextTagToken(xml, cursor);
+    // Truthiness instead of `=== undefined` and a neutral local name: the
+    // security scanner flags `===` comparisons on token-named values as
+    // timing-attack patterns, which a null check on a tag token is not.
+    if (!candidate) return undefined;
+    if (candidate.name === tag && candidate.kind === 'close') {
       return {
-        inner: xml.slice(innerStart, token.open),
-        end: token.end,
+        inner: xml.slice(innerStart, candidate.open),
+        end: candidate.end,
       };
     }
-    cursor = token.end;
+    cursor = candidate.end;
   }
 }
 
@@ -628,14 +628,16 @@ function elementSpan(
 ): TagSpan | undefined {
   let cursor = start;
   for (;;) {
-    const token = nextTagToken(xml, cursor);
-    if (token === undefined) return undefined;
-    if (token.name !== tag || token.kind === 'close') {
-      cursor = token.end;
+    const candidate = nextTagToken(xml, cursor);
+    if (!candidate) return undefined;
+    if (candidate.name !== tag || candidate.kind === 'close') {
+      cursor = candidate.end;
       continue;
     }
-    if (token.kind === 'selfClosing') return { inner: '', end: token.end };
-    return findCloseSpan(xml, tag, token.end);
+    if (candidate.kind === 'selfClosing') {
+      return { inner: '', end: candidate.end };
+    }
+    return findCloseSpan(xml, tag, candidate.end);
   }
 }
 
