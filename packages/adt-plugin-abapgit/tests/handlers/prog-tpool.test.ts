@@ -374,3 +374,214 @@ describe('prog legacy TPOOL serialization', () => {
     assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), []);
   });
 });
+
+describe('prog legacy TPOOL XML parsing tolerance', () => {
+  /** Full owned `.prog.xml` document with the given raw `<item>` markup. */
+  function preservedProgXml(items: string[]): string {
+    return [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<PROGDIR><NAME>ZPROG_SAMPLE</NAME><SUBC>1</SUBC></PROGDIR>',
+      `<TPOOL>${items.join('')}</TPOOL>`,
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+  }
+
+  function item(id: string, rawEntry: string): string {
+    return (
+      `<item><ID>${id}</ID><KEY>001</KEY>` +
+      `<ENTRY>${rawEntry}</ENTRY><LENGTH>1</LENGTH></item>`
+    );
+  }
+
+  it('decodes character references in one pass without double-decoding', () => {
+    const xml = preservedProgXml([
+      item('I', '&#x26;#65;'),
+      item('I', '&#x26;lt;'),
+      item('I', '&amp;#65;'),
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '&#65;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&lt;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#65;', LENGTH: '1' },
+    ]);
+  });
+
+  it('keeps out-of-range numeric character references verbatim instead of throwing', () => {
+    const xml = preservedProgXml([
+      item('I', '&#x110000;'),
+      item('I', '&#1114112;'),
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '&#x110000;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#1114112;', LENGTH: '1' },
+    ]);
+  });
+
+  it('extracts items from whitespace-tolerant and self-closing TPOOL spellings', () => {
+    const xml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<PROGDIR><NAME>ZPROG_SAMPLE</NAME><SUBC>1</SUBC></PROGDIR>',
+      '<TPOOL >',
+      '<item ><ID >I</ID ><KEY >001</KEY ><ENTRY >  spaced  </ENTRY ><LENGTH >10</LENGTH ></item >',
+      '<item kind="text" ><ID >S</ID ><KEY >002</KEY ><ENTRY /><LENGTH >0</LENGTH ></item >',
+      '</TPOOL >',
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '  spaced  ', LENGTH: '10' },
+      { ID: 'S', KEY: '002', ENTRY: '', LENGTH: '0' },
+    ]);
+  });
+
+  it('reads tags whose quoted attribute values contain markup characters', () => {
+    const xml = preservedProgXml([
+      '<item attr="a>b" note="it\'s / ok">' +
+        '<ID>I</ID><KEY>001</KEY><ENTRY>One</ENTRY><LENGTH>3</LENGTH></item>',
+      '<item><ID>S</ID><KEY>002</KEY><ENTRY attr="x>y"/></item>',
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: 'One', LENGTH: '3' },
+      { ID: 'S', KEY: '002', ENTRY: '' },
+    ]);
+  });
+
+  it('ignores commented-out items inside the TPOOL span', () => {
+    const xml = preservedProgXml([
+      '<!-- <item><ID>I</ID><KEY>999</KEY><ENTRY>Ghost</ENTRY><LENGTH>5</LENGTH></item> -->',
+      '<item><ID>I</ID><KEY>001</KEY><ENTRY>Real</ENTRY><LENGTH>4</LENGTH></item>',
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: 'Real', LENGTH: '4' },
+    ]);
+  });
+
+  it('keeps CDATA section bytes verbatim while decoding surrounding text', () => {
+    const xml = preservedProgXml([
+      '<item><ID>I</ID><KEY>001</KEY>' +
+        '<ENTRY><![CDATA[  raw & <text> &#x26;#65;  ]]></ENTRY>' +
+        '<LENGTH>1</LENGTH></item>',
+      '<item><ID>I</ID><KEY>002</KEY>' +
+        '<ENTRY>a&amp;b<![CDATA[c & d]]>e&lt;f</ENTRY>' +
+        '<LENGTH>1</LENGTH></item>',
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      {
+        ID: 'I',
+        KEY: '001',
+        ENTRY: '  raw & <text> &#x26;#65;  ',
+        LENGTH: '1',
+      },
+      { ID: 'I', KEY: '002', ENTRY: 'a&bc & de<f', LENGTH: '1' },
+    ]);
+  });
+
+  it('keeps NUL and lone surrogate character references verbatim', () => {
+    const xml = preservedProgXml([
+      item('I', '&#0;'),
+      item('I', '&#xd800;'),
+      item('I', '&#55296;'),
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '&#0;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#xd800;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#55296;', LENGTH: '1' },
+    ]);
+  });
+
+  it('keeps XML-forbidden character references verbatim and decodes allowed ones', () => {
+    const xml = preservedProgXml([
+      item('I', '&#x1;'),
+      item('I', '&#xFFFE;'),
+      item('I', '&#xFFFF;'),
+      item('I', 'A&#x9;B&#x20;C&#x10FFFF;D&#x10000;E'),
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '&#x1;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#xFFFE;', LENGTH: '1' },
+      { ID: 'I', KEY: '001', ENTRY: '&#xFFFF;', LENGTH: '1' },
+      {
+        ID: 'I',
+        KEY: '001',
+        ENTRY: 'A\tB C\u{10FFFF}D\u{10000}E',
+        LENGTH: '1',
+      },
+    ]);
+  });
+
+  it('skips processing instructions and DOCTYPE declarations while scanning', () => {
+    const xml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<!DOCTYPE abapGit>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<PROGDIR><NAME>ZPROG_SAMPLE</NAME><SUBC>1</SUBC></PROGDIR>',
+      '<?abap note="not an element"?>',
+      '<TPOOL><item><ID>I</ID><KEY>001</KEY><ENTRY>kept</ENTRY><LENGTH>1</LENGTH></item></TPOOL>',
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: 'kept', LENGTH: '1' },
+    ]);
+  });
+
+  it('drops processing instructions inside field content', () => {
+    const xml = preservedProgXml([
+      '<item><ID>I</ID><KEY>001</KEY>' +
+        '<ENTRY>a<?pi x="&lt;y"?>b&amp;c</ENTRY><LENGTH>1</LENGTH></item>',
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: 'ab&c', LENGTH: '1' },
+    ]);
+  });
+
+  it('keeps scanning through long markup sequences without overflowing the stack', () => {
+    const comments = Array.from(
+      { length: 20000 },
+      (_, index) => `<!-- skip ${index} -->`,
+    );
+    const xml = preservedProgXml([
+      ...comments,
+      '<item><ID>I</ID><KEY>001</KEY><ENTRY>Deep</ENTRY><LENGTH>4</LENGTH></item>',
+    ]);
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: 'Deep', LENGTH: '4' },
+    ]);
+  });
+
+  it('parses large symbol sources with linear accumulation', () => {
+    const lines = Array.from({ length: 2000 }, (_, index) => {
+      const key = String(index + 1).padStart(4, '0');
+      return `${key}=Symbol ${key}`;
+    });
+    const items = textSymbolItems(lines.join('\r\n'));
+    assert.equal(items.length, 2000);
+    assert.deepEqual(items[0], {
+      ID: 'I',
+      KEY: '0001',
+      ENTRY: 'Symbol 0001',
+      LENGTH: '11',
+    });
+    assert.deepEqual(items[1999], {
+      ID: 'I',
+      KEY: '2000',
+      ENTRY: 'Symbol 2000',
+      LENGTH: '11',
+    });
+  });
+});

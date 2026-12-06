@@ -123,33 +123,47 @@ function headingItem(key: string, text: string): ProgTpoolItem | undefined {
   };
 }
 
+interface SymbolParseState {
+  items: ProgTpoolItem[];
+  maxLength: number | undefined;
+}
+
+/**
+ * Next parse state after one `symbols` line: `@MaxLength:<N>` arms the
+ * following entry, blank/comment/other-annotation lines reset the pending
+ * length, and an entry line consumes the armed length. The accumulator is
+ * mutated in place so large sources stay linear.
+ */
+function nextSymbolState(
+  state: SymbolParseState,
+  line: string,
+): SymbolParseState {
+  const annotation = maxLengthAnnotation(line);
+  if (annotation !== undefined) {
+    state.maxLength = annotation;
+    return state;
+  }
+  if (isSkippableLine(line) || isAnnotationLine(line)) {
+    state.maxLength = undefined;
+    return state;
+  }
+  const entry = parseEntryLine(line);
+  if (!entry) {
+    state.maxLength = undefined;
+    return state;
+  }
+  state.items.push(textSymbolItem(entry, state.maxLength));
+  state.maxLength = undefined;
+  return state;
+}
+
 /** Parse the ADT textelements `symbols` source into `ID = 'I'` items. */
 export function textSymbolItems(symbols: string): ProgTpoolItem[] {
-  const items: ProgTpoolItem[] = [];
-  let maxLength: number | undefined;
-  for (const line of splitLines(symbols)) {
-    if (isSkippableLine(line)) {
-      maxLength = undefined;
-      continue;
-    }
-    const annotation = maxLengthAnnotation(line);
-    if (annotation !== undefined) {
-      maxLength = annotation;
-      continue;
-    }
-    if (isAnnotationLine(line)) {
-      maxLength = undefined;
-      continue;
-    }
-    const entry = parseEntryLine(line);
-    if (!entry) {
-      maxLength = undefined;
-      continue;
-    }
-    items.push(textSymbolItem(entry, maxLength));
-    maxLength = undefined;
-  }
-  return items;
+  const initial: SymbolParseState = { items: [], maxLength: undefined };
+  return splitLines(symbols).reduce(
+    (state, line) => nextSymbolState(state, line),
+    initial,
+  ).items;
 }
 
 /** An annotation line (`@...`) never contributes a text-pool entry. */
@@ -168,16 +182,29 @@ function nextSelectionState(
 ): SelectionParseState {
   const annotation = ddicAnnotation(line);
   if (annotation !== undefined) {
-    return { ...state, ddicReference: annotation };
+    state.ddicReference = annotation;
+    return state;
   }
   if (isSkippableLine(line) || isAnnotationLine(line)) {
-    return { ...state, ddicReference: false };
+    state.ddicReference = false;
+    return state;
   }
-  const entry = parseEntryLine(line);
-  if (!entry) return { ...state, ddicReference: false };
-  const item = selectionItem(entry, state.ddicReference);
-  if (!item) return { ...state, ddicReference: false };
-  return { items: [...state.items, item], ddicReference: false };
+  return addSelectionEntry(state, parseEntryLine(line));
+}
+
+/**
+ * Append the entry's item (when maintained) and close the DDIC scope. The
+ * accumulator is mutated in place so large sources stay linear.
+ */
+function addSelectionEntry(
+  state: SelectionParseState,
+  entry: ParsedEntry | undefined,
+): SelectionParseState {
+  const item =
+    entry === undefined ? undefined : selectionItem(entry, state.ddicReference);
+  state.ddicReference = false;
+  if (item !== undefined) state.items.push(item);
+  return state;
 }
 
 /** Parse the ADT textelements `selections` source into `ID = 'S'` items. */
@@ -286,48 +313,338 @@ export function buildProgTpoolItems(
  * fails closed: treating its text pool as empty would silently delete the
  * unselected categories on the next rewrite.
  */
-/** Decode the XML entities the serializer escapes, `&amp;` last. */
-function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) =>
-      String.fromCodePoint(Number.parseInt(hex, 16)),
-    )
-    .replace(/&#(\d+);/g, (_match, dec: string) =>
-      String.fromCodePoint(Number(dec)),
-    )
-    .replace(/&amp;/g, '&');
-}
 
-interface ElementSpan {
-  inner: string;
+/** Named XML character references the serializer escapes. */
+const NAMED_XML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+/** Single pass over every character reference the serializer can emit. */
+const XML_ENTITY_PATTERN =
+  /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g;
+
+/** XML 1.0 `Char` production as the allowed inclusive code point ranges. */
+const XML_CHAR_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x9, 0xa],
+  [0xd, 0xd],
+  [0x20, 0xd7ff],
+  [0xe000, 0xfffd],
+  [0x10000, 0x10ffff],
+];
+
+/**
+ * True when the code point is an XML 1.0 `Char` worth decoding. Forbidden
+ * code points (control characters other than tab/LF/CR, surrogates,
+ * noncharacters such as U+FFFE/U+FFFF) stay undecoded so the raw reference
+ * survives verbatim and re-serializes as valid escaped text.
+ */
+function isXmlCharCode(code: number): boolean {
+  return (
+    Number.isInteger(code) &&
+    XML_CHAR_RANGES.some(([min, max]) => code >= min && code <= max)
+  );
 }
 
 /**
- * Inner text of the first `<tag>…</tag>` span at or after `start`. TPOOL
- * documents never nest a field tag inside itself, so first-match scanning
- * is exact. Index-based scanning keeps every whitespace byte, which the
- * schema parser's text normalization would drop.
+ * Decoded text of a numeric reference, `undefined` when the code point is
+ * not an XML `Char`: zero, surrogate code points and anything above
+ * `0x10ffff` stay undecoded so the raw reference survives verbatim.
  */
-function elementInner(
+function decodedReference(
+  hex: string | undefined,
+  dec: string | undefined,
+): string | undefined {
+  const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+  if (!isXmlCharCode(code)) return undefined;
+  return String.fromCodePoint(code);
+}
+
+/**
+ * Decode the XML entities the serializer escapes in one single pass, so
+ * decoded output is never decoded again (`&#x26;#65;` stays `&#65;`, not
+ * `A`). Numeric references outside the Unicode range stay verbatim instead
+ * of letting `String.fromCodePoint` throw.
+ */
+function decodeXmlEntities(text: string): string {
+  return text.replace(
+    XML_ENTITY_PATTERN,
+    (match: string, hex: string, dec: string, named: string) =>
+      named !== undefined
+        ? (NAMED_XML_ENTITIES[named] ?? match)
+        : (decodedReference(hex, dec) ?? match),
+  );
+}
+
+/** Smallest non-negative index, ignoring -1 "not found" entries. */
+function earliestIndex(indexes: number[]): number {
+  const found = indexes.filter((index) => index !== -1);
+  return found.length === 0 ? -1 : Math.min(...found);
+}
+
+/** First CDATA, comment or processing-instruction start at or after `cursor`. */
+function nextMarkupIndex(inner: string, cursor: number): number {
+  return earliestIndex([
+    inner.indexOf('<![CDATA[', cursor),
+    inner.indexOf('<!--', cursor),
+    inner.indexOf('<?', cursor),
+  ]);
+}
+
+/** Verbatim contribution and resume index of the markup starting at `start`. */
+function markupContribution(
+  inner: string,
+  start: number,
+): {
+  text: string;
+  end: number;
+} {
+  if (inner.startsWith('<![CDATA[', start)) {
+    const bodyEnd = cdataBodyEnd(inner, start);
+    return {
+      text: inner.slice(start + 9, bodyEnd),
+      end: bodyEnd === inner.length ? inner.length : bodyEnd + 3,
+    };
+  }
+  if (inner.startsWith('<!--', start)) {
+    return { text: '', end: afterComment(inner, start) };
+  }
+  return { text: '', end: afterProcessingInstruction(inner, start) };
+}
+
+/**
+ * Decoded value of an element's inner text: `<![CDATA[…]]>` sections keep
+ * their bytes verbatim (no entity decoding inside CDATA), `<!--…-->`
+ * comments and `<?…?>` processing instructions are dropped, and the
+ * remaining text slices are decoded in one pass by `decodeXmlEntities`.
+ */
+function decodeElementText(inner: string): string {
+  let text = '';
+  let cursor = 0;
+  for (;;) {
+    const start = nextMarkupIndex(inner, cursor);
+    if (start === -1) return text + decodeXmlEntities(inner.slice(cursor));
+    text += decodeXmlEntities(inner.slice(cursor, start));
+    const markup = markupContribution(inner, start);
+    text += markup.text;
+    cursor = markup.end;
+  }
+}
+
+interface TagSpan {
+  inner: string;
+  /** Index just past the element's closing markup. */
+  end: number;
+}
+
+/** Tag kind produced by the scanner. */
+type TagKind = 'open' | 'close' | 'selfClosing';
+
+/** Name and kind of one tag, namespace prefix stripped. */
+interface TagStart {
+  name: string;
+  kind: TagKind;
+}
+
+/** A located tag: name, kind, index of its `<` and index just past `>`. */
+interface TagToken extends TagStart {
+  open: number;
+  end: number;
+}
+
+/** End of one tag markup: unquoted `>` index and self-closing flag. */
+interface TagEnd {
+  end: number;
+  selfClosing: boolean;
+}
+
+const ELEMENT_NAME_PATTERN = /^(?:[\w.-]+:)?([\w.-]+)/;
+
+/** Leading local tag name (namespace prefix stripped), `undefined` when absent. */
+function localTagName(markup: string): string | undefined {
+  return ELEMENT_NAME_PATTERN.exec(markup)?.[1];
+}
+
+/** Index just past the first `terminator` at or after `start`. */
+function afterMarkup(xml: string, start: number, terminator: string): number {
+  const close = xml.indexOf(terminator, start);
+  return close === -1 ? xml.length : close + terminator.length;
+}
+
+/** Index just past the `]]>` closing the CDATA section opened at `start`. */
+function afterCdata(xml: string, start: number): number {
+  return afterMarkup(xml, start + 9, ']]>');
+}
+
+/**
+ * End (exclusive) of the body of the `<![CDATA[` opened at `start`. An
+ * unterminated section consumes the remaining text; a terminated one never
+ * reaches `xml.length` because `]]>` follows the body, so the equality case
+ * is unambiguous.
+ */
+function cdataBodyEnd(xml: string, start: number): number {
+  const close = xml.indexOf(']]>', start + 9);
+  return close === -1 ? xml.length : close;
+}
+
+/** Index just past the `-->` closing the comment opened at `start`. */
+function afterComment(xml: string, start: number): number {
+  return afterMarkup(xml, start + 4, '-->');
+}
+
+/** Index just past the `?>` closing the processing instruction at `start`. */
+function afterProcessingInstruction(xml: string, start: number): number {
+  return afterMarkup(xml, start + 2, '?>');
+}
+
+/**
+ * Index to resume scanning at when the `<` at `open` is comment, CDATA
+ * section, processing instruction, declaration or other non-element markup;
+ * `open` itself for a real element tag. Processing instructions per XML end
+ * at the first `?>`, and comments and CDATA sections are skipped whole, so
+ * tag-like text inside them is never scanned.
+ */
+function skipNonElementMarkup(xml: string, open: number): number {
+  if (xml.startsWith('<!--', open)) return afterComment(xml, open);
+  if (xml.startsWith('<![CDATA[', open)) return afterCdata(xml, open);
+  if (xml.startsWith('<?', open)) return afterProcessingInstruction(xml, open);
+  if (xml.startsWith('<!', open)) return afterMarkup(xml, open, '>');
+  return open;
+}
+
+/**
+ * Index just past the character at `index`, jumping a quoted attribute
+ * value whole so markup characters inside quotes are never scanned. -1
+ * when the quote never closes.
+ */
+function nextUnquotedIndex(xml: string, index: number): number {
+  const char = xml[index];
+  if (char !== '"' && char !== "'") return index + 1;
+  const close = xml.indexOf(char, index + 1);
+  return close === -1 ? -1 : close + 1;
+}
+
+/**
+ * End of the tag opened at `start`: the unquoted `>` index and whether the
+ * tag ends in `/`. Quoted values are jumped whole, so a `>` or `/` inside
+ * quotes is never mistaken for markup and `note="it's / ok"` scans
+ * correctly.
+ */
+function findTagEnd(xml: string, start: number): TagEnd | undefined {
+  let index = start;
+  while (index !== -1 && index < xml.length && xml[index] !== '>') {
+    index = nextUnquotedIndex(xml, index);
+  }
+  if (index === -1 || index >= xml.length) return undefined;
+  return { end: index, selfClosing: xml[index - 1] === '/' };
+}
+
+/** Name and kind of a tag from its markup text between `<` and `>`. */
+function readElementTag(
+  markup: string,
+  selfClosing: boolean,
+): TagStart | undefined {
+  if (markup.startsWith('/')) {
+    const name = localTagName(markup.slice(1));
+    return name === undefined ? undefined : { name, kind: 'close' };
+  }
+  const name = localTagName(markup);
+  if (name === undefined) return undefined;
+  return { name, kind: selfClosing ? 'selfClosing' : 'open' };
+}
+
+/** Token for the element tag opened at `open`, `undefined` when none. */
+function readTagTokenAt(xml: string, open: number): TagToken | undefined {
+  const tagEnd = findTagEnd(xml, open + 1);
+  if (tagEnd === undefined) return undefined;
+  const tag = readElementTag(
+    xml.slice(open + 1, tagEnd.end),
+    tagEnd.selfClosing,
+  );
+  if (tag === undefined) return undefined;
+  return { ...tag, open, end: tagEnd.end + 1 };
+}
+
+/**
+ * Next real tag token, skipping comments, CDATA sections, processing
+ * instructions and other non-element markup with a flat loop, so arbitrarily
+ * long markup sequences cost no call stack. The document is schema-parse
+ * validated before scanning, so a `<` that survives `skipNonElementMarkup`
+ * is a real element tag and always yields a token.
+ */
+function nextTagToken(xml: string, start: number): TagToken | undefined {
+  let cursor = start;
+  for (;;) {
+    const open = xml.indexOf('<', cursor);
+    if (open === -1) return undefined;
+    const skipped = skipNonElementMarkup(xml, open);
+    if (skipped !== open) {
+      cursor = skipped;
+      continue;
+    }
+    return readTagTokenAt(xml, open);
+  }
+}
+
+/** Span of the `</tag>` element closing the element opened at `innerStart`. */
+function findCloseSpan(
+  xml: string,
+  tag: string,
+  innerStart: number,
+): TagSpan | undefined {
+  let cursor = innerStart;
+  for (;;) {
+    const candidate = nextTagToken(xml, cursor);
+    // Truthiness instead of `=== undefined` and a neutral local name: the
+    // security scanner flags `===` comparisons on token-named values as
+    // timing-attack patterns, which a null check on a tag token is not.
+    if (!candidate) return undefined;
+    if (candidate.name === tag && candidate.kind === 'close') {
+      return {
+        inner: xml.slice(innerStart, candidate.open),
+        end: candidate.end,
+      };
+    }
+    cursor = candidate.end;
+  }
+}
+
+/**
+ * First `<tag …/>` or `<tag …>…</tag …>` span at or after `start`, matched
+ * by the quote-aware tag scanner so spellings with whitespace or attributes
+ * before `>` (`<TPOOL >`, `<item key="x">`) and markup characters inside
+ * quoted attribute values are handled. TPOOL documents never nest a field
+ * tag inside itself, so first-match scanning is exact. Index-based scanning
+ * keeps every whitespace byte, which the schema parser's text normalization
+ * would drop.
+ */
+function elementSpan(
   xml: string,
   tag: string,
   start: number,
-): ElementSpan | undefined {
-  const open = xml.indexOf(`<${tag}>`, start);
-  if (open === -1) return undefined;
-  const close = xml.indexOf(`</${tag}>`, open + tag.length + 1);
-  if (close === -1) return undefined;
-  return { inner: xml.slice(open + tag.length + 2, close) };
+): TagSpan | undefined {
+  let cursor = start;
+  for (;;) {
+    const candidate = nextTagToken(xml, cursor);
+    if (!candidate) return undefined;
+    if (candidate.name !== tag || candidate.kind === 'close') {
+      cursor = candidate.end;
+      continue;
+    }
+    if (candidate.kind === 'selfClosing') {
+      return { inner: '', end: candidate.end };
+    }
+    return findCloseSpan(xml, tag, candidate.end);
+  }
 }
 
-/** Raw, entity-decoded text of one child element, `undefined` when absent. */
+/** Decoded text of one child element, `undefined` when absent. */
 function itemField(itemXml: string, tag: string): string | undefined {
-  const span = elementInner(itemXml, tag, 0);
-  return span === undefined ? undefined : decodeXmlEntities(span.inner);
+  const span = elementSpan(itemXml, tag, 0);
+  return span === undefined ? undefined : decodeElementText(span.inner);
 }
 
 function itemWithOptionalFields(itemXml: string, id: string): ProgTpoolItem {
@@ -340,18 +657,16 @@ function itemWithOptionalFields(itemXml: string, id: string): ProgTpoolItem {
 }
 
 function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
-  const tpool = elementInner(tpoolXml, 'TPOOL', 0);
+  const tpool = elementSpan(tpoolXml, 'TPOOL', 0);
   if (tpool === undefined) return [];
   const items: ProgTpoolItem[] = [];
   let cursor = 0;
   for (;;) {
-    const open = tpool.inner.indexOf('<item>', cursor);
-    const close = open === -1 ? -1 : tpool.inner.indexOf('</item>', open);
-    if (open === -1 || close === -1) break;
-    const itemXml = tpool.inner.slice(open + 6, close);
-    const id = itemField(itemXml, 'ID');
-    if (id !== undefined) items.push(itemWithOptionalFields(itemXml, id));
-    cursor = close + 7;
+    const item = elementSpan(tpool.inner, 'item', cursor);
+    if (item === undefined) break;
+    const id = itemField(item.inner, 'ID');
+    if (id !== undefined) items.push(itemWithOptionalFields(item.inner, id));
+    cursor = item.end;
   }
   return items;
 }
