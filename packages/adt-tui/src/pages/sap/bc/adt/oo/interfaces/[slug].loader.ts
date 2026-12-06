@@ -21,7 +21,7 @@ export function loadInterface(xml: string): InterfaceMetadata {
   }
   if (
     typeof parsed.abapInterface.name !== 'string' ||
-    parsed.abapInterface.name.length === 0
+    parsed.abapInterface.name.trim().length === 0
   ) {
     throw new Error('Interface metadata response does not contain a name');
   }

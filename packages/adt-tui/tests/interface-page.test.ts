@@ -75,3 +75,16 @@ test('generic page handles interface metadata without a required name', () => {
   const fallback = selectPageResult({ url: interfaceUrl, response });
   assert.equal(fallback.title, 'INTF Interface');
 });
+
+test('generic page handles whitespace-only interface names', () => {
+  const xml = loadInterfaceXml().replace(
+    'adtcore:name="ZIF_SAMPLE_INTERFACE"',
+    'adtcore:name="   "',
+  );
+  const response = parseResponse(xml);
+  assert.equal(interfacePage({ url: interfaceUrl, response }), null);
+  assert.equal(
+    selectPageResult({ url: interfaceUrl, response }).title,
+    'INTF Interface',
+  );
+});
