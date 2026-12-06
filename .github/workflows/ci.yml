@@ -116,11 +116,11 @@ jobs:
         # Ungated: a docs-only change that hand-edits a generated page must
         # fail too. Fix CLI/MCP docs locally with
         # `bunx nx run docs-gen:docs:gen`; fix OpenAPI artifacts with
-        # `bunx tsx packages/adt-server/scripts/export-openapi.ts website/static/openapi`.
+        # `bunx tsx packages/adt-server/scripts/export-openapi.ts`.
         run: |
           [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
           ./node_modules/.bin/nx run docs-gen:docs:check --verbose=false
-          ./node_modules/.bin/tsx packages/adt-server/scripts/export-openapi.ts website/static/openapi --check
+          ./node_modules/.bin/tsx packages/adt-server/scripts/export-openapi.ts --check
       - name: Run deps-check workspace-wide
         # Always full sweep, ungated — the change detector excludes
         # website/ paths, and checker-only changes need every project
