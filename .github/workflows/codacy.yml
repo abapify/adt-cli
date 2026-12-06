@@ -48,6 +48,9 @@ jobs:
           # You can also omit the token and run the tools that support default configurations
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
           verbose: true
+          # Run issue tools only — metrics/duplication collectors hang the job
+          # and this workflow exists solely to produce issue SARIF.
+          tool: issues
           output: results.sarif
           format: sarif
           # Adjust severity of non-security issues
