@@ -1368,7 +1368,14 @@ function isProgPxReconciliationCandidate(
     // A partial checkout that could not materialize the legacy replacement
     // (FORMAT_SOURCE_COMPONENT_UNSUPPORTED) kept the previous object: its
     // AFF text-pool files must survive until a replacement is written.
-    result.formatUnsupported !== true
+    result.formatUnsupported !== true &&
+    // Only reconcile when the checkout itself carried text-pool evidence:
+    // a REPS-only group materializes `.prog.xml` without any TPOOL, so
+    // removing the AFF family would destroy the only local copy of the
+    // text pool instead of folding it into the replacement.
+    ctx.group.entries.some((entry) =>
+      PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
+    )
   );
 }
 

@@ -1511,4 +1511,59 @@ describe('legacy abapgit PROG text-pool checkout', () => {
       identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
     });
   });
+
+  it('keeps the AFF text-pool family on a REPS-only legacy checkout', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // REPS-only legacy checkout: no REPT evidence is loaded, so the fresh
+    // .prog.xml carries no TPOOL and the AFF family must stay recoverable.
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.removed).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+    ]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'present',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+    });
+  });
 });
