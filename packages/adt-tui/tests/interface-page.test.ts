@@ -19,7 +19,9 @@ function loadInterfacePage() {
   );
   const response = parseResponse(xml);
   const result = interfacePage({ url: interfaceUrl, response });
-  assert.ok(result);
+  if (!result) {
+    throw new Error('Interface page did not match the interface fixture');
+  }
   return result;
 }
 
