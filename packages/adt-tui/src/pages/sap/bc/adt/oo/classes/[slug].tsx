@@ -17,8 +17,13 @@ function yesNo(value: boolean | undefined): string {
   return value ? 'yes' : 'no';
 }
 
+function isEmptyValue(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  return value === '';
+}
+
 function textField(label: string, value: unknown): React.ReactNode {
-  if (value === undefined || value === null || value === '') return null;
+  if (isEmptyValue(value)) return null;
   return (
     <Text key={label}>
       <Text color="yellow">{label}:</Text> {String(value)}
@@ -35,20 +40,28 @@ function includeTypeOf(value: unknown): string {
   return typeof value === 'string' && value ? value : 'include';
 }
 
-function addLinkMenuItem(
-  menu: MenuItem[],
-  seen: Set<string>,
-  url: string,
-  href: string | undefined,
-  label: string,
-  icon: string,
-  info?: string,
-): void {
-  if (!href) return;
-  const resolved = resolveAdtHref(url, href);
-  if (seen.has(resolved)) return;
-  seen.add(resolved);
-  menu.push({ key: `link-${resolved}`, label, icon, href: resolved, info });
+interface LinkMenuItemInput {
+  menu: MenuItem[];
+  seen: Set<string>;
+  url: string;
+  href: string | undefined;
+  label: string;
+  icon: string;
+  info?: string;
+}
+
+function addLinkMenuItem(input: LinkMenuItemInput): void {
+  if (!input.href) return;
+  const resolved = resolveAdtHref(input.url, input.href);
+  if (input.seen.has(resolved)) return;
+  input.seen.add(resolved);
+  input.menu.push({
+    key: `link-${resolved}`,
+    label: input.label,
+    icon: input.icon,
+    href: resolved,
+    info: input.info,
+  });
 }
 
 function classIncludes(
@@ -69,38 +82,38 @@ function buildClassMenu(
 
   for (const include of classIncludes(cls)) {
     const includeType = includeTypeOf(include.includeType);
-    addLinkMenuItem(
+    addLinkMenuItem({
       menu,
       seen,
       url,
-      include.sourceUri ?? `includes/${includeType}`,
-      `Source: ${includeType}`,
-      '📝',
-      include.version,
-    );
+      href: include.sourceUri ?? `includes/${includeType}`,
+      label: `Source: ${includeType}`,
+      icon: '📝',
+      info: include.version,
+    });
   }
 
   const objectStructure = response.links.find((link) =>
     link.rel.endsWith('/objectstructure'),
   );
-  addLinkMenuItem(
+  addLinkMenuItem({
     menu,
     seen,
     url,
-    objectStructure?.href,
-    'Object Structure',
-    '🌳',
-  );
+    href: objectStructure?.href,
+    label: 'Object Structure',
+    icon: '🌳',
+  });
 
   if (cls.packageRef?.uri) {
-    addLinkMenuItem(
+    addLinkMenuItem({
       menu,
       seen,
       url,
-      cls.packageRef.uri,
-      `Package: ${cls.packageRef.name ?? cls.packageRef.uri}`,
-      '📦',
-    );
+      href: cls.packageRef.uri,
+      label: `Package: ${cls.packageRef.name ?? cls.packageRef.uri}`,
+      icon: '📦',
+    });
   }
 
   const related = [
@@ -111,32 +124,39 @@ function buildClassMenu(
   for (const [field, label, icon] of related) {
     const ref = cls[field];
     if (ref?.uri) {
-      addLinkMenuItem(menu, seen, url, ref.uri, `${label}: ${ref.name}`, icon);
+      addLinkMenuItem({
+        menu,
+        seen,
+        url,
+        href: ref.uri,
+        label: `${label}: ${ref.name}`,
+        icon,
+      });
     }
   }
 
   for (const ref of cls.interfaceRef ?? []) {
     if (ref.uri) {
-      addLinkMenuItem(
+      addLinkMenuItem({
         menu,
         seen,
         url,
-        ref.uri,
-        `Interface: ${ref.name ?? ref.uri}`,
-        '🔌',
-      );
+        href: ref.uri,
+        label: `Interface: ${ref.name ?? ref.uri}`,
+        icon: '🔌',
+      });
     }
   }
 
   for (const link of response.links) {
-    addLinkMenuItem(
+    addLinkMenuItem({
       menu,
       seen,
       url,
-      link.href,
-      link.title || getActionName(link.rel),
-      '🔗',
-    );
+      href: link.href,
+      label: link.title || getActionName(link.rel),
+      icon: '🔗',
+    });
   }
 
   return menu;
