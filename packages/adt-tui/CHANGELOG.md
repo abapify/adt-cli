@@ -1,3 +1,14 @@
+## 0.4.100 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add typed read-only interface page ([#434](https://github.com/abapify/adt-cli/pull/434))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.99 (2026-12-06)
 
 ### 🚀 Features

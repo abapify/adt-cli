@@ -1,3 +1,7 @@
+## 0.4.100 (2026-12-06)
+
+This was a version bump only for adk to align it with other projects, there were no code changes.
+
 ## 0.4.99 (2026-12-06)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.
