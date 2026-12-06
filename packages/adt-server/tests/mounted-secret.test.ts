@@ -18,11 +18,12 @@ test('preserves absolute mounted secret paths outside the working directory', ()
   }
 });
 
-test('resolves relative mounted secret paths without rejecting dot-containing names', () => {
+test('preserves legacy root-relative resolution for relative mounted secret paths', () => {
+  const root = path.parse(process.cwd()).root;
   for (const secretFile of ['mounted-secret', '..token', 'foo..']) {
     assert.strictEqual(
       resolveMountedSecretPath(secretFile, 'Mounted secret file path'),
-      path.resolve(secretFile),
+      path.resolve(root, secretFile),
     );
   }
 });

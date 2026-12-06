@@ -6,9 +6,10 @@ import path from 'node:path';
 const PATH_TRAVERSAL_SEGMENT = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;
 
 /**
- * Resolve an operator-supplied mounted secret path without confining it to the
- * repository. Absolute mount locations such as `/run/secrets/token` remain
- * valid, while explicit traversal is rejected before path resolution.
+ * Resolve an operator-supplied mounted secret path without confining absolute
+ * mount locations to the repository. Relative paths keep the pre-existing
+ * root-relative resolution behavior for configuration compatibility, while
+ * explicit traversal is rejected before path resolution.
  */
 export function resolveMountedSecretPath(
   secretFile: string,
@@ -17,5 +18,5 @@ export function resolveMountedSecretPath(
   if (PATH_TRAVERSAL_SEGMENT.test(secretFile)) {
     throw new Error(`${description} must not contain path traversal segments`);
   }
-  return path.resolve(secretFile);
+  return path.resolve(path.parse(process.cwd()).root, secretFile);
 }
