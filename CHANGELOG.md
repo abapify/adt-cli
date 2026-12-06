@@ -1,3 +1,14 @@
+## 0.4.96 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add discovery command center ([#431](https://github.com/abapify/adt-cli/pull/431))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.95 (2026-12-05)
 
 ### 🚀 Features
