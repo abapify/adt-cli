@@ -112,12 +112,15 @@ jobs:
       - name: Run source typecheck (no-cloud)
         if: ${{ env.NX_CLOUD_ACCESS_TOKEN == '' && steps.changes.outputs.has-code-changes == 'true' }}
         run: ./node_modules/.bin/nx run-many -t typecheck --verbose=false --parallel=3 --no-cloud
-      - name: Check generated CLI/MCP reference docs are up to date
+      - name: Check generated CLI/MCP/OpenAPI docs are up to date
         # Ungated: a docs-only change that hand-edits a generated page must
-        # fail too. Fix locally with `bunx nx run docs-gen:docs:gen`.
+        # fail too. Fix CLI/MCP docs locally with
+        # `bunx nx run docs-gen:docs:gen`; fix OpenAPI artifacts with
+        # `bunx tsx packages/adt-server/scripts/export-openapi.ts`.
         run: |
           [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
           ./node_modules/.bin/nx run docs-gen:docs:check --verbose=false
+          ./node_modules/.bin/tsx packages/adt-server/scripts/export-openapi.ts --check
       - name: Run deps-check workspace-wide
         # Always full sweep, ungated — the change detector excludes
         # website/ paths, and checker-only changes need every project

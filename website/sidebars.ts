@@ -111,6 +111,7 @@ const sdkContracts = [
 const sidebars: SidebarsConfig = {
   docs: [
     'index',
+    'rest-api',
     {
       type: 'category',
       label: 'Getting Started',

@@ -118,6 +118,7 @@ function objectQueryParameter(name: string, description: string) {
 export const openApiDocument = {
   openapi: '3.1.0',
   info: { title: 'ADT Server', version: '1.0.0' },
+  security: [{ bearerAuth: [] }],
   paths: {
     '/v1/destinations': {
       get: {
@@ -522,6 +523,14 @@ export const openApiDocument = {
     },
   },
   components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        description:
+          'REST bearer token configured by ADT_SERVER_REST_TOKEN_FILE',
+      },
+    },
     parameters: {
       destination: {
         name: 'destination',
