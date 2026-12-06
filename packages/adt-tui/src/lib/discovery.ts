@@ -76,7 +76,8 @@ const RULES: readonly GroupRule[] = [
     key: 'system',
     title: 'System and Session',
     icon: '⚙️',
-    matches: (href) => hasAny(href, ['/core/', '/user']),
+    matches: (href) =>
+      href.includes('/core/') || href.split('/').includes('user'),
   },
 ];
 

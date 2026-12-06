@@ -43,6 +43,35 @@ function pushLinkEntries(linkData: unknown, links: HypermediaLink[]): void {
 /**
  * Extract all atom:link elements from parsed XML object
  */
+function textOf(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object') {
+    const text = (value as Record<string, unknown>)['#text'];
+    return typeof text === 'string' ? text : undefined;
+  }
+  return undefined;
+}
+
+function pushCollectionEntries(
+  collectionData: unknown,
+  links: HypermediaLink[],
+): void {
+  const collections = Array.isArray(collectionData)
+    ? collectionData
+    : [collectionData];
+  for (const collection of collections) {
+    if (!collection || typeof collection !== 'object') continue;
+    const record = collection as Record<string, unknown>;
+    const href = record['@_href'];
+    if (typeof href !== 'string') continue;
+    const title =
+      textOf(record['atom:title']) ??
+      textOf(record.title) ??
+      textOf(record['app:title']);
+    links.push({ href, rel: href, title });
+  }
+}
+
 function extractLinks(
   obj: unknown,
   links: HypermediaLink[] = [],
@@ -63,9 +92,18 @@ function extractLinks(
     if (linkKey) {
       pushLinkEntries(record[linkKey], links);
     }
+    const collectionKey = Object.keys(record).find(
+      (k) =>
+        k === 'app:collection' ||
+        k === 'collection' ||
+        k.endsWith(':collection'),
+    );
+    if (collectionKey) {
+      pushCollectionEntries(record[collectionKey], links);
+    }
 
     for (const key of Object.keys(record)) {
-      if (key !== linkKey) {
+      if (key !== linkKey && key !== collectionKey) {
         extractLinks(record[key], links);
       }
     }

@@ -11,6 +11,7 @@ test('groups discovery links into ADT operational areas', () => {
     { href: '/sap/bc/adt/unknown/service', rel: 'unknown' },
   ]);
 
+  assert.equal(groups.length, 5);
   assert.deepEqual(
     groups.map((group) => [group.key, group.links.length]),
     [
@@ -30,4 +31,15 @@ test('keeps unmatched services visible instead of dropping them', () => {
   assert.equal(groups.length, 1);
   assert.equal(groups[0]?.key, 'other');
   assert.equal(groups[0]?.links[0]?.href, '/sap/bc/adt/vendor/extension');
+});
+
+import { parseResponse } from '../src/lib/parser';
+
+test('extracts app:collection discovery links', () => {
+  const parsed = parseResponse(
+    `<?xml version="1.0"?><app:service xmlns:app="http://www.w3.org/2007/app" xmlns:atom="http://www.w3.org/2005/Atom"><app:workspace><app:collection href="/sap/bc/adt/repository/nodestructure"><atom:title>Repository</atom:title></app:collection></app:workspace></app:service>`,
+  );
+  assert.equal(parsed.links.length, 1);
+  assert.equal(parsed.links[0]?.href, '/sap/bc/adt/repository/nodestructure');
+  assert.equal(parsed.links[0]?.title, 'Repository');
 });
