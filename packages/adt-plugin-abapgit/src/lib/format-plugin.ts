@@ -82,16 +82,27 @@ function assertSupportsExplicitSources(
   );
 }
 
+/** Serialize option key carrying the preserved object XML metadata content. */
+const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
+/** Serialize option key preserving the existing report title in base mode. */
+const PROG_TPOOL_PRESERVE_TITLE_OPTION = 'progTpoolPreserveTitle';
+
 async function buildMaterializedFiles(
   handler: FormatHandler,
   object: unknown,
   packageDir: string,
   sources?: Readonly<Record<string, string>>,
   format?: 'aff' | 'legacy',
+  preservedProgXml?: string,
+  progTpoolPreserveTitle?: boolean,
 ): Promise<MaterializedFormatFile[]> {
   const serialized = await handler.serialize(object, {
     ...(sources !== undefined ? { sources } : {}),
     ...(format !== undefined ? { format } : {}),
+    ...(preservedProgXml !== undefined ? { preservedProgXml } : {}),
+    ...(progTpoolPreserveTitle === true
+      ? { progTpoolPreserveTitle: true }
+      : {}),
   });
   return serialized
     .map((file): MaterializedFormatFile => {
@@ -149,12 +160,19 @@ export const abapgitFormatPlugin: FormatPlugin = {
     const folderLogic =
       parseFolderLogic(input.formatOptions?.folderLogic) ?? 'prefix';
     const packageDir = calculatePackageDir([...input.packagePath], folderLogic);
+    const preservedOption = input.formatOptions?.[PRESERVED_PROG_XML_OPTION];
+    const preservedProgXml =
+      typeof preservedOption === 'string' ? preservedOption : undefined;
+    const preserveTitle =
+      input.formatOptions?.[PROG_TPOOL_PRESERVE_TITLE_OPTION] === true;
     const files = await buildMaterializedFiles(
       handler,
       input.object,
       packageDir,
       input.sources,
       input.formatOptions?.format as 'aff' | 'legacy' | undefined,
+      preservedProgXml,
+      preserveTitle,
     );
     return { files };
   },

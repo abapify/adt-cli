@@ -9,6 +9,7 @@ import { METADATA_SNAPSHOT_OBJECT_TYPES } from '@abapify/adk';
 import type {
   TransportSourceManifest,
   TransportSourceManifestEntry,
+  TransportSourceManifestObject,
 } from '@abapify/adk';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import {
@@ -34,6 +35,7 @@ import {
   applyRepositoryPlan,
   findDivergedOwnedPath,
   planRepositoryChanges,
+  readRegularText,
   readText,
   verifyOwnedHashes,
   walkFiles,
@@ -186,43 +188,56 @@ function isUnsupportedEntry(entry: TransportSourceManifestEntry): boolean {
 function isDerivedEntry(entry: TransportSourceManifestEntry): boolean {
   return entry.diagnostic?.code === 'SOURCE_COMPONENT_SCOPE_DERIVED';
 }
-
 function isProgramTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
   return materializedObject(entry).type.trim().toUpperCase() === 'PROG/PX';
 }
 
 /**
- * Whether the entry contributes a present version that materialization must
- * serialize; deleted rows and absent boundaries never reach format output.
+ * Whether the selected format writes classic abapGit output: the legacy
+ * `abapgit` format id without the AFF output option. Legacy output stores
+ * `<PROGDIR>` and `<TPOOL>` inside one `<name>.prog.xml` owned by
+ * `R3TR/PROG/<NAME>`, while AFF output keeps the dedicated `PROG/PX`
+ * identity with its `.prog.{texts,selections,headings}.<lang>.properties`
+ * file family.
  */
-function hasMaterializableBoundary(
-  entry: TransportSourceManifestEntry,
-  mode: 'base' | 'head',
-): boolean {
-  if (mode === 'base') {
-    return entry.changeKind !== 'added' && entry.base?.id !== undefined;
-  }
-  return entry.changeKind !== 'deleted' && entry.head?.id !== undefined;
-}
-
-/**
- * The legacy abapgit format cannot serialize program text pools: its PROG/PX
- * handler fails closed with FORMAT_SOURCE_COMPONENT_UNSUPPORTED unless the
- * AFF output option is selected. The failure is a deterministic format
- * limitation, so a partial checkout can pre-classify it without spending SAP
- * metadata or source calls on the object.
- */
-function isFormatUnsupportedProgramTextPool(
-  entry: TransportSourceManifestEntry,
-  config: FlowConfig,
-): boolean {
+function isLegacyAbapGitFormat(config: FlowConfig): boolean {
   return (
-    isProgramTextPoolEntry(entry) &&
     config.format.id === 'abapgit' &&
     config.format.options?.['format'] !== 'aff'
   );
 }
 
+/**
+ * Identity used for grouping and reporting. In legacy abapgit mode a
+ * `LIMU/REPT` text-pool leaf (materialized `PROG/PX`) folds into its owning
+ * program identity (`R3TR/PROG/<NAME>` without an ADT subtype) so program
+ * source and text-pool parts group into one object, load one `AdkProgram`,
+ * and serialize into one `.prog.xml`. The raw manifest entry keeps its
+ * `PROG/PX` type for the exactness and derived-boundary guards.
+ */
+function foldLegacyAbapGitIdentity(
+  object: TransportSourceManifestObject,
+  config: FlowConfig,
+): FlowObjectIdentity {
+  const identity = objectIdentity(object);
+  if (!isLegacyAbapGitFormat(config) || identity.type !== 'PROG/PX') {
+    return identity;
+  }
+  const folded: FlowObjectIdentity = {
+    ...identity,
+    type: 'PROG',
+    canonical: `${identity.pgmid}/PROG/${identity.name}`,
+  };
+  delete folded.adtType;
+  return folded;
+}
+
+/**
+ * A deterministic format limitation is reportable: the legacy format cannot
+ * serialize a component it does not map, and a partial checkout records the
+ * omission instead of failing. The check stays at materialization time so
+ * every format plugin keeps its own fail-closed contract.
+ */
 function toFormatUnsupportedSkipped(
   entry: TransportSourceManifestEntry,
 ): FlowSkippedObject {
@@ -343,10 +358,14 @@ interface IdentityGroup {
 
 function groupByCanonicalIdentity(
   entries: readonly TransportSourceManifestEntry[],
+  config: FlowConfig,
 ): Map<string, IdentityGroup> {
   const grouped = new Map<string, IdentityGroup>();
   for (const entry of entries) {
-    const identity = objectIdentity(materializedObject(entry));
+    const identity = foldLegacyAbapGitIdentity(
+      materializedObject(entry),
+      config,
+    );
     const group = grouped.get(identity.canonical) ?? { identity, entries: [] };
     group.entries.push(entry);
     // Preserve the more specific ADT subtype when any entry in the group
@@ -382,8 +401,9 @@ function groupByCanonicalIdentity(
 
 function groupEntries(
   entries: readonly TransportSourceManifestEntry[],
+  config: FlowConfig,
 ): Array<IdentityGroup> {
-  return [...groupByCanonicalIdentity(entries).values()]
+  return [...groupByCanonicalIdentity(entries, config).values()]
     .map((group) => {
       group.entries.sort((left, right) =>
         compareStrings(left.component.id, right.component.id),
@@ -959,6 +979,9 @@ async function buildResultFromMaterializedFiles(
     existingPaths: pending.ownedPaths,
     files: [...materializedFiles],
     previous: pending.previous,
+    legacyProgTextPool:
+      identity.type.toUpperCase() === 'PROG' &&
+      isLegacyAbapGitFormat(ctx.config),
   });
   preserved.files.sort((left, right) => compareStrings(left.path, right.path));
   const files = preserved.files;
@@ -1009,12 +1032,100 @@ async function buildResultFromMaterializedFiles(
   };
 }
 
+/** Serialize option key carrying the preserved object XML metadata content. */
+const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
+const PROG_TPOOL_PRESERVE_TITLE_OPTION = 'progTpoolPreserveTitle';
+
+function materializeFormatOptions(
+  ctx: ProcessGroupContext,
+  preservedProgXml: string | undefined,
+): FlowConfig['format']['options'] {
+  // A base-boundary checkout must not stamp the live (head) description into
+  // `<TPOOL>`: the existing report title is preserved instead.
+  const preserveTitle =
+    ctx.mode === 'base' &&
+    ctx.group.identity.type.toUpperCase() === 'PROG' &&
+    isLegacyAbapGitFormat(ctx.config);
+  if (preservedProgXml === undefined && !preserveTitle) {
+    return ctx.config.format.options;
+  }
+  return {
+    ...ctx.config.format.options,
+    ...(preservedProgXml !== undefined
+      ? { [PRESERVED_PROG_XML_OPTION]: preservedProgXml }
+      : {}),
+    ...(preserveTitle ? { [PROG_TPOOL_PRESERVE_TITLE_OPTION]: true } : {}),
+  };
+}
+
+function isOwnedProgXmlPath(ctx: ProcessGroupContext, path: string): boolean {
+  const parsed = ctx.dependencies.format.parseFilename?.(basename(path));
+  return (
+    parsed?.type.toUpperCase() === 'PROG' &&
+    parsed.extension === 'xml' &&
+    parsed.name.toUpperCase() === ctx.group.identity.name.toUpperCase()
+  );
+}
+
+/**
+ * Candidate paths of the program's owned `<name>.prog.xml`. Deleted and
+ * omitted descriptors own no files; unindexed workspaces rely on the adopted
+ * ownership paths recorded during indexing.
+ */
+function preservedProgXmlPaths(ctx: ProcessGroupContext): string[] {
+  const previous = ctx.pending.previous;
+  if (previous && previous.state !== 'present') return [];
+  return [
+    ...new Set(
+      ctx.pending.ownedPaths.filter((path) => isOwnedProgXmlPath(ctx, path)),
+    ),
+  ];
+}
+
+/**
+ * Content of the owned `<name>.prog.xml` in legacy abapgit mode. Its
+ * `<TPOOL>` items carry the text-pool categories the current explicit
+ * selection does not cover. The read refuses symlinked paths and fails
+ * closed when a recorded metadata file disappeared before preservation.
+ */
+async function preservedProgXmlContent(
+  ctx: ProcessGroupContext,
+): Promise<string | undefined> {
+  if (
+    ctx.group.identity.type.toUpperCase() !== 'PROG' ||
+    !isLegacyAbapGitFormat(ctx.config)
+  ) {
+    return undefined;
+  }
+  const paths = preservedProgXmlPaths(ctx);
+  if (paths.length === 0) return undefined;
+  if (paths.length > 1) {
+    throw new AdtFlowError(
+      'path_collision',
+      'The program has ambiguous legacy metadata candidates.',
+      { object: ctx.group.identity.canonical, paths },
+    );
+  }
+  const xmlPath = paths[0];
+  if (xmlPath === undefined) return undefined;
+  const content = await readRegularText(ctx.root, xmlPath);
+  if (content !== undefined) return content;
+  if (ctx.pending.previous?.state === 'present') {
+    throw new AdtFlowError(
+      'working_tree_diverged',
+      'An owned program metadata file disappeared before preservation.',
+      { object: ctx.group.identity.canonical, path: xmlPath },
+    );
+  }
+  return undefined;
+}
+
 async function buildMaterializedResult(
   ctx: ProcessGroupContext,
   input: MaterializedInput,
 ): Promise<GroupResult> {
   const { model, sources } = input;
-  const { group, config, materialize } = ctx;
+  const { group, materialize } = ctx;
   const { identity } = group;
   // Rows sent to the formatter: the selections the group materialized from,
   // or every row for metadata-only groups (snapshot, component absence).
@@ -1022,6 +1133,7 @@ async function buildMaterializedResult(
     input.presentSelections.length > 0
       ? input.presentSelections.map(({ entry }) => entry)
       : group.entries;
+  const preservedProgXml = await preservedProgXmlContent(ctx);
   let materialized: FormatMaterializationResult;
   try {
     materialized = await materialize({
@@ -1029,7 +1141,7 @@ async function buildMaterializedResult(
       objectType: repositoryType(identity.pgmid, identity.type),
       packagePath: model.packagePath,
       sources,
-      formatOptions: config.format.options,
+      formatOptions: materializeFormatOptions(ctx, preservedProgXml),
     });
   } catch (error) {
     // A deterministic format limitation is a reportable omission for partial
@@ -1112,6 +1224,66 @@ const PROG_TEXT_POOL_COMPONENTS = new Set([
   'symbols',
 ]);
 
+/**
+ * Explicitly empty sources for text-pool parts that are ABSENT in the
+ * checkout mode's boundary: deletions in `head`, additions in `base`.
+ * Passing them as empty content makes the legacy `<TPOOL>` merge drop those
+ * categories instead of preserving them, mirroring the AFF per-part removal.
+ * Parts absent in the OPPOSITE direction keep their fetched boundary content
+ * (a base-mode deletion materializes its historical text pool), so these
+ * defaults must be spread BEFORE the loaded sources.
+ */
+function absentTextPoolSources(
+  entries: readonly TransportSourceManifestEntry[],
+  mode: 'base' | 'head',
+): Record<string, string> {
+  const absentKind = mode === 'head' ? 'deleted' : 'added';
+  const sources: Record<string, string> = {};
+  for (const entry of entries) {
+    if (entry.changeKind !== absentKind) continue;
+    if (!PROG_TEXT_POOL_COMPONENTS.has(entry.component.id)) continue;
+    sources[entry.component.id] = '';
+  }
+  return sources;
+}
+
+/**
+ * Whether this folded legacy PROG group must drop a text-pool category that
+ * is absent at the requested boundary. Indexed reuse replays the previous
+ * owned files verbatim and would keep the removed category inside
+ * `.prog.xml`, so such groups must always re-materialize.
+ */
+function hasPendingTextPoolCategoryRemoval(ctx: ProcessGroupContext): boolean {
+  if (
+    ctx.group.identity.type.toUpperCase() !== 'PROG' ||
+    !isLegacyAbapGitFormat(ctx.config) ||
+    ctx.pending.previous?.state !== 'present'
+  ) {
+    return false;
+  }
+  return (
+    Object.keys(absentTextPoolSources(ctx.group.entries, ctx.mode)).length > 0
+  );
+}
+
+/**
+ * Fold mode-absent text-pool components into the explicit sources as empty
+ * content when the legacy abapgit format owns them.
+ */
+function withAbsentTextPoolSources(
+  ctx: ProcessGroupContext,
+  sources: Record<string, string>,
+): Record<string, string> {
+  const folded =
+    ctx.group.identity.type.toUpperCase() === 'PROG' &&
+    isLegacyAbapGitFormat(ctx.config);
+  if (!folded) return sources;
+  return {
+    ...absentTextPoolSources(ctx.group.entries, ctx.mode),
+    ...sources,
+  };
+}
+
 function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
   const absentKind = ctx.mode === 'head' ? 'deleted' : 'added';
   const type = ctx.group.identity.type.toUpperCase();
@@ -1125,6 +1297,16 @@ function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
     // LIMU/REPT evidence is component-scoped. A group containing only those
     // part deletions is not whole-object evidence and must not tombstone
     // unrelated text-pool parts.
+    return ctx.group.entries.every(
+      (entry) =>
+        PROG_TEXT_POOL_COMPONENTS.has(entry.component.id) &&
+        entry.changeKind === absentKind,
+    );
+  }
+  if (type === 'PROG' && isLegacyAbapGitFormat(ctx.config)) {
+    // In legacy abapgit mode a folded LIMU/REPT-only group (no main row)
+    // is component-scoped evidence too: while the program's owned source
+    // file exists, the missing text-pool parts must not tombstone it.
     return ctx.group.entries.every(
       (entry) =>
         PROG_TEXT_POOL_COMPONENTS.has(entry.component.id) &&
@@ -1177,7 +1359,7 @@ async function buildComponentAbsenceResult(
   ctx.calls.metadata += model.metadataCalls ?? 1;
   return buildMaterializedResult(ctx, {
     model,
-    sources: {},
+    sources: withAbsentTextPoolSources(ctx, {}),
     presentSelections: [],
     reusedIndexedSource: false,
   });
@@ -1286,7 +1468,9 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
   }
 
   const canReuseIndexed =
-    exactIndexedSelection && pending.previous !== undefined;
+    exactIndexedSelection &&
+    pending.previous !== undefined &&
+    !hasPendingTextPoolCategoryRemoval(ctx);
 
   if (canReuseIndexed && !ctx.hasApplicationComponentFilter) {
     return reuseGroupIfExact(ctx, identity, descriptorPath);
@@ -1315,7 +1499,7 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
 
   return buildMaterializedResult(ctx, {
     model,
-    sources,
+    sources: withAbsentTextPoolSources(ctx, sources),
     presentSelections,
     reusedIndexedSource,
   });
@@ -1612,8 +1796,9 @@ function buildManifestRequestOptions(
 function prepareGroups(
   entries: TransportSourceManifestEntry[],
   mode: 'base' | 'head',
+  config: FlowConfig,
 ): ReturnType<typeof groupEntries> {
-  const groups = groupEntries(entries);
+  const groups = groupEntries(entries, config);
   for (const group of groups) {
     if (mode === 'head' && isMetadataSnapshotGroup(group.entries)) continue;
     for (const entry of group.entries) selectedVersion(entry, mode);
@@ -1678,7 +1863,7 @@ export async function filterSkippedByApplicationComponent(
   limiter: Limiter,
   toSkipped: (entry: TransportSourceManifestEntry) => FlowSkippedObject,
 ): Promise<FlowCheckoutResult['skipped']> {
-  const byIdentity = groupByCanonicalIdentity(entries);
+  const byIdentity = groupByCanonicalIdentity(entries, ctx.config);
 
   const skipped: FlowCheckoutResult['skipped'] = [];
   const pushSkipped = (identityEntries: TransportSourceManifestEntry[]) => {
@@ -1757,39 +1942,6 @@ interface ScopedEntryClassification {
   materializable: TransportSourceManifestEntry[];
 }
 
-interface FormatUnsupportedClassification {
-  /** Entries pre-classified as format-unsupported; never materializable. */
-  entries: TransportSourceManifestEntry[];
-  skipped: FlowCheckoutResult['skipped'];
-}
-
-async function formatUnsupportedClassification(
-  entries: readonly TransportSourceManifestEntry[],
-  inexactSet: ReadonlySet<TransportSourceManifestEntry>,
-  ctx: FlowContext,
-  metadataLimiter: Limiter,
-  hasApplicationComponentFilter: boolean,
-): Promise<FormatUnsupportedClassification> {
-  if (!ctx.partial) return { entries: [], skipped: [] };
-  const unsupported = entries.filter(
-    (entry) =>
-      !isUnsupportedEntry(entry) &&
-      !isDerivedEntry(entry) &&
-      !inexactSet.has(entry) &&
-      hasMaterializableBoundary(entry, ctx.mode) &&
-      isFormatUnsupportedProgramTextPool(entry, ctx.config),
-  );
-  const skipped = hasApplicationComponentFilter
-    ? await filterSkippedByApplicationComponent(
-        unsupported,
-        ctx,
-        metadataLimiter,
-        toFormatUnsupportedSkipped,
-      )
-    : unsupported.map(toFormatUnsupportedSkipped);
-  return { entries: unsupported, skipped };
-}
-
 async function classifyScopedEntries(
   scopedEntries: readonly TransportSourceManifestEntry[],
   ctx: FlowContext,
@@ -1818,23 +1970,11 @@ async function classifyScopedEntries(
     )),
   );
   const inexactSet = new Set(inexact);
-  const formatUnsupported = await formatUnsupportedClassification(
-    scopedEntries,
-    inexactSet,
-    ctx,
-    metadataLimiter,
-    hasApplicationComponentFilter,
-  );
-  skipped.push(...formatUnsupported.skipped);
-  const formatUnsupportedSet = new Set(formatUnsupported.entries);
   return {
     skipped,
     inexact,
     materializable: scopedEntries.filter(
-      (entry) =>
-        !isUnsupportedEntry(entry) &&
-        !inexactSet.has(entry) &&
-        !formatUnsupportedSet.has(entry),
+      (entry) => !isUnsupportedEntry(entry) && !inexactSet.has(entry),
     ),
   };
 }
@@ -1842,13 +1982,17 @@ async function classifyScopedEntries(
 function unavailableMainComponentIndex(
   scopedEntries: readonly TransportSourceManifestEntry[],
   inexact: readonly TransportSourceManifestEntry[],
+  config: FlowConfig,
 ): Map<string, TransportSourceManifestEntry> {
   const inexactSet = new Set(inexact);
   const unavailable = new Map<string, TransportSourceManifestEntry>();
   for (const entry of scopedEntries) {
     if (entry.component.id !== 'main') continue;
     if (!isUnsupportedEntry(entry) && !inexactSet.has(entry)) continue;
-    unavailable.set(objectIdentity(materializedObject(entry)).canonical, entry);
+    unavailable.set(
+      foldLegacyAbapGitIdentity(materializedObject(entry), config).canonical,
+      entry,
+    );
   }
   return unavailable;
 }
@@ -1893,6 +2037,7 @@ function guardMaterializableEntries(
   entries: readonly TransportSourceManifestEntry[],
   unavailableMainComponents: ReadonlyMap<string, TransportSourceManifestEntry>,
   skipped: FlowCheckoutResult['skipped'],
+  config: FlowConfig,
 ): {
   entries: TransportSourceManifestEntry[];
   derived: FlowCheckoutResult['skipped'];
@@ -1900,7 +2045,10 @@ function guardMaterializableEntries(
   const derived: FlowCheckoutResult['skipped'] = [];
   const guarded: TransportSourceManifestEntry[] = [];
   for (const entry of entries) {
-    const canonical = objectIdentity(materializedObject(entry)).canonical;
+    const canonical = foldLegacyAbapGitIdentity(
+      materializedObject(entry),
+      config,
+    ).canonical;
     const unavailableMain = unavailableMainComponents.get(canonical);
     if (unavailableMain) {
       skipped.push(companionSkip(entry, unavailableMain));
@@ -1942,11 +2090,13 @@ async function buildManifestAndGroups(
   const unavailableMainComponents = unavailableMainComponentIndex(
     scopedEntries,
     classification.inexact,
+    ctx.config,
   );
   const guarded = guardMaterializableEntries(
     classification.materializable,
     unavailableMainComponents,
     classification.skipped,
+    ctx.config,
   );
   const sourceLimiter = new Limiter(
     ctx.config.concurrency?.sources ?? DEFAULT_SOURCE_CONCURRENCY,
@@ -1958,7 +2108,7 @@ async function buildManifestAndGroups(
     allSrcFiles,
     ctx.dependencies.format,
   );
-  const groups = prepareGroups(guarded.entries, ctx.mode);
+  const groups = prepareGroups(guarded.entries, ctx.mode, ctx.config);
 
   return {
     manifest,
@@ -2270,6 +2420,7 @@ async function addOmittedObjectDescriptors(
 
   const omittedGroups = groupEntries(
     manifest.entries.filter((entry) => skippedEntryMatches(entry, skipped)),
+    ctx.config,
   );
   for (const { identity, entries } of omittedGroups) {
     const descriptorPath = objectDescriptorPath(identity);
@@ -2387,13 +2538,23 @@ async function addExistingObjectDescriptors(
  */
 function normalizedInventoryResolutions(
   resolutions: TransportSourceManifest['inventoryResolutions'],
+  config: FlowConfig,
 ): TransportSourceManifest['inventoryResolutions'] {
+  const legacy = isLegacyAbapGitFormat(config);
   return resolutions?.map((row) => {
     if (row.outcome !== 'resolved') return row;
     const { pgmid, type, name } = objectIdentity(row.repositoryObject);
+    // In legacy abapgit mode a folded LIMU/REPT owner is reported as the
+    // program identity its descriptor and files were written under.
+    const foldedType = legacy && type === 'PROG/PX' ? 'PROG' : type;
     return {
       ...row,
-      repositoryObject: { ...row.repositoryObject, pgmid, type, name },
+      repositoryObject: {
+        ...row.repositoryObject,
+        pgmid,
+        type: foldedType,
+        name,
+      },
     };
   });
 }
@@ -2445,6 +2606,7 @@ function buildCheckoutResult(
     inventory: manifest.inventory,
     inventoryResolutions: normalizedInventoryResolutions(
       manifest.inventoryResolutions,
+      ctx.config,
     ),
     absentObjects: processed.absentObjects,
     sapCalls: ctx.calls,

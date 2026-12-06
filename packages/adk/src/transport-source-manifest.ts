@@ -1182,7 +1182,9 @@ function repositoryNameFromUri(
   if (!endpoint) return undefined;
   const prefix = `/sap/bc/adt/${endpoint}/`;
   if (!uri.startsWith(prefix)) return undefined;
-  const encodedName = uri.slice(prefix.length).split('/')[0];
+  // Stop at the first path separator, query marker, or fragment so query
+  // parameters (e.g. `?context=...`) never leak into the decoded name.
+  const encodedName = uri.slice(prefix.length).split(/[/?#]/)[0];
   if (!encodedName) return undefined;
   try {
     const name = decodeURIComponent(encodedName).trim().toUpperCase();
@@ -1361,7 +1363,7 @@ const REPS_OWNERSHIP_CANDIDATES: ReadonlyArray<{
   nameFallbackWbtypes: ReadonlyArray<string>;
 }> = [
   { repoType: 'PROG/I', nameFallbackWbtypes: ['PROG/I', 'INCL'] },
-  { repoType: 'PROG', nameFallbackWbtypes: ['PROG/P'] },
+  { repoType: 'PROG', nameFallbackWbtypes: ['PROG/P', 'PROG/M', 'PROG/S'] },
   { repoType: 'FUGR', nameFallbackWbtypes: [] },
 ];
 
