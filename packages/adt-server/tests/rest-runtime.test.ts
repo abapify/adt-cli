@@ -76,3 +76,40 @@ test('requires distinct mounted REST state secrets when bearer auth is enabled',
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('rejects explicit traversal in mounted REST state secret paths', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'adt-rest-runtime-'));
+  const tokenFile = path.join(directory, 'rest-token');
+  const sourceSecretFile = path.join(directory, 'source-secret');
+  const pageCursorSecretFile = path.join(directory, 'page-secret');
+  await Promise.all([
+    writeFile(tokenFile, 'local-rest-token\n', 'utf8'),
+    writeFile(sourceSecretFile, 'source-state-secret\n', 'utf8'),
+    writeFile(pageCursorSecretFile, 'page-state-secret\n', 'utf8'),
+  ]);
+
+  try {
+    for (const options of [
+      {
+        tokenFile,
+        sourceSecretFile: '../source-secret',
+        pageCursorSecretFile,
+      },
+      {
+        tokenFile,
+        sourceSecretFile,
+        pageCursorSecretFile: `${directory}/../page-secret`,
+      },
+    ]) {
+      await assert.rejects(
+        () => loadRestRuntimeSecurity(options),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message ===
+            'Mounted secret file path must not contain path traversal segments',
+      );
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

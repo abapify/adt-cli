@@ -2045,3 +2045,25 @@ test('does not fetch when cancellation arrives just after the token read', async
   await assert.rejects(() => probe(controller.signal), { name: 'AbortError' });
   assert.strictEqual(fetcher.mock.calls.length, 0);
 });
+
+test('rejects explicit traversal in the broker token file before reading or fetching', async () => {
+  for (const tokenFile of ['../broker-token', '/run/secrets/../broker-token']) {
+    const fetcher = vi.fn();
+    const readsBefore = vi.mocked(readFile).mock.calls.length;
+    const probe = createHttpBrokerReadinessProbe({
+      baseUrl: 'http://broker.invalid',
+      tokenFile,
+      fetch: fetcher,
+    });
+
+    await assert.rejects(
+      () => probe(new AbortController().signal),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message ===
+          'Broker token file path must not contain path traversal segments',
+    );
+    assert.strictEqual(vi.mocked(readFile).mock.calls.length, readsBefore);
+    assert.strictEqual(fetcher.mock.calls.length, 0);
+  }
+});

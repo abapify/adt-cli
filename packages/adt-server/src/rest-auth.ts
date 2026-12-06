@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import type http from 'node:http';
+import { resolveMountedSecretPath } from './mounted-secret';
 
 function tokensMatch(expected: string, actual: string): boolean {
   const expectedBytes = Buffer.from(expected, 'utf8');
@@ -35,13 +35,10 @@ export async function loadOptionalRestBearerAuthorizer(
   tokenFile: string | undefined,
 ): Promise<ReturnType<typeof createRestBearerAuthorizer> | undefined> {
   if (!tokenFile) return undefined;
-  const baseDir = path.parse(process.cwd()).root;
-  const resolved = path.resolve(baseDir, tokenFile);
-  if (!resolved.startsWith(baseDir)) {
-    throw new Error(
-      'REST bearer token file path must not contain path traversal segments',
-    );
-  }
+  const resolved = resolveMountedSecretPath(
+    tokenFile,
+    'REST bearer token file path',
+  );
   const token = (await readFile(resolved, 'utf8')).trim();
   return token ? createRestBearerAuthorizer(token) : undefined;
 }
