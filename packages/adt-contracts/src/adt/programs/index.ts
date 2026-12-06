@@ -17,6 +17,7 @@ export {
   includesContract,
   type IncludesContract,
   type IncludeResponse,
+  includesSchema,
 } from './includes';
 
 import { programsContract } from './programs';

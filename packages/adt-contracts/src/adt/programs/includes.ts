@@ -10,7 +10,10 @@
  */
 
 import { crud } from '../../base';
-import { includes, type InferTypedSchema } from '../../schemas';
+import {
+  includes as includesSchema,
+  type InferTypedSchema,
+} from '../../schemas';
 
 /**
  * Include response type - exported for consumers (ADK, MCP, etc.).
@@ -18,7 +21,9 @@ import { includes, type InferTypedSchema } from '../../schemas';
  * Uses the pre-generated type from adt-schemas. This is the canonical
  * type for include metadata (wraps `{ abapInclude: ... }`).
  */
-export type IncludeResponse = InferTypedSchema<typeof includes>;
+export type IncludeResponse = InferTypedSchema<typeof includesSchema>;
+
+export { includes as includesSchema } from '../../schemas';
 
 /**
  * /sap/bc/adt/programs/includes
@@ -36,7 +41,7 @@ export type IncludeResponse = InferTypedSchema<typeof includes>;
  */
 export const includesContract = crud({
   basePath: '/sap/bc/adt/programs/includes',
-  schema: includes,
+  schema: includesSchema,
   contentType: 'application/vnd.sap.adt.programs.includes.v2+xml',
   accept:
     'application/vnd.sap.adt.programs.includes.v2+xml, application/vnd.sap.adt.programs.includes.v1+xml, application/vnd.sap.adt.programs.includes+xml',
