@@ -14,5 +14,11 @@ export function loadClass(xml: string): ClassMetadata {
   if (!('abapClass' in parsed)) {
     throw new Error('Class metadata response does not contain abapClass');
   }
+  if (
+    typeof parsed.abapClass.name !== 'string' ||
+    parsed.abapClass.name.trim().length === 0
+  ) {
+    throw new Error('Class metadata response does not contain a name');
+  }
   return parsed.abapClass;
 }

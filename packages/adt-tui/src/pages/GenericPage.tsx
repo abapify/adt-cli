@@ -7,7 +7,7 @@
  * navigable.
  */
 
-// React import not needed with JSX transform
+import * as React from 'react';
 import { Box, Text } from 'ink';
 import type { PageProps, PageResult, MenuItem } from '../lib/types';
 import { getActionName } from '../lib/parser';
@@ -53,7 +53,9 @@ function buildMenu(url: string, response: PageProps['response']): MenuItem[] {
   return menu;
 }
 
-function SummaryList({ summary }: Readonly<{ summary: SummaryItem[] }>) {
+function SummaryList({
+  summary,
+}: Readonly<{ summary: SummaryItem[] }>): React.ReactNode {
   if (summary.length === 0) {
     return <Text dimColor>No summary available</Text>;
   }

@@ -16,9 +16,8 @@ import { exec, execFile } from 'node:child_process';
 import { NavigationProvider, useNavigation } from './lib/context';
 import { parseResponse } from './lib/parser';
 import { PageRenderer } from './lib/PageRenderer';
-import { matchRoute } from './pages/_routes';
-import { genericPage } from './pages/GenericPage';
-import type { FetchFn, PageComponent, PageResult } from './lib/types';
+import { selectPageResult } from './lib/select-page';
+import type { FetchFn, PageResult } from './lib/types';
 
 interface NavigatorProps {
   /** Optional starting URL - if not provided, shows prompt */
@@ -101,11 +100,7 @@ function NavigatorInner({ systemName }: Readonly<{ systemName?: string }>) {
   const pageResult = useMemo<PageResult | null>(() => {
     if (!current) return null;
 
-    // Try file-based route matching first
-    const fileRoute = matchRoute(current.url);
-    const pageFn: PageComponent = fileRoute?.page ?? genericPage;
-
-    return pageFn({ url: current.url, response: current.response });
+    return selectPageResult({ url: current.url, response: current.response });
   }, [current]);
 
   // Handle actions

@@ -9,60 +9,21 @@ import type {
   PageProps,
   PageResult,
 } from '../../../../../../lib/types';
-import { getActionName } from '../../../../../../lib/parser';
-import { resolveAdtHref } from '../../../../../../lib/resolve-href';
 import { loadClass, type ClassMetadata } from './[slug].loader';
-
-function yesNo(value: boolean | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  return value ? 'yes' : 'no';
-}
-
-function isEmptyValue(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  return value === '';
-}
-
-function textField(label: string, value: unknown): React.ReactNode {
-  if (isEmptyValue(value)) return null;
-  return (
-    <Text key={label}>
-      <Text color="yellow">{label}:</Text> {String(value)}
-    </Text>
-  );
-}
-
-function asArray<T>(value: T | T[] | undefined): T[] {
-  if (!value) return [];
-  return Array.isArray(value) ? value : [value];
-}
+import {
+  addHypermediaItems,
+  addLinkMenuItem,
+  addObjectStructureItem,
+  addPackageItem,
+  asArray,
+  firstText,
+  lifecycleText,
+  metadataFields,
+  yesNo,
+} from '../_shared';
 
 function includeTypeOf(value: unknown): string {
   return typeof value === 'string' && value ? value : 'include';
-}
-
-interface LinkMenuItemInput {
-  menu: MenuItem[];
-  seen: Set<string>;
-  url: string;
-  href: string | undefined;
-  label: string;
-  icon: string;
-  info?: string;
-}
-
-function addLinkMenuItem(input: LinkMenuItemInput): void {
-  if (!input.href) return;
-  const resolved = resolveAdtHref(input.url, input.href);
-  if (input.seen.has(resolved)) return;
-  input.seen.add(resolved);
-  input.menu.push({
-    key: `link-${resolved}`,
-    label: input.label,
-    icon: input.icon,
-    href: resolved,
-    info: input.info,
-  });
 }
 
 function classIncludes(
@@ -94,28 +55,8 @@ function buildClassMenu(
     });
   }
 
-  const objectStructure = response.links.find((link) =>
-    link.rel.endsWith('/objectstructure'),
-  );
-  addLinkMenuItem({
-    menu,
-    seen,
-    url,
-    href: objectStructure?.href,
-    label: 'Object Structure',
-    icon: '🌳',
-  });
-
-  if (cls.packageRef?.uri) {
-    addLinkMenuItem({
-      menu,
-      seen,
-      url,
-      href: cls.packageRef.uri,
-      label: `Package: ${cls.packageRef.name ?? cls.packageRef.uri}`,
-      icon: '📦',
-    });
-  }
+  addObjectStructureItem(menu, seen, url, response);
+  addPackageItem(menu, seen, url, cls.packageRef);
 
   const related = [
     ['superClassRef', 'Super Class', '⬆️'],
@@ -149,29 +90,9 @@ function buildClassMenu(
     }
   }
 
-  for (const link of response.links) {
-    addLinkMenuItem({
-      menu,
-      seen,
-      url,
-      href: link.href,
-      label: link.title || getActionName(link.rel),
-      icon: '🔗',
-    });
-  }
+  addHypermediaItems(menu, seen, url, response);
 
   return menu;
-}
-
-function firstText(...values: Array<string | undefined>): string | undefined {
-  return values.find((value) => value !== undefined && value !== '');
-}
-
-function lifecycleText(
-  user: string | undefined,
-  timestamp: string | undefined,
-): string {
-  return `${user ?? '-'} · ${timestamp ?? '-'}`;
 }
 
 function metadataRows(cls: ClassMetadata): Array<[string, unknown]> {
@@ -197,10 +118,12 @@ function metadataRows(cls: ClassMetadata): Array<[string, unknown]> {
   ];
 }
 
-function ClassContent({ cls }: Readonly<{ cls: ClassMetadata }>) {
+function ClassContent({
+  cls,
+}: Readonly<{ cls: ClassMetadata }>): React.ReactNode {
   return (
     <Box flexDirection="column">
-      {metadataRows(cls).map(([label, value]) => textField(label, value))}
+      {metadataFields(metadataRows(cls))}
       <Text dimColor>Includes: {classIncludes(cls).length}</Text>
     </Box>
   );

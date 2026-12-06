@@ -22,6 +22,7 @@ export {
   interfacesContract,
   type InterfacesContract,
   type InterfaceResponse,
+  interfacesSchema,
 } from './interfaces';
 export { classrunContract, type ClassrunContract } from './classrun';
 
