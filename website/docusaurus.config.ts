@@ -5,8 +5,8 @@ import type {
 } from '@docusaurus/preset-classic';
 
 const config: Config = {
-  title: 'adt-cli',
-  tagline: 'SAP ADT tooling — CLI, MCP, SDK, plugins',
+  title: 'abapify',
+  tagline: 'The open, typed ADT platform for ABAP teams',
   favicon: 'img/favicon.svg',
 
   url: process.env.SITE_URL || 'https://adt-cli.netlify.app',
@@ -42,12 +42,13 @@ const config: Config = {
 
   themeConfig: {
     navbar: {
-      title: 'adt-cli',
+      title: 'abapify',
       logo: {
-        alt: 'adt-cli logo',
+        alt: 'abapify logo',
         src: 'img/logo.svg',
       },
       items: [
+        { to: '/introduction', label: 'Docs', position: 'left' },
         {
           to: '/getting-started/installation',
           label: 'Getting Started',

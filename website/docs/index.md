@@ -2,7 +2,7 @@
 title: adt-cli
 sidebar_position: 0
 description: SAP ADT tooling — CLI, MCP server, typed SDK, and plugin system.
-slug: /
+slug: /introduction
 ---
 
 # adt-cli
