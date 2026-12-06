@@ -135,7 +135,7 @@ and the authorization tests in
 There is **no ABAP object write surface in the REST API today**: no object
 create, update, delete, activation, lock, or transport-write endpoints are in
 the OpenAPI document. Reads are canonicalized, bounded, and broker-mediated;
-raw SAP URLs and credentials are deliberately absent from the public contract.
+SAP host URLs and credentials are deliberately absent from the public contract. Some canonical metadata may still carry repository relation URIs such as `packageUri`; those values are metadata, not bearerless capabilities, and access remains authenticated and broker-mediated.
 
 This is not positioned as a full REST write gateway, enterprise-ready API
 product, validated BTP principal-propagation layer, or production-hardened
