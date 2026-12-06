@@ -8,7 +8,7 @@
  * - Footer
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import type { PageResult, MenuItem } from './types';
 
@@ -22,6 +22,20 @@ interface PageRendererProps {
 /**
  * Render a single menu item
  */
+const MENU_PAGE_SIZE = 15;
+
+export function menuWindow(
+  length: number,
+  selectedIndex: number,
+  pageSize = MENU_PAGE_SIZE,
+): [number, number] {
+  const start = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(pageSize / 2), length - pageSize),
+  );
+  return [start, Math.min(length, start + pageSize)];
+}
+
 function MenuItemRow({
   item,
   isSelected,
@@ -60,6 +74,10 @@ export function PageRenderer({
   onAction,
 }: Readonly<PageRendererProps>): React.ReactNode {
   const [selectedIndex, setSelectedIndex] = useState(0);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [result]);
 
   // Handle keyboard input
   useInput((input, key) => {
@@ -117,13 +135,24 @@ export function PageRenderer({
 
       {/* Menu */}
       <Box flexDirection="column">
-        {result.menu.map((item, i) => (
-          <MenuItemRow
-            key={item.key}
-            item={item}
-            isSelected={i === selectedIndex}
-          />
-        ))}
+        {(() => {
+          const [start, end] = menuWindow(result.menu.length, selectedIndex);
+          return (
+            <>
+              {start > 0 && <Text dimColor> ↑ {start} more</Text>}
+              {result.menu.slice(start, end).map((item, offset) => (
+                <MenuItemRow
+                  key={item.key}
+                  item={item}
+                  isSelected={start + offset === selectedIndex}
+                />
+              ))}
+              {end < result.menu.length && (
+                <Text dimColor> ↓ {result.menu.length - end} more</Text>
+              )}
+            </>
+          );
+        })()}
       </Box>
 
       {/* Footer */}
