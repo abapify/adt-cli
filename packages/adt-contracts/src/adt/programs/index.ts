@@ -10,6 +10,7 @@ export {
   programsContract,
   type ProgramsContract,
   type ProgramResponse,
+  programsSchema,
 } from './programs';
 
 export {
