@@ -2,9 +2,41 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 import { createCLI, getResolvedConfigPath } from './cli';
 import type { Command } from 'commander';
+import { WRITE_SAFETY_MUTATION_INVENTORY } from '@abapify/adt-services';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+interface CommandInternals {
+  _actionHandler?: unknown;
+}
+
+function commandPathEntries(
+  command: Command,
+  parents: readonly string[] = [],
+): Array<{ path: string; command: Command }> {
+  const name = command.name();
+  const parts = name === 'adt' ? [...parents] : [...parents, name];
+  const entries = parts.length > 0 ? [{ path: parts.join(' '), command }] : [];
+  return entries.concat(
+    command.commands.flatMap((child) => commandPathEntries(child, parts)),
+  );
+}
+
+function isActionableCommand(command: Command): boolean {
+  return (
+    command.commands.length === 0 ||
+    typeof (command as unknown as CommandInternals)._actionHandler ===
+      'function'
+  );
+}
+
+function mutationShapedCliPath(path: string): boolean {
+  if (path === 'gcts config' || path === 'cts tree config') return true;
+  return /(?:^| )(create|write|put|delete|activate|release|reassign|set|set-default|unset|cleanup|clear|commit|pull|push|checkout|clone|switch|checkin|run|rfc|fetch|repl|proxy|login|logout|refresh|publish|unpublish|import|lock|unlock|begin|add)(?:$| )/u.test(
+    path,
+  );
+}
 
 describe('ADT CLI', () => {
   // createCLI() registers Commander.js singleton instances, so each
@@ -118,6 +150,52 @@ describe('ADT CLI', () => {
     expect(subNames).toContain('package');
     expect(subNames).toContain('ddl');
     expect(subNames).toContain('dcl');
+  });
+
+  it('keeps every write-safety CLI binding registered in the built-in command tree', () => {
+    const registeredPaths = new Set(
+      commandPathEntries(program).map((entry) => entry.path),
+    );
+    const inventoryCliPaths = WRITE_SAFETY_MUTATION_INVENTORY.entries.flatMap(
+      (entry) =>
+        entry.surfaceBindings
+          .filter(
+            (binding) =>
+              binding.surface === 'cli' &&
+              binding.availability !== 'dynamic-plugin',
+          )
+          .map((binding) => binding.operation),
+    );
+
+    for (const path of new Set(inventoryCliPaths)) {
+      expect(
+        registeredPaths.has(path),
+        `write-safety inventory references unregistered CLI command: ${path}`,
+      ).toBe(true);
+    }
+  });
+
+  it('fails when an actionable mutation-shaped CLI command lacks inventory coverage', () => {
+    const inventoriedPaths = new Set(
+      WRITE_SAFETY_MUTATION_INVENTORY.entries.flatMap((entry) =>
+        entry.surfaceBindings
+          .filter(
+            (binding) =>
+              binding.surface === 'cli' &&
+              binding.availability !== 'dynamic-plugin',
+          )
+          .map((binding) => binding.operation),
+      ),
+    );
+    const uncovered = commandPathEntries(program)
+      .filter(
+        ({ path, command }) =>
+          isActionableCommand(command) && mutationShapedCliPath(path),
+      )
+      .map(({ path }) => path)
+      .filter((path) => !inventoriedPaths.has(path));
+
+    expect(uncovered).toEqual([]);
   });
 });
 

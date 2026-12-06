@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  WRITE_SAFETY_MUTATION_INVENTORY,
+  findWriteSafetyBinding,
+  findWriteSafetyOperations,
+} from '@abapify/adt-services';
+import { registerTools } from '../src/lib/tools/index.js';
+import { MCP_TOOL_SCOPE_CATALOGUE } from '../src/lib/tools/scope-catalogue.js';
+import type { ToolContext } from '../src/lib/types.js';
+
+class CapturingServer {
+  readonly names: string[] = [];
+
+  tool(...args: unknown[]): void {
+    const name = args[0];
+    assert.strictEqual(typeof name, 'string');
+    this.names.push(name);
+  }
+}
+
+function captureRegisteredToolNames(): readonly string[] {
+  const server = new CapturingServer();
+  const context: ToolContext = {
+    getClient() {
+      throw new Error('registration capture must not construct SAP clients');
+    },
+  };
+  registerTools(server as unknown as McpServer, context);
+  return server.names;
+}
+
+test('every registered MCP tool is represented in the operation-class catalogue', () => {
+  for (const name of captureRegisteredToolNames()) {
+    assert.ok(
+      name in MCP_TOOL_SCOPE_CATALOGUE,
+      `${name} is registered but missing from MCP_TOOL_SCOPE_CATALOGUE`,
+    );
+  }
+});
+
+test('every write/safe_execute MCP scope-catalogue operation has mutation inventory coverage', () => {
+  const registered = new Set(captureRegisteredToolNames());
+
+  for (const [name, scope] of Object.entries(MCP_TOOL_SCOPE_CATALOGUE)) {
+    assert.ok(registered.has(name), `${name} is catalogued but not registered`);
+
+    if ('actionClasses' in scope) {
+      for (const [action, operationClass] of Object.entries(
+        scope.actionClasses,
+      )) {
+        if (operationClass === 'write' || operationClass === 'safe_execute') {
+          const entry = findWriteSafetyBinding('mcp', name, action);
+          assert.ok(
+            entry,
+            `${name} action ${action} is ${operationClass} but has no write-safety entry`,
+          );
+          assert.notStrictEqual(entry.riskClass, 'read');
+        }
+      }
+      continue;
+    }
+
+    if (
+      scope.operationClass === 'write' ||
+      scope.operationClass === 'safe_execute'
+    ) {
+      const matches = findWriteSafetyOperations('mcp', name);
+      assert.ok(
+        matches.length > 0,
+        `${name} is ${scope.operationClass} but has no write-safety entry`,
+      );
+      for (const entry of matches) {
+        assert.notStrictEqual(entry.riskClass, 'read');
+      }
+    }
+  }
+});
+
+test('every MCP surface binding in the inventory names an actually registered tool', () => {
+  const registered = new Set(captureRegisteredToolNames());
+  const inventoryMcpNames = new Set(
+    WRITE_SAFETY_MUTATION_INVENTORY.entries.flatMap((entry) =>
+      entry.surfaceBindings
+        .filter((binding) => binding.surface === 'mcp')
+        .map((binding) => binding.operation),
+    ),
+  );
+
+  for (const name of inventoryMcpNames) {
+    assert.ok(
+      registered.has(name),
+      `${name} is inventoried but not registered`,
+    );
+  }
+});
+
+test('session lifecycle mutations remain visible even when the coarse catalogue treats them as read', () => {
+  for (const name of ['sap_connect', 'sap_disconnect'] as const) {
+    const [entry] = findWriteSafetyOperations('mcp', name);
+    assert.ok(entry, `${name} must be in the mutation inventory`);
+    assert.strictEqual(entry.riskClass, 'write');
+    assert.strictEqual(entry.mutationKind, 'local_state');
+  }
+});
