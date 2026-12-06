@@ -33,7 +33,7 @@ const surfaces: Surface[] = [
     name: 'OpenAPI REST',
     tag: 'Operational integration',
     description:
-      'A destination-aware sidecar exposing a valid OpenAPI 3.1 specification. Intentionally read-only today — safe to point at real systems.',
+      'A destination-aware sidecar exposing a valid OpenAPI 3.1 specification. No ABAP object write surface today; operational endpoints may start analysis jobs such as ATC.',
     link: '/sdk/packages/adt-server',
     linkLabel: 'REST server documentation',
   },
@@ -74,7 +74,7 @@ const proofItems: ProofItem[] = [
     href: '/sdk/contracts/overview',
   },
   {
-    claim: 'Valid OpenAPI 3.1 read-only operational API',
+    claim: 'Valid OpenAPI 3.1 API with no ABAP object write surface today',
     evidence: 'OpenAPI validation tests',
     href: 'https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/openapi.test.ts',
     external: true,
@@ -142,9 +142,9 @@ function StatusStrip() {
             are the stable core; releases are frequent and documented.
           </div>
           <div className={styles.statusItem}>
-            <strong>REST is read-only by design.</strong> The OpenAPI surface is
-            safe to run against real systems today; writes arrive with the
-            shared policy layer.
+            <strong>REST has no ABAP object write surface today.</strong>{' '}
+            Operational endpoints may start analysis jobs such as ATC; object
+            writes arrive with the shared policy layer.
           </div>
           <div className={styles.statusItem}>
             <strong>TUI is emerging.</strong> Typed, read-only exploration now —
@@ -246,8 +246,8 @@ function Brand() {
             </h3>
             <p>
               The binary you type. <code>adt auth login</code>,{' '}
-              <code>adt get class/CL_SALV_TABLE</code>,{' '}
-              <code>adt cts-transport …</code> — one command away after install.
+              <code>adt get CL_SALV_TABLE</code>, <code>adt cts tr list</code> —
+              one command away after install.
             </p>
           </div>
         </div>
