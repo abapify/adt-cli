@@ -19,24 +19,31 @@ const parser = new XMLParser({
  * Push all `atom:link` entries from a single link element (or array of them)
  * onto `links`.
  */
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function hypermediaLinkOf(link: unknown): HypermediaLink | undefined {
+  if (!link || typeof link !== 'object') return undefined;
+  const linkObj = link as Record<string, unknown>;
+  const href = nonEmptyString(linkObj['@_href']);
+  const rel = nonEmptyString(linkObj['@_rel']);
+  if (!href || !rel) return undefined;
+
+  return {
+    href,
+    rel,
+    type: nonEmptyString(linkObj['@_type']),
+    title: nonEmptyString(linkObj['@_title']),
+  };
+}
+
 function pushLinkEntries(linkData: unknown, links: HypermediaLink[]): void {
   const linkArray = Array.isArray(linkData) ? linkData : [linkData];
 
   for (const link of linkArray) {
-    if (link && typeof link === 'object') {
-      const linkObj = link as Record<string, unknown>;
-      const href = linkObj['@_href'];
-      const rel = linkObj['@_rel'];
-
-      if (typeof href === 'string' && typeof rel === 'string' && href && rel) {
-        links.push({
-          href,
-          rel,
-          type: linkObj['@_type'] as string | undefined,
-          title: linkObj['@_title'] as string | undefined,
-        });
-      }
-    }
+    const normalized = hypermediaLinkOf(link);
+    if (normalized) links.push(normalized);
   }
 }
 
