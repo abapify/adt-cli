@@ -1,3 +1,14 @@
+## 0.4.103 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** add typed read-only include page ([#437](https://github.com/abapify/adt-cli/pull/437))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.102 (2026-12-06)
 
 ### 🚀 Features
