@@ -108,12 +108,45 @@ class ProcessExitError extends Error {
   }
 }
 
+/**
+ * Start the mock ADT server, retrying transient loopback bind failures.
+ * WSL2's relay layer occasionally refuses even a port-0 loopback bind with
+ * EADDRINUSE under parallel test load; the mock server builds a fresh
+ * listener on every start() call, so retrying is safe.
+ */
+async function startMockWithRetry(
+  mock: MockAdtServer,
+  attempts = 5,
+): Promise<number> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const { port } = await mock.start();
+      return port;
+    } catch (error) {
+      lastError = error;
+      const code =
+        typeof error === 'object' && error !== null
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      const message = error instanceof Error ? error.message : '';
+      if (code !== 'EADDRINUSE' && !message.includes('EADDRINUSE')) {
+        throw error;
+      }
+      await new Promise((resolveBackoff) =>
+        setTimeout(resolveBackoff, 100 * (attempt + 1)),
+      );
+    }
+  }
+  throw lastError;
+}
+
 export async function startAdtHarness(
   options: AdtHarnessOptions = {},
 ): Promise<AdtHarness> {
   // 1. Start mock ADT HTTP server
   const mock = createMockAdtServer();
-  const { port: mockPort } = await mock.start();
+  const mockPort = await startMockWithRetry(mock);
 
   const connection: HarnessConnectionArgs = {
     baseUrl: `http://127.0.0.1:${mockPort}`,
