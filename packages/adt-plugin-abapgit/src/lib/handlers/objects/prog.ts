@@ -3,6 +3,7 @@
  */
 
 import type { SerializedFile } from '../base';
+import { randomUUID } from 'node:crypto';
 import {
   FormatMaterializationError,
   type FormatSerializeOptions,
@@ -112,26 +113,73 @@ function programTpoolItems(
   return items.length > 0 ? items : undefined;
 }
 
+/** Sentinel prefix embedding a per-call uuid; survives the pretty formatter. */
+function entrySentinel(): string {
+  return `__ADT_TPOOL_ENTRY_${randomUUID()}_`;
+}
+
+/** Escape the XML text content the serializer would escape for text nodes. */
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Replace each defined `ENTRY` with a per-item sentinel: the pretty
+ * formatter trims text tokens, which would corrupt entries with leading,
+ * trailing, or whitespace-only content and desynchronize them from `LENGTH`.
+ */
+function tpoolValues(items: ProgTpoolItem[], sentinel: string) {
+  return {
+    item: items.map((item, index) => ({
+      ...item,
+      ...(item.ENTRY !== undefined ? { ENTRY: `${sentinel}${index}__` } : {}),
+    })),
+  };
+}
+
+/** Restore the exact, escaped `ENTRY` bytes after the formatted build. */
+function restoreEntryValues(
+  xml: string,
+  items: ProgTpoolItem[],
+  sentinel: string,
+): string {
+  let restored = xml;
+  items.forEach((item, index) => {
+    if (item.ENTRY === undefined) return;
+    restored = restored.replace(
+      `<ENTRY>${sentinel}${index}__</ENTRY>`,
+      `<ENTRY>${escapeXmlText(item.ENTRY)}</ENTRY>`,
+    );
+  });
+  return restored;
+}
+
 function programXml(
   obj: AdkProgram | AdkInclude,
   tpool: ProgTpoolItem[] | undefined,
 ): string {
+  const sentinel = entrySentinel();
   const values = {
     ...programDirValues(obj),
-    ...(tpool ? { TPOOL: { item: tpool } } : {}),
+    ...(tpool ? { TPOOL: tpoolValues(tpool, sentinel) } : {}),
   };
-  // Built without pretty-printing: the ts-xsd formatter trims text tokens,
-  // which would corrupt `ENTRY` values with leading/trailing whitespace and
-  // desynchronize them from `LENGTH`. `formatAbapGitXml` only reflows tags.
-  const xml = prog.build({
-    abap: { version: '1.0', values },
-    version: 'v1.0.0',
-    serializer: 'LCL_OBJECT_PROG',
-    serializer_version: 'v1.0.0',
-    // The `as unknown as` double cast is the established pattern in this
-    // codebase for schema payload literals (see setSources below).
-  } as unknown as ProgAbapGitType);
-  return formatAbapGitXml(xml);
+  // The `as unknown as` double cast is the established pattern in this
+  // codebase for schema payload literals (see setSources below).
+  const xml = prog.build(
+    {
+      abap: { version: '1.0', values },
+      version: 'v1.0.0',
+      serializer: 'LCL_OBJECT_PROG',
+      serializer_version: 'v1.0.0',
+    } as unknown as ProgAbapGitType,
+    { pretty: true },
+  );
+  return formatAbapGitXml(
+    tpool ? restoreEntryValues(xml, tpool, sentinel) : xml,
+  );
 }
 
 async function serializeExplicitProgram(

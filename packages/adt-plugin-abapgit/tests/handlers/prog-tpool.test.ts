@@ -283,6 +283,23 @@ describe('prog legacy TPOOL serialization', () => {
     ]);
   });
 
+  it('emits multi-line indented .prog.xml with exact padded and escaped ENTRY values', async () => {
+    const files = await serializeExplicit(programObject(), {
+      symbols: '001=  padded & <text>  \r\n002=   ',
+    });
+    const xml = xmlContent(files);
+    // Pretty indentation identical to the other abapGit handlers.
+    assert.ok(xml.includes('\n      <PROGDIR>\n'));
+    assert.ok(xml.includes('\n      <TPOOL>\n'));
+    // Padded, entity-bearing, and whitespace-only entries stay byte-exact.
+    assert.ok(xml.includes('<ENTRY>  padded &amp; &lt;text&gt;  </ENTRY>'));
+    assert.ok(xml.includes('<ENTRY>   </ENTRY>'));
+    assert.deepEqual(parseExistingProgTpool(xml), [
+      { ID: 'I', KEY: '001', ENTRY: '  padded & <text>  ', LENGTH: '19' },
+      { ID: 'I', KEY: '002', ENTRY: '   ', LENGTH: '3' },
+    ]);
+  });
+
   it('treats a valid document without TPOOL as having nothing to preserve', () => {
     const xml = [
       '<?xml version="1.0" encoding="utf-8"?>',
