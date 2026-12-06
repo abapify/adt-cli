@@ -41,6 +41,13 @@ test('resolves object structure source links without fragments', () => {
     ),
     '/sap/bc/adt/other/source/main',
   );
+  assert.equal(
+    resolveObjectStructureHref(
+      `https://sap.example.com${structureUrl}`,
+      './source/main#start=17,6',
+    ),
+    '/sap/bc/adt/oo/classes/cl_abap_unit_assert/source/main',
+  );
 });
 
 test('renders real object structure XML as a navigable outline', () => {
@@ -77,4 +84,21 @@ test('menu window scrolls long outlines around the selection', () => {
   assert.deepEqual(menuWindow(100, 20, 15), [13, 28]);
   assert.deepEqual(menuWindow(100, 99, 15), [85, 100]);
   assert.deepEqual(menuWindow(3, 2, 15), [0, 3]);
+});
+
+test('accepts object structure attributes with alternate namespace prefixes', () => {
+  const xml = readFileSync(
+    fileURLToPath(
+      new URL(
+        '../../adt-fixtures/src/fixtures/wb/real-object-structure-class.xml',
+        import.meta.url,
+      ),
+    ),
+    'utf8',
+  )
+    .replaceAll('adtcore:', 'core:')
+    .replace('xmlns:adtcore=', 'xmlns:core=');
+  const response = parseResponse(xml);
+  const result = objectStructurePage({ url: structureUrl, response });
+  assert.equal(result?.title, 'Object Structure: CL_ABAP_UNIT_ASSERT');
 });

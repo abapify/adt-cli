@@ -47,11 +47,18 @@ function childRecords(
   return [];
 }
 
+function attrValue(record: Record<string, unknown>, name: string): unknown {
+  return (
+    record[`@_${name}`] ??
+    Object.entries(record).find(([key]) => key.endsWith(`:${name}`))?.[1]
+  );
+}
+
 function stringAttr(
   record: Record<string, unknown>,
   name: string,
 ): string | undefined {
-  const value = record[`@_${name}`] ?? record[`@_adtcore:${name}`];
+  const value = attrValue(record, name);
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
@@ -153,7 +160,7 @@ export function resolveObjectStructureHref(
   }
 
   try {
-    const currentPath = currentUrl.split('?')[0].split('#')[0];
+    const currentPath = new URL(currentUrl, 'https://adt.invalid').pathname;
     const resolved = new URL(cleanHref, `https://adt.invalid${currentPath}`);
     return `${resolved.pathname}${resolved.search}`;
   } catch {
@@ -202,11 +209,12 @@ function iconForType(type: string | undefined): string {
 
 function rowInfo(row: StructureRow): string | undefined {
   const link = bestSourceLink(row.element);
+  const line = sourceLine(link?.href);
   const parts = [
     row.element.type,
     row.element.visibility,
     row.element.level,
-    sourceLine(link?.href) ? `line ${sourceLine(link?.href)}` : undefined,
+    line ? `line ${line}` : undefined,
   ].filter((part): part is string => Boolean(part));
   return parts.length ? parts.join(' · ') : undefined;
 }
