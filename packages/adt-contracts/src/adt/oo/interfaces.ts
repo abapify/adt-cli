@@ -22,6 +22,8 @@ import {
  */
 export type InterfaceResponse = InferTypedSchema<typeof interfacesSchema>;
 
+export { interfaces as interfacesSchema } from '../../schemas';
+
 /**
  * /sap/bc/adt/oo/interfaces
  * Full CRUD operations for ABAP interfaces
