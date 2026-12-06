@@ -12,7 +12,7 @@ import { Box, Text } from 'ink';
 import type { PageProps, PageResult, MenuItem } from '../lib/types';
 import { getActionName } from '../lib/parser';
 import { objectEndpointForUrl } from '../lib/object-endpoints';
-import { TextPreview } from './TextPreview';
+import { TextPreview } from './_TextPreview';
 
 interface SummaryItem {
   key: string;
@@ -82,7 +82,10 @@ export function genericPage({ url, response }: PageProps): PageResult {
         </Text>
       )}
       {response.kind === 'text' ? (
-        <TextPreview raw={response.raw} />
+        <TextPreview
+          key={url}
+          raw={response.raw}
+        />
       ) : (
         <Box
           marginTop={1}

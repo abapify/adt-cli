@@ -55,7 +55,8 @@ const SORTED_ENDPOINTS = [...ADT_OBJECT_ENDPOINTS].sort(
 export function objectEndpointForUrl(
   url: string,
 ): AdtObjectEndpoint | undefined {
+  const pathname = url.split('?')[0];
   return SORTED_ENDPOINTS.find((endpoint) =>
-    hasPathPrefix(url, endpoint.collectionPath),
+    hasPathPrefix(pathname, endpoint.collectionPath),
   );
 }

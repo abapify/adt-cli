@@ -25,10 +25,10 @@ function pushLinkEntries(linkData: unknown, links: HypermediaLink[]): void {
   for (const link of linkArray) {
     if (link && typeof link === 'object') {
       const linkObj = link as Record<string, unknown>;
-      const href = linkObj['@_href'] as string;
-      const rel = linkObj['@_rel'] as string;
+      const href = linkObj['@_href'];
+      const rel = linkObj['@_rel'];
 
-      if (href && rel) {
+      if (typeof href === 'string' && typeof rel === 'string' && href && rel) {
         links.push({
           href,
           rel,

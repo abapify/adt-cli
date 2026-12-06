@@ -8,7 +8,10 @@ import { Box, Text, useInput } from 'ink';
 export function TextPreview({ raw }: Readonly<{ raw: string }>) {
   const pageSize = 30;
   const lines = raw.split('\n');
-  const maxOffset = Math.max(0, lines.length - pageSize);
+  const maxOffset = Math.max(
+    0,
+    Math.ceil((lines.length - pageSize) / pageSize) * pageSize,
+  );
   const [offset, setOffset] = useState(0);
   const boundedOffset = Math.min(offset, maxOffset);
   const visible = lines.slice(boundedOffset, boundedOffset + pageSize);
@@ -31,7 +34,7 @@ export function TextPreview({ raw }: Readonly<{ raw: string }>) {
         return (
           <Text
             key={lineNumber}
-            wrap="truncate-end"
+            wrap="wrap"
           >
             <Text dimColor>{String(lineNumber).padStart(4)} </Text>
             {line}

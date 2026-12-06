@@ -42,6 +42,24 @@ test('recognizes every registered read-only object endpoint family', () => {
   }
 });
 
+test('matches object endpoints when the URL carries query parameters', () => {
+  assert.equal(
+    objectEndpointForUrl('/sap/bc/adt/oo/classes?sap-client=100')?.type,
+    'CLAS',
+  );
+  assert.equal(
+    objectEndpointForUrl('/sap/bc/adt/oo/classes/zcl_test?version=active')
+      ?.type,
+    'CLAS',
+  );
+});
+
+test('ignores malformed JSON link entries with non-string fields', () => {
+  const parsed = parseResponse('{"link":{"@_href":42,"@_rel":"item"}}');
+  assert.equal(parsed.kind, 'json');
+  assert.deepEqual(parsed.links, []);
+});
+
 test('parses real class XML fixture as XML metadata', () => {
   const xml = readFileSync(
     '../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
