@@ -26,7 +26,7 @@ during export; they are not hand-maintained copies. The exact local command from
 a full repository checkout is:
 
 ```bash
-bunx tsx packages/adt-server/scripts/export-openapi.ts website/static/openapi
+bunx tsx packages/adt-server/scripts/export-openapi.ts
 ```
 
 CI checks freshness with the same exporter's `--check` mode in
@@ -77,25 +77,25 @@ point the process at a compatible broker. Use absolute file paths:
 ```bash
 npm install -g @abapify/adt-server
 
-mkdir -p /tmp/adt-server-secrets
-chmod 700 /tmp/adt-server-secrets
+SECRETS="$HOME/.local/share/adt-server/secrets"
+install -d -m 700 "$SECRETS"
 umask 077
-openssl rand -hex 32 > /tmp/adt-server-secrets/rest-token
-openssl rand -hex 32 > /tmp/adt-server-secrets/source-capability-secret
-openssl rand -hex 32 > /tmp/adt-server-secrets/page-cursor-secret
+openssl rand -hex 32 >"$SECRETS/rest-token"
+openssl rand -hex 32 >"$SECRETS/source-capability-secret"
+openssl rand -hex 32 >"$SECRETS/page-cursor-secret"
 
 # Store the broker-issued credential in this file before starting.
 # Do not reuse the REST bearer token for broker access.
 
 export ADT_BROKER_BASE_URL='https://broker.example.internal'
-export ADT_SERVER_BROKER_TOKEN_FILE='/tmp/adt-server-secrets/broker-token'
+export ADT_SERVER_BROKER_TOKEN_FILE="$SECRETS/broker-token"
 export ADT_SERVER_HOST='127.0.0.1'
 export ADT_SERVER_PORT='3002'
 
 # Enable the REST surface explicitly.
-export ADT_SERVER_REST_TOKEN_FILE='/tmp/adt-server-secrets/rest-token'
-export ADT_SERVER_REST_SOURCE_CAPABILITY_SECRET_FILE='/tmp/adt-server-secrets/source-capability-secret'
-export ADT_SERVER_REST_PAGE_CURSOR_SECRET_FILE='/tmp/adt-server-secrets/page-cursor-secret'
+export ADT_SERVER_REST_TOKEN_FILE="$SECRETS/rest-token"
+export ADT_SERVER_REST_SOURCE_CAPABILITY_SECRET_FILE="$SECRETS/source-capability-secret"
+export ADT_SERVER_REST_PAGE_CURSOR_SECRET_FILE="$SECRETS/page-cursor-secret"
 
 adt-server
 ```
@@ -109,11 +109,11 @@ Once running, call REST endpoints with the separate REST bearer token:
 ```bash
 {
   printf 'Authorization: Bearer '
-  cat /tmp/adt-server-secrets/rest-token
-} > /tmp/adt-server-secrets/authorization-header
+  cat "$SECRETS/rest-token"
+} >"$SECRETS/authorization-header"
 
 curl \
-  -H @/tmp/adt-server-secrets/authorization-header \
+  -H "@$SECRETS/authorization-header" \
   http://127.0.0.1:3002/v1/destinations
 ```
 
