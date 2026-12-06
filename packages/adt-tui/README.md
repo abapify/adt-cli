@@ -32,6 +32,7 @@ await run({
 - Operational-area grouping for repository, transport, quality, workbench, security, runtime, and system services
 - Generic read-only object inspection for XML, JSON, and plain-text source responses
 - Paginated ABAP source viewer with line numbers
+- Typed read-only class inspection with include/source navigation
 - Page-based navigation with link following
 
 ## Documentation

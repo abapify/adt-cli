@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   ADT_OBJECT_ENDPOINTS,
@@ -62,7 +63,12 @@ test('ignores malformed JSON link entries with non-string fields', () => {
 
 test('parses real class XML fixture as XML metadata', () => {
   const xml = readFileSync(
-    '../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
+    fileURLToPath(
+      new URL(
+        '../../adt-client/fixtures/sap/bc/adt/oo/classes/zcl_age_sample_class.xml',
+        import.meta.url,
+      ),
+    ),
     'utf8',
   );
   const parsed = parseResponse(xml);
@@ -72,7 +78,12 @@ test('parses real class XML fixture as XML metadata', () => {
 
 test('keeps real ABAP source as text instead of XML-parsing it', () => {
   const source = readFileSync(
-    '../adt-fixtures/src/fixtures/mcp/source/class.abap',
+    fileURLToPath(
+      new URL(
+        '../../adt-fixtures/src/fixtures/mcp/source/class.abap',
+        import.meta.url,
+      ),
+    ),
     'utf8',
   );
   const parsed = parseResponse(source);
