@@ -135,16 +135,42 @@ function detectRootInfo(data: Record<string, unknown>): {
   return { rootElement: rootKey };
 }
 
+function parseJsonResponse(raw: string): ParsedResponse | undefined {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const data =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : { value: parsed };
+    return { raw, kind: 'json', data, links: extractLinks(data) };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Parse ADT XML response
+ * Parse an ADT response body. ADT endpoints are heterogeneous: hypermedia and
+ * object metadata are usually XML, some modern endpoints return JSON, and
+ * source endpoints return plain text. The caller does not currently expose a
+ * content-type header, so detection deliberately uses the payload shape.
  */
-export function parseResponse(xml: string): ParsedResponse {
-  const data = parser.parse(xml) as Record<string, unknown>;
+export function parseResponse(raw: string): ParsedResponse {
+  const trimmed = raw.trimStart();
+  if (!trimmed.startsWith('<')) {
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      const json = parseJsonResponse(raw);
+      if (json) return json;
+    }
+    return { raw, kind: 'text', data: {}, links: [] };
+  }
+
+  const data = parser.parse(raw) as Record<string, unknown>;
   const links = extractLinks(data);
   const { namespace, rootElement } = detectRootInfo(data);
 
   return {
-    raw: xml,
+    raw,
+    kind: 'xml',
     data,
     links,
     namespace,
