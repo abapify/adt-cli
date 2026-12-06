@@ -1,3 +1,14 @@
+## 0.4.98 (2026-12-06)
+
+### 🚀 Features
+
+- **tui:** generalize read-only object inspection ([#432](https://github.com/abapify/adt-cli/pull/432))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.97 (2026-12-06)
 
 This was a version bump only for adt-tui to align it with other projects, there were no code changes.
