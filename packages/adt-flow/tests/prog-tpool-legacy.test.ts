@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
 import type { SourceVersionRef } from '@abapify/adt-client';
+import { FormatMaterializationError } from '@abapify/adt-plugin';
 import {
   createAdtFlowService,
   digest,
@@ -297,6 +298,55 @@ const EMPTY_PROGDIR_XML = [
   '</abapGit>',
   '',
 ].join('\n');
+
+/** Owner resolution row for a REPT leaf folding into its program. */
+function reptResolution(): TransportSourceManifest['inventoryResolutions'] {
+  return [
+    {
+      outcome: 'resolved',
+      object: { pgmid: 'LIMU', type: 'REPT', name: 'ZPROG_SAMPLE' },
+      sourceTransport: TRANSPORT,
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name: 'ZPROG_SAMPLE',
+      },
+    },
+  ];
+}
+
+/** Ports serving both AFF PROG/PX and folded legacy PROG materialization. */
+function modeSwitchingPorts(
+  current: () => TransportSourceManifest,
+): ReturnType<typeof dependencies> {
+  const ports = dependencies(current, {
+    ZPROG_SAMPLE: { description: 'Sample program' },
+  });
+  ports.loadObject.mockImplementation(async (identity: FlowObjectIdentity) => ({
+    object:
+      identity.type === 'PROG/PX'
+        ? { name: identity.name, textLanguage: 'EN' }
+        : {
+            name: identity.name,
+            kind: 'Program',
+            isLoaded: true,
+            dataSync: {
+              name: identity.name,
+              programType: 'executableProgram',
+              description: 'Sample program',
+            },
+          },
+    packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+    metadataCalls: 1,
+  }));
+  return ports;
+}
+
+const AFF_PROPERTIES = [
+  'src/feature/zprog_sample.prog.headings.en.properties',
+  'src/feature/zprog_sample.prog.selections.en.properties',
+  'src/feature/zprog_sample.prog.texts.en.properties',
+];
 
 describe('legacy abapgit PROG text-pool checkout', () => {
   it('materializes combined REPS main, include and REPT parts into one PROG group', async () => {
@@ -983,6 +1033,470 @@ describe('legacy abapgit PROG text-pool checkout', () => {
         name: 'ZPROG_SAMPLE',
       },
     });
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'present',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+    });
+  });
+
+  it('reconciles an orphaned AFF PROG/PX descriptor into a legacy checkout', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+
+    // Seed: the AFF-era checkout owns the .properties family.
+    const aff = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+    expect(aff.changed).toEqual(AFF_PROPERTIES);
+    const seeded = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(seeded).toMatchObject({
+      state: 'present',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+    });
+
+    // Switch to legacy abapgit output and materialize the whole program.
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.changed).toEqual([
+      '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+      'src/feature/zprog_sample.prog.abap',
+      'src/feature/zprog_sample.prog.xml',
+    ]);
+    expect(result.removed).toEqual(AFF_PROPERTIES);
+    // The transport's legacy object set stays R3TR/PROG only: the tombstone
+    // persists through the desired plan, not through the transport inventory.
+    expect(result.descriptors).toEqual([
+      '.adt/objects/PROG/zprog_sample.prog.adt.json',
+      '.adt/tr/DEVK900201.json',
+    ]);
+    const transport = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900201.json'), 'utf8'),
+    );
+    expect(transport.objects).toEqual([
+      '.adt/objects/PROG/zprog_sample.prog.adt.json',
+    ]);
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'deleted',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+      packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      selections: [],
+      ownedFiles: [],
+    });
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'H', KEY: '001', ENTRY: 'One', LENGTH: '3' },
+      { ID: 'I', KEY: '001', ENTRY: 'Symbol text', LENGTH: '9' },
+      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+      { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Maintained flag', LENGTH: '23' },
+      { ID: 'T', ENTRY: 'Sample header', LENGTH: '13' },
+    ]);
+  });
+
+  it('fails closed when an orphaned AFF properties file diverged on disk', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Uncommitted hand edit on the AFF-owned text pool.
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+      '001=Tampered',
+    );
+
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    await expect(
+      service.checkout({
+        root: workspace,
+        transports: [TRANSPORT],
+        config: legacyConfig,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AdtFlowError',
+      code: 'working_tree_diverged',
+    });
+
+    // Nothing was applied: the edit and the AFF index survive untouched.
+    await expect(
+      readFile(
+        join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+        'utf8',
+      ),
+    ).resolves.toBe('001=Tampered');
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({ state: 'present' });
+    await expect(
+      readFile(
+        join(workspace, '.adt/objects/PROG/zprog_sample.prog.adt.json'),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('refuses to reconcile through a symlinked AFF properties file', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // The owned .properties path was replaced by a symlink after checkout.
+    await rm(
+      join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+    );
+    const keeper = join(workspace, 'src/feature/tpool-keeper.txt');
+    await writeFile(keeper, '001=Keeper');
+    await symlink(
+      keeper,
+      join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+    );
+
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    await expect(
+      service.checkout({
+        root: workspace,
+        transports: [TRANSPORT],
+        config: legacyConfig,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AdtFlowError',
+      code: 'path_invalid',
+      message: 'Flow cannot preserve a symlinked source path.',
+    });
+    await expect(readFile(keeper, 'utf8')).resolves.toBe('001=Keeper');
+  });
+
+  it('keeps the second legacy checkout on the exact-head fast path after reconciliation', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Checkout #1: the legacy checkout reconciles the orphaned descriptor.
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+    const transportAfterReconciliation = await readFile(
+      join(workspace, '.adt/tr/DEVK900201.json'),
+      'utf8',
+    );
+
+    // Checkout #2: everything is indexed; the fast path must engage again
+    // instead of treating the reconciled tombstone as a live orphan.
+    const repeat = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+    expect(repeat.fastPath).toBe('exact-head');
+    expect(repeat.changed).toEqual([]);
+    expect(repeat.removed).toEqual([]);
+    expect(repeat.sapCalls).toEqual({ manifest: 0, metadata: 0, source: 0 });
+    await expect(
+      readFile(join(workspace, '.adt/tr/DEVK900201.json'), 'utf8'),
+    ).resolves.toBe(transportAfterReconciliation);
+  });
+
+  it('fails closed when an orphaned AFF properties file is missing on disk', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // The recorded AFF ownership no longer matches the working tree.
+    await rm(
+      join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+    );
+
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    await expect(
+      service.checkout({
+        root: workspace,
+        transports: [TRANSPORT],
+        config: legacyConfig,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AdtFlowError',
+      code: 'working_tree_diverged',
+      message: 'An indexed file differs from its recorded content hash.',
+    });
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({ state: 'present' });
+  });
+
+  it('reconciles the orphaned AFF descriptor on a base-boundary legacy checkout', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Base boundary: the text pool does not exist yet (added at head) and no
+    // R3TR/PROG descriptor exists, but the orphaned AFF residue must still go.
+    current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols', 'added'),
+        reptEntry('ZPROG_SAMPLE', 'selections', 'added'),
+        reptEntry('ZPROG_SAMPLE', 'headings', 'added'),
+      ],
+      reptResolution(),
+    );
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+    });
+
+    expect(result.removed).toEqual(AFF_PROPERTIES);
+    expect(result.changed).toEqual([
+      '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+    ]);
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'deleted',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+      ownedFiles: [],
+    });
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    await expect(
+      readFile(
+        join(workspace, '.adt/objects/PROG/zprog_sample.prog.adt.json'),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps AFF properties on a partial format-unsupported legacy checkout', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const ports = modeSwitchingPorts(() => current);
+    const service = createAdtFlowService(ports);
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Partial legacy checkout whose PROG materialization cannot run: no
+    // replacement .prog.xml exists, so the AFF family must not be removed.
+    ports.format = {
+      ...abapgitFormatPlugin,
+      materialize: vi.fn(async () => {
+        throw new FormatMaterializationError(
+          'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+          'Simulated deterministic format limitation.',
+        );
+      }),
+    };
+    current = manifest(
+      [
+        repsEntry('ZPROG_SAMPLE', 'main'),
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      partial: true,
+    });
+
+    expect(result.skipped).toHaveLength(4);
+    expect(
+      result.skipped.every(
+        (row) => row.diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+      ),
+    ).toBe(true);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
     const descriptor = JSON.parse(
       await readFile(
         join(
