@@ -5,9 +5,10 @@
 
 import Page0 from './sap/bc/adt/discovery';
 import Page1 from './sap/bc/adt/cts/transportrequests/[slug]';
-import Page2 from './sap/bc/adt/programs/programs/[slug]';
-import Page3 from './sap/bc/adt/oo/interfaces/[slug]';
-import Page4 from './sap/bc/adt/oo/classes/[slug]';
+import Page2 from './sap/bc/adt/programs/includes/[slug]';
+import Page3 from './sap/bc/adt/programs/programs/[slug]';
+import Page4 from './sap/bc/adt/oo/interfaces/[slug]';
+import Page5 from './sap/bc/adt/oo/classes/[slug]';
 import type { PageComponent } from '../lib/types';
 
 export interface Route {
@@ -28,19 +29,24 @@ export const routes: Route[] = [
     page: Page1,
   },
   {
+    pattern: '/sap/bc/adt/programs/includes/:slug',
+    regex: /^\/sap\/bc\/adt\/programs\/includes\/([^/]+)$/,
+    page: Page2,
+  },
+  {
     pattern: '/sap/bc/adt/programs/programs/:slug',
     regex: /^\/sap\/bc\/adt\/programs\/programs\/([^/]+)$/,
-    page: Page2,
+    page: Page3,
   },
   {
     pattern: '/sap/bc/adt/oo/interfaces/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/interfaces\/([^/]+)$/,
-    page: Page3,
+    page: Page4,
   },
   {
     pattern: '/sap/bc/adt/oo/classes/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/classes\/([^/]+)$/,
-    page: Page4,
+    page: Page5,
   },
 ];
 
