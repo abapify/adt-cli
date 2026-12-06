@@ -34,8 +34,8 @@ const surfaces: Surface[] = [
     tag: 'Operational integration',
     description:
       'A destination-aware sidecar exposing a valid OpenAPI 3.1 specification. No ABAP object write surface today; operational endpoints may start analysis jobs such as ATC.',
-    link: '/sdk/packages/adt-server',
-    linkLabel: 'REST server documentation',
+    link: '/rest-api',
+    linkLabel: 'REST API and OpenAPI',
   },
   {
     name: 'MCP',
