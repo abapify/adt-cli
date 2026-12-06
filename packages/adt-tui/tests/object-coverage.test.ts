@@ -8,8 +8,33 @@ import {
 import { parseResponse } from '../src/lib/parser';
 
 test('recognizes every registered read-only object endpoint family', () => {
-  assert.equal(ADT_OBJECT_ENDPOINTS.length, 22);
-  assert.equal(new Set(ADT_OBJECT_ENDPOINTS.map((x) => x.type)).size, 22);
+  assert.deepEqual(
+    ADT_OBJECT_ENDPOINTS.map((endpoint) => endpoint.type).sort(),
+    [
+      'BDEF',
+      'CLAS',
+      'DCLS',
+      'DDLS',
+      'DEVC',
+      'DOMA',
+      'DTEL',
+      'ENHO',
+      'ENHS',
+      'FUGR',
+      'INCL',
+      'INTF',
+      'MSAG',
+      'PROG',
+      'SHLP',
+      'SRVB',
+      'SRVD',
+      'TABL',
+      'TRAN',
+      'TTYP',
+      'VIEW',
+      'XSLT',
+    ],
+  );
 
   for (const endpoint of ADT_OBJECT_ENDPOINTS) {
     const objectUrl = `${endpoint.collectionPath}/z_test_object`;

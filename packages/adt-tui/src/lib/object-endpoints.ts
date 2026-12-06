@@ -12,119 +12,50 @@ export interface AdtObjectEndpoint {
   collectionPath: string;
 }
 
-export const ADT_OBJECT_ENDPOINTS: readonly AdtObjectEndpoint[] = [
-  { type: 'CLAS', label: 'Class', collectionPath: '/sap/bc/adt/oo/classes' },
-  {
-    type: 'INTF',
-    label: 'Interface',
-    collectionPath: '/sap/bc/adt/oo/interfaces',
-  },
-  {
-    type: 'INCL',
-    label: 'Include',
-    collectionPath: '/sap/bc/adt/programs/includes',
-  },
-  {
-    type: 'DEVC',
-    label: 'Package',
-    collectionPath: '/sap/bc/adt/packages',
-  },
-  {
-    type: 'PROG',
-    label: 'Program',
-    collectionPath: '/sap/bc/adt/programs/programs',
-  },
-  {
-    type: 'FUGR',
-    label: 'Function Group',
-    collectionPath: '/sap/bc/adt/functions/groups',
-  },
-  {
-    type: 'TABL',
-    label: 'Table',
-    collectionPath: '/sap/bc/adt/ddic/tables',
-  },
-  {
-    type: 'DTEL',
-    label: 'Data Element',
-    collectionPath: '/sap/bc/adt/ddic/dataelements',
-  },
-  {
-    type: 'DOMA',
-    label: 'Domain',
-    collectionPath: '/sap/bc/adt/ddic/domains',
-  },
-  {
-    type: 'SHLP',
-    label: 'Search Help',
-    collectionPath: '/sap/bc/adt/ddic/searchhelps',
-  },
-  {
-    type: 'TTYP',
-    label: 'Table Type',
-    collectionPath: '/sap/bc/adt/ddic/tabletypes',
-  },
-  { type: 'VIEW', label: 'View', collectionPath: '/sap/bc/adt/ddic/views' },
-  {
-    type: 'DDLS',
-    label: 'DDL Source',
-    collectionPath: '/sap/bc/adt/ddic/ddl/sources',
-  },
-  {
-    type: 'DCLS',
-    label: 'DCL Source',
-    collectionPath: '/sap/bc/adt/acm/dcl/sources',
-  },
-  {
-    type: 'BDEF',
-    label: 'Behavior Definition',
-    collectionPath: '/sap/bc/adt/bo/behaviordefinitions',
-  },
-  {
-    type: 'SRVD',
-    label: 'Service Definition',
-    collectionPath: '/sap/bc/adt/ddic/srvd/sources',
-  },
-  {
-    type: 'SRVB',
-    label: 'Service Binding',
-    collectionPath: '/sap/bc/adt/businessservices/bindings',
-  },
-  {
-    type: 'MSAG',
-    label: 'Message Class',
-    collectionPath: '/sap/bc/adt/messageclass',
-  },
-  {
-    type: 'TRAN',
-    label: 'Transaction',
-    collectionPath: '/sap/bc/adt/transactions',
-  },
-  {
-    type: 'ENHO',
-    label: 'Enhancement Object',
-    collectionPath: '/sap/bc/adt/enhancements/enhobjects',
-  },
-  {
-    type: 'ENHS',
-    label: 'Enhancement Spot',
-    collectionPath: '/sap/bc/adt/enhancements/enhspots',
-  },
-  {
-    type: 'XSLT',
-    label: 'XSLT Transformation',
-    collectionPath: '/sap/bc/adt/transformations/xslt',
-  },
-];
+const ENDPOINT_ROWS = [
+  ['CLAS', 'Class', '/sap/bc/adt/oo/classes'],
+  ['INTF', 'Interface', '/sap/bc/adt/oo/interfaces'],
+  ['INCL', 'Include', '/sap/bc/adt/programs/includes'],
+  ['DEVC', 'Package', '/sap/bc/adt/packages'],
+  ['PROG', 'Program', '/sap/bc/adt/programs/programs'],
+  ['FUGR', 'Function Group', '/sap/bc/adt/functions/groups'],
+  ['TABL', 'Table', '/sap/bc/adt/ddic/tables'],
+  ['DTEL', 'Data Element', '/sap/bc/adt/ddic/dataelements'],
+  ['DOMA', 'Domain', '/sap/bc/adt/ddic/domains'],
+  ['SHLP', 'Search Help', '/sap/bc/adt/ddic/searchhelps'],
+  ['TTYP', 'Table Type', '/sap/bc/adt/ddic/tabletypes'],
+  ['VIEW', 'View', '/sap/bc/adt/ddic/views'],
+  ['DDLS', 'DDL Source', '/sap/bc/adt/ddic/ddl/sources'],
+  ['DCLS', 'DCL Source', '/sap/bc/adt/acm/dcl/sources'],
+  ['BDEF', 'Behavior Definition', '/sap/bc/adt/bo/behaviordefinitions'],
+  ['SRVD', 'Service Definition', '/sap/bc/adt/ddic/srvd/sources'],
+  ['SRVB', 'Service Binding', '/sap/bc/adt/businessservices/bindings'],
+  ['MSAG', 'Message Class', '/sap/bc/adt/messageclass'],
+  ['TRAN', 'Transaction', '/sap/bc/adt/transactions'],
+  ['ENHO', 'Enhancement Object', '/sap/bc/adt/enhancements/enhobjects'],
+  ['ENHS', 'Enhancement Spot', '/sap/bc/adt/enhancements/enhspots'],
+  ['XSLT', 'XSLT Transformation', '/sap/bc/adt/transformations/xslt'],
+] as const;
+
+export const ADT_OBJECT_ENDPOINTS: readonly AdtObjectEndpoint[] =
+  ENDPOINT_ROWS.map(([type, label, collectionPath]) => ({
+    type,
+    label,
+    collectionPath,
+  }));
 
 function hasPathPrefix(url: string, prefix: string): boolean {
   return url === prefix || url.startsWith(`${prefix}/`);
 }
 
+const SORTED_ENDPOINTS = [...ADT_OBJECT_ENDPOINTS].sort(
+  (a, b) => b.collectionPath.length - a.collectionPath.length,
+);
+
 export function objectEndpointForUrl(
   url: string,
 ): AdtObjectEndpoint | undefined {
-  return [...ADT_OBJECT_ENDPOINTS]
-    .sort((a, b) => b.collectionPath.length - a.collectionPath.length)
-    .find((endpoint) => hasPathPrefix(url, endpoint.collectionPath));
+  return SORTED_ENDPOINTS.find((endpoint) =>
+    hasPathPrefix(url, endpoint.collectionPath),
+  );
 }

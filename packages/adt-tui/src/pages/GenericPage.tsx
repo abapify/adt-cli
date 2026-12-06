@@ -21,7 +21,8 @@ interface SummaryItem {
 
 function shortDisplayPath(url: string, href: string): string {
   let displayPath = href;
-  const currentBase = url.split('/').slice(0, -1).join('/');
+  const cleanUrl = url.split('?')[0];
+  const currentBase = cleanUrl.split('/').slice(0, -1).join('/');
   if (href.startsWith(currentBase)) {
     displayPath = '.' + href.slice(currentBase.length);
   } else if (href.startsWith('/sap/bc/adt/')) {
@@ -69,7 +70,7 @@ export function genericPage({ url, response }: PageProps): PageResult {
   const summary = extractSummary(response.data);
   const menu = buildMenu(url, response);
   const endpoint = objectEndpointForUrl(url);
-  const objectName = url.split('/').filter(Boolean).at(-1);
+  const objectName = url.split('?')[0].split('/').filter(Boolean).at(-1);
 
   const content = (
     <Box flexDirection="column">
