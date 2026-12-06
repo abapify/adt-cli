@@ -152,19 +152,17 @@ export function genericPage({ url, response }: PageProps): PageResult {
 /**
  * Collect one interesting scalar field into the summary (dedup + allow-list).
  */
+function isScalar(value: unknown): value is string | number | boolean {
+  return ['string', 'number', 'boolean'].includes(typeof value);
+}
+
 function collectSummaryAttr(
   summary: SummaryItem[],
   seen: Set<string>,
   key: string,
   value: unknown,
 ): void {
-  if (
-    typeof value !== 'string' &&
-    typeof value !== 'number' &&
-    typeof value !== 'boolean'
-  ) {
-    return;
-  }
+  if (!isScalar(value)) return;
 
   const cleanKey = key.replace('@_', '').replace(/^\w+:/, '');
   if (seen.has(cleanKey) || cleanKey === 'version' || cleanKey === 'encoding')

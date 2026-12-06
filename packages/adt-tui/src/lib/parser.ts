@@ -135,17 +135,30 @@ function detectRootInfo(data: Record<string, unknown>): {
   return { rootElement: rootKey };
 }
 
+function jsonDataOf(parsed: unknown): Record<string, unknown> {
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : { value: parsed };
+}
+
 function parseJsonResponse(raw: string): ParsedResponse | undefined {
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    const data =
-      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : { value: parsed };
+    const data = jsonDataOf(JSON.parse(raw) as unknown);
     return { raw, kind: 'json', data, links: extractLinks(data) };
   } catch {
     return undefined;
   }
+}
+
+function textResponse(raw: string): ParsedResponse {
+  return { raw, kind: 'text', data: {}, links: [] };
+}
+
+function parseNonXmlResponse(raw: string, trimmed: string): ParsedResponse {
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return parseJsonResponse(raw) ?? textResponse(raw);
+  }
+  return textResponse(raw);
 }
 
 /**
@@ -156,13 +169,7 @@ function parseJsonResponse(raw: string): ParsedResponse | undefined {
  */
 export function parseResponse(raw: string): ParsedResponse {
   const trimmed = raw.trimStart();
-  if (!trimmed.startsWith('<')) {
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      const json = parseJsonResponse(raw);
-      if (json) return json;
-    }
-    return { raw, kind: 'text', data: {}, links: [] };
-  }
+  if (!trimmed.startsWith('<')) return parseNonXmlResponse(raw, trimmed);
 
   const data = parser.parse(raw) as Record<string, unknown>;
   const links = extractLinks(data);
