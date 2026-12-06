@@ -640,6 +640,40 @@ async function hasLiveOrphanForPrograms(
   return false;
 }
 
+/** Collect supersession evidence from the scoped transport inventories. */
+async function collectTransportSupersession(
+  root: string,
+  descriptorPaths: readonly string[],
+  superseded: Set<string>,
+): Promise<void> {
+  for (const path of descriptorPaths.filter((item) =>
+    item.startsWith('.adt/tr/'),
+  )) {
+    const transport = await readDescriptor(
+      root,
+      path,
+      transportDescriptorSchema,
+    );
+    if (transport) {
+      collectInventoryProgPx(transport.inventory ?? [], superseded);
+    }
+  }
+}
+
+/** Collect supersession evidence from the scoped object descriptors. */
+async function collectObjectSupersession(
+  root: string,
+  descriptorPaths: readonly string[],
+  superseded: Set<string>,
+): Promise<void> {
+  for (const path of descriptorPaths.filter(
+    (item) => !item.startsWith('.adt/tr/'),
+  )) {
+    const descriptor = await readDescriptor(root, path, objectDescriptorSchema);
+    if (descriptor) collectSupersessionEvidence(descriptor, superseded);
+  }
+}
+
 /**
  * The exact-head fast path must yield exactly when this checkout would
  * supersede a live orphaned AFF `R3TR/PROG/PX` descriptor: a scoped PROG
@@ -652,25 +686,8 @@ async function hasOrphanedProgPxDescriptor(
   descriptorPaths: readonly string[],
 ): Promise<boolean> {
   const superseded = new Set<string>();
-  for (const path of descriptorPaths) {
-    if (path.startsWith('.adt/tr/')) {
-      const transport = await readDescriptor(
-        root,
-        path,
-        transportDescriptorSchema,
-      );
-      if (transport) {
-        collectInventoryProgPx(transport.inventory ?? [], superseded);
-      }
-    } else {
-      const descriptor = await readDescriptor(
-        root,
-        path,
-        objectDescriptorSchema,
-      );
-      if (descriptor) collectSupersessionEvidence(descriptor, superseded);
-    }
-  }
+  await collectTransportSupersession(root, descriptorPaths, superseded);
+  await collectObjectSupersession(root, descriptorPaths, superseded);
   return hasLiveOrphanForPrograms(root, superseded);
 }
 
