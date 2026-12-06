@@ -19,5 +19,11 @@ export function loadInterface(xml: string): InterfaceMetadata {
       'Interface metadata response does not contain abapInterface',
     );
   }
+  if (
+    typeof parsed.abapInterface.name !== 'string' ||
+    parsed.abapInterface.name.length === 0
+  ) {
+    throw new Error('Interface metadata response does not contain a name');
+  }
   return parsed.abapInterface;
 }

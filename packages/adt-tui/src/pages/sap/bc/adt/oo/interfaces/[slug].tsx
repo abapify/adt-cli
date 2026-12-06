@@ -35,7 +35,7 @@ function buildInterfaceMenu(
     menu,
     seen,
     url,
-    href: intf.sourceUri ?? 'source/main',
+    href: intf.sourceUri || 'source/main',
     label: 'Source: main',
     icon: '📝',
     info: intf.version,

@@ -24,3 +24,13 @@ The TUI SHALL deduplicate typed object navigation rows that resolve to the same 
 
 - **WHEN** response hypermedia contains multiple source links differing only by representation type
 - **THEN** the interface page exposes one navigation row for that resolved source target
+
+### Requirement: generic fallback for declined typed pages
+
+The TUI SHALL render the generic object page when a typed object route declines a malformed or unsupported payload.
+
+#### Scenario: interface metadata missing required identity
+
+- **WHEN** an interface response has the interface root element but no non-empty object name
+- **THEN** the typed interface page declines the payload
+- **AND** the navigator renders the generic object page instead of an empty content state

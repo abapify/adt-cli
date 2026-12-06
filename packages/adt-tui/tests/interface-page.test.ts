@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { parseResponse } from '../src/lib/parser';
+import { selectPageResult } from '../src/lib/select-page';
 import { interfacePage } from '../src/pages/sap/bc/adt/oo/interfaces/[slug]';
 
 const interfaceUrl = '/sap/bc/adt/oo/interfaces/zif_sample_interface';
 
-function loadInterfacePage() {
-  const xml = readFileSync(
+function loadInterfaceXml() {
+  return readFileSync(
     fileURLToPath(
       new URL(
         '../../adt-fixtures/src/fixtures/oo/interface.xml',
@@ -17,7 +18,10 @@ function loadInterfacePage() {
     ),
     'utf8',
   );
-  const response = parseResponse(xml);
+}
+
+function loadInterfacePage() {
+  const response = parseResponse(loadInterfaceXml());
   const result = interfacePage({ url: interfaceUrl, response });
   if (!result) {
     throw new Error('Interface page did not match the interface fixture');
@@ -47,4 +51,27 @@ test('exposes deduplicated read-only interface source navigation', () => {
       .length,
     1,
   );
+});
+
+test('uses conventional main source when sourceUri is empty', () => {
+  const xml = loadInterfaceXml().replace(
+    'abapsource:sourceUri="source/main"',
+    'abapsource:sourceUri=""',
+  );
+  const response = parseResponse(xml);
+  const result = interfacePage({ url: interfaceUrl, response });
+  assert.ok(result);
+  const byLabel = new Map(result.menu.map((item) => [item.label, item.href]));
+  assert.equal(byLabel.get('Source: main'), `${interfaceUrl}/source/main`);
+});
+
+test('generic page handles interface metadata without a required name', () => {
+  const xml = loadInterfaceXml().replace(
+    ' adtcore:name="ZIF_SAMPLE_INTERFACE"',
+    '',
+  );
+  const response = parseResponse(xml);
+  assert.equal(interfacePage({ url: interfaceUrl, response }), null);
+  const fallback = selectPageResult({ url: interfaceUrl, response });
+  assert.equal(fallback.title, 'INTF Interface');
 });
