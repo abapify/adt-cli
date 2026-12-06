@@ -1425,9 +1425,12 @@ async function withOrphanedProgPxReconciliation(
       },
     ],
     ownedPaths: [...result.ownedPaths, ...orphanPaths],
-    ownedOwners: Object.fromEntries(
-      orphanPaths.map((path) => [path, identity.canonical]),
-    ),
+    ownedOwners: {
+      ...result.ownedOwners,
+      ...Object.fromEntries(
+        orphanPaths.map((path) => [path, identity.canonical]),
+      ),
+    },
   };
 }
 
