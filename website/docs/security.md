@@ -157,9 +157,11 @@ allow-list, and supports these authentication modes:
 - `proxy` — trusts `x-forwarded-user`; safe only when the deployment places
   the server behind a proxy that strips untrusted client-supplied forwarding
   headers.
-- `oauth` — validates externally issued OIDC JWTs for issuer, audience,
-  expiry, and configured scopes using the issuer JWKS. The MCP server is a
-  resource server; it does not issue OAuth tokens.
+- `oauth` — validates externally issued OIDC JWTs for issuer, expiry, and
+  configured scopes using the issuer JWKS. Audience validation is applied when
+  the operator configures the optional audience value; configure it explicitly
+  for any non-loopback deployment. The MCP server is a resource server; it
+  does not issue OAuth tokens.
 
 Evidence:
 
@@ -313,7 +315,8 @@ Before approving a deployment:
    Their trust boundaries differ.
 3. Keep unauthenticated MCP bound to loopback or place it behind an
    authenticated private transport. Prefer bearer or OIDC for direct remote
-   access; use proxy trust only behind a correctly configured proxy.
+   access; configure an explicit OIDC audience, and use proxy trust only
+   behind a correctly configured proxy.
 4. Treat the broker, sidecar host, secret files, and TLS keys as trusted
    security infrastructure. Restrict network and filesystem access accordingly.
 5. Exercise write and operational actions only in a disposable SAP system
