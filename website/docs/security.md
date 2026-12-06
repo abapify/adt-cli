@@ -1,0 +1,327 @@
+---
+title: Security posture
+description: Evidence-linked security posture for the abapify CLI, SDK, REST sidecar, and MCP surfaces, including current controls and explicit roadmap gaps.
+---
+
+# Security posture
+
+This page is a current-state security review aid for the abapify/adt-cli
+repository. It links claims to source, tests, and deployment documentation
+where practical. It is **not** an enterprise-readiness, certification,
+production-hardening, SAP BTP principal-propagation, or compliance claim.
+
+The platform is pre-1.0 and fast-moving. Pin exact package versions, inspect
+the linked evidence at that version, and validate behavior in your own SAP
+landscape before relying on it.
+
+## Surface model
+
+| Surface                        | Current security posture                                                                                                                                                                                                                                                 | Evidence                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI and TypeScript SDK         | Run with the local operating-system user's authority and the SAP user's authorizations. There is no separate CLI privilege boundary. Local session files are owner-only, but their contents are local filesystem secrets rather than keychain- or HSM-protected secrets. | [file storage](https://github.com/abapify/adt-cli/blob/main/packages/adt-auth/src/storage/file-storage.ts), [authentication guide](/getting-started/auth)                                                                                                                                                |
+| REST sidecar                   | A broker-mediated integration sidecar with an explicitly enabled bearer-authenticated `/v1` surface. The public contract exposes canonical reads and bounded operational endpoints; it has no ABAP object write endpoints today.                                         | [REST/OpenAPI page](/rest-api), [OpenAPI source](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts)                                                                                                                                                                        |
+| MCP stdio                      | Runs as a local subprocess. Connection parameters are supplied in tool calls by the calling MCP client, and the stdio transport intentionally keeps no cross-call client state; transport security is the local process boundary.                                        | [MCP overview](/mcp/overview)                                                                                                                                                                                                                                                                            |
+| Standalone MCP Streamable HTTP | Requires TLS certificate and key material before startup. Supports operator-selected `none`, bearer-token, trusted-reverse-proxy, and OIDC/JWT authentication modes.                                                                                                     | [HTTP server](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts), [auth middleware](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/auth.ts), [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md) |
+| Destination-aware MCP sidecar  | The shared `adt-server` MCP endpoint is optional and, when configured, uses ADT-issued invocation credentials rather than a caller-selectable weaker mode. Scoped execution machinery exists here; it is not the default posture of every standalone MCP deployment.     | [sidecar MCP runtime](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/mcp-runtime.ts), [server options](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)                                                                                             |
+
+## REST controls present today
+
+### Explicit opt-in, fail-closed authentication
+
+In the shipped `adt-server` binary, versioned `/v1` REST routes are disabled
+unless a REST bearer token file is configured. When no authorizer exists the
+route layer returns 404 rather than silently exposing an unauthenticated API;
+when an authorizer exists but the token is missing or wrong it returns 401.
+Bearer comparison uses `crypto.timingSafeEqual`.
+
+Enabling REST through that binary also requires separate mounted secret files
+for source/document capabilities and page cursors. A missing state secret
+fails startup rather than falling back to a process-local or derived secret.
+
+The shared `adt-server` listener is a plain Node HTTP listener and does not
+terminate TLS itself. Keep bearer or invocation credentials and capabilities
+on loopback or a private service mesh, or put the sidecar behind a correctly
+configured TLS-terminating deployment boundary before any non-local exposure.
+
+Liveness, readiness, and OpenAPI document endpoints are intentionally outside
+REST bearer authentication as operational infrastructure. The `/mcp` route is
+separately authenticated when the optional invocation mode is configured.
+
+Evidence:
+
+- [REST bearer implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/rest-auth.ts)
+- [fail-closed runtime wiring](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/rest-runtime.ts)
+- [authorization and disabled-route tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/server.test.ts)
+- [runtime secret tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/rest-runtime.test.ts)
+- [plain HTTP listener construction](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)
+- [REST route authentication table](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/request-handler.ts)
+
+### Separate credential roles
+
+The sidecar configuration has separate secret files for separate roles. Do
+not collapse them into one operational token even though the runtime cannot
+prove how you generated the values.
+
+| Secret or credential              | Role                                                                                                         | Boundary                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Broker credential file            | Authenticates the sidecar outbound to the private ADT broker when acquiring or releasing destination leases. | Not accepted as inbound REST authentication.                        |
+| REST bearer token file            | Authenticates service callers to `/v1`.                                                                      | Intended only for inbound REST; not used for outbound broker calls. |
+| Source/document capability secret | Seals immutable-source and ATC-documentation capabilities.                                                   | Server-side state secret; never a caller credential.                |
+| Page-cursor secret                | Signs query-bound pagination cursors.                                                                        | Server-side state secret; separate file from capability state.      |
+
+The broker adapter sends the broker credential only in the
+`x-adt-server-token` header to broker-internal endpoints. Destination leases
+are server-side implementation details: public REST responses use canonical
+objects and capabilities rather than exposing lease or connection material.
+
+Evidence:
+
+- [broker token use and lease flow](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/broker.ts)
+- [server-side operations boundary](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)
+- [REST authentication contract tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/server.test.ts)
+
+### Bounded, canonical reads
+
+REST input and output shapes are strict Zod schemas. The request handler
+rejects JSON bodies over 64 KiB. Schemas bound source responses at 2 MiB, ATC
+documentation at 1 MiB, upstream search result arrays at 5,000 entries, and
+public pages at 200 entries. ATC object selectors are limited to 1,024 objects
+and ATC responses to 10,000 findings. Query parameters, path parameters,
+object names, package names, cursor lengths, and byte limits have schema-level
+bounds.
+
+Object source reads select current or named source by canonical object type
+and name; they do not accept a caller-supplied SAP URI. Repository metadata
+uses canonical keys and relation metadata rather than letting callers supply
+or redeem raw ADT links. Some canonical metadata may still carry repository
+relation URI metadata such as
+`packageUri`; those values are not bearerless capabilities, and access remains
+authenticated and broker-mediated.
+
+Evidence:
+
+- [REST schemas and limits](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/rest-schemas.ts)
+- [request-body and handler validation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/request-handler.ts)
+- [canonical/bounded OpenAPI tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/openapi.test.ts)
+- [canonical route behavior tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/server.test.ts)
+
+### Opaque capabilities and page cursors
+
+Immutable-source and ATC-documentation capabilities are encrypted with
+AES-256-GCM, namespaced, destination-bound, and time-limited by the runtime
+service. They embed server-relative ADT paths so callers cannot read or choose
+those paths directly; tampered, expired, wrong-destination, malformed, or
+oversized values fail closed. The default runtime lifetime is five minutes.
+
+Page cursors are HMAC-SHA256-signed, length-capped, and bound to a query
+fingerprint. They carry a pagination key, not an ADT URI, credential, source
+body, or SAP response body. Reusing a cursor against a different query fails.
+
+Evidence:
+
+- [sealed capability implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/sealed-capability.ts)
+- [source capability validation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/source-capabilities.ts)
+- [ATC documentation capability validation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/atc-documentation-capabilities.ts)
+- [page-cursor implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/page-cursors.ts)
+- [capability tamper/expiry tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/source-capabilities.test.ts)
+
+### No REST ABAP object write surface today
+
+The current OpenAPI document has no object create, update, delete,
+activation, lock, unlock, or transport-write endpoints. Some reads use POST
+because they carry a bounded document or redeem an opaque capability. The
+important operational exception is `POST .../atc-runs`: when the configured
+broker adapter supports it, that endpoint can start ATC analysis jobs on the
+target SAP system. Treat that as an operational action even though it is not
+an ABAP object write endpoint.
+
+Evidence:
+
+- [OpenAPI operation inventory](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts)
+- [OpenAPI validation tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/openapi.test.ts)
+- [REST endpoint explanation](/rest-api)
+
+## MCP controls present today
+
+### HTTP transport and authentication
+
+The standalone Streamable HTTP server refuses to start without TLS
+certificate and key material. It validates the `Host` header against an
+allow-list as DNS-rebinding protection, applies an operator-configured CORS
+allow-list, and supports these authentication modes:
+
+- `none` — no authentication; appropriate only for loopback or an already
+  authenticated private transport. The CLI wrapper warns when this is combined
+  with a non-loopback bind address.
+- `bearer` — shared bearer token compared in constant time.
+- `proxy` — trusts `x-forwarded-user`; safe only when the deployment places
+  the server behind a proxy that strips untrusted client-supplied forwarding
+  headers.
+- `oauth` — validates externally issued OIDC JWTs for issuer, expiry, and
+  configured scopes using the issuer JWKS. Audience validation is applied when
+  the operator configures the optional audience value; configure it explicitly
+  for any non-loopback deployment. The MCP server is a resource server; it
+  does not issue OAuth tokens.
+
+Evidence:
+
+- [TLS, host, CORS, and auth pipeline](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [authentication middleware](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/auth.ts)
+- [OAuth validator](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/oauth.ts)
+- [HTTP auth tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-auth.test.ts)
+- [OAuth tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-oauth.test.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
+### Destination-aware scoped execution
+
+The MCP package contains a server-enforced operation catalogue that classifies
+every registered tool as `server`, `read`, `safe_execute`, or `write`.
+Unknown or ambiguous operations fail closed as `write`. In destination-aware
+mode, trusted access is derived server-side from invocation claims; write
+access is never inferred from read access.
+
+The shared `adt-server` MCP endpoint is fail-closed unless complete invocation
+configuration is present. It verifies ADT-issued ES256 invocation credentials
+using mounted public-key material; the sidecar does not need the issuing
+private key. Scoped invocation policies can bind exact destinations, systems,
+resources, tool names, operation class, execution identifiers, and maximum
+tool-call counts. ATC and AUnit `safe_execute` policies additionally carry
+limits such as duration, result size, findings, objects, packages, variants,
+test classes, or coverage shape.
+
+`safe_execute` is not enabled merely because invocation mode exists. The
+runtime requires `ADT_SERVER_MCP_SAFE_EXECUTE_ENABLED=true` plus
+deployment-owned atomic authorization-consumption and terminal-outcome hooks;
+missing hooks abort startup. The provided runtime deadline aborts SAP HTTP work
+in the execution context and waits for settlement rather than returning while
+work continues.
+
+Evidence:
+
+- [operation catalogue](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/scope-catalogue.ts)
+- [invocation credential verifier and policy parsers](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/invocation.ts)
+- [sidecar MCP runtime](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/mcp-runtime.ts)
+- [execution hook types](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/types.ts)
+- [scope-enforcement tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/scope-enforcement.test.ts)
+- [safe-execute enforcement tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/safe-execute-enforcement.test.ts)
+- [invocation auth tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-invocation-auth.test.ts)
+
+This machinery is real, but it is scoped to the destination-aware invocation
+deployment. It should not be read as a default central write gateway for every
+CLI, SDK, stdio MCP, or standalone HTTP MCP execution path.
+
+## Local secret-handling guidance
+
+- Treat `~/.adt/` like `~/.ssh/`. Session storage specifies mode `0600` for
+  session files and mode `0700` when creating the session directory, but
+  cookies and basic-auth credentials can still be present as local filesystem
+  secrets for refresh and reuse. They are not encrypted by an OS keychain,
+  TPM, or HSM; verify permissions on any pre-existing files.
+- Prefer hidden interactive credential prompts or CI secret injection. Do not
+  place passwords in shell arguments, shell history, tickets, chat, or
+  repository files.
+- Treat downloaded SAP BTP service-key JSON as a secret. Store it outside the
+  repository, restrict file permissions, and rotate it if exposed.
+- Use separate operating-system users or machines for mutually untrusted work.
+  File permissions help only within that OS trust boundary; use full-disk
+  encryption and normal endpoint controls for data at rest.
+- For MCP HTTP multi-system configuration, keep only `baseUrl` and `client` in
+  disk configuration. The loader drops `username` and `password` with a
+  warning; supply credentials at runtime through `sap_connect` or a controlled
+  secrets injector.
+- For `adt-server`, mount broker, REST bearer, capability, and cursor secrets
+  as separate files with owner-only permissions. Rotate them independently and
+  never reuse the outbound broker credential as the inbound REST bearer token.
+- Protect MCP TLS private keys the same way. The deployment documentation uses
+  read-only mounts and non-root container execution examples.
+
+Evidence:
+
+- [owner-only CLI session storage](https://github.com/abapify/adt-cli/blob/main/packages/adt-auth/src/storage/file-storage.ts)
+- [hidden password prompts](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/commands/auth/login.ts)
+- [credential-dropping multi-system loader](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/multi-system.ts)
+- [authentication guide](/getting-started/auth)
+- [REST local secret setup](/rest-api)
+- [MCP deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
+## Logging, audit, and deployment evidence
+
+Current repository evidence is operational rather than compliance-grade:
+
+- MCP HTTP logs session lifecycle and server errors to operator output; this
+  is not a centralized or tamper-evident audit trail.
+- The sidecar reports bounded operation outcome metadata to its broker when
+  releasing leases, and the scoped-execution API exposes deployment-owned
+  authorization/outcome hooks. Persistence, retention, integrity, review, and
+  SIEM integration are deployment responsibilities and are not proven by this
+  repository today.
+- Readiness probing is bounded and reports only a safe failure classification
+  to deployment diagnostics rather than probe error details.
+- Deployment documentation covers local and operator-managed HTTP MCP use,
+  mandatory TLS, loopback exposure, Docker/compose examples, reverse-proxy
+  trust assumptions, and multi-system credential handling. It does not by
+  itself prove an enterprise production deployment.
+
+Evidence:
+
+- [lease outcome reporting](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/broker.ts)
+- [readiness failure handling](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)
+- [MCP HTTP server logging pipeline](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
+## Current gaps and roadmap boundaries
+
+These are explicit parity and roadmap gaps, not hidden weaknesses. Design
+around them today rather than assuming undocumented controls exist.
+
+1. **No centralized shared write-policy evaluator yet.** CLI, SDK, MCP, and
+   future REST write behavior do not yet flow through one cross-surface policy
+   decision point. The MCP operation catalogue is a building block, not that
+   completed control plane.
+2. **No ARC-style operator policy ceiling yet.** There is no documented
+   server-wide ceiling combining allow flags, package/transport allowlists,
+   deny actions, role scopes, rate limits, and dynamic tool pruning comparable
+   to ARC-1's model.
+3. **No validated BTP principal-propagation or enterprise deployment proof.**
+   Service-key authentication and BTP-related test evidence exist, but the
+   repository does not yet prove a Destination Service / Cloud Connector /
+   XSUAA deployment that propagates end-user principals into SAP under
+   enterprise acceptance criteria.
+4. **No production audit or compliance claim.** There is no completed
+   tamper-evident audit pipeline, retention model, compliance mapping, or
+   production operating evidence to cite here.
+5. **MCP write safety is not centrally enforced by default.** Standalone
+   stdio/HTTP MCP servers can expose write-class tools when the caller has SAP
+   credentials and SAP authorizations. Invocation-mode destination scoping can
+   deny unapproved write classes, but it is not a default global ceiling for
+   every MCP deployment.
+6. **No full REST write gateway or complete TUI claim.** REST object writes
+   are intentionally absent today, and the TUI remains an emerging read-only
+   exploration surface.
+
+The public [comparison page](/comparison) tracks these product-parity themes
+against ARC-1 conceptually. Follow repository changelog entries, tests, and
+future specification changes for concrete delivery evidence; this page does
+not invent dates or timelines.
+
+## Practical reviewer checklist
+
+Before approving a deployment:
+
+1. Pin exact package versions and re-read the linked source and tests at those
+   versions.
+2. Decide which surface you are approving: local CLI/SDK, stdio MCP,
+   standalone HTTP MCP, REST sidecar, or destination-aware invocation MCP.
+   Their trust boundaries differ.
+3. Keep unauthenticated MCP bound to loopback or place it behind an
+   authenticated private transport. Prefer bearer or OIDC for direct remote
+   access; configure an explicit OIDC audience, and use proxy trust only
+   behind a correctly configured proxy.
+4. Treat the broker, sidecar host, secret files, and TLS keys as trusted
+   security infrastructure. Restrict network and filesystem access accordingly.
+5. Exercise write and operational actions only in a disposable SAP system
+   first, and remember that SAP authorization remains the final system-side
+   gate.
+6. Require separate landscape evidence for BTP, principal propagation,
+   production audit, high availability, network segmentation, backup, and
+   incident-response requirements. None is claimed as validated here.

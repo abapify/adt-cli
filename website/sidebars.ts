@@ -112,6 +112,7 @@ const sidebars: SidebarsConfig = {
   docs: [
     'index',
     'rest-api',
+    'security',
     {
       type: 'category',
       label: 'Getting Started',
