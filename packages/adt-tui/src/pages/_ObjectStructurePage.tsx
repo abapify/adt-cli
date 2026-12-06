@@ -55,24 +55,34 @@ function stringAttr(
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+function isLinkKey(key: string): boolean {
+  return key === 'link' || key.endsWith(':link');
+}
+
+function hypermediaLinkOf(
+  link: Record<string, unknown>,
+): HypermediaLink | undefined {
+  const href = link['@_href'];
+  const rel = link['@_rel'];
+  if (typeof href !== 'string' || typeof rel !== 'string') return undefined;
+  return {
+    href,
+    rel,
+    type: typeof link['@_type'] === 'string' ? link['@_type'] : undefined,
+    title: typeof link['@_title'] === 'string' ? link['@_title'] : undefined,
+  };
+}
+
+function validLinks(value: unknown): HypermediaLink[] {
+  return recordsOf(value)
+    .map(hypermediaLinkOf)
+    .filter((link): link is HypermediaLink => link !== undefined);
+}
+
 function linksOf(record: Record<string, unknown>): HypermediaLink[] {
-  const links: HypermediaLink[] = [];
-  for (const [key, value] of Object.entries(record)) {
-    if (key !== 'link' && !key.endsWith(':link')) continue;
-    for (const link of recordsOf(value)) {
-      const href = link['@_href'];
-      const rel = link['@_rel'];
-      if (typeof href !== 'string' || typeof rel !== 'string') continue;
-      links.push({
-        href,
-        rel,
-        type: typeof link['@_type'] === 'string' ? link['@_type'] : undefined,
-        title:
-          typeof link['@_title'] === 'string' ? link['@_title'] : undefined,
-      });
-    }
-  }
-  return links;
+  return Object.entries(record).flatMap(([key, value]) =>
+    isLinkKey(key) ? validLinks(value) : [],
+  );
 }
 
 function parseElement(
@@ -92,20 +102,26 @@ function parseElement(
   };
 }
 
+function isObjectStructureKey(key: string): boolean {
+  return (
+    key === 'objectStructureElement' || key.endsWith(':objectStructureElement')
+  );
+}
+
+function structureRecords(
+  data: Record<string, unknown>,
+): Record<string, unknown>[] {
+  return Object.entries(data).flatMap(([key, value]) =>
+    isObjectStructureKey(key) ? recordsOf(value) : [],
+  );
+}
+
 function rootElementOf(
   data: Record<string, unknown>,
 ): StructureElement | undefined {
-  for (const [key, value] of Object.entries(data)) {
-    if (
-      key !== 'objectStructureElement' &&
-      !key.endsWith(':objectStructureElement')
-    ) {
-      continue;
-    }
-    for (const record of recordsOf(value)) {
-      const element = parseElement(record);
-      if (element) return element;
-    }
+  for (const record of structureRecords(data)) {
+    const element = parseElement(record);
+    if (element) return element;
   }
   return undefined;
 }
@@ -166,13 +182,22 @@ function sourceLine(href: string | undefined): string | undefined {
   return undefined;
 }
 
+const TYPE_ICONS: Record<string, string> = {
+  OA: '▪',
+  OLA: '▪',
+  OC: '🔷',
+  OCL: '🔷',
+  OCX: '🔷',
+  OD: 'ƒ',
+  OLD: 'ƒ',
+  OM: 'ƒ',
+  OT: 'T',
+  OLT: 'T',
+};
+
 function iconForType(type: string | undefined): string {
-  const subtype = type?.split('/').at(-1);
-  if (subtype?.includes('M') || subtype?.includes('D')) return 'ƒ';
-  if (subtype?.includes('A')) return '▪';
-  if (subtype?.includes('T')) return 'T';
-  if (subtype?.includes('C')) return '🔷';
-  return '•';
+  const subtype = type?.split('/').at(-1) ?? '';
+  return TYPE_ICONS[subtype] ?? '•';
 }
 
 function rowInfo(row: StructureRow): string | undefined {

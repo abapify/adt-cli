@@ -64,6 +64,26 @@ function MenuItemRow({
   );
 }
 
+function ScrollableMenu({
+  menu,
+  selectedIndex,
+}: Readonly<{ menu: MenuItem[]; selectedIndex: number }>): React.ReactNode {
+  const [start, end] = menuWindow(menu.length, selectedIndex);
+  return (
+    <>
+      {start > 0 && <Text dimColor> ↑ {start} more</Text>}
+      {menu.slice(start, end).map((item, offset) => (
+        <MenuItemRow
+          key={item.key}
+          item={item}
+          isSelected={start + offset === selectedIndex}
+        />
+      ))}
+      {end < menu.length && <Text dimColor> ↓ {menu.length - end} more</Text>}
+    </>
+  );
+}
+
 /**
  * PageRenderer component
  */
@@ -135,24 +155,10 @@ export function PageRenderer({
 
       {/* Menu */}
       <Box flexDirection="column">
-        {(() => {
-          const [start, end] = menuWindow(result.menu.length, selectedIndex);
-          return (
-            <>
-              {start > 0 && <Text dimColor> ↑ {start} more</Text>}
-              {result.menu.slice(start, end).map((item, offset) => (
-                <MenuItemRow
-                  key={item.key}
-                  item={item}
-                  isSelected={start + offset === selectedIndex}
-                />
-              ))}
-              {end < result.menu.length && (
-                <Text dimColor> ↓ {result.menu.length - end} more</Text>
-              )}
-            </>
-          );
-        })()}
+        <ScrollableMenu
+          menu={result.menu}
+          selectedIndex={selectedIndex}
+        />
       </Box>
 
       {/* Footer */}
