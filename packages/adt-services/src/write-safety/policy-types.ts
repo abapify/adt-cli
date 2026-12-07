@@ -154,6 +154,12 @@ export interface WriteSafetyPolicyDecision {
   readonly matchedBinding?: WriteSafetySurfaceBinding;
   readonly effectiveRiskClasses: readonly WriteSafetyRiskClass[];
   readonly unknownOperation: boolean;
+  /**
+   * True when the matched inventory entry documents input-dependent behavior.
+   * This is capability metadata, not proof that an input rule fired for this
+   * invocation; the current invocation outcome is represented by
+   * `effectiveRiskClasses` and `mutationSuppressed`.
+   */
   readonly inputDependent: boolean;
   /** True when a documented input flag such as dryRun suppressed mutation. */
   readonly mutationSuppressed: boolean;
