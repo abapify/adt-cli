@@ -1,0 +1,157 @@
+import { describe, it, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  CLI_TYPED_OBJECT_CAPABILITIES,
+  MCP_TYPED_OBJECT_CAPABILITIES,
+} from './compatibility-capabilities';
+import {
+  collectCompatibilityMatrix,
+  renderCompatibilityMarkdown,
+  type CompatibilityMatrix,
+} from './compatibility-matrix';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(
+  /[/\\]$/,
+  '',
+);
+
+let matrix: CompatibilityMatrix;
+
+before(() => {
+  matrix = collectCompatibilityMatrix(ROOT);
+});
+
+function row(type: string) {
+  const found = matrix.rows.find((entry) => entry.objectType === type);
+  assert.ok(found, `missing row ${type}`);
+  return found;
+}
+
+describe('compatibility evidence matrix', () => {
+  it('uses the union of ADK registrations and official AFF types', () => {
+    assert.equal(matrix.rows.length, 99);
+    for (const type of ['CLAS', 'TABL/DS', 'FUGR/FF', 'DRAS', 'TTYP'])
+      row(type);
+    assert.equal(row('DRAS').fileFormat.aff?.support, 'generic-roundtrip');
+    assert.deepEqual(row('DRAS').affTypes, ['DRAS']);
+    assert.deepEqual(row('TABL/DS').adtTypes, ['TABL/DS']);
+  });
+
+  it('keeps AFF fixture evidence separate from ADT lifecycle support', () => {
+    const dras = row('DRAS');
+    assert.deepEqual(dras.fileFormat.aff?.evidence, ['fixture']);
+    assert.equal(dras.lifecycle.cli.create.state, 'unsupported');
+    assert.equal(dras.lifecycle.mcp.create.state, 'unsupported');
+    assert.equal(dras.lifecycle.sdk.create.state, 'unsupported');
+    assert.match(
+      dras.fileFormat.aff?.boundary ?? '',
+      /not evidence of ADT create\/read\/write\/delete\/activate/u,
+    );
+  });
+
+  it('marks live evidence explicitly absent', () => {
+    assert.equal(matrix.liveEvidence.status, 'absent-not-validated');
+    const evidence = JSON.stringify(matrix.rows);
+    assert.equal(evidence.includes('"live"'), false);
+  });
+
+  it('reports typed CLI support without turning generic tools into native coverage', () => {
+    const clas = row('CLAS');
+    assert.equal(clas.lifecycle.cli.read.state, 'native');
+    assert.equal(clas.lifecycle.cli.write.state, 'native');
+    assert.equal(clas.lifecycle.cli.create.state, 'native');
+    assert.equal(clas.lifecycle.cli.delete.state, 'native');
+    assert.equal(clas.lifecycle.cli.activate.state, 'native');
+
+    const msag = row('MSAG');
+    assert.equal(msag.lifecycle.cli.read.state, 'generic-fallback');
+    assert.equal(msag.lifecycle.cli.create.state, 'unsupported');
+  });
+
+  it('reports MCP native and generic boundaries conservatively', () => {
+    const prog = row('PROG');
+    assert.equal(prog.lifecycle.mcp.create.state, 'native');
+    assert.equal(prog.lifecycle.mcp.delete.state, 'native');
+    assert.equal(prog.lifecycle.mcp.read.state, 'generic-fallback');
+    assert.equal(prog.lifecycle.mcp.write.state, 'generic-fallback');
+    assert.equal(prog.lifecycle.mcp.activate.state, 'generic-fallback');
+
+    const structure = row('TABL/DS');
+    assert.equal(structure.lifecycle.mcp.read.state, 'native');
+    assert.equal(structure.lifecycle.mcp.create.state, 'native');
+  });
+
+  it('keeps REST limited to its read-only object surface', () => {
+    for (const entry of matrix.rows) {
+      assert.equal(entry.lifecycle.rest.read.state, 'generic-fallback');
+      for (const operation of [
+        'write',
+        'create',
+        'delete',
+        'activate',
+      ] as const) {
+        assert.equal(entry.lifecycle.rest[operation].state, 'unsupported');
+      }
+    }
+  });
+
+  it('distinguishes typed TUI pages from generic fallback', () => {
+    assert.equal(row('CLAS').lifecycle.tui.read.state, 'native');
+    assert.equal(row('INCL').lifecycle.tui.read.state, 'native');
+    assert.equal(row('PROG/I').lifecycle.tui.read.state, 'native');
+    assert.equal(row('DDLS').lifecycle.tui.read.state, 'generic-fallback');
+    assert.equal(row('TABL').lifecycle.tui.read.state, 'generic-fallback');
+    assert.equal(row('CLAS').lifecycle.tui.write.state, 'unsupported');
+  });
+
+  it('detects explicit ADK activation methods outside the standard base classes', () => {
+    for (const type of ['ENHO', 'SRVB']) {
+      assert.equal(
+        row(type).lifecycle.sdk.activate.state,
+        'source-backed-only',
+      );
+    }
+  });
+
+  it('does not let inherited writable structure override explicit read-only ADK types', () => {
+    const textPool = row('PROG/PX');
+    assert.equal(textPool.lifecycle.sdk.read.state, 'native');
+    assert.equal(textPool.lifecycle.sdk.write.state, 'unsupported');
+    assert.equal(textPool.lifecycle.sdk.create.state, 'unsupported');
+    assert.equal(textPool.lifecycle.sdk.activate.state, 'unsupported');
+  });
+
+  it('keeps explicit typed capability evidence markers present', () => {
+    const capabilities = [
+      ...CLI_TYPED_OBJECT_CAPABILITIES,
+      ...MCP_TYPED_OBJECT_CAPABILITIES,
+    ];
+    for (const capability of capabilities) {
+      assert.ok(capability.operations.length > 0, capability.objectType);
+      for (const ref of capability.evidence) {
+        const file = join(ROOT, ref.file);
+        assert.ok(existsSync(file), `${capability.objectType}: ${ref.file}`);
+        const source = readFileSync(file, 'utf8');
+        assert.ok(
+          source.includes(ref.symbol),
+          `${capability.objectType}: ${ref.file} lacks ${ref.symbol}`,
+        );
+      }
+    }
+  });
+
+  it('has a stable schema, content digest, and publishable markdown', () => {
+    assert.equal(matrix.schemaVersion, 'compatibility-matrix/v1');
+    assert.match(matrix.contentDigest, /^[0-9a-f]{64}$/u);
+    const markdown = renderCompatibilityMarkdown(matrix);
+    assert.match(markdown, /No live SAP validation was performed/u);
+    assert.match(
+      markdown,
+      /AFF round-trip evidence is file-format evidence only/u,
+    );
+    assert.match(markdown, /compatibility-matrix\.json/u);
+  });
+});

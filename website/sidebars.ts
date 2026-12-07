@@ -112,6 +112,7 @@ const sidebars: SidebarsConfig = {
   docs: [
     'index',
     'rest-api',
+    'compatibility',
     'security',
     {
       type: 'category',

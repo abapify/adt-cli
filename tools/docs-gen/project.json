@@ -21,6 +21,15 @@
         "command": "bun src/main.ts --check",
         "cwd": "tools/docs-gen"
       }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "options": {
+        "command": "bun test src/compatibility-matrix.test.ts",
+        "cwd": "tools/docs-gen"
+      }
     }
   },
   "tags": []
