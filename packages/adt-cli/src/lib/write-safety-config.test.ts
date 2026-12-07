@@ -16,6 +16,9 @@ describe('CLI write-safety configuration', () => {
   it('is disabled without file or environment configuration', () => {
     expect(resolveCliWriteSafetyPolicy(undefined, NO_ENV)).toBeUndefined();
     expect(hasCliWriteSafetyEnv(NO_ENV)).toBe(false);
+    expect(
+      hasCliWriteSafetyEnv({ [CLI_WRITE_SAFETY_ENV.allowWrites]: '' }),
+    ).toBe(true);
   });
 
   it('activates the shared safe default when any CLI write-safety env is present', () => {
@@ -73,6 +76,16 @@ describe('CLI write-safety configuration', () => {
       'must be a boolean',
     ],
     [
+      'empty boolean',
+      { [CLI_WRITE_SAFETY_ENV.allowWrites]: '' },
+      'must not be empty',
+    ],
+    [
+      'empty list',
+      { [CLI_WRITE_SAFETY_ENV.allowTransports]: '   ' },
+      'must not be empty',
+    ],
+    [
       'list',
       { [CLI_WRITE_SAFETY_ENV.allowObjectTypes]: 'CLAS,,PROG' },
       'without empty entries',
@@ -93,6 +106,12 @@ describe('CLI write-safety configuration', () => {
     expect(() =>
       resolveCliWriteSafetyPolicy({ schemaVersion: 'other' }, NO_ENV),
     ).toThrow('Unsupported write-safety policy schema version');
+    expect(() =>
+      resolveCliWriteSafetyPolicy(
+        { schemaVersion: null, readOnly: null, allowWrites: true },
+        NO_ENV,
+      ),
+    ).toThrow('Invalid CLI write-safety policy');
   });
 
   it('fails closed when an explicit config file is missing', async () => {

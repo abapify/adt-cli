@@ -67,7 +67,10 @@ type ParsedEnvPolicy = Partial<
 
 function parseBooleanEnv(env: Env, name: string): boolean | undefined {
   const raw = env[name];
-  if (raw === undefined || raw.trim() === '') return undefined;
+  if (raw === undefined) return undefined;
+  if (raw.trim() === '') {
+    throw new CliWriteSafetyConfigError(`${name} must not be empty`);
+  }
   const normalized = raw.trim().toLowerCase();
   if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
   if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
@@ -78,7 +81,10 @@ function parseBooleanEnv(env: Env, name: string): boolean | undefined {
 
 function parseListEnv(env: Env, name: string): readonly string[] | undefined {
   const raw = env[name];
-  if (raw === undefined || raw.trim() === '') return undefined;
+  if (raw === undefined) return undefined;
+  if (raw.trim() === '') {
+    throw new CliWriteSafetyConfigError(`${name} must not be empty`);
+  }
   const values = raw.split(',').map((value) => value.trim());
   if (values.some((value) => value.length === 0)) {
     throw new CliWriteSafetyConfigError(
@@ -93,7 +99,10 @@ function parseUnknownOperationsEnv(
 ): WriteSafetyUnknownOperationPolicy | undefined {
   const name = CLI_WRITE_SAFETY_ENV.unknownOperations;
   const raw = env[name];
-  if (raw === undefined || raw.trim() === '') return undefined;
+  if (raw === undefined) return undefined;
+  if (raw.trim() === '') {
+    throw new CliWriteSafetyConfigError(`${name} must not be empty`);
+  }
   const normalized = raw.trim();
   if (normalized === 'deny-unless-read-shaped' || normalized === 'deny') {
     return normalized;
@@ -136,10 +145,10 @@ function parseEnvPolicy(env: Env): ParsedEnvPolicy {
   return parsed as ParsedEnvPolicy;
 }
 
-/** True when at least one non-empty CLI write-safety environment value exists. */
+/** True when at least one CLI write-safety environment variable is present. */
 export function hasCliWriteSafetyEnv(env: Env = process.env): boolean {
-  return Object.values(CLI_WRITE_SAFETY_ENV).some((name) =>
-    Boolean(env[name]?.trim()),
+  return Object.values(CLI_WRITE_SAFETY_ENV).some(
+    (name) => env[name] !== undefined,
   );
 }
 
@@ -246,6 +255,10 @@ function assertCompatibleWriteIntent(intent: WriteIntentConfiguration): void {
   );
 }
 
+function whenUndefined<T>(value: T | undefined, fallback: () => T): T {
+  return value === undefined ? fallback() : value;
+}
+
 function resolvePolicyDocument(
   policy: WriteSafetyPolicy,
 ): ResolvedWriteSafetyPolicy {
@@ -287,11 +300,13 @@ export function resolveCliWriteSafetyPolicy(
   });
 
   return resolvePolicyDocument({
-    schemaVersion:
-      filePolicy?.schemaVersion ?? WRITE_SAFETY_POLICY_SCHEMA_VERSION,
+    schemaVersion: whenUndefined(
+      filePolicy?.schemaVersion,
+      () => WRITE_SAFETY_POLICY_SCHEMA_VERSION,
+    ),
     ...merged,
-    readOnly: merged.readOnly ?? merged.allowWrites !== true,
-    allowWrites: merged.allowWrites ?? false,
+    readOnly: whenUndefined(merged.readOnly, () => merged.allowWrites !== true),
+    allowWrites: whenUndefined(merged.allowWrites, () => false),
   });
 }
 
@@ -321,9 +336,11 @@ async function importStrictCliConfig(
 function configSearchDirs(cwd: string): string[] {
   const dirs: string[] = [];
   let dir = cwd;
-  while (dir !== dirname(dir)) {
+  while (true) {
     dirs.push(dir);
-    dir = dirname(dir);
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
   return dirs;
 }
