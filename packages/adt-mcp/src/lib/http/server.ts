@@ -661,6 +661,32 @@ function deriveSessionIdentity(
   return { identity, access, binding };
 }
 
+function resolveAuthMode(options: HttpServerOptions): AuthMode {
+  // `trustForwardedAuth` is a convenience alias for `authMode='proxy'` and
+  // may only promote an unset auth mode. It must not silently downgrade an
+  // explicit mode such as `oauth`, or JWT validation would be bypassed.
+  const authMode = options.authMode ?? (options.authToken ? 'bearer' : 'none');
+  const effectiveMode =
+    options.trustForwardedAuth && authMode === 'none' ? 'proxy' : authMode;
+
+  if (effectiveMode === 'oauth' && !options.oauth) {
+    throw new Error(
+      'startHttpServer: authMode=oauth requires `oauth` options (issuer at minimum)',
+    );
+  }
+  if (effectiveMode === 'invocation' && !options.invocationVerifier) {
+    throw new Error(
+      'createHttpMcpHandler: authMode=invocation requires an invocation verifier',
+    );
+  }
+  if (effectiveMode === 'invocation' && !options.destinationServer) {
+    throw new Error(
+      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
+    );
+  }
+  return effectiveMode;
+}
+
 export function createHttpMcpHandler(
   options: HttpServerOptions = {},
 ): HttpMcpHandler {
@@ -701,28 +727,7 @@ export function createHttpMcpHandler(
   const hostAllow = normaliseHostAllowlist(host, options.allowedHosts);
   const hostValidator = makeHostValidator(hostAllow);
 
-  // Resolve auth mode. `trustForwardedAuth` is a convenience alias for
-  // `authMode='proxy'` and may only promote an *unset* auth mode to
-  // 'proxy'. It must NOT silently downgrade an explicit authMode (e.g.
-  // 'oauth'), or the JWT validation layer would be bypassed.
-  let authMode: AuthMode =
-    options.authMode ?? (options.authToken ? 'bearer' : 'none');
-  if (options.trustForwardedAuth && authMode === 'none') authMode = 'proxy';
-  if (authMode === 'oauth' && !options.oauth) {
-    throw new Error(
-      'startHttpServer: authMode=oauth requires `oauth` options (issuer at minimum)',
-    );
-  }
-  if (authMode === 'invocation' && !options.invocationVerifier) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires an invocation verifier',
-    );
-  }
-  if (authMode === 'invocation' && !destinationServer) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
-    );
-  }
+  const authMode = resolveAuthMode(options);
   const authMw = createAuthMiddleware({
     mode: authMode,
     token: options.authToken,
