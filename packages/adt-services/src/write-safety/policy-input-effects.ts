@@ -65,6 +65,13 @@ const INPUT_EFFECT_RULES: readonly WriteSafetyInputRule[] = [
     flag: 'dryRun',
     expected: true,
   },
+  {
+    kind: 'add-risk',
+    entryId: 'sap.execution.abap_run',
+    flag: 'keepClass',
+    expected: false,
+    riskClass: 'destructive_delete',
+  },
 ];
 
 const uniqueRiskClasses = (

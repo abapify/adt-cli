@@ -1,3 +1,4 @@
+import { WRITE_ENABLED_TEST_POLICY } from './write-policy.js';
 import assert from 'node:assert/strict';
 import {
   startHttpServer,
@@ -89,6 +90,7 @@ export function startTestServer(
     host: '127.0.0.1',
     multiSystem: { systems: {}, resolve: () => undefined },
     log: () => undefined,
+    writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
     ...options,
   });
 }

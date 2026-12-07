@@ -53,6 +53,11 @@ import type {
   TrustedMcpInvocationClaims,
 } from './invocation.js';
 import type { OAuthOptions } from './oauth.js';
+import {
+  resolveWriteSafetyPolicy,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
+import { writeSafetyPolicyFromEnv } from '../write-safety-config';
 import { createCorsHandler } from './cors.js';
 
 export interface HttpServerOptions {
@@ -146,6 +151,8 @@ export interface HttpServerOptions {
       import('../types.js').ToolContext['executeWithDeadline']
     >;
   };
+  /** Explicit write-safety posture for embedded/test servers; env is used when omitted. */
+  writeSafetyPolicy?: WriteSafetyPolicy;
   /** Inject a logger that writes to stderr by default. */
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -654,6 +661,17 @@ function deriveSessionIdentity(
   return { identity, access, binding };
 }
 
+function resolveAuthMode(options: HttpServerOptions): AuthMode {
+  // `trustForwardedAuth` is a convenience alias for `authMode='proxy'` and
+  // may only promote an unset auth mode. It must not silently downgrade an
+  // explicit mode such as `oauth`, or JWT validation would be bypassed.
+  const authMode = options.authMode ?? (options.authToken ? 'bearer' : 'none');
+  const effectiveMode =
+    options.trustForwardedAuth && authMode === 'none' ? 'proxy' : authMode;
+
+  return effectiveMode;
+}
+
 export function createHttpMcpHandler(
   options: HttpServerOptions = {},
 ): HttpMcpHandler {
@@ -665,6 +683,11 @@ export function createHttpMcpHandler(
     createSessionRegistry({ ttlMs: options.ttlMs ?? 30 * 60 * 1000 });
   const multiSystem = options.multiSystem ?? loadMultiSystemConfig();
   const destinationServer = options.destinationServer;
+  // Resolve once at listener startup: invalid operator configuration fails
+  // before the first session and every session gets the same posture.
+  const writeSafetyPolicy = resolveWriteSafetyPolicy(
+    options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
+  );
 
   // One transport per MCP session, plus the paired McpServer that owns it.
   // The SDK expects `server.connect(transport)` to be called once per pair.
@@ -689,28 +712,7 @@ export function createHttpMcpHandler(
   const hostAllow = normaliseHostAllowlist(host, options.allowedHosts);
   const hostValidator = makeHostValidator(hostAllow);
 
-  // Resolve auth mode. `trustForwardedAuth` is a convenience alias for
-  // `authMode='proxy'` and may only promote an *unset* auth mode to
-  // 'proxy'. It must NOT silently downgrade an explicit authMode (e.g.
-  // 'oauth'), or the JWT validation layer would be bypassed.
-  let authMode: AuthMode =
-    options.authMode ?? (options.authToken ? 'bearer' : 'none');
-  if (options.trustForwardedAuth && authMode === 'none') authMode = 'proxy';
-  if (authMode === 'oauth' && !options.oauth) {
-    throw new Error(
-      'startHttpServer: authMode=oauth requires `oauth` options (issuer at minimum)',
-    );
-  }
-  if (authMode === 'invocation' && !options.invocationVerifier) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires an invocation verifier',
-    );
-  }
-  if (authMode === 'invocation' && !destinationServer) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
-    );
-  }
+  const authMode = resolveAuthMode(options);
   const authMw = createAuthMiddleware({
     mode: authMode,
     token: options.authToken,
@@ -718,6 +720,14 @@ export function createHttpMcpHandler(
     invocationVerifier: options.invocationVerifier,
     onUserHint: options.onOAuthUserHint,
   });
+  // Credential-shape validation lives in createAuthMiddleware. This extra
+  // invariant is structural: invocation mode is meaningless without
+  // destination scope enforcement.
+  if (authMode === 'invocation' && !destinationServer) {
+    throw new Error(
+      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
+    );
+  }
   const cors = createCorsHandler({ allowedOrigins: options.allowedOrigins });
 
   const sessionMatchesAuthenticatedIdentity = (
@@ -754,6 +764,7 @@ export function createHttpMcpHandler(
     const base = {
       registry,
       resolveSystem: (id: string) => multiSystem.resolve(id),
+      writeSafetyPolicy,
     };
     if (!destinationServer) return base;
     return {

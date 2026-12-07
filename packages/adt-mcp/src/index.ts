@@ -6,6 +6,12 @@
  */
 
 export { createMcpServer, type McpServerOptions } from './lib/server';
+export {
+  MCP_WRITE_SAFETY_ENV,
+  McpWriteSafetyConfigError,
+  writeSafetyPolicyFromEnv,
+} from './lib/write-safety-config';
+
 export { registerTools } from './lib/tools/index';
 /**
  * Canonical typed-first object resolution used by trusted server adapters.

@@ -27,7 +27,12 @@ import { startHttpServer, type RunningHttpServer } from '@abapify/adt-mcp';
 /* eslint-disable-next-line @nx/enforce-module-boundaries */
 import { getTestTlsMaterial, trustTestCa } from '@abapify/adt-fixtures';
 
-import { startAdtHarness, runCliCommand, type AdtHarness } from './index';
+import {
+  startAdtHarness,
+  runCliCommand,
+  WRITE_ENABLED_PARITY_POLICY,
+  type AdtHarness,
+} from './index';
 
 // Trust the generated test certificate by appending it to the active default
 // CA list — TLS verification stays fully enabled (no NODE_TLS_REJECT_UNAUTHORIZED).
@@ -77,6 +82,7 @@ describe('CLI + MCP parity (changeset)', () => {
       log: () => undefined,
       tlsCertContent: tlsMaterial.cert,
       tlsKeyContent: tlsMaterial.key,
+      writeSafetyPolicy: WRITE_ENABLED_PARITY_POLICY,
     });
   }, 30_000);
 

@@ -6,7 +6,11 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
-import { registerTools } from './tools/index';
+import { registerToolDefinitions } from './tools/index';
+import {
+  writeSafetyInterception,
+  writeSafetyServer,
+} from './tools/write-safety';
 import { createSourceCapabilityRegistry } from './source-capabilities.js';
 import type { ConnectionParams, ToolContext } from './types';
 import type { SessionRegistry } from './session/registry.js';
@@ -19,6 +23,11 @@ import {
   installDestinationModeToolListProjection,
 } from './tools/destination-mode.js';
 import type { McpRequestAccess } from './tools/scope-catalogue.js';
+import { writeSafetyPolicyFromEnv } from './write-safety-config';
+import {
+  resolveWriteSafetyPolicy,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 
 export interface McpServerOptions {
   /** Override the client factory – useful for injecting a mock client in tests. */
@@ -62,6 +71,20 @@ export interface McpServerOptions {
   workspaceRoots?: readonly string[];
   /** Optional deployment-owned flow configuration. */
   flowConfig?: ToolContext['flowConfig'];
+  /**
+   * Deployment/embedding write-safety policy. When omitted, the server loads
+   * the strict MCP_WRITE_SAFETY_* environment configuration. The evaluator
+   * default remains read-only and fail-closed for writes.
+   */
+  writeSafetyPolicy?: WriteSafetyPolicy;
+}
+
+function resolveServerWriteSafetyPolicy(
+  writeSafetyPolicy: WriteSafetyPolicy | undefined,
+): WriteSafetyPolicy {
+  return writeSafetyPolicy === undefined
+    ? writeSafetyPolicyFromEnv()
+    : resolveWriteSafetyPolicy(writeSafetyPolicy);
 }
 
 /**
@@ -74,6 +97,52 @@ function defaultClientFactory(params: ConnectionParams): AdtClient {
     password: params.password ?? '',
     client: params.client,
   });
+}
+
+type AccessControlOptions = Pick<
+  McpServerOptions,
+  | 'destinationRegistry'
+  | 'requestAccess'
+  | 'consumeExecutionAuthorization'
+  | 'reportExecutionOutcome'
+  | 'executeWithDeadline'
+>;
+
+function registerGuardedTools(
+  server: McpServer,
+  ctx: ToolContext,
+  writeSafetyPolicy: WriteSafetyPolicy,
+  accessControl: AccessControlOptions,
+): void {
+  const {
+    destinationRegistry,
+    requestAccess,
+    consumeExecutionAuthorization,
+    reportExecutionOutcome,
+    executeWithDeadline,
+  } = accessControl;
+  // Destination admission stays authoritative first. Write safety then runs
+  // before scoped counters, one-shot grant consumption, or handler I/O; in
+  // non-destination mode it is the registration wrapper around every tool.
+  const registrationServer = destinationRegistry
+    ? destinationModeServer(server, {
+        requestAccess,
+        beforeExecution: ({ name, toolArguments }) =>
+          writeSafetyInterception(name, toolArguments, writeSafetyPolicy),
+        consumeExecutionAuthorization,
+        reportExecutionOutcome,
+        executeWithDeadline,
+      })
+    : writeSafetyServer(server, writeSafetyPolicy);
+  registerToolDefinitions(registrationServer, ctx);
+  if (destinationRegistry) {
+    installDestinationModeToolListProjection(server, {
+      requestAccess,
+      consumeExecutionAuthorization,
+      reportExecutionOutcome,
+      executeWithDeadline,
+    });
+  }
 }
 
 export function createMcpServer(options?: McpServerOptions): McpServer {
@@ -95,7 +164,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     resolveFrozenSource,
     workspaceRoots,
     flowConfig,
+    writeSafetyPolicy,
   } = options ?? {};
+
+  const effectiveWriteSafetyPolicy =
+    resolveServerWriteSafetyPolicy(writeSafetyPolicy);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
 
@@ -126,25 +199,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       : {}),
   };
 
-  registerTools(
-    destinationRegistry
-      ? destinationModeServer(server, {
-          requestAccess,
-          consumeExecutionAuthorization,
-          reportExecutionOutcome,
-          executeWithDeadline,
-        })
-      : server,
-    ctx,
-  );
-  if (destinationRegistry) {
-    installDestinationModeToolListProjection(server, {
-      requestAccess,
-      consumeExecutionAuthorization,
-      reportExecutionOutcome,
-      executeWithDeadline,
-    });
-  }
+  registerGuardedTools(server, ctx, effectiveWriteSafetyPolicy, options ?? {});
 
   return server;
 }

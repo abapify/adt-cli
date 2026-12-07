@@ -65,6 +65,12 @@ In **Settings → MCP Servers**:
 
 Point the client at the same binary using its MCP server configuration UI for stdio mode, or configure `http://<host>:<port>/mcp` for Streamable HTTP mode.
 
+## Write safety
+
+The MCP server is read-only-safe by default. Catalogued read tools continue to run, while exact inventoried mutating tools are denied before their handler or any SAP request is reached. To enable ordinary writes, set `MCP_WRITE_SAFETY_ALLOW_WRITES=1` in the server environment. Activation, transport mutation, destructive deletion, and external side effects remain behind separate `MCP_WRITE_SAFETY_ALLOW_*` gates. Invalid write-safety configuration fails startup, and denials expose stable `WRITE_SAFETY_*` reason codes without echoing credentials or invocation input values.
+
+For the complete operator surface, see the [package README](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/README.md#write-safety).
+
 ## Calling a tool
 
 Tools are invoked through the standard MCP `tools/call` request.

@@ -97,6 +97,16 @@ or on error:
 
 All tool inputs are declared with `z.string()`, `z.number()`, etc. The shared `connectionShape` (from `shared-schemas.ts`) is spread into every tool's schema.
 
+### 7. Write safety is enforced at registration
+
+Every tool registered through `registerTools` is wrapped by the write-safety
+adapter in `src/lib/tools/write-safety.ts`. The default server posture is
+read-only-safe: exact inventoried mutations are denied before the original
+handler runs. When adding or renaming a tool, keep the scope catalogue, the
+shared write-safety inventory binding, and any exact argument mapping in that
+adapter in sync. Do not bypass the wrapper or implement a parallel per-tool
+policy check.
+
 ---
 
 ## Adding a New Tool

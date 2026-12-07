@@ -21,6 +21,10 @@
  *   ADT_CONFIG_FILE       Path to adt.config.ts/json. When set, system
  *                         definitions are loaded from adt-config instead
  *                         of SAP_SYSTEMS_JSON / SAP_SYSTEMS_FILE.
+ *   MCP_WRITE_SAFETY_*    Write-safety posture. Default is read-only-safe;
+ *                         MCP_WRITE_SAFETY_ALLOW_WRITES=1 is the explicit
+ *                         general write opt-in. See README for risk gates
+ *                         and scope restrictions.
  */
 
 import { startHttpServer } from '../lib/http/server.js';
@@ -105,7 +109,11 @@ function printUsage(): void {
       '                    [--oauth-user-claim NAME]\n' +
       '                    [--cors-origin ORIGIN ...]\n' +
       '                    [--adt-config PATH]\n' +
-      '                    [--tls-cert PATH] [--tls-key PATH]\n',
+      '                    [--tls-cert PATH] [--tls-key PATH]\n' +
+      '\n' +
+      'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
+      'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
+      'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
   );
   process.exit(0);
 }

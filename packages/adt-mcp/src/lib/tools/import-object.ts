@@ -54,6 +54,7 @@ export function registerImportObjectTool(
 
         const result = await service.importObject({
           objectName: args.objectName,
+          objectType: args.objectType,
           outputPath,
           format,
         });

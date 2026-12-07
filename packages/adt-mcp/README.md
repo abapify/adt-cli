@@ -42,10 +42,37 @@ For Claude Desktop / Cursor / Windsurf (`mcpServers` format):
 
 For a shared, session-aware server run `adt-mcp-http` (Streamable HTTP). See [MCP setup](https://adt-cli.netlify.app/getting-started/mcp-setup) for client-specific configuration details.
 
+## Write safety
+
+The server starts in a read-only-safe posture. Read tools work normally, while repository/transport/activation/destructive/external-side-effect mutations are denied before their handler or any SAP request runs. `sap_connect` and `sap_disconnect` remain available as HTTP transport control-plane operations needed to establish and clean up read-only sessions; stateful mutation batching through `changeset_*` remains write-gated.
+
+Enable ordinary writes explicitly with the existing environment configuration convention:
+
+```json
+{
+  "mcpServers": {
+    "adt": {
+      "command": "npx",
+      "args": ["@abapify/adt-mcp"],
+      "env": { "MCP_WRITE_SAFETY_ALLOW_WRITES": "1" }
+    }
+  }
+}
+```
+
+`MCP_WRITE_SAFETY_ALLOW_WRITES=1` is the general write opt-in. High-risk operation classes still need their own explicit gates. For example, `run_abap` needs external-side-effects plus activation, and also destructive-delete unless `keepClass=true` is passed:
+
+- `MCP_WRITE_SAFETY_ALLOW_ACTIVATION=1`
+- `MCP_WRITE_SAFETY_ALLOW_TRANSPORT_MUTATION=1`
+- `MCP_WRITE_SAFETY_ALLOW_DESTRUCTIVE_DELETE=1`
+- `MCP_WRITE_SAFETY_ALLOW_EXTERNAL_SIDE_EFFECTS=1`
+
+Optional scope restrictions are available as comma-separated environment lists: `MCP_WRITE_SAFETY_ALLOW_OBJECT_TYPES`, `MCP_WRITE_SAFETY_DENY_OBJECT_TYPES`, `MCP_WRITE_SAFETY_ALLOW_PACKAGE_PATTERNS`, `MCP_WRITE_SAFETY_DENY_PACKAGE_PATTERNS`, `MCP_WRITE_SAFETY_ALLOW_TRANSPORTS`, and `MCP_WRITE_SAFETY_DENY_TRANSPORTS`. When those restrictions are configured, operations whose affected object or package scope is knowable only after dispatch fail closed instead of treating a root package or type hint as proof of every affected object. `MCP_WRITE_SAFETY_READ_ONLY=1` is an explicit kill switch, and `MCP_WRITE_SAFETY_UNKNOWN_OPERATIONS=deny` selects the strict unknown-operation mode; because the shared read inventory is intentionally sparse, that strict mode can also deny catalogued reads that have no exact inventory row. Invalid values fail server startup; denials return a stable `WRITE_SAFETY_*` reason code without echoing credentials or tool input values.
+
 ## Features
 
 - ABAP read/write, activation, ATC, ABAP Unit, and transports as MCP tools
-- Same service layer as `adt` — CLI and MCP behave identically
+- Same service layer as `adt`; MCP adds a read-only-safe transport default
 - stdio (`adt-mcp`) and Streamable HTTP (`adt-mcp-http`) transports
 
 ## Documentation

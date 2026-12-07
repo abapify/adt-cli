@@ -56,11 +56,23 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Execute arbitrary ABAP through a temporary class',
       riskClass: 'external_side_effects',
       mutationKind: 'execute',
-      surfaceBindings: [...mcp(['run_abap']), ...cli(['abap run'])],
+      surfaceBindings: [
+        {
+          surface: 'mcp',
+          operation: 'run_abap',
+          additionalRiskClasses: ['activation'],
+        },
+        {
+          surface: 'cli',
+          operation: 'abap run',
+          additionalRiskClasses: ['activation', 'destructive_delete'],
+        },
+      ],
       objectRelevance: 'derived',
       packageRelevance: 'optional-input',
       transportRelevance: 'optional-input',
       objectTypes: ['CLAS'],
+      conditionalRiskClasses: ['destructive_delete'],
       sideEffects: [
         'sap_external_execution',
         'sap_repository',
