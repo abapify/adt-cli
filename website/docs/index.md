@@ -23,6 +23,7 @@ SAP ABAP Development Tools (ADT) brought to the command line, to MCP clients, an
 - **[MCP Server](/mcp/overview)** — Tool catalog and client integration.
 - **[SDK](/sdk/packages/overview)** — Package guides and the full ADT contract catalog.
 - **[Plugins](/plugins/overview)** — abapGit, gCTS, AUnit, ATC, and writing your own.
+- **[Compatibility evidence](/compatibility)** — Generated object-support matrix with explicit source, fixture, generic-fallback, and live-evidence boundaries.
 
 ## Get started in 30 seconds
 

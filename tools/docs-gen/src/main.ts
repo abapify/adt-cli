@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
 import { generateCliPages } from './cli-reference';
 import { generateMcpPages } from './mcp-reference';
+import { generateCompatibilityArtifacts } from './compatibility-matrix';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(
   /[/\\]$/,
@@ -51,6 +52,13 @@ for (const page of mcpPages) {
   const file = join(DOCS, `${page.id}.md`);
   outputs.set(file, page.render(read(file)));
 }
+
+const compatibility = generateCompatibilityArtifacts(ROOT);
+outputs.set(join(DOCS, 'compatibility.md'), compatibility.markdown);
+outputs.set(
+  join(ROOT, 'website/static/compatibility-matrix.json'),
+  compatibility.json,
+);
 
 const ids = (list: { id: string }[]) =>
   list.map((p) => `  '${p.id}',`).join('\n');

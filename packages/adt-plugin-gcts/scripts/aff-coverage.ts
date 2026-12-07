@@ -327,6 +327,9 @@ if (asJson) {
   console.log(
     JSON.stringify(
       {
+        schemaVersion: 'aff-coverage/v1',
+        generatedBy: 'packages/adt-plugin-gcts/scripts/aff-coverage.ts',
+        submodulePin: affPin(),
         rows,
         dedicated: dedicatedCount,
         genericRoundtrip: genericRoundtripCount,

@@ -16,6 +16,7 @@
     "@abapify/adt-mcp": "workspace:*",
     "commander": "^12.0.0",
     "prettier": "^3.9.10",
+    "typescript": "^6.0.3",
     "zod": "^4.6.7"
   }
 }
