@@ -1716,22 +1716,22 @@
         "sap_search"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 4292,
-        "characters": 4292,
+        "utf8Bytes": 4302,
+        "characters": 4302,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 1073,
+          "tokens": 1076,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "8114bee7b6f676fe594b1918d042546fbda65874aeff8e63166fea9d3aa13be6",
+        "sha256": "29e5e6bbbe8dc39ee1eb8a81efc4868213822a69bacfce8c56255728014b8c89",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 3694,
-        "characters": 3694,
+        "utf8Bytes": 3704,
+        "characters": 3704,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 924,
+          "tokens": 926,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1741,11 +1741,11 @@
           "name": "sap_read",
           "descriptionCharacters": 215,
           "inputSchema": {
-            "utf8Bytes": 2121,
-            "characters": 2121,
+            "utf8Bytes": 2131,
+            "characters": 2131,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 531,
+              "tokens": 533,
               "label": "approximate_heuristic_not_exact"
             }
           }

@@ -23,7 +23,7 @@ Defined in [`packages/adt-mcp/src/lib/tools/get-short-dumps.ts`](https://github.
 | `systemId`    | `string`  | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.                |
 | `id`          | `string`  | no               | Short dump id for details lookup Length: 0–∞. Items: 0–∞.                                                      |
 | `user`        | `string`  | no               | Optional SAP user filter Length: 0–∞. Items: 0–∞.                                                              |
-| `maxResults`  | `integer` | no               | Maximum dumps to return Range: 1–500. Length: 0–∞. Items: 0–∞.                                                 |
+| `maxResults`  | `integer` | no               | Maximum dumps to return Range: [1, 500]. Length: 0–∞. Items: 0–∞.                                              |
 | `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._

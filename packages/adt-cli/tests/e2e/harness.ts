@@ -28,7 +28,7 @@ import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 /* eslint-disable-next-line @nx/enforce-module-boundaries */
-import { createMcpServer } from '@abapify/adt-mcp';
+import { createMcpServer, type McpToolSurface } from '@abapify/adt-mcp';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
 import type { FlowConfig } from '@abapify/adt-config';
 import { initializeAdk } from '@abapify/adk';
@@ -64,6 +64,8 @@ export interface AdtHarnessOptions {
   workspaceRoots?: readonly string[];
   /** Deterministic flow configuration injected into the MCP server. */
   flowConfig?: FlowConfig;
+  /** Explicit MCP tool surface; defaults to the production full surface. */
+  toolSurface?: McpToolSurface;
 }
 
 export interface AdtHarness {
@@ -193,6 +195,7 @@ export async function startAdtHarness(
   const mcpServer = createMcpServer({
     clientFactory: () => client,
     writeSafetyPolicy: WRITE_ENABLED_PARITY_POLICY,
+    ...(options.toolSurface ? { toolSurface: options.toolSurface } : {}),
     ...(options.workspaceRoots
       ? { workspaceRoots: options.workspaceRoots }
       : {}),

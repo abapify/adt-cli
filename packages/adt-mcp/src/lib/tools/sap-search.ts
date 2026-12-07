@@ -105,6 +105,8 @@ async function executeSearchAction(
       if (!validated.ok) return validated.result;
       return executePackageSearch(ctx, validated.input, extra);
     }
+    default:
+      return errorResult(`Unknown sap_search action: ${String(args.action)}`);
   }
 }
 

@@ -611,12 +611,15 @@ function renderProjectionAndLargestSchemaLines(
     .sort((a, b) => b.inputSchema.utf8Bytes - a.inputSchema.utf8Bytes)
     .slice(0, 10);
   const implemented = artifact.implementedReadSearchFacade.surface;
+  const implementedToolNames = implemented.toolNames
+    .map((name) => `\`${name}\``)
+    .join(', ');
   return [
     '## Implemented partial read/search facade',
     '',
     `Status: \`${artifact.implementedReadSearchFacade.status}\`. ${artifact.implementedReadSearchFacade.boundary}`,
     '',
-    `The explicit \`facade\` surface advertises **${implemented.toolCount} tools**: ${implemented.toolNames.map((name) => `\`${name}\``).join(', ')}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
+    `The explicit \`facade\` surface advertises **${implemented.toolCount} tools**: ${implementedToolNames}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
     '',
     '| Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |',
     '| --- | ---: | ---: |',

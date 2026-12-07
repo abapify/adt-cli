@@ -174,8 +174,9 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
   [
     '--tool-surface',
     (out, next) => {
-      const value = next();
-      if (value) out.toolSurface = value;
+      // A missing or empty explicit value must fail surface validation rather
+      // than silently falling back to the environment/default surface.
+      out.toolSurface = next() ?? '';
     },
   ],
   ['--tls-cert', setString('tlsCert')],

@@ -12,6 +12,7 @@ import { WRITE_ENABLED_TEST_POLICY } from './write-policy';
 let mockAdt: MockAdtServer;
 let port: number;
 let client: Client;
+let mcpServer: ReturnType<typeof createMcpServer>;
 const password = randomBytes(16).toString('hex');
 
 function connArgs(): Record<string, string> {
@@ -57,7 +58,7 @@ describe('sap_read/sap_search partial facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;
-    const server = createMcpServer({
+    mcpServer = createMcpServer({
       toolSurface: 'both',
       writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
       clientFactory: (params: ConnectionParams): AdtClient =>
@@ -70,13 +71,14 @@ describe('sap_read/sap_search partial facade integration', () => {
     });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport);
+    await mcpServer.connect(serverTransport);
     client = new Client({ name: 'facade-test', version: '1' });
     await client.connect(clientTransport);
   });
 
   afterAll(async () => {
     await client.close().catch(() => undefined);
+    await mcpServer.close().catch(() => undefined);
     await mockAdt.stop();
   });
 

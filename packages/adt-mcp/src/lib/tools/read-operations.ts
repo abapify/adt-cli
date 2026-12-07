@@ -169,6 +169,7 @@ export async function fetchObjectStructure(
   version?: 'active' | 'inactive',
 ): Promise<unknown> {
   const name = objectName.toLowerCase();
+  const encodedName = encodeURIComponent(name);
   const type = objectType?.toUpperCase().split('/')[0];
 
   const structureOptions = version ? { version } : {};
@@ -176,24 +177,31 @@ export async function fetchObjectStructure(
   switch (type) {
     case 'PROG':
       return client.adt.programs.programs.objectstructure(
-        name,
+        encodedName,
         structureOptions,
       );
     case 'CLAS':
-      return client.adt.oo.classes.objectstructure(name, structureOptions);
+      return client.adt.oo.classes.objectstructure(
+        encodedName,
+        structureOptions,
+      );
     case 'INTF':
-      return client.adt.oo.interfaces.objectstructure(name, structureOptions);
+      return client.adt.oo.interfaces.objectstructure(
+        encodedName,
+        structureOptions,
+      );
     case 'FUGR':
       return client.adt.functions.groups.objectstructure(
-        name,
+        encodedName,
         structureOptions,
       );
     default: {
       // Generic fallback: resolve URI and fetch /objectstructure
+      const staticUri = type
+        ? resolveObjectUriFromType(type, objectName)
+        : undefined;
       const uri =
-        type && resolveObjectUriFromType(type, objectName)
-          ? resolveObjectUriFromType(type, objectName)
-          : await resolveObjectUri(client, objectName, objectType);
+        staticUri ?? (await resolveObjectUri(client, objectName, objectType));
 
       if (!uri) throw new Error(`Object '${objectName}' not found`);
 

@@ -156,17 +156,40 @@ function typeLabel(s: JsonSchema): string {
   return Array.isArray(s.type) ? s.type.join(' | ') : (s.type ?? 'unknown');
 }
 
+function numericRangeNote(s: JsonSchema): string | undefined {
+  let lo = s.minimum ?? s.exclusiveMinimum;
+  let hi = s.maximum ?? s.exclusiveMaximum;
+  if (lo === undefined && hi === undefined) return undefined;
+  let loExclusive = s.minimum === undefined && s.exclusiveMinimum !== undefined;
+  let hiExclusive = s.maximum === undefined && s.exclusiveMaximum !== undefined;
+  if (s.type === 'integer') {
+    if (loExclusive && lo !== undefined) {
+      lo += 1;
+      loExclusive = false;
+    }
+    if (hiExclusive && hi !== undefined) {
+      hi -= 1;
+      hiExclusive = false;
+    }
+  }
+  const left = lo === undefined ? '(-∞' : `${loExclusive ? '(' : '['}${lo}`;
+  const right = hi === undefined ? '∞)' : `${hi}${hiExclusive ? ')' : ']'}`;
+  return `Range: ${left}, ${right}.`;
+}
+
 function constraintNotes(s: JsonSchema): string[] {
   const ranges: [string, number | undefined, number | undefined][] = [
-    ['Range', s.minimum ?? s.exclusiveMinimum, s.maximum ?? s.exclusiveMaximum],
     ['Length', s.minLength ?? 0, s.maxLength],
     ['Items', s.minItems ?? 0, s.maxItems],
   ];
-  const notes = ranges
-    .filter(([, lo, hi]) => lo !== undefined || hi !== undefined)
-    .map(([label, lo, hi]) => `${label}: ${lo ?? '∞'}–${hi ?? '∞'}.`);
+  const notes = [numericRangeNote(s)];
+  notes.push(
+    ...ranges
+      .filter(([, lo, hi]) => lo !== undefined || hi !== undefined)
+      .map(([label, lo, hi]) => `${label}: ${lo ?? '∞'}–${hi ?? '∞'}.`),
+  );
   if (s.pattern !== undefined) notes.push(`Pattern: \`${s.pattern}\`.`);
-  return notes;
+  return notes.filter((note): note is string => note !== undefined);
 }
 
 function parameterRow(

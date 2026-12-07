@@ -133,6 +133,8 @@ async function executeReadAction(
       if (!validated.ok) return validated.result;
       return executeSystemInfoRead(ctx, validated.input, extra);
     }
+    default:
+      return errorResult(`Unknown sap_read action: ${String(args.action)}`);
   }
 }
 
@@ -166,7 +168,7 @@ export function registerSapReadTool(server: McpServer, ctx: ToolContext): void {
       version: z
         .enum(['active', 'inactive'])
         .optional()
-        .describe('Source/object version (default: active)'),
+        .describe('Source/object-structure version (default: active)'),
       include: sourceOperationInputShape.include,
       method: sourceOperationInputShape.method,
       grep: sourceOperationInputShape.grep,

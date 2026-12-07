@@ -236,11 +236,11 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.
 
-The explicit `facade` surface advertises **2 tools**: `sap_read`, `sap_search`. Its compact serialized `tools/list` result is **4,292 UTF-8 bytes** / **4,292 Unicode characters**; per-tool input schemas sum to **3,694 UTF-8 bytes** / **3,694 Unicode characters**.
+The explicit `facade` surface advertises **2 tools**: `sap_read`, `sap_search`. Its compact serialized `tools/list` result is **4,302 UTF-8 bytes** / **4,302 Unicode characters**; per-tool input schemas sum to **3,704 UTF-8 bytes** / **3,704 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
-| `sap_read` | 2,121 | 2,121 |
+| `sap_read` | 2,131 | 2,131 |
 | `sap_search` | 1,573 | 1,573 |
 
 This measurement is real production registration evidence for the implemented read/search slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.

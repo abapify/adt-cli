@@ -21,7 +21,7 @@ async function fetchObjectStructure(
   objectType: string | undefined,
   version: 'active' | 'inactive',
 ): Promise<unknown> {
-  const name = objectName.toLowerCase();
+  const name = encodeURIComponent(objectName.toLowerCase());
   const type = objectType?.toUpperCase().split('/')[0];
   const structureOptions = { version };
 
