@@ -1,3 +1,14 @@
+## 0.4.117 (2026-12-07)
+
+### 🚀 Features
+
+- **mcp:** add opt-in read/search facade ([#455](https://github.com/abapify/adt-cli/pull/455))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.116 (2026-12-07)
 
 ### 🩹 Fixes
