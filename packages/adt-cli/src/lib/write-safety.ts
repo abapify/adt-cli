@@ -9,8 +9,11 @@
 import { Command } from 'commander';
 import { getObjectUri, getRegisteredTypes } from '@abapify/adk';
 import {
+  createWriteSafetyRuntimeScope,
   evaluateWriteSafetyPolicy,
   parseTransportNumbers,
+  runWithWriteSafetyRuntimeScope,
+  setCurrentWriteSafetyRuntimeContext,
   type ResolvedWriteSafetyPolicy,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicyDecision,
@@ -497,6 +500,21 @@ const defaultPolicyLoader: PolicyLoader = async (command) => {
   });
 };
 
+type ParseAsyncMethod = Command['parseAsync'];
+const runtimeScopedPrograms = new WeakSet<Command>();
+
+function installParseAsyncRuntimeScope(program: Command): void {
+  if (runtimeScopedPrograms.has(program)) return;
+  runtimeScopedPrograms.add(program);
+  const originalParseAsync = program.parseAsync.bind(
+    program,
+  ) as ParseAsyncMethod;
+  program.parseAsync = ((...args: Parameters<ParseAsyncMethod>) =>
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () =>
+      originalParseAsync(...args),
+    )) as ParseAsyncMethod;
+}
+
 /**
  * Install the single central Commander boundary. Hooks run after parsing and
  * before the leaf action for built-in and plugin-generated subcommands.
@@ -505,8 +523,18 @@ export function registerCliWriteSafetyBoundary(
   program: Command,
   options: { loadPolicy?: PolicyLoader } = {},
 ): void {
+  installParseAsyncRuntimeScope(program);
   const loadPolicy = options.loadPolicy ?? defaultPolicyLoader;
   program.hook('preAction', async (_thisCommand, actionCommand) => {
-    enforceCliWriteSafety(actionCommand, await loadPolicy(actionCommand));
+    const policy = await loadPolicy(actionCommand);
+    enforceCliWriteSafety(actionCommand, policy);
+    setCurrentWriteSafetyRuntimeContext(
+      policy
+        ? {
+            policy,
+            invocations: cliWriteSafetyInvocations(actionCommand),
+          }
+        : undefined,
+    );
   });
 }

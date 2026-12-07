@@ -10,6 +10,10 @@ export {
   type AdtClient,
   type BoundedTextFetchOptions,
 } from './client';
+export {
+  registerAdtBeforeRequestHook,
+  type AdtBeforeRequestHook,
+} from './before-request';
 
 // Export contract for advanced use cases
 export { adtContract, type AdtContract } from '@abapify/adt-contracts';

@@ -119,10 +119,10 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 - **THEN** the adapter preserves that input effect and the shared evaluator does not treat the parent transport number as complete transport scope because child tasks may be mutated
 - **AND** configured transport allow or deny restrictions fail closed instead of admitting denied child tasks through the parent request
 
-#### Scenario: Transport restrictions are pre-dispatch selector scope
+#### Scenario: Transport restrictions include effective lock correlation
 
 - **WHEN** a command receives a transport or task input and SAP lock correlation later returns a different parent request
-- **THEN** this slice documents transport restrictions as applying to the pre-dispatch selector rather than claiming enforcement over the later SAP-returned parent correlation
+- **THEN** the pre-dispatch selector remains evaluated for operations that use it, and the effective SAP-returned correlation is evaluated before the later mutation request through the effective-correlation enforcement contract rather than treating the selector as complete write scope
 
 #### Scenario: Missing scoped context fails closed
 
@@ -131,7 +131,7 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 
 ### Requirement: Deterministic safe CLI denial
 
-CLI write-safety denials SHALL be deterministic and useful without exposing invocation secrets or values. They SHALL include a stable shared reason code and human-readable remediation. Commands invoked with JSON output enabled SHALL receive a machine-readable JSON denial document.
+CLI write-safety denials SHALL be deterministic and useful without exposing invocation secrets or values. They SHALL include a stable shared reason code and human-readable remediation. Pre-action denials on commands invoked with JSON output enabled SHALL receive a machine-readable JSON denial document.
 
 #### Scenario: Stable human-readable denial
 
@@ -140,8 +140,13 @@ CLI write-safety denials SHALL be deterministic and useful without exposing invo
 
 #### Scenario: Stable machine-readable denial
 
-- **WHEN** a denied command invocation has JSON output enabled through its parsed options
+- **WHEN** a denied command invocation has JSON output enabled through its parsed options and the denial is known at the pre-action boundary
 - **THEN** the CLI emits a deterministic JSON document containing `error.code`, `error.message`, and bounded write-safety metadata before terminating the invocation unsuccessfully
+
+#### Scenario: Effective-correlation denial presentation is explicit
+
+- **WHEN** an effective-correlation denial becomes knowable only after SAP LOCK discovery
+- **THEN** the effective-correlation enforcement contract governs presentation and the CLI may use bounded runtime-error text instead of the pre-action JSON document
 
 #### Scenario: Denial is not a silent success
 

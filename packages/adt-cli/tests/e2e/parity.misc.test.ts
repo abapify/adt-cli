@@ -410,6 +410,64 @@ describe('CLI + MCP parity (misc)', () => {
     expect(res.exitCode).toBe(0);
   });
 
+  it('source put evaluates the SAP-returned parent correlation before mutation — CLI', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'adt-cli-effective-scope-'));
+    const file = join(dir, 'zcl_put_effective.abap');
+    const source = 'CLASS zcl_put_effective IMPLEMENTATION.\nENDCLASS.\n';
+    writeFileSync(file, source, 'utf8');
+
+    const env = {
+      ADT_WRITE_SAFETY_READ_ONLY: 'false',
+      ADT_WRITE_SAFETY_ALLOW_WRITES: 'true',
+      ADT_WRITE_SAFETY_DENY_TRANSPORTS: 'DEVK900001',
+    } as const;
+    const saved = new Map<string, string | undefined>();
+    for (const key of Object.keys(env)) {
+      saved.set(key, process.env[key]);
+      process.env[key] = env[key as keyof typeof env];
+    }
+
+    let denied;
+    try {
+      denied = await runCliCommand(harness, [
+        'source',
+        'put',
+        'ZCL_PUT_EFFECTIVE',
+        file,
+        '--type',
+        'CLAS',
+        '--transport',
+        'DEVK900002',
+        '--json',
+      ]);
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+
+    expect(denied.exitCode).toBe(1);
+    expect(denied.stderr).toContain('WRITE_SAFETY_TRANSPORT_DENIED');
+    expect(denied.stderr).not.toContain('DEVK900001');
+    expect(denied.stderr).not.toContain('DEVK900002');
+    expect(denied.stderr).not.toContain('ZCL_PUT_EFFECTIVE');
+    expect(denied.stderr).not.toContain(source);
+
+    // The lock needed for correlation discovery must still be released after
+    // the pre-dispatch mutation denial.
+    const followUp = await runCliCommand(harness, [
+      'source',
+      'put',
+      'ZCL_PUT_EFFECTIVE',
+      file,
+      '--type',
+      'CLAS',
+      '--json',
+    ]);
+    expect(followUp.exitCode, followUp.stderr).toBe(0);
+  });
+
   it('source put — MCP', async () => {
     // MCP update_source parameter is `sourceCode` (not `source`)
     const res = await callMcpTool<{ status: string }>(

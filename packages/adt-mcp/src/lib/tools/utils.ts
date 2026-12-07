@@ -4,6 +4,7 @@
 
 import type { McpRequestAccess } from './scope-catalogue.js';
 import type { SafeExecutePolicy } from '../http/invocation.js';
+import { writeSafetyEffectiveDenialResult } from './write-safety';
 
 export interface SearchObject {
   name?: string;
@@ -218,6 +219,8 @@ export function mcpErrorResult(
   toolLabel: string,
   notFoundHint?: string,
 ) {
+  const writeSafetyDenial = writeSafetyEffectiveDenialResult(error);
+  if (writeSafetyDenial) return writeSafetyDenial;
   const status = getErrorStatus(error);
   const errorMessage = error instanceof Error ? error.message : String(error);
   const message =

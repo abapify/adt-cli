@@ -209,19 +209,32 @@ loudly.
 
 Enforcement happens once in the central Commander pre-action boundary before
 the command handler can create a client, write local state, start a proxy or
-REPL, or send a SAP mutation. Denials carry stable `WRITE_SAFETY_*` reason
-codes and remediation on stderr; commands invoked with JSON output receive a
-JSON denial document on stderr. Denials do not echo object names, package
-names, transport numbers, source content, or positional values.
+REPL, or send a SAP mutation. Pre-dispatch denials carry stable
+`WRITE_SAFETY_*` reason codes and remediation on stderr; commands invoked with
+JSON output receive a JSON denial document on stderr. Effective-correlation
+denials become visible only after lock discovery and therefore use the
+command's runtime-error presentation rather than the pre-action JSON document;
+their text is still bounded to the canonical operation, stable reason code, and
+non-sensitive policy reason. Denials do not echo object names, package names,
+transport numbers, source content, credentials, or positional values.
 
 Scope context is conservative. Object/package/transport values are copied only
 when they are exact parsed inputs. Loose search filters, unrecognized type
 hints, SAP-derived package membership, and type metadata decoupled from an
 explicit object URI are omitted, causing scoped policies to fail closed. Typed
 `checkout <type>` commands pass their advertised type through as an exact
-selector. Transport restrictions are pre-dispatch selector scope: they
-evaluate the supplied transport/task input, not a different parent correlation
-that SAP may return during locking.
+selector. Transport restrictions are hierarchy-aware rather than
+selector-only: the supplied transport/task input is evaluated before dispatch,
+and when SAP lock handling returns a different parent `CORRNR`, the mutation
+request's effective `corrNr` is evaluated again before that mutation is sent.
+When task and parent differ, both exact correlations must satisfy the
+configured transport scope. Acquiring the lock can be the only way to discover
+the parent correlation; that discovery is not side-effect-free, but denial
+still happens before the repository mutation and existing cleanup releases the
+lock. This enforcement covers mutation requests carrying `corrNr` through the
+shared ADT HTTP adapter, including typed contracts, generic fetches,
+changesets, and ADK-orchestrated saves. It does not cover mutations outside
+that adapter or correlations transported outside `corrNr`.
 
 This is a static operator posture, not SAP authorization, an audit trail, or a
 plugin sandbox. Dynamically loaded plugin code is still loaded before the

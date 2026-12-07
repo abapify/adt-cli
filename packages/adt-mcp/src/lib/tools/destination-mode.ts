@@ -7,6 +7,10 @@
  */
 
 import { z } from 'zod';
+import {
+  createWriteSafetyRuntimeScope,
+  runWithWriteSafetyRuntimeScope,
+} from '@abapify/adt-services';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import type {
   McpServer,
@@ -402,40 +406,44 @@ function wrapToolHandler(
   options: DestinationModeOptions,
   counters: Map<string, DispatchCounter>,
 ): Handler {
-  return async (...handlerArgs: unknown[]) => {
-    const { toolArguments, extra } = parseHandlerArgs(handlerArgs);
-    let access: McpRequestAccess | undefined;
-    try {
-      access = options.requestAccess?.(extra);
-    } catch {
-      return scopeDeniedResult();
-    }
-    if (!isScopeAllowed(access, name, toolArguments)) {
-      return scopeDeniedResult();
-    }
-    const beforeResult = await options.beforeExecution?.({
-      name,
-      toolArguments,
-      extra,
-    });
-    if (beforeResult !== undefined) return beforeResult;
-
-    const scoped = access?.scoped;
-    if (scoped) {
-      if (scoped.operationClass === 'safe_execute') {
-        return await runSafeExecution({
-          handler,
-          handlerArgs,
-          scoped,
+  return async (...handlerArgs: unknown[]) =>
+    runWithWriteSafetyRuntimeScope(
+      createWriteSafetyRuntimeScope(),
+      async () => {
+        const { toolArguments, extra } = parseHandlerArgs(handlerArgs);
+        let access: McpRequestAccess | undefined;
+        try {
+          access = options.requestAccess?.(extra);
+        } catch {
+          return scopeDeniedResult();
+        }
+        if (!isScopeAllowed(access, name, toolArguments)) {
+          return scopeDeniedResult();
+        }
+        const beforeResult = await options.beforeExecution?.({
+          name,
           toolArguments,
-          options,
-          counters,
+          extra,
         });
-      }
-      if (!reserveCounter(scoped, counters)) return scopeDeniedResult();
-    }
-    return await handler(...handlerArgs);
-  };
+        if (beforeResult !== undefined) return beforeResult;
+
+        const scoped = access?.scoped;
+        if (scoped) {
+          if (scoped.operationClass === 'safe_execute') {
+            return await runSafeExecution({
+              handler,
+              handlerArgs,
+              scoped,
+              toolArguments,
+              options,
+              counters,
+            });
+          }
+          if (!reserveCounter(scoped, counters)) return scopeDeniedResult();
+        }
+        return await handler(...handlerArgs);
+      },
+    );
 }
 
 function registerDestinationTool(context: {

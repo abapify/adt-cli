@@ -173,8 +173,10 @@ export function deriveInputEffects(
   entry: WriteSafetyInventoryEntry,
   input: Readonly<Record<string, unknown>> | undefined,
   baseRiskClasses: readonly WriteSafetyRiskClass[] = [entry.riskClass],
+  options: { honorMutationSuppression?: boolean } = {},
 ): InputEffects {
   if (
+    options.honorMutationSuppression !== false &&
     INPUT_EFFECT_RULES.some(
       (rule) =>
         rule.kind === 'suppress-mutation' && ruleApplies(rule, entry, input),
