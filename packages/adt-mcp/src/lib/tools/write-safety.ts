@@ -3,17 +3,21 @@
  * policy enforcement.
  */
 
+import { randomUUID } from 'node:crypto';
 import type {
   McpServer,
   RegisteredTool,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   createWriteSafetyRuntimeScope,
-  evaluateWriteSafetyPolicy,
+  evaluateWriteSafetyInvocationsWithAudit,
+  WriteSafetyAuditError,
   WriteSafetyEffectiveTransportDenialError,
   findWriteSafetyBinding,
   runWithWriteSafetyRuntimeScope,
   setCurrentWriteSafetyRuntimeContext,
+  type WriteSafetyAuditRuntimeContext,
+  type WriteSafetyAuditSink,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
   type WriteSafetyPolicyDecision,
@@ -23,6 +27,25 @@ import { operationClassForMcpTool } from './scope-catalogue';
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
 
 type ToolArguments = Readonly<Record<string, unknown>>;
+
+type McpToolExtra = { sessionId?: string };
+
+export interface McpWriteSafetyIdentity {
+  readonly principal: string;
+  readonly agentId?: string;
+}
+
+export interface McpWriteSafetyAuditOptions {
+  readonly sink?: WriteSafetyAuditSink;
+  readonly requestIdentity?: (
+    extra: McpToolExtra,
+  ) => McpWriteSafetyIdentity | undefined;
+}
+
+interface McpSurfaceEvaluation {
+  readonly invocations: readonly WriteSafetyOperationInvocation[];
+  readonly decision?: WriteSafetyPolicyDecision;
+}
 
 type InvocationObjectContext = Partial<
   Pick<
@@ -398,39 +421,104 @@ function writeSafetyInvocations(
 }
 
 /**
- * Evaluate the exact inventoried operation. Sparse uninventoryed reads are
- * preserved through the MCP scope catalogue in the default unknown-operation
- * mode because the shared inventory is a mutation inventory with only a few
- * read controls. Strict unknown mode intentionally denies those uninventoryed
- * reads as well.
+ * Truthfully derive audit principal metadata. A trusted transport identity
+ * wins; otherwise a caller-supplied connection username is labeled only as a
+ * connection username. Missing or failed identity derivation remains omitted.
  */
-export function evaluateMcpWriteSafety(
+function mcpWriteSafetyAuditPrincipal(
+  args: ToolArguments,
+  extra: McpToolExtra,
+  options: McpWriteSafetyAuditOptions,
+): WriteSafetyAuditRuntimeContext['principal'] {
+  try {
+    const identity = options.requestIdentity?.(extra);
+    if (identity?.principal && identity.principal !== 'unknown') {
+      return {
+        kind: 'trusted-transport',
+        id: identity.principal,
+        ...(identity.agentId ? { agentId: identity.agentId } : {}),
+      };
+    }
+  } catch {
+    // Failed trusted identity derivation must not fall back to invented identity.
+  }
+
+  const username = args.username;
+  if (typeof username === 'string' && username.trim() !== '') {
+    return { kind: 'connection-username', id: username };
+  }
+  return undefined;
+}
+
+function createMcpAuditRuntime(
+  args: ToolArguments,
+  extra: McpToolExtra,
+  options: McpWriteSafetyAuditOptions,
+): WriteSafetyAuditRuntimeContext {
+  const principal = mcpWriteSafetyAuditPrincipal(args, extra, options);
+  return {
+    correlationId: randomUUID(),
+    ...(options.sink ? { sink: options.sink } : {}),
+    ...(principal ? { principal } : {}),
+  };
+}
+
+function bypassInitialMcpEvaluation(
   operation: string,
   args: ToolArguments,
   policy: WriteSafetyPolicy,
-): WriteSafetyPolicyDecision | undefined {
-  if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return undefined;
-  const invocations = writeSafetyInvocations(operation, args);
+  invocations: readonly WriteSafetyOperationInvocation[],
+): boolean {
+  if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return true;
   const [firstInvocation] = invocations;
   const exact = findWriteSafetyBinding(
     firstInvocation.surface,
     firstInvocation.operation,
     firstInvocation.action,
   );
-  if (
+  return (
     !exact &&
     policy.unknownOperations !== 'deny' &&
     operationClassForMcpTool(operation, args) === 'read'
-  ) {
-    return undefined;
+  );
+}
+
+/**
+ * Evaluate the exact inventoried operation. Sparse uninventoryed reads are
+ * preserved through the MCP scope catalogue in the default unknown-operation
+ * mode because the shared inventory is a mutation inventory with only a few
+ * read controls. Strict unknown mode intentionally denies those uninventoryed
+ * reads as well.
+ */
+function evaluateMcpWriteSafetyDetailed(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+  audit?: WriteSafetyAuditRuntimeContext,
+): McpSurfaceEvaluation {
+  const invocations = writeSafetyInvocations(operation, args);
+  if (bypassInitialMcpEvaluation(operation, args, policy, invocations)) {
+    return { invocations };
   }
-  let firstDecision: WriteSafetyPolicyDecision | undefined;
-  for (const invocation of invocations) {
-    const decision = evaluateWriteSafetyPolicy(invocation, policy);
-    firstDecision ??= decision;
-    if (decision.decision === 'deny') return decision;
-  }
-  return firstDecision;
+
+  const outcome = evaluateWriteSafetyInvocationsWithAudit({
+    invocations,
+    policy,
+    evaluationPoint: 'surface',
+    ...(audit ? { audit } : {}),
+  });
+  return {
+    invocations,
+    decision: outcome.denial?.decision ?? outcome.first?.decision,
+  };
+}
+
+export function evaluateMcpWriteSafety(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+): WriteSafetyPolicyDecision | undefined {
+  return evaluateMcpWriteSafetyDetailed(operation, args, policy).decision;
 }
 
 export function writeSafetyDenialResult(
@@ -480,6 +568,26 @@ export function writeSafetyInterception(
     : undefined;
 }
 
+/** Bounded MCP result for fail-closed audit write failures. */
+export function writeSafetyAuditFailureResult(error: unknown):
+  | {
+      isError: true;
+      content: [{ type: 'text'; text: string }];
+    }
+  | undefined {
+  if (!(error instanceof WriteSafetyAuditError)) return undefined;
+  const payload = {
+    error: {
+      code: 'WRITE_SAFETY_AUDIT_FAILED',
+      message: error.message,
+    },
+  };
+  return {
+    isError: true,
+    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+  };
+}
+
 /** Convert a post-discovery transport denial into the standard bounded MCP shape. */
 export function writeSafetyEffectiveDenialResult(error: unknown):
   | {
@@ -487,6 +595,8 @@ export function writeSafetyEffectiveDenialResult(error: unknown):
       content: [{ type: 'text'; text: string }];
     }
   | undefined {
+  const auditFailure = writeSafetyAuditFailureResult(error);
+  if (auditFailure) return auditFailure;
   if (!(error instanceof WriteSafetyEffectiveTransportDenialError)) {
     return undefined;
   }
@@ -495,17 +605,23 @@ export function writeSafetyEffectiveDenialResult(error: unknown):
 
 /**
  * Activate exact invocation metadata for downstream effective-correlation
- * enforcement. This carries evaluator input only; it does not expose or copy
- * credentials, source content, or mutation bodies.
+ * enforcement. This carries evaluator input and bounded audit metadata only;
+ * it does not expose or copy credentials, source content, or mutation bodies.
  */
 export function activateMcpWriteSafetyRuntimeContext(
   operation: string,
   args: ToolArguments,
   policy: WriteSafetyPolicy,
+  runtime?: {
+    invocations?: readonly WriteSafetyOperationInvocation[];
+    audit?: WriteSafetyAuditRuntimeContext;
+  },
 ): void {
   setCurrentWriteSafetyRuntimeContext({
     policy,
-    invocations: writeSafetyInvocations(operation, args),
+    invocations:
+      runtime?.invocations ?? writeSafetyInvocations(operation, args),
+    ...(runtime?.audit ? { audit: runtime.audit } : {}),
   });
 }
 
@@ -517,15 +633,30 @@ export function writeSafetyInterceptionWithRuntimeContext(
   operation: string,
   args: ToolArguments,
   policy: WriteSafetyPolicy,
+  auditOptions: McpWriteSafetyAuditOptions = {},
+  extra: McpToolExtra = {},
 ):
   | {
       isError: true;
       content: [{ type: 'text'; text: string }];
     }
   | undefined {
-  const interception = writeSafetyInterception(operation, args, policy);
-  if (interception) return interception;
-  activateMcpWriteSafetyRuntimeContext(operation, args, policy);
+  const audit = createMcpAuditRuntime(args, extra, auditOptions);
+  let evaluation: McpSurfaceEvaluation;
+  try {
+    evaluation = evaluateMcpWriteSafetyDetailed(operation, args, policy, audit);
+  } catch (error) {
+    const auditFailure = writeSafetyAuditFailureResult(error);
+    if (auditFailure) return auditFailure;
+    throw error;
+  }
+  if (evaluation.decision?.decision === 'deny') {
+    return writeSafetyDenialResult(operation, evaluation.decision);
+  }
+  activateMcpWriteSafetyRuntimeContext(operation, args, policy, {
+    invocations: evaluation.invocations,
+    audit,
+  });
   return undefined;
 }
 
@@ -548,23 +679,43 @@ function normalizeToolArgs(args: readonly unknown[]): {
   return { name, handler };
 }
 
+function parseToolExtra(value: unknown): McpToolExtra {
+  return isRecord(value) ? (value as McpToolExtra) : {};
+}
+
 function wrapHandler(
   name: string,
   handler: ToolHandler,
   policy: WriteSafetyPolicy,
+  auditOptions: McpWriteSafetyAuditOptions,
 ): ToolHandler {
   return async (...handlerArgs: unknown[]) =>
     runWithWriteSafetyRuntimeScope(
       createWriteSafetyRuntimeScope(),
       async () => {
         const toolArguments = parseToolArguments(handlerArgs[0]);
-        const interception = writeSafetyInterception(
-          name,
-          toolArguments,
-          policy,
-        );
-        if (interception) return interception;
-        activateMcpWriteSafetyRuntimeContext(name, toolArguments, policy);
+        const extra = parseToolExtra(handlerArgs[1]);
+        const audit = createMcpAuditRuntime(toolArguments, extra, auditOptions);
+        let evaluation: McpSurfaceEvaluation;
+        try {
+          evaluation = evaluateMcpWriteSafetyDetailed(
+            name,
+            toolArguments,
+            policy,
+            audit,
+          );
+        } catch (error) {
+          const auditFailure = writeSafetyAuditFailureResult(error);
+          if (auditFailure) return auditFailure;
+          throw error;
+        }
+        if (evaluation.decision?.decision === 'deny') {
+          return writeSafetyDenialResult(name, evaluation.decision);
+        }
+        activateMcpWriteSafetyRuntimeContext(name, toolArguments, policy, {
+          invocations: evaluation.invocations,
+          audit,
+        });
         return await handler(...handlerArgs);
       },
     );
@@ -577,6 +728,7 @@ function wrapHandler(
 export function writeSafetyServer(
   server: McpServer,
   policy: WriteSafetyPolicy,
+  auditOptions: McpWriteSafetyAuditOptions = {},
 ): McpServer {
   return new Proxy(server, {
     get(target, property, receiver) {
@@ -588,6 +740,7 @@ export function writeSafetyServer(
           name,
           handler as ToolHandler,
           policy,
+          auditOptions,
         );
         return Reflect.apply(target.tool, target, wrapped) as RegisteredTool;
       };

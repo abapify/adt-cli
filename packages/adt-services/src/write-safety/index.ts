@@ -3,4 +3,7 @@ export * from './inventory';
 export * from './report';
 export * from './policy-types';
 export * from './policy';
+export * from './audit';
+export * from './audit-sink';
+export * from './audit-evaluate';
 export * from './runtime';

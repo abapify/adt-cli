@@ -150,9 +150,10 @@ and tested separately.
 ## CLI write safety
 
 CLI write safety is **opt in**. With no configuration, interactive CLI behavior
-is unchanged. Enforcement is activated when either an `ADT_WRITE_SAFETY_*`
-environment variable is present or the executable CLI config contains a
-`writeSafety` object. Once activated, omitted posture uses the shared safe
+is unchanged. Enforcement is activated when one of the policy variables listed
+below is present or the executable CLI config contains a `writeSafety` object.
+`ADT_WRITE_SAFETY_AUDIT_LOG` configures audit output only and does not activate
+policy enforcement by itself. Once activated, omitted posture uses the shared safe
 default: read-only, writes disabled, high-risk gates disabled, and unknown
 mutation-shaped commands denied unless they are positively read-shaped.
 
@@ -236,8 +237,30 @@ shared ADT HTTP adapter, including typed contracts, generic fetches,
 changesets, and ADK-orchestrated saves. It does not cover mutations outside
 that adapter or correlations transported outside `corrNr`.
 
-This is a static operator posture, not SAP authorization, an audit trail, or a
-plugin sandbox. Dynamically loaded plugin code is still loaded before the
+### Optional local write-safety audit log
+
+`ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path/write-safety.jsonl` enables the
+local `write-safety-audit/v1` JSONL decision sink. It is disabled by default
+and does not by itself activate opt-in CLI write safety. The sink records every
+deny plus mutation-relevant or unknown/ambiguous allows at the initial CLI
+surface and at the distinct effective-transport pre-dispatch evaluation. It
+does not flood ordinary successful reads. Events use a fresh UUID per command,
+include exact object/package/transport audit-subject metadata when known, and
+omit CLI principal metadata because no trusted end-user identity boundary is
+established in this slice. Raw input, source, credentials, tokens, headers,
+URLs, and SAP response payloads are never serialized.
+
+The path must be absolute; empty or relative values fail fast. New files are
+created owner-only (`0600`) where supported, symlinked final paths are avoided
+where supported, missing parents are not created, and rotation/retention are
+operator responsibilities. An audit write failure for an allowed mutation fails
+closed before mutation dispatch, a deny remains denied, and an ordinary read
+that is not selected for audit remains available. This is only a local
+structured audit sink — not centralized, tamper-evident, BTP/SIEM-integrated,
+or compliance-grade audit.
+
+This is a static operator posture, not SAP authorization or a plugin sandbox.
+Dynamically loaded plugin code is still loaded before the
 execution boundary and can have module-load side effects. Exact inventory
 coverage applies only to known canonical command paths; unknown plugin commands
 follow unknown-operation semantics. Generic `fetch`, `repl`, and `proxy` remain

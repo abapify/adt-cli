@@ -10,6 +10,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { HttpRequestOptions } from '@abapify/adt-contracts';
 import { registerAdtBeforeRequestHook } from '@abapify/adt-client';
+import {
+  recordWriteSafetyAuditDecision,
+  type WriteSafetyAuditRuntimeContext,
+} from './audit';
 import { evaluateWriteSafetyPolicy } from './policy';
 import type {
   WriteSafetyOperationInvocation,
@@ -20,6 +24,8 @@ import type {
 export interface WriteSafetyRuntimeContext {
   readonly policy: WriteSafetyPolicy;
   readonly invocations: readonly WriteSafetyOperationInvocation[];
+  /** Surface-owned correlation/audit metadata for pre-dispatch decisions. */
+  readonly audit?: WriteSafetyAuditRuntimeContext;
 }
 
 export interface WriteSafetyRuntimeScope {
@@ -128,6 +134,54 @@ export function writeSafetyRequestCorrelations(
   ];
 }
 
+const effectiveAuditKeys = new WeakMap<
+  WriteSafetyAuditRuntimeContext,
+  Set<string>
+>();
+
+function effectiveAuditKey(
+  invocation: WriteSafetyOperationInvocation,
+  decision: WriteSafetyPolicyDecision,
+): string {
+  // Canonical tuple encoding avoids collisions between adjacent string fields.
+  return JSON.stringify([
+    invocation.surface,
+    invocation.operation,
+    invocation.action ?? null,
+    invocation.objectType ?? null,
+    invocation.objectName ?? null,
+    invocation.packageName ?? null,
+    invocation.transportRequest ?? null,
+    decision.decision,
+    decision.reasonCode,
+    decision.effectiveRiskClasses,
+    decision.unknownOperation,
+    decision.inputDependent,
+    decision.mutationSuppressed,
+  ]);
+}
+
+function shouldAuditEffectiveEvaluation(
+  audit: WriteSafetyAuditRuntimeContext | undefined,
+  invocation: WriteSafetyOperationInvocation,
+  decision: WriteSafetyPolicyDecision,
+): { audit?: WriteSafetyAuditRuntimeContext; key?: string } {
+  if (!audit?.sink) return {};
+  const key = effectiveAuditKey(invocation, decision);
+  const keys = effectiveAuditKeys.get(audit) ?? new Set<string>();
+  effectiveAuditKeys.set(audit, keys);
+  if (keys.has(key)) return {};
+  return { audit, key };
+}
+
+function markEffectiveEvaluationAudited(
+  audit: WriteSafetyAuditRuntimeContext | undefined,
+  key: string | undefined,
+): void {
+  if (!audit || !key) return;
+  effectiveAuditKeys.get(audit)?.add(key);
+}
+
 function effectiveDecision(
   context: WriteSafetyRuntimeContext,
   effectiveTransport: string,
@@ -140,13 +194,36 @@ function effectiveDecision(
   // Some adapters intentionally expand one tool invocation into several exact
   // spellings (for example aliases or transport lists). The mutation must
   // satisfy every exact spelling, just as the pre-dispatch interception does.
+  // Each evaluated pre-dispatch decision is audited before its outcome is
+  // applied; an audit failure for an allowed materialized mutation therefore
+  // fails closed before dispatch, while a denial remains a denial.
   for (const invocation of context.invocations) {
+    const effectiveInvocation = {
+      ...invocation,
+      transportRequest: effectiveTransport,
+    };
     const decision = evaluateWriteSafetyPolicy(
-      { ...invocation, transportRequest: effectiveTransport },
+      effectiveInvocation,
       context.policy,
       { mutationMaterialized: true },
     );
-    if (decision.decision === 'deny') return { invocation, decision };
+    const auditSelection = shouldAuditEffectiveEvaluation(
+      context.audit,
+      effectiveInvocation,
+      decision,
+    );
+    if (auditSelection.audit) {
+      recordWriteSafetyAuditDecision({
+        invocation: effectiveInvocation,
+        decision,
+        evaluationPoint: 'effective-transport',
+        audit: auditSelection.audit,
+      });
+      markEffectiveEvaluationAudited(auditSelection.audit, auditSelection.key);
+    }
+    if (decision.decision === 'deny') {
+      return { invocation: effectiveInvocation, decision };
+    }
   }
   return undefined;
 }

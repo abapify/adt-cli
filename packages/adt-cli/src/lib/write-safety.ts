@@ -6,12 +6,16 @@
  * implementation details beyond the bounded exact command families below.
  */
 
+import { randomUUID } from 'node:crypto';
 import { Command } from 'commander';
 import { getObjectUri, getRegisteredTypes } from '@abapify/adk';
 import {
+  createJsonlWriteSafetyAuditSink,
   createWriteSafetyRuntimeScope,
+  evaluateWriteSafetyInvocationsWithAudit,
   evaluateWriteSafetyPolicy,
   parseTransportNumbers,
+  resolveWriteSafetyAuditLogPath,
   runWithWriteSafetyRuntimeScope,
   setCurrentWriteSafetyRuntimeContext,
   type ResolvedWriteSafetyPolicy,
@@ -466,6 +470,22 @@ function reportDenial(
   );
 }
 
+function throwIfCliWriteSafetyDeny(
+  command: Command,
+  operation: string,
+  decision: WriteSafetyPolicyDecision | undefined,
+): void {
+  if (decision?.decision !== 'deny') return;
+
+  const payload = denialPayload(operation, decision);
+  reportDenial(command, operation, payload);
+  throw new CliWriteSafetyDenialError(
+    operation,
+    decision,
+    (payload.error as { message: string }).message,
+  );
+}
+
 /**
  * Enforce one resolved policy for a parsed executing command. Denials are
  * reported once and then thrown so Commander's action is never invoked.
@@ -477,15 +497,7 @@ export function enforceCliWriteSafety(
   if (!policy) return;
   const operation = cliCommandOperation(command);
   const decision = evaluateCliWriteSafety(command, policy);
-  if (decision?.decision !== 'deny') return;
-
-  const payload = denialPayload(operation, decision);
-  reportDenial(command, operation, payload);
-  throw new CliWriteSafetyDenialError(
-    operation,
-    decision,
-    (payload.error as { message: string }).message,
-  );
+  throwIfCliWriteSafetyDeny(command, operation, decision);
 }
 
 type PolicyLoader = (
@@ -524,17 +536,44 @@ export function registerCliWriteSafetyBoundary(
   options: { loadPolicy?: PolicyLoader } = {},
 ): void {
   installParseAsyncRuntimeScope(program);
+  // Invalid explicit audit configuration fails fast at CLI startup. The sink
+  // itself stays lazy so a broken but well-formed path does not make
+  // unaudited reads unavailable.
+  const auditPath = resolveWriteSafetyAuditLogPath({ env: process.env });
   const loadPolicy = options.loadPolicy ?? defaultPolicyLoader;
   program.hook('preAction', async (_thisCommand, actionCommand) => {
     const policy = await loadPolicy(actionCommand);
-    enforceCliWriteSafety(actionCommand, policy);
-    setCurrentWriteSafetyRuntimeContext(
-      policy
-        ? {
-            policy,
-            invocations: cliWriteSafetyInvocations(actionCommand),
-          }
-        : undefined,
+    if (!policy) {
+      setCurrentWriteSafetyRuntimeContext(undefined);
+      return;
+    }
+
+    // Validate configuration for every enforced command. Creating the sink is
+    // lazy: an existing but unwritable path affects only events selected for
+    // audit, so ordinary read-only operations remain available.
+    const audit = {
+      correlationId: randomUUID(),
+      ...(auditPath
+        ? { sink: createJsonlWriteSafetyAuditSink(auditPath) }
+        : {}),
+    };
+    const invocations = cliWriteSafetyInvocations(actionCommand);
+    const outcome = evaluateWriteSafetyInvocationsWithAudit({
+      invocations,
+      policy,
+      evaluationPoint: 'surface',
+      audit,
+    });
+    const operation = cliCommandOperation(actionCommand);
+    throwIfCliWriteSafetyDeny(
+      actionCommand,
+      operation,
+      outcome.denial?.decision ?? outcome.first?.decision,
     );
+    setCurrentWriteSafetyRuntimeContext({
+      policy,
+      invocations,
+      audit,
+    });
   });
 }

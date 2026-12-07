@@ -54,6 +54,7 @@ import type {
 } from './invocation.js';
 import type { OAuthOptions } from './oauth.js';
 import {
+  resolveWriteSafetyAuditLogPath,
   resolveWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
@@ -154,6 +155,11 @@ export interface HttpServerOptions {
   };
   /** Explicit write-safety posture for embedded/test servers; env is used when omitted. */
   writeSafetyPolicy?: WriteSafetyPolicy;
+  /**
+   * Explicit local write-safety JSONL audit path. When omitted,
+   * ADT_WRITE_SAFETY_AUDIT_LOG is used; when neither is present audit is off.
+   */
+  writeSafetyAuditLogPath?: string;
   /**
    * Explicit MCP tool surface. Defaults to `full`; `MCP_TOOL_SURFACE` is used
    * when omitted. Invalid values throw before the HTTP listener starts.
@@ -694,6 +700,15 @@ export function createHttpMcpHandler(
   const writeSafetyPolicy = resolveWriteSafetyPolicy(
     options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
   );
+  // Validate/resolve once at listener startup. This keeps malformed explicit
+  // or shared-environment audit configuration fail-fast instead of turning
+  // the first MCP session initialization into a generic transport error.
+  const writeSafetyAuditLogPath = resolveWriteSafetyAuditLogPath({
+    ...(options.writeSafetyAuditLogPath !== undefined
+      ? { explicitPath: options.writeSafetyAuditLogPath }
+      : {}),
+    env: process.env,
+  });
   const toolSurface = resolveMcpToolSurface(options.toolSurface);
 
   // One transport per MCP session, plus the paired McpServer that owns it.
@@ -772,6 +787,9 @@ export function createHttpMcpHandler(
       registry,
       resolveSystem: (id: string) => multiSystem.resolve(id),
       writeSafetyPolicy,
+      ...(writeSafetyAuditLogPath !== undefined
+        ? { writeSafetyAuditLogPath }
+        : {}),
       toolSurface,
     };
     if (!destinationServer) return base;

@@ -53,6 +53,7 @@ interface ParsedArgs {
   tlsCert?: string;
   tlsKey?: string;
   toolSurface?: string;
+  writeSafetyAuditLog?: string;
 }
 
 type FlagHandler = (out: ParsedArgs, next: () => string) => void;
@@ -112,8 +113,11 @@ function printUsage(): void {
       '                    [--cors-origin ORIGIN ...]\n' +
       '                    [--adt-config PATH]\n' +
       '                    [--tool-surface full|facade|both]\n' +
+      '                    [--write-safety-audit-log ABSOLUTE_PATH]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
       '\n' +
+      'Audit env: ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path enables the local JSONL\n' +
+      'write-safety audit sink (disabled by default). The CLI flag wins when set.\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
       'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
       'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
@@ -177,6 +181,13 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
       // A missing or empty explicit value must fail surface validation rather
       // than silently falling back to the environment/default surface.
       out.toolSurface = next() ?? '';
+    },
+  ],
+  [
+    '--write-safety-audit-log',
+    (out, next) => {
+      // Preserve an explicit empty value so shared audit validation fails fast.
+      out.writeSafetyAuditLog = next() ?? '';
     },
   ],
   ['--tls-cert', setString('tlsCert')],
@@ -367,6 +378,9 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
+    ...(args.writeSafetyAuditLog !== undefined
+      ? { writeSafetyAuditLogPath: args.writeSafetyAuditLog }
+      : {}),
     toolSurface: resolveMcpToolSurface(args.toolSurface),
   });
 
