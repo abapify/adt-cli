@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
 import { registerToolDefinitions } from './tools/index';
 import {
-  writeSafetyInterception,
+  writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
 } from './tools/write-safety';
 import { createSourceCapabilityRegistry } from './source-capabilities.js';
@@ -128,7 +128,11 @@ function registerGuardedTools(
     ? destinationModeServer(server, {
         requestAccess,
         beforeExecution: ({ name, toolArguments }) =>
-          writeSafetyInterception(name, toolArguments, writeSafetyPolicy),
+          writeSafetyInterceptionWithRuntimeContext(
+            name,
+            toolArguments,
+            writeSafetyPolicy,
+          ),
         consumeExecutionAuthorization,
         reportExecutionOutcome,
         executeWithDeadline,

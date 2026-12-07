@@ -8,8 +8,12 @@ import type {
   RegisteredTool,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  createWriteSafetyRuntimeScope,
   evaluateWriteSafetyPolicy,
+  WriteSafetyEffectiveTransportDenialError,
   findWriteSafetyBinding,
+  runWithWriteSafetyRuntimeScope,
+  setCurrentWriteSafetyRuntimeContext,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
   type WriteSafetyPolicyDecision,
@@ -427,7 +431,7 @@ export function evaluateMcpWriteSafety(
   return firstDecision;
 }
 
-function denialResult(
+export function writeSafetyDenialResult(
   operation: string,
   decision: WriteSafetyPolicyDecision,
 ): {
@@ -470,8 +474,57 @@ export function writeSafetyInterception(
   | undefined {
   const decision = evaluateMcpWriteSafety(operation, args, policy);
   return decision?.decision === 'deny'
-    ? denialResult(operation, decision)
+    ? writeSafetyDenialResult(operation, decision)
     : undefined;
+}
+
+/** Convert a post-discovery transport denial into the standard bounded MCP shape. */
+export function writeSafetyEffectiveDenialResult(error: unknown):
+  | {
+      isError: true;
+      content: [{ type: 'text'; text: string }];
+    }
+  | undefined {
+  if (!(error instanceof WriteSafetyEffectiveTransportDenialError)) {
+    return undefined;
+  }
+  return writeSafetyDenialResult(error.operation, error.decision);
+}
+
+/**
+ * Activate exact invocation metadata for downstream effective-correlation
+ * enforcement. This carries evaluator input only; it does not expose or copy
+ * credentials, source content, or mutation bodies.
+ */
+export function activateMcpWriteSafetyRuntimeContext(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+): void {
+  setCurrentWriteSafetyRuntimeContext({
+    policy,
+    invocations: writeSafetyInvocations(operation, args),
+  });
+}
+
+/**
+ * Interception variant used by destination/scoped execution, whose wrapper
+ * owns one async scope around admission and the eventual tool handler.
+ */
+export function writeSafetyInterceptionWithRuntimeContext(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+):
+  | {
+      isError: true;
+      content: [{ type: 'text'; text: string }];
+    }
+  | undefined {
+  const interception = writeSafetyInterception(operation, args, policy);
+  if (interception) return interception;
+  activateMcpWriteSafetyRuntimeContext(operation, args, policy);
+  return undefined;
 }
 
 function parseToolArguments(value: unknown): ToolArguments {
@@ -498,12 +551,21 @@ function wrapHandler(
   handler: ToolHandler,
   policy: WriteSafetyPolicy,
 ): ToolHandler {
-  return async (...handlerArgs: unknown[]) => {
-    const toolArguments = parseToolArguments(handlerArgs[0]);
-    const interception = writeSafetyInterception(name, toolArguments, policy);
-    if (interception) return interception;
-    return await handler(...handlerArgs);
-  };
+  return async (...handlerArgs: unknown[]) =>
+    runWithWriteSafetyRuntimeScope(
+      createWriteSafetyRuntimeScope(),
+      async () => {
+        const toolArguments = parseToolArguments(handlerArgs[0]);
+        const interception = writeSafetyInterception(
+          name,
+          toolArguments,
+          policy,
+        );
+        if (interception) return interception;
+        activateMcpWriteSafetyRuntimeContext(name, toolArguments, policy);
+        return await handler(...handlerArgs);
+      },
+    );
 }
 
 /**

@@ -5,11 +5,15 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient } from '@abapify/adt-client';
-import type { WriteSafetyPolicy } from '@abapify/adt-services';
+import {
+  currentWriteSafetyRuntimeContext,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 import { createMcpServer } from '../src/lib/server';
 import type { ConnectionParams } from '../src/lib/types';
 import {
   evaluateMcpWriteSafety,
+  writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
 } from '../src/lib/tools/write-safety';
 import { destinationModeServer } from '../src/lib/tools/destination-mode';
@@ -77,6 +81,31 @@ async function callOnce(
       content: Array<{ type: string; text: string }>;
     };
     return { result, clientFactoryCalls };
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+
+async function callOnceWithDefaultClient(
+  policy: WriteSafetyPolicy,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{
+  isError?: boolean;
+  content: Array<{ type: string; text: string }>;
+}> {
+  const server = createMcpServer({ writeSafetyPolicy: policy });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'write-safety-test', version: '0.0.1' });
+  await client.connect(clientTransport);
+  try {
+    return (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: Array<{ type: string; text: string }>;
+    };
   } finally {
     await client.close();
     await server.close();
@@ -170,6 +199,80 @@ describe('MCP write-safety enforcement', () => {
     assert.notEqual(result.isError, true);
     assert.equal(clientFactoryCalls, 1);
     assert.equal((payload(result) as { status?: string }).status, 'updated');
+  });
+
+  it('evaluates the SAP-returned parent correlation before dispatching the mutation', async () => {
+    const inputTask = 'DEVK900002';
+    const parentRequest = 'DEVK900001';
+    const outcome = await callOnce(
+      { ...WRITE_OPT_IN, denyTransports: [parentRequest] },
+      'update_source',
+      {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+        transport: inputTask,
+      },
+    );
+    const result = outcome.result;
+    assert.equal(outcome.clientFactoryCalls, 1);
+
+    const text = result.content[0]?.text ?? '';
+    assert.equal(result.isError, true);
+    assert.equal(denialCode(result), 'WRITE_SAFETY_TRANSPORT_DENIED');
+    assert.equal(text.includes(inputTask), false);
+    assert.equal(text.includes(parentRequest), false);
+    assert.equal(text.includes('ZCL_EXAMPLE'), false);
+    assert.equal(text.includes(mockCredential), false);
+
+    // The denial is raised inside the source write, so update_source cleanup
+    // must still release the lock acquired for correlation discovery.
+    const followUp = await callOnceWithDefaultClient(
+      { ...WRITE_OPT_IN, allowTransports: [inputTask, parentRequest] },
+      'update_source',
+      {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+        transport: inputTask,
+      },
+    );
+    assert.notEqual(followUp.isError, true);
+    assert.equal((payload(followUp) as { status?: string }).status, 'updated');
+  });
+
+  it('uses effective parent correlation for positive transport allow scope', async () => {
+    const inputTask = 'DEVK900002';
+    const parentRequest = 'DEVK900001';
+    const denied = await callOnceWithDefaultClient(
+      { ...WRITE_OPT_IN, allowTransports: [inputTask] },
+      'update_source',
+      {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+        transport: inputTask,
+      },
+    );
+    assert.equal(denied.isError, true);
+    assert.equal(denialCode(denied), 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
+
+    const allowed = await callOnceWithDefaultClient(
+      { ...WRITE_OPT_IN, allowTransports: [inputTask, parentRequest] },
+      'update_source',
+      {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+        transport: inputTask,
+      },
+    );
+    assert.notEqual(allowed.isError, true);
+    assert.equal((payload(allowed) as { status?: string }).status, 'updated');
   });
 
   it.each([
@@ -420,6 +523,66 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(result.isError, true);
     assert.equal(handlerCalls, 0);
     assert.equal(denialCode(result), 'WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('carries exact write-safety runtime context through destination execution composition', async () => {
+    const handlers = new Map<
+      string,
+      (
+        args: Record<string, unknown>,
+        extra: { sessionId?: string },
+      ) => Promise<unknown>
+    >();
+    const capturing = {
+      tool(...args: unknown[]): void {
+        handlers.set(
+          args[0] as string,
+          args.at(-1) as (
+            args: Record<string, unknown>,
+            extra: { sessionId?: string },
+          ) => Promise<unknown>,
+        );
+      },
+    };
+    const scopedServer = destinationModeServer(
+      capturing as unknown as McpServer,
+      {
+        requestAccess: () => ({
+          classes: ['write'],
+          destinationKeys: ['dev'],
+        }),
+        beforeExecution: ({ name, toolArguments }) =>
+          writeSafetyInterceptionWithRuntimeContext(
+            name,
+            toolArguments,
+            WRITE_OPT_IN,
+          ),
+      },
+    );
+    const seen: unknown[] = [];
+    scopedServer.tool('update_source', {}, async () => {
+      seen.push(currentWriteSafetyRuntimeContext());
+      return { content: [{ type: 'text' as const, text: '{}' }] };
+    });
+
+    const handler = handlers.get('update_source');
+    assert.ok(handler);
+    const result = (await handler(
+      {
+        destination: 'dev',
+        objectName: 'ZCL_ONE',
+        objectType: 'CLAS',
+        transport: 'DEVK900002',
+      },
+      { sessionId: 'session-1' },
+    )) as { isError?: boolean };
+    assert.notEqual(result.isError, true);
+    const context = seen[0] as {
+      invocations: Array<{ operation: string; transportRequest?: string }>;
+    };
+    assert.equal(context.invocations[0]?.operation, 'update_source');
+    assert.equal(context.invocations[0]?.transportRequest, 'DEVK900002');
+    assert.equal(currentWriteSafetyRuntimeContext(), undefined);
   });
 
   it('denies static write-safety violations before consuming a safe-execute grant', async () => {

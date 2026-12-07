@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  currentWriteSafetyRuntimeContext,
   resolveWriteSafetyPolicy,
   type ResolvedWriteSafetyPolicy,
 } from '@abapify/adt-services';
@@ -198,6 +199,55 @@ describe('CLI write-safety boundary', () => {
     ]);
 
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('activates exact runtime context inside the scoped command action', async () => {
+    const program = createProgram(WRITE_POLICY);
+    const seen: unknown[] = [];
+    addSourcePut(program, () => {
+      seen.push(currentWriteSafetyRuntimeContext());
+    });
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      'source',
+      'put',
+      'ZOBJECT',
+      'input.abap',
+      '--type',
+      'CLAS',
+      '--transport',
+      'DEVK900002',
+    ]);
+
+    const context = seen[0] as {
+      invocations: Array<{ operation: string; transportRequest?: string }>;
+    };
+    expect(context.invocations[0]).toMatchObject({
+      operation: 'source put',
+      transportRequest: 'DEVK900002',
+    });
+    expect(currentWriteSafetyRuntimeContext()).toBeUndefined();
+  });
+
+  it('does not activate runtime context when CLI write safety is unconfigured', async () => {
+    const program = createProgram(undefined);
+    const seen: unknown[] = [];
+    addSourcePut(program, () => {
+      seen.push(currentWriteSafetyRuntimeContext());
+    });
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      'source',
+      'put',
+      'ZOBJECT',
+      'input.abap',
+    ]);
+
+    expect(seen).toEqual([undefined]);
   });
 
   it('denies activation added by exact boolean input even when ordinary writes are enabled', async () => {

@@ -111,10 +111,20 @@ function createInventoriedFacts(
   };
 }
 
+export interface WriteSafetyEvaluationOptions {
+  /**
+   * Evaluate a mutation-shaped request that is actually about to dispatch.
+   * Input flags such as dry-run remain risk evidence, but their mutation-
+   * suppression branch no longer applies because the wire request exists.
+   */
+  readonly mutationMaterialized?: boolean;
+}
+
 function createInventoriedContext(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
   match: ExactInventoryMatch,
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): InventoriedEvaluationContext {
   const baseRiskClasses = [
     match.entry.riskClass,
@@ -124,6 +134,7 @@ function createInventoriedContext(
     match.entry,
     invocation.input,
     baseRiskClasses,
+    { honorMutationSuppression: !evaluationOptions.mutationMaterialized },
   );
   const scopedInvocation = inputEffects.transportContextExact
     ? invocation
@@ -209,8 +220,14 @@ function evaluateInventoriedOperation(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
   match: ExactInventoryMatch,
+  evaluationOptions: WriteSafetyEvaluationOptions,
 ): WriteSafetyPolicyDecision {
-  const context = createInventoriedContext(invocation, policy, match);
+  const context = createInventoriedContext(
+    invocation,
+    policy,
+    match,
+    evaluationOptions,
+  );
 
   for (const stage of INVENTORIED_DECISION_STAGES) {
     const decision = stage(context);
@@ -265,10 +282,16 @@ function evaluateUnknownOperation(
 export function evaluateWriteSafetyPolicy(
   invocation: WriteSafetyOperationInvocation,
   policy: WriteSafetyPolicy = {},
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision {
   const resolvedPolicy = resolveWriteSafetyPolicy(policy);
   const match = findExactInventoryMatch(invocation);
   return match
-    ? evaluateInventoriedOperation(invocation, resolvedPolicy, match)
+    ? evaluateInventoriedOperation(
+        invocation,
+        resolvedPolicy,
+        match,
+        evaluationOptions,
+      )
     : evaluateUnknownOperation(invocation, resolvedPolicy);
 }

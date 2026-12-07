@@ -119,10 +119,10 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 - **THEN** the adapter preserves that input effect and the shared evaluator does not treat the parent transport number as complete transport scope because child tasks may be mutated
 - **AND** configured transport allow or deny restrictions fail closed instead of admitting denied child tasks through the parent request
 
-#### Scenario: Transport restrictions are pre-dispatch selector scope
+#### Scenario: Transport restrictions include effective lock correlation
 
 - **WHEN** a command receives a transport or task input and SAP lock correlation later returns a different parent request
-- **THEN** this slice documents transport restrictions as applying to the pre-dispatch selector rather than claiming enforcement over the later SAP-returned parent correlation
+- **THEN** the pre-dispatch selector remains evaluated for operations that use it, and the effective SAP-returned correlation is evaluated before the later mutation request through the effective-correlation enforcement contract rather than treating the selector as complete write scope
 
 #### Scenario: Missing scoped context fails closed
 

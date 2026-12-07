@@ -11,6 +11,7 @@ import type { ResponsePlugin, ResponseContext } from './plugins/types';
 import { SessionManager } from './utils/session';
 import { createAdtError } from './errors';
 import { activeAdtAbortSignal } from './cancellation';
+import { applyAdtBeforeRequestHooks } from './before-request';
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
 
 // Re-export HttpAdapter type for consumers
@@ -564,6 +565,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     async request<TResponse = unknown>(
       options: HttpRequestOptions,
     ): Promise<TResponse> {
+      options = await applyAdtBeforeRequestHooks(options);
       const executionSignal = activeAdtAbortSignal();
       executionSignal?.throwIfAborted();
       logger?.debug('=== ADAPTER REQUEST START ===');
