@@ -12,6 +12,8 @@ Principal metadata is truthful. Trusted transport identity is recorded only when
 
 The sink is a small synchronous local JSONL append sink because surface enforcement and the pre-dispatch transport interceptor are synchronous. It is disabled when no path is configured. A configured path must be absolute and non-empty. The shared environment variable is `ADT_WRITE_SAFETY_AUDIT_LOG` for CLI and MCP. MCP embedding/HTTP options take precedence over the environment only when explicitly supplied; otherwise the environment is used. Invalid or empty explicit values fail fast at configuration/startup rather than silently disabling audit.
 
+For the opt-in CLI boundary this variable is audit-output configuration, not policy activation. Enabling a log sink must not silently turn interactive CLI behavior read-only; CLI enforcement still requires a documented policy variable or executable `writeSafety` object. MCP is different because its write-policy evaluator is already active by default.
+
 The sink opens the file for append/create with owner-only permissions (`0600` where the platform honors POSIX modes) and uses no-follow open flags where supported. It does not create missing parent directories. Rotation, backup, permissions beyond initial creation, multi-process coordination, and disk management are operator responsibilities. No atomic cross-process append or tamper-evidence guarantee is claimed.
 
 ## Event selection and correlation

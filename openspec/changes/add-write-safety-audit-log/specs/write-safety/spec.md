@@ -49,7 +49,7 @@ The audit sink SHALL be disabled unless an explicit absolute file path is config
 #### Scenario: No configuration produces no file
 
 - **WHEN** no audit path is configured
-- **THEN** write-safety enforcement remains active but no audit file is created or required
+- **THEN** no audit file is created or required
 
 #### Scenario: Empty configured path fails fast
 
@@ -60,6 +60,15 @@ The audit sink SHALL be disabled unless an explicit absolute file path is config
 
 - **WHEN** the configured audit path is not absolute
 - **THEN** configuration/startup fails before write-safety enforcement relies on it
+
+### Requirement: CLI audit configuration is not policy activation
+
+`ADT_WRITE_SAFETY_AUDIT_LOG` SHALL configure CLI audit output only and SHALL NOT by itself activate the opt-in CLI write-policy evaluator. CLI enforcement SHALL continue to require documented policy environment variables or executable `writeSafety` configuration.
+
+#### Scenario: Audit-only CLI environment remains unenforced
+
+- **WHEN** only `ADT_WRITE_SAFETY_AUDIT_LOG` is set and no CLI policy variable or `writeSafety` object is present
+- **THEN** the CLI does not apply write-safety enforcement merely because audit output was configured
 
 ### Requirement: Conservative file handling boundaries
 
