@@ -1,3 +1,14 @@
+## 0.4.115 (2026-12-07)
+
+### 🚀 Features
+
+- **cli:** enforce configured write-safety policy ([#453](https://github.com/abapify/adt-cli/pull/453))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.114 (2026-12-07)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
