@@ -381,6 +381,43 @@ describe('write-safety policy evaluator', () => {
     expect(decision.reasonCode).toBe('WRITE_SAFETY_TRANSPORT_REQUIRED');
   });
 
+  it('fails closed for recursive transport-task effects beyond the parent request', () => {
+    const policy: WriteSafetyPolicy = {
+      ...writesEnabled,
+      allowTransportMutation: true,
+      allowTransports: ['NPLK900001'],
+    };
+
+    const releaseAll = evaluateWriteSafetyPolicy(
+      invocation('cts_release_transport', {
+        transportRequest: 'NPLK900001',
+        input: { releaseAll: true },
+      }),
+      policy,
+    );
+    expect(releaseAll.reasonCode).toBe('WRITE_SAFETY_TRANSPORT_REQUIRED');
+
+    const recursiveReassign = evaluateWriteSafetyPolicy(
+      invocation('cts_reassign_transport', {
+        transportRequest: 'NPLK900001',
+        input: { recursive: true },
+      }),
+      policy,
+    );
+    expect(recursiveReassign.reasonCode).toBe(
+      'WRITE_SAFETY_TRANSPORT_REQUIRED',
+    );
+
+    const nonRecursive = evaluateWriteSafetyPolicy(
+      invocation('cts_reassign_transport', {
+        transportRequest: 'NPLK900001',
+        input: { recursive: false },
+      }),
+      policy,
+    );
+    expect(nonRecursive.decision).toBe('allow');
+  });
+
   it('denies unknown mutating-shaped and ambiguous operations by default', () => {
     for (const operation of [
       'plugin_delete_everything',

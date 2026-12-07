@@ -237,7 +237,12 @@ function nestedScopeContext(args: ToolArguments): InvocationObjectContext {
 
 function inputFlags(args: ToolArguments): Record<string, unknown> {
   const input: Record<string, unknown> = {};
-  for (const key of ['activate', 'dryRun'] as const) {
+  for (const key of [
+    'activate',
+    'dryRun',
+    'releaseAll',
+    'recursive',
+  ] as const) {
     if (typeof args[key] === 'boolean') input[key] = args[key];
   }
   return input;

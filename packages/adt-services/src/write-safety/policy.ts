@@ -125,13 +125,16 @@ function createInventoriedContext(
     invocation.input,
     baseRiskClasses,
   );
+  const scopedInvocation = inputEffects.transportContextExact
+    ? invocation
+    : { ...invocation, transportRequest: undefined };
   return {
     invocation,
     policy,
     match,
     inputEffects,
     facts: createInventoriedFacts(match, inputEffects),
-    scopeChecks: createScopeChecks(invocation, match.entry, policy),
+    scopeChecks: createScopeChecks(scopedInvocation, match.entry, policy),
   };
 }
 

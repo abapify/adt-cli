@@ -17,6 +17,7 @@ import {
   type WriteSafetyPolicyReasonCode,
 } from '@abapify/adt-services';
 import { loadCliWriteSafetyPolicy } from './write-safety-config';
+import { CHECKOUT_OBJECT_TYPE_COMMANDS } from './commands/checkout-object-types';
 
 type CommandValues = Readonly<Record<string, unknown>>;
 
@@ -42,18 +43,6 @@ const OBJECT_ROOT_TYPES: Readonly<Record<string, string>> = {
   srvd: 'SRVD',
   srvb: 'SRVB',
   package: 'DEVC',
-};
-
-const CHECKOUT_OBJECT_TYPES: Readonly<Record<string, string>> = {
-  class: 'CLAS',
-  interface: 'INTF',
-  program: 'PROG',
-  domain: 'DOMA',
-  dataelement: 'DTEL',
-  table: 'TABL',
-  functiongroup: 'FUGR',
-  ddl: 'DDLS',
-  dcl: 'DCLS',
 };
 
 const REGISTRY_SELECTED_TYPE_OPERATIONS = new Set([
@@ -186,7 +175,9 @@ function changesetAddObjectType(input: ParsedCommandInput): string | undefined {
 function checkoutObjectType(operation: string): string | undefined {
   if (!operation.startsWith('checkout ')) return undefined;
   const [, typeCommand] = operation.split(' ');
-  return CHECKOUT_OBJECT_TYPES[typeCommand];
+  return CHECKOUT_OBJECT_TYPE_COMMANDS[
+    typeCommand as keyof typeof CHECKOUT_OBJECT_TYPE_COMMANDS
+  ];
 }
 
 function prefixedObjectType(input: ParsedCommandInput): string | undefined {
@@ -274,7 +265,13 @@ function transport(input: ParsedCommandInput): string | undefined {
 
 function inputEffects(input: ParsedCommandInput): Record<string, unknown> {
   const effects: Record<string, unknown> = {};
-  for (const key of ['activate', 'dryRun', 'keepClass'] as const) {
+  for (const key of [
+    'activate',
+    'dryRun',
+    'keepClass',
+    'releaseAll',
+    'recursive',
+  ] as const) {
     if (typeof input.options[key] === 'boolean') {
       effects[key] = input.options[key];
     }
@@ -285,10 +282,11 @@ function inputEffects(input: ParsedCommandInput): Record<string, unknown> {
 function baseCliWriteSafetyInvocation(
   input: ParsedCommandInput,
 ): WriteSafetyOperationInvocation {
+  const action = inventoryAction(input);
   return {
     surface: 'cli',
     operation: input.operation,
-    ...(inventoryAction(input) ? { action: inventoryAction(input) } : {}),
+    ...(action ? { action } : {}),
     objectType: objectType(input),
     objectName: objectName(input),
     packageName: packageName(input),
@@ -353,12 +351,7 @@ export class CliWriteSafetyDenialError extends Error {
 export function isCliWriteSafetyDenialError(
   error: unknown,
 ): error is CliWriteSafetyDenialError {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: unknown }).name === 'CliWriteSafetyDenialError' &&
-    (error as { reported?: unknown }).reported === true
-  );
+  return error instanceof CliWriteSafetyDenialError;
 }
 
 const OBJECT_TYPE_SCOPE_REMEDIATION =
@@ -438,9 +431,8 @@ function denialPayload(
 function reportDenial(
   command: Command,
   operation: string,
-  decision: WriteSafetyPolicyDecision,
+  payload: Record<string, unknown>,
 ): void {
-  const payload = denialPayload(operation, decision);
   if (jsonOutputEnabled(command)) {
     process.stderr.write(`${JSON.stringify(payload, null, 2)}\n`);
     return;
@@ -467,8 +459,8 @@ export function enforceCliWriteSafety(
   const decision = evaluateCliWriteSafety(command, policy);
   if (decision?.decision !== 'deny') return;
 
-  reportDenial(command, operation, decision);
   const payload = denialPayload(operation, decision);
+  reportDenial(command, operation, payload);
   throw new CliWriteSafetyDenialError(
     operation,
     decision,

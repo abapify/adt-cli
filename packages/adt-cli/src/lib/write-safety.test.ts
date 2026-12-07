@@ -458,6 +458,35 @@ describe('CLI write-safety boundary', () => {
     expect(stdout).not.toHaveBeenCalled();
   });
 
+  it('passes merged global config options to the policy loader for deep commands', async () => {
+    const seen: unknown[] = [];
+    const program = new Command('adt').option('--config <path>');
+    registerCliWriteSafetyBoundary(program, {
+      loadPolicy: (command) => {
+        seen.push(
+          (command.optsWithGlobals() as Record<string, unknown>).config,
+        );
+        return Promise.resolve(undefined);
+      },
+    });
+    const run = vi.fn();
+    program.addCommand(
+      new Command('plugin').addCommand(new Command('deep').action(run)),
+    );
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      '--config',
+      'project.config.ts',
+      'plugin',
+      'deep',
+    ]);
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(seen).toEqual(['project.config.ts']);
+  });
+
   it('does not block help output because no command action executes', async () => {
     const program = createProgram(STRICT_POLICY);
     const run = vi.fn();
@@ -562,6 +591,50 @@ describe('CLI write-safety invocation adapter', () => {
     expect(
       cliWriteSafetyInvocations(command).map((item) => item.objectType),
     ).toEqual(['CLAS']);
+  });
+
+  it('passes recursive transport-task input effects to the shared evaluator', async () => {
+    const release = new Command('release')
+      .argument('<transport>')
+      .option('--release-all')
+      .action(() => undefined);
+    const reassign = new Command('reassign')
+      .argument('<transport>')
+      .argument('<newOwner>')
+      .option('--recursive')
+      .action(() => undefined);
+    const tr = new Command('tr');
+    tr.addCommand(release);
+    tr.addCommand(reassign);
+    const program = new Command('adt');
+    program.addCommand(new Command('cts').addCommand(tr));
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      'cts',
+      'tr',
+      'release',
+      'DEVK900001',
+      '--release-all',
+    ]);
+    expect(cliWriteSafetyInvocations(release)[0]?.input).toMatchObject({
+      releaseAll: true,
+    });
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      'cts',
+      'tr',
+      'reassign',
+      'DEVK900001',
+      'NEWOWNER',
+      '--recursive',
+    ]);
+    expect(cliWriteSafetyInvocations(reassign)[0]?.input).toMatchObject({
+      recursive: true,
+    });
   });
 
   it('omits loose object type filters and URI-decoupled metadata', async () => {

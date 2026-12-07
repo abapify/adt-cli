@@ -66,7 +66,7 @@ The CLI SHALL provide an operator-facing write-safety configuration surface usin
 
 #### Scenario: Unloadable security configuration fails closed
 
-- **WHEN** an explicit CLI config file is missing or a discovered CLI config file exists but cannot be imported while a command action is being evaluated
+- **WHEN** an explicit CLI config file is missing, its path contains `..` traversal segments, or a discovered CLI config file exists but cannot be imported while a command action is being evaluated
 - **THEN** command execution fails loudly before dispatch rather than treating the config as absent and disabling the write-safety boundary
 
 ### Requirement: Conservative CLI invocation context
@@ -102,6 +102,12 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 
 - **WHEN** `checkin` is invoked with boolean `dryRun=true`
 - **THEN** the shared evaluator treats the invocation as mutation-suppressed according to the inventory input rule and does not deny it merely because writes are disabled
+
+#### Scenario: Recursive transport task effects are not reduced to parent scope
+
+- **WHEN** `cts tr release` is invoked with `--release-all` or `cts tr reassign` is invoked with `--recursive`
+- **THEN** the adapter preserves that input effect and the shared evaluator does not treat the parent transport number as complete transport scope because child tasks may be mutated
+- **AND** configured transport allow or deny restrictions fail closed instead of admitting denied child tasks through the parent request
 
 #### Scenario: Missing scoped context fails closed
 

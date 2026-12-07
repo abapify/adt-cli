@@ -31,7 +31,7 @@ Environment names use the CLI namespace and are never aliases for MCP-specific n
 
 Boolean/list/unknown-mode parsing is strict and mirrors the shared policy contract. Invalid values fail before command execution. The file shape is the same policy contract under `writeSafety`, for example `{ readOnly: true, allowObjectTypes: ['CLAS'] }`. Secrets do not belong in this surface.
 
-The security loader deliberately uses a stricter config path than the plugin loader. An explicit `--config` file that does not exist, or a discovered `adt.config.ts`/`adt.config.js`/`adt.config.mjs` that cannot be imported, is a loud pre-dispatch error. It is never treated as the absence of `writeSafety`, because that would silently disable a security control. File policy support is intentionally bounded to those executable command-plugin config formats in this slice; data-only YAML/JSON config surfaces are not write-safety inputs.
+The security loader deliberately uses a stricter config path than the plugin loader. An explicit `--config` file that does not exist, an explicit path containing `..` traversal segments, or a discovered `adt.config.ts`/`adt.config.js`/`adt.config.mjs` that cannot be imported is a loud pre-dispatch error. It is never treated as the absence of `writeSafety`, because that would silently disable a security control. File policy support is intentionally bounded to those executable command-plugin config formats in this slice; data-only YAML/JSON config surfaces are not write-safety inputs.
 
 ## Invocation adapter
 
@@ -44,7 +44,7 @@ The adapter is conservative and exact:
 - object name is copied only from exact positional names or exact object-name options for the bounded command family; batch positional object lists are not collapsed into misleading proof for scope-sensitive selectors because object names are not a policy scope dimension, but object type/package/transport are never guessed from names;
 - package is copied only where it is a direct command input (`<package>` on create, `--package` where that flag is the target package, package checkout/import selectors) and omitted when inventory says package scope is derived or cannot be known before dispatch;
 - transport is copied from exact positional transport arguments or exact transport flags (`transport`, `transportNumber`, `transportRequest`, `corrnr`) for the bounded command family; comma-separated import transports reuse `parseTransportNumbers` so trim/uppercase/empty-filter/deduplication exactly match runtime normalization;
-- input effects pass only boolean parsed flags already represented by the evaluator (`activate`, `dryRun`, `keepClass`); no prose or HTTP-method guessing is used.
+- input effects pass only boolean parsed flags already represented by the evaluator (`activate`, `dryRun`, `keepClass`, `releaseAll`, `recursive`); no prose or HTTP-method guessing is used.
 
 Inventory object-type aggregates are not used as proof that a particular CLI command supports or targets a type. Unknown commands, uninventoryed plugin commands, and incomplete exact paths flow to the shared evaluator's unknown-operation semantics. Config-loaded first-party plugin operations such as `export`, `deploy`, `roundtrip`, `activate`, `flow checkout tr`, `flow index tr`, `codegen`, `atc`, and `aunit` are exact only when the plugin actually registers that canonical command path; the CLI does not claim control over arbitrary behavior inside arbitrary third-party plugin executors.
 
@@ -58,6 +58,7 @@ Important conservative omissions:
 - Derived package scope for existing objects is omitted because it is knowable only after SAP lookup.
 - `gcts commit` package scope is omitted when `corrnr` selects a transport; otherwise `devc ?? rid` is the exact runtime package selector.
 - recursive package import omits package scope when descendants may be materialized; non-recursive exact package input may be used.
+- recursive transport release/reassignment does not treat the parent request as complete transport scope because child tasks can be mutated; scoped transport restrictions fail closed.
 - generic `fetch`, `repl`, and `proxy` keep their inventoried dynamic/external risk; URL or method text is never parsed to downgrade them.
 
 ## Denial shape and process behavior
