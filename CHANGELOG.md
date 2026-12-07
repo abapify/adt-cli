@@ -1,3 +1,14 @@
+## 0.4.114 (2026-12-07)
+
+### 🚀 Features
+
+- **website:** generate compatibility evidence matrix ([#452](https://github.com/abapify/adt-cli/pull/452))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.113 (2026-12-07)
 
 ### 🚀 Features

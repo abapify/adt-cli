@@ -1,3 +1,7 @@
+## 0.4.114 (2026-12-07)
+
+This was a version bump only for adt-locks to align it with other projects, there were no code changes.
+
 ## 0.4.113 (2026-12-07)
 
 This was a version bump only for adt-locks to align it with other projects, there were no code changes.
