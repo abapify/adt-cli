@@ -178,6 +178,20 @@ export function writeSafetyAuditEventForDecision(input: {
   };
 }
 
+function hasMutationRisk(decision: WriteSafetyPolicyDecision): boolean {
+  return decision.effectiveRiskClasses.some(
+    (riskClass) => riskClass !== 'read',
+  );
+}
+
+function hasAmbiguousOutcome(decision: WriteSafetyPolicyDecision): boolean {
+  return (
+    decision.unknownOperation ||
+    decision.inputDependent ||
+    decision.mutationSuppressed
+  );
+}
+
 /**
  * Security-relevant audit selection. Denies are always evidence. Allows are
  * evidence when mutation-relevant or when unknown/input-dependent behavior
@@ -188,12 +202,7 @@ export function shouldAuditWriteSafetyDecision(
   decision: WriteSafetyPolicyDecision,
 ): boolean {
   if (decision.decision === 'deny') return true;
-  return (
-    decision.unknownOperation ||
-    decision.inputDependent ||
-    decision.mutationSuppressed ||
-    decision.effectiveRiskClasses.some((riskClass) => riskClass !== 'read')
-  );
+  return hasMutationRisk(decision) || hasAmbiguousOutcome(decision);
 }
 
 export type WriteSafetyAuditRecordStatus =
@@ -205,6 +214,42 @@ export interface WriteSafetyAuditRecordResult {
   readonly error?: WriteSafetyAuditError;
 }
 
+interface AuditDecisionRecordInput {
+  readonly invocation: WriteSafetyOperationInvocation;
+  readonly decision: WriteSafetyPolicyDecision;
+  readonly evaluationPoint: WriteSafetyAuditEvaluationPoint;
+  readonly audit?: WriteSafetyAuditRuntimeContext;
+}
+
+function auditEventForInput(
+  input: AuditDecisionRecordInput & {
+    audit: WriteSafetyAuditRuntimeContext;
+  },
+): WriteSafetyAuditEvent {
+  return writeSafetyAuditEventForDecision({
+    invocation: input.invocation,
+    decision: input.decision,
+    evaluationPoint: input.evaluationPoint,
+    correlationId: input.audit.correlationId,
+    ...(input.audit.principal ? { principal: input.audit.principal } : {}),
+  });
+}
+
+function appendAuditEvent(
+  sink: WriteSafetyAuditSink,
+  event: WriteSafetyAuditEvent,
+  decision: WriteSafetyPolicyDecision,
+): WriteSafetyAuditRecordResult {
+  try {
+    sink.append(event);
+    return { status: 'written', event };
+  } catch {
+    const error = new WriteSafetyAuditError();
+    if (decision.decision === 'allow') throw error;
+    return { status: 'deny-audit-failed', event, error };
+  }
+}
+
 /**
  * Synchronously record one decision with precise failure semantics.
  *
@@ -214,31 +259,15 @@ export interface WriteSafetyAuditRecordResult {
  *   authoritative;
  * - unselected ordinary reads never touch the optional sink.
  */
-export function recordWriteSafetyAuditDecision(input: {
-  invocation: WriteSafetyOperationInvocation;
-  decision: WriteSafetyPolicyDecision;
-  evaluationPoint: WriteSafetyAuditEvaluationPoint;
-  audit?: WriteSafetyAuditRuntimeContext;
-}): WriteSafetyAuditRecordResult {
-  const sink = input.audit?.sink;
-  if (!sink || !input.audit) return { status: 'disabled' };
+export function recordWriteSafetyAuditDecision(
+  input: AuditDecisionRecordInput,
+): WriteSafetyAuditRecordResult {
+  if (!input.audit?.sink) return { status: 'disabled' };
   if (!shouldAuditWriteSafetyDecision(input.decision)) {
     return { status: 'not-selected' };
   }
 
-  const event = writeSafetyAuditEventForDecision({
-    invocation: input.invocation,
-    decision: input.decision,
-    evaluationPoint: input.evaluationPoint,
-    correlationId: input.audit.correlationId,
-    ...(input.audit.principal ? { principal: input.audit.principal } : {}),
-  });
-  try {
-    sink.append(event);
-    return { status: 'written', event };
-  } catch {
-    const error = new WriteSafetyAuditError();
-    if (input.decision.decision === 'allow') throw error;
-    return { status: 'deny-audit-failed', event, error };
-  }
+  const auditedInput = { ...input, audit: input.audit };
+  const event = auditEventForInput(auditedInput);
+  return appendAuditEvent(input.audit.sink, event, input.decision);
 }
