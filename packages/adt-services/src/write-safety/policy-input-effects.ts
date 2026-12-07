@@ -21,6 +21,12 @@ type WriteSafetyInputRule =
       readonly entryId: string;
       readonly flag: string;
       readonly expected: boolean;
+    }
+  | {
+      readonly kind: 'omit-transport-context';
+      readonly entryId: string;
+      readonly flag: string;
+      readonly expected: boolean;
     };
 
 type RiskOnlyRule = Extract<
@@ -36,6 +42,8 @@ type ReplaceRiskRule = Extract<
 export interface InputEffects {
   readonly riskClasses: readonly WriteSafetyRiskClass[];
   readonly mutationSuppressed: boolean;
+  /** False when the operation can mutate child tasks unknown before dispatch. */
+  readonly transportContextExact: boolean;
 }
 
 /**
@@ -71,6 +79,18 @@ const INPUT_EFFECT_RULES: readonly WriteSafetyInputRule[] = [
     flag: 'keepClass',
     expected: false,
     riskClass: 'destructive_delete',
+  },
+  {
+    kind: 'omit-transport-context',
+    entryId: 'sap.transport.request.release',
+    flag: 'releaseAll',
+    expected: true,
+  },
+  {
+    kind: 'omit-transport-context',
+    entryId: 'sap.transport.request.reassign',
+    flag: 'recursive',
+    expected: true,
   },
 ];
 
@@ -118,6 +138,12 @@ const withReplacedRisk = (
 const withSuppressedMutation = (): InputEffects => ({
   riskClasses: ['read'],
   mutationSuppressed: true,
+  transportContextExact: true,
+});
+
+const withInexactTransportContext = (effects: InputEffects): InputEffects => ({
+  ...effects,
+  transportContextExact: false,
 });
 
 function applyRiskRule(
@@ -136,6 +162,9 @@ function applyInputEffectRule(
   rule: WriteSafetyInputRule,
 ): InputEffects {
   if (rule.kind === 'suppress-mutation') return withSuppressedMutation();
+  if (rule.kind === 'omit-transport-context') {
+    return withInexactTransportContext(effects);
+  }
   return applyRiskRule(effects, entry, rule);
 }
 
@@ -157,6 +186,7 @@ export function deriveInputEffects(
   const initial: InputEffects = {
     riskClasses: uniqueRiskClasses(baseRiskClasses),
     mutationSuppressed: false,
+    transportContextExact: true,
   };
   return INPUT_EFFECT_RULES.reduce<InputEffects>(
     (effects, rule) =>

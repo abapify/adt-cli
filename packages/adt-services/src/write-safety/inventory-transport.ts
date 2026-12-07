@@ -142,6 +142,8 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
         ),
       ],
       confidence: 'source-backed',
+      inputDependent:
+        'recursive=true also reassigns tasks belonging to the request.',
     },
     {
       id: 'sap.transport.request.delete',

@@ -25,6 +25,7 @@ import { diffCommand } from '@abapify/adt-diff/commands/diff';
 import { flowCommand } from '@abapify/adt-flow/commands/flow';
 
 import { main } from '../lib/cli';
+import { isCliWriteSafetyDenialError } from '../lib/write-safety';
 
 try {
   await main({
@@ -37,6 +38,8 @@ try {
     ],
   });
 } catch (error) {
-  console.error('❌ CLI Error:', (error as Error).message);
+  if (!isCliWriteSafetyDenialError(error)) {
+    console.error('❌ CLI Error:', (error as Error).message);
+  }
   process.exit(1);
 }

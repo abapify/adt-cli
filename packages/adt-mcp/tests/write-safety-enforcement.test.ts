@@ -343,6 +343,39 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(activating?.reasonCode, 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED');
   });
 
+  it('fails closed for recursive transport-task effects beyond the parent request', () => {
+    const policy: WriteSafetyPolicy = {
+      readOnly: false,
+      allowWrites: true,
+      allowTransportMutation: true,
+      allowTransports: ['DEVK900001'],
+    };
+
+    const releaseAll = evaluateMcpWriteSafety(
+      'cts_release_transport',
+      { transport: 'DEVK900001', releaseAll: true },
+      policy,
+    );
+    assert.equal(releaseAll?.reasonCode, 'WRITE_SAFETY_TRANSPORT_REQUIRED');
+
+    const recursiveReassign = evaluateMcpWriteSafety(
+      'cts_reassign_transport',
+      { transportNumber: 'DEVK900001', recursive: true },
+      policy,
+    );
+    assert.equal(
+      recursiveReassign?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_REQUIRED',
+    );
+
+    const nonRecursive = evaluateMcpWriteSafety(
+      'cts_reassign_transport',
+      { transportNumber: 'DEVK900001', recursive: false },
+      policy,
+    );
+    assert.equal(nonRecursive?.decision, 'allow');
+  });
+
   it('still denies writes when trusted destination access permits the write class', async () => {
     const handlers = new Map<
       string,

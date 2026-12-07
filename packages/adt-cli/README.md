@@ -147,6 +147,91 @@ and tested separately.
 - **`Destination <SID> not found`**: either log in without an explicit SID,
   configure that destination, or provide a service key.
 
+## CLI write safety
+
+CLI write safety is **opt in**. With no configuration, interactive CLI behavior
+is unchanged. Enforcement is activated when either an `ADT_WRITE_SAFETY_*`
+environment variable is present or the executable CLI config contains a
+`writeSafety` object. Once activated, omitted posture uses the shared safe
+default: read-only, writes disabled, high-risk gates disabled, and unknown
+mutation-shaped commands denied unless they are positively read-shaped.
+
+```bash
+# Strict read-only posture for this shell
+export ADT_WRITE_SAFETY_READ_ONLY=1
+
+# Permit ordinary writes only; activation, destructive delete, transport
+# mutation, and external/dynamic side effects remain separately gated.
+# Clear the explicit read-only variable first when switching posture in one shell.
+unset ADT_WRITE_SAFETY_READ_ONLY
+export ADT_WRITE_SAFETY_ALLOW_WRITES=1
+```
+
+Available variables are:
+
+- `ADT_WRITE_SAFETY_READ_ONLY`
+- `ADT_WRITE_SAFETY_ALLOW_WRITES`
+- `ADT_WRITE_SAFETY_ALLOW_ACTIVATION`
+- `ADT_WRITE_SAFETY_ALLOW_TRANSPORT_MUTATION`
+- `ADT_WRITE_SAFETY_ALLOW_DESTRUCTIVE_DELETE`
+- `ADT_WRITE_SAFETY_ALLOW_EXTERNAL_SIDE_EFFECTS`
+- `ADT_WRITE_SAFETY_ALLOW_OBJECT_TYPES` / `ADT_WRITE_SAFETY_DENY_OBJECT_TYPES`
+- `ADT_WRITE_SAFETY_ALLOW_PACKAGE_PATTERNS` / `ADT_WRITE_SAFETY_DENY_PACKAGE_PATTERNS`
+- `ADT_WRITE_SAFETY_ALLOW_TRANSPORTS` / `ADT_WRITE_SAFETY_DENY_TRANSPORTS`
+- `ADT_WRITE_SAFETY_UNKNOWN_OPERATIONS` (`deny-unless-read-shaped` or `deny`)
+
+List values are comma-separated. Package patterns use the shared write-safety
+pattern semantics. Environment values override individual file values.
+
+`adt.config.ts` may use the same shared policy contract. File-based write
+safety is bounded to the executable command-plugin config formats
+(`adt.config.ts`, `adt.config.js`, `adt.config.mjs`, or an explicit `--config`
+in one of those formats); the separate data-only YAML/JSON configuration
+surfaces are not write-safety inputs in this implementation:
+
+```ts
+export default {
+  commands: [],
+  writeSafety: {
+    allowWrites: true,
+    allowObjectTypes: ['CLAS', 'INTF'],
+    denyTransports: ['DEVK900999'],
+  },
+};
+```
+
+The write-safety config path is intentionally strict: a missing explicit
+`--config` file, an explicit config path containing `..` traversal segments,
+or a discovered config file that cannot be imported fails the command before
+dispatch instead of silently disabling enforcement. Invalid values and
+contradictory explicit `readOnly=true` plus `allowWrites=true` also fail
+loudly.
+
+Enforcement happens once in the central Commander pre-action boundary before
+the command handler can create a client, write local state, start a proxy or
+REPL, or send a SAP mutation. Denials carry stable `WRITE_SAFETY_*` reason
+codes and remediation on stderr; commands invoked with JSON output receive a
+JSON denial document on stderr. Denials do not echo object names, package
+names, transport numbers, source content, or positional values.
+
+Scope context is conservative. Object/package/transport values are copied only
+when they are exact parsed inputs. Loose search filters, unrecognized type
+hints, SAP-derived package membership, and type metadata decoupled from an
+explicit object URI are omitted, causing scoped policies to fail closed. Typed
+`checkout <type>` commands pass their advertised type through as an exact
+selector. Transport restrictions are pre-dispatch selector scope: they
+evaluate the supplied transport/task input, not a different parent correlation
+that SAP may return during locking.
+
+This is a static operator posture, not SAP authorization, an audit trail, or a
+plugin sandbox. Dynamically loaded plugin code is still loaded before the
+execution boundary and can have module-load side effects. Exact inventory
+coverage applies only to known canonical command paths; unknown plugin commands
+follow unknown-operation semantics. Generic `fetch`, `repl`, and `proxy` remain
+inventoried dynamic/external-risk operations and are never downgraded by
+parsing URLs, methods, or interactive input. The MCP server continues to use
+its separate `MCP_WRITE_SAFETY_*` configuration.
+
 ## Features
 
 - Repository search, source read/write, activation, and transports

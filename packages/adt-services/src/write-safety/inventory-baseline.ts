@@ -93,6 +93,28 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         'Present because gcts_config is mixed-action; write actions are inventoried separately.',
     },
     {
+      id: 'control.read.cts_tree_config',
+      title:
+        'Read CTS transport tree search configuration (mixed-action baseline)',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [...cli(['cts tree config'])],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'cli',
+          'packages/adt-cli/src/lib/commands/cts/tree/config.ts',
+          'treeConfigCommand',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Present because cts tree config is mixed-action; the --edit invocation is inventoried separately as a write.',
+    },
+    {
       id: 'local.auth.credentials.write',
       title: 'Write local ADT authentication state',
       riskClass: 'write',
