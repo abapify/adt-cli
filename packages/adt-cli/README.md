@@ -199,10 +199,11 @@ export default {
 ```
 
 The write-safety config path is intentionally strict: a missing explicit
-`--config` file or a discovered config file that cannot be imported fails the
-command before dispatch instead of silently disabling enforcement. Invalid
-values and contradictory explicit `readOnly=true` plus `allowWrites=true` also
-fail loudly.
+`--config` file, an explicit config path containing `..` traversal segments,
+or a discovered config file that cannot be imported fails the command before
+dispatch instead of silently disabling enforcement. Invalid values and
+contradictory explicit `readOnly=true` plus `allowWrites=true` also fail
+loudly.
 
 Enforcement happens once in the central Commander pre-action boundary before
 the command handler can create a client, write local state, start a proxy or

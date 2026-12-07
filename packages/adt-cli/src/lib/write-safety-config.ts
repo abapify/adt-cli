@@ -276,7 +276,7 @@ export function resolveCliWriteSafetyPolicy(
 ): ResolvedWriteSafetyPolicy | undefined {
   const filePolicy = fileWriteSafetyPolicy(fileWriteSafety);
   const envPolicy = parseEnvPolicy(env);
-  if (!filePolicy && !hasCliWriteSafetyEnv(env)) return undefined;
+  if (!filePolicy && Object.keys(envPolicy).length === 0) return undefined;
 
   const merged = mergedPolicyFields(filePolicy, envPolicy);
   const readOnlyExplicit = hasExplicitReadOnly(filePolicy, envPolicy);
@@ -290,7 +290,7 @@ export function resolveCliWriteSafetyPolicy(
     schemaVersion:
       filePolicy?.schemaVersion ?? WRITE_SAFETY_POLICY_SCHEMA_VERSION,
     ...merged,
-    readOnly: merged.readOnly ?? !(merged.allowWrites === true),
+    readOnly: merged.readOnly ?? merged.allowWrites !== true,
     allowWrites: merged.allowWrites ?? false,
   });
 }
@@ -340,6 +340,11 @@ async function loadExplicitCliConfig(
   cwd: string,
   explicitConfigPath: string,
 ): Promise<AdtCliConfig> {
+  if (/\.\./.test(explicitConfigPath)) {
+    throw new CliWriteSafetyConfigError(
+      'Explicit CLI config file for write-safety evaluation must not contain path traversal segments',
+    );
+  }
   const configPath = resolve(cwd, explicitConfigPath);
   if (!existsSync(configPath)) {
     throw new CliWriteSafetyConfigError(

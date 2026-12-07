@@ -22,6 +22,10 @@ import {
   handleImportError,
   displayImportResults,
 } from '../utils/command-helpers';
+import {
+  CHECKOUT_OBJECT_TYPE_COMMANDS,
+  type CheckoutObjectTypeCommand,
+} from './checkout-object-types';
 
 export interface CheckoutCommandDependencies {
   initializeClient?: () => Promise<unknown>;
@@ -178,17 +182,9 @@ export function createCheckoutCommand(
   );
 
   // Object type subcommands
-  const objectTypes = [
-    'class',
-    'interface',
-    'program',
-    'domain',
-    'dataelement',
-    'table',
-    'functiongroup',
-    'ddl',
-    'dcl',
-  ];
+  const objectTypes = Object.keys(
+    CHECKOUT_OBJECT_TYPE_COMMANDS,
+  ) as CheckoutObjectTypeCommand[];
   for (const type of objectTypes) {
     cmd.addCommand(createObjectTypeSubcommand(type, dependencies));
   }

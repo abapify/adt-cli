@@ -110,6 +110,21 @@ describe('CLI write-safety configuration', () => {
     }
   });
 
+  it('rejects explicit config paths with traversal segments', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'adt-cli-write-safety-config-'));
+    try {
+      await expect(
+        loadCliWriteSafetyPolicy({
+          cwd,
+          configPath: '../adt.config.ts',
+          env: NO_ENV,
+        }),
+      ).rejects.toThrow('must not contain path traversal segments');
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed when a discovered config file cannot be imported', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'adt-cli-write-safety-config-'));
     try {
