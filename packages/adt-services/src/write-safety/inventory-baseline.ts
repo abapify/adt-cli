@@ -34,6 +34,46 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         'Sparse read-only control; read operations are not exhaustively inventoried.',
     },
     {
+      id: 'control.read.mcp_read_search_facade',
+      title: 'Read SAP objects and search through the partial MCP facade',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['sap_read'], 'source'),
+        ...mcp(['sap_read'], 'object'),
+        ...mcp(['sap_read'], 'object_structure'),
+        ...mcp(['sap_read'], 'package_overview'),
+        ...mcp(['sap_read'], 'system_info'),
+        ...mcp(['sap_search'], 'objects'),
+        ...mcp(['sap_search'], 'object_source'),
+        ...mcp(['sap_search'], 'packages'),
+      ],
+      objectRelevance: 'direct-input',
+      packageRelevance: 'direct-input',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-read.ts',
+          'registerSapReadTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-search.ts',
+          'registerSapSearchTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/read-operations.ts',
+          'executeSourceRead',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Exact mixed-action read controls for the implemented partial facade slice; unimplemented facade tools and actions remain outside the inventory.',
+    },
+    {
       id: 'control.read.transport',
       title: 'Read transport metadata (baseline control)',
       riskClass: 'read',

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "mcp-ergonomics-benchmark/v1",
+  "schemaVersion": "mcp-ergonomics-benchmark/v2",
   "artifactKind": "offline-mcp-surface-benchmark",
   "deterministic": true,
   "generatedBy": {
@@ -12,10 +12,11 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "projection": "The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_read and sap_search are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, navigation, or administration intents.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a whole. sap_write, sap_activate, sap_quality, sap_transport, sap_navigate, and sap_admin are not registered or implemented. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
-    "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
+    "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
     "roundTripBaseline": "One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.",
     "tokenEstimate": "Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.",
     "facadeProjection": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task."
@@ -1699,6 +1700,71 @@
         }
       }
     ]
+  },
+  "implementedReadSearchFacade": {
+    "status": "implemented_partial_experimental",
+    "toolSurface": "facade",
+    "implementedTools": [
+      "sap_read",
+      "sap_search"
+    ],
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.",
+    "surface": {
+      "toolCount": 2,
+      "toolNames": [
+        "sap_read",
+        "sap_search"
+      ],
+      "toolsListResultJson": {
+        "utf8Bytes": 4302,
+        "characters": 4302,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 1076,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "sha256": "29e5e6bbbe8dc39ee1eb8a81efc4868213822a69bacfce8c56255728014b8c89",
+        "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
+      },
+      "inputSchemas": {
+        "utf8Bytes": 3704,
+        "characters": 3704,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 926,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
+      },
+      "tools": [
+        {
+          "name": "sap_read",
+          "descriptionCharacters": 215,
+          "inputSchema": {
+            "utf8Bytes": 2131,
+            "characters": 2131,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 533,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_search",
+          "descriptionCharacters": 186,
+          "inputSchema": {
+            "utf8Bytes": 1573,
+            "characters": 1573,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 394,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        }
+      ]
+    }
   },
   "canonicalTasks": {
     "taskCount": 14,

@@ -232,6 +232,22 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         list: 'read',
       },
     },
+    sap_read: {
+      actionClasses: {
+        source: 'read',
+        object: 'read',
+        object_structure: 'read',
+        package_overview: 'read',
+        system_info: 'read',
+      },
+    },
+    sap_search: {
+      actionClasses: {
+        objects: 'read',
+        object_source: 'read',
+        packages: 'read',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */

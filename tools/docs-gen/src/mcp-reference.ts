@@ -91,9 +91,13 @@ function collectTools(): ToolInfo[] {
     get: (target, prop) =>
       prop in target ? target[prop as keyof typeof target] : () => undefined,
   });
+  // Reference documentation covers every production tool, including the
+  // explicitly opt-in facade tools that are absent from the default surface.
   registerTools(
     server as unknown as Parameters<typeof registerTools>[0],
     {} as Parameters<typeof registerTools>[1],
+    undefined,
+    'both',
   );
   return tools.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -152,17 +156,67 @@ function typeLabel(s: JsonSchema): string {
   return Array.isArray(s.type) ? s.type.join(' | ') : (s.type ?? 'unknown');
 }
 
+interface NumericBound {
+  value: number | undefined;
+  exclusive: boolean;
+}
+
+function lowerNumericBound(s: JsonSchema): NumericBound {
+  if (s.minimum !== undefined) {
+    return { value: s.minimum, exclusive: false };
+  }
+  if (s.exclusiveMinimum === undefined) {
+    return { value: undefined, exclusive: false };
+  }
+  if (s.type === 'integer') {
+    return { value: Math.floor(s.exclusiveMinimum) + 1, exclusive: false };
+  }
+  return { value: s.exclusiveMinimum, exclusive: true };
+}
+
+function upperNumericBound(s: JsonSchema): NumericBound {
+  if (s.maximum !== undefined) {
+    return { value: s.maximum, exclusive: false };
+  }
+  if (s.exclusiveMaximum === undefined) {
+    return { value: undefined, exclusive: false };
+  }
+  if (s.type === 'integer') {
+    return { value: Math.ceil(s.exclusiveMaximum) - 1, exclusive: false };
+  }
+  return { value: s.exclusiveMaximum, exclusive: true };
+}
+
+function lowerEndpoint(bound: NumericBound): string {
+  if (bound.value === undefined) return '(-∞';
+  return `${bound.exclusive ? '(' : '['}${bound.value}`;
+}
+
+function upperEndpoint(bound: NumericBound): string {
+  if (bound.value === undefined) return '∞)';
+  return `${bound.value}${bound.exclusive ? ')' : ']'}`;
+}
+
+function numericRangeNote(s: JsonSchema): string | undefined {
+  const lower = lowerNumericBound(s);
+  const upper = upperNumericBound(s);
+  if (lower.value === undefined && upper.value === undefined) return undefined;
+  return `Range: ${lowerEndpoint(lower)}, ${upperEndpoint(upper)}.`;
+}
+
 function constraintNotes(s: JsonSchema): string[] {
   const ranges: [string, number | undefined, number | undefined][] = [
-    ['Range', s.minimum ?? s.exclusiveMinimum, s.maximum ?? s.exclusiveMaximum],
     ['Length', s.minLength ?? 0, s.maxLength],
     ['Items', s.minItems ?? 0, s.maxItems],
   ];
-  const notes = ranges
-    .filter(([, lo, hi]) => lo !== undefined || hi !== undefined)
-    .map(([label, lo, hi]) => `${label}: ${lo ?? '∞'}–${hi ?? '∞'}.`);
+  const notes = [numericRangeNote(s)];
+  notes.push(
+    ...ranges
+      .filter(([, lo, hi]) => lo !== undefined || hi !== undefined)
+      .map(([label, lo, hi]) => `${label}: ${lo ?? '∞'}–${hi ?? '∞'}.`),
+  );
   if (s.pattern !== undefined) notes.push(`Pattern: \`${s.pattern}\`.`);
-  return notes;
+  return notes.filter((note): note is string => note !== undefined);
 }
 
 function parameterRow(

@@ -23,8 +23,8 @@ Defined in [`packages/adt-mcp/src/lib/tools/get-completions.ts`](https://github.
 | `systemId`    | `string`  | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.                |
 | `objectName`  | `string`  | yes              | ABAP object name Length: 0–∞. Items: 0–∞.                                                                      |
 | `objectType`  | `string`  | yes              | ABAP object type (e.g. CLAS, PROG) Length: 0–∞. Items: 0–∞.                                                    |
-| `line`        | `integer` | yes              | 1-based cursor line Range: 1–9007199254740991. Length: 0–∞. Items: 0–∞.                                        |
-| `column`      | `integer` | yes              | 1-based cursor column Range: 1–9007199254740991. Length: 0–∞. Items: 0–∞.                                      |
+| `line`        | `integer` | yes              | 1-based cursor line Range: [1, 9007199254740991]. Length: 0–∞. Items: 0–∞.                                     |
+| `column`      | `integer` | yes              | 1-based cursor column Range: [1, 9007199254740991]. Length: 0–∞. Items: 0–∞.                                   |
 | `sourceCode`  | `string`  | no               | Optional source override; fetched from SAP if omitted Length: 0–∞. Items: 0–∞.                                 |
 | `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
 

@@ -58,8 +58,12 @@ const sidebarText = [sidebarFile, generatedSidebarFile]
 const sidebarIds = new Set<string>();
 for (const m of sidebarText.matchAll(/['"`]([a-z0-9][a-z0-9/_-]*?)['"`]/gi)) {
   const id = m[1];
-  // Heuristic: doc ids contain at least one path char or match a known root doc
-  if (/[/]/.test(id) || id === 'index') sidebarIds.add(id);
+  const before = sidebarText.slice(Math.max(0, (m.index ?? 0) - 40), m.index);
+  // Docusaurus object metadata can use the same string shape as root-level
+  // doc ids. Everything else that looks like a doc id must participate in
+  // the cross-check, especially when the target file is missing.
+  if (/(?:label|type)\s*:\s*$/.test(before)) continue;
+  sidebarIds.add(id);
 }
 
 // --- 1. Packages ---

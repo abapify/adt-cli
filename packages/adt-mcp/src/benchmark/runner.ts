@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../lib/server';
+import type { McpToolSurface } from '../lib/tool-surface';
 import {
   CANONICAL_AGENT_TASKS,
   type CanonicalAgentTask,
@@ -110,7 +111,7 @@ export interface SurfaceComparison {
 }
 
 export interface McpErgonomicsBenchmarkArtifact {
-  schemaVersion: 'mcp-ergonomics-benchmark/v1';
+  schemaVersion: 'mcp-ergonomics-benchmark/v2';
   artifactKind: 'offline-mcp-surface-benchmark';
   deterministic: true;
   generatedBy: {
@@ -123,6 +124,7 @@ export interface McpErgonomicsBenchmarkArtifact {
     scriptedRoundTrips: string;
     toolSelectionErrorRate: string;
     serializedJson: string;
+    implementedFacade: string;
     projection: string;
   };
   methodology: {
@@ -132,6 +134,13 @@ export interface McpErgonomicsBenchmarkArtifact {
     facadeProjection: string;
   };
   currentSurface: SurfaceMeasurement;
+  implementedReadSearchFacade: {
+    status: 'implemented_partial_experimental';
+    toolSurface: 'facade';
+    implementedTools: readonly ['sap_read', 'sap_search'];
+    boundary: string;
+    surface: SurfaceMeasurement;
+  };
   canonicalTasks: {
     taskCount: number;
     coveredTaskCount: number;
@@ -236,8 +245,11 @@ export function measureToolList(
   };
 }
 
-export async function measureCurrentMcpSurface(): Promise<SurfaceMeasurement> {
+async function measureRegisteredMcpSurface(
+  toolSurface: McpToolSurface,
+): Promise<SurfaceMeasurement> {
   const server = createMcpServer({
+    toolSurface,
     // The benchmark must never resolve credentials or create an ADT client.
     clientFactory: () => {
       throw new Error(
@@ -260,6 +272,16 @@ export async function measureCurrentMcpSurface(): Promise<SurfaceMeasurement> {
     await client.close().catch(() => undefined);
     await server.close().catch(() => undefined);
   }
+}
+
+export async function measureCurrentMcpSurface(): Promise<SurfaceMeasurement> {
+  // `full` is the production default. Passing it explicitly isolates this
+  // deterministic benchmark from a developer machine's MCP_TOOL_SURFACE.
+  return await measureRegisteredMcpSurface('full');
+}
+
+export async function measureImplementedFacadeSurface(): Promise<SurfaceMeasurement> {
+  return await measureRegisteredMcpSurface('facade');
 }
 
 function measureProjectedFacadeSurface(): SurfaceMeasurement {
@@ -363,6 +385,7 @@ function compareSurfaces(
 
 export function buildArtifact(
   currentSurface: SurfaceMeasurement,
+  implementedFacadeSurface: SurfaceMeasurement,
 ): McpErgonomicsBenchmarkArtifact {
   const projectedSurface = measureProjectedFacadeSurface();
   const tasks = benchmarkCanonicalTasks(currentSurface.toolNames);
@@ -371,7 +394,7 @@ export function buildArtifact(
   ).length;
 
   return {
-    schemaVersion: 'mcp-ergonomics-benchmark/v1',
+    schemaVersion: 'mcp-ergonomics-benchmark/v2',
     artifactKind: 'offline-mcp-surface-benchmark',
     deterministic: true,
     generatedBy: {
@@ -389,18 +412,28 @@ export function buildArtifact(
         'Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.',
       serializedJson:
         'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
+      implementedFacade:
+        'sap_read and sap_search are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, navigation, or administration intents.',
       projection:
-        'The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact.',
+        'The full multi-tool intent facade remains benchmark projection data only as a whole. sap_write, sap_activate, sap_quality, sap_transport, sap_navigate, and sap_admin are not registered or implemented. Projection byte counts are exact only for the projection descriptors in this artifact.',
     },
     methodology: {
       surfaceMeasurement:
-        'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
+        'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
       roundTripBaseline:
         'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
       tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
       facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
     },
     currentSurface,
+    implementedReadSearchFacade: {
+      status: 'implemented_partial_experimental',
+      toolSurface: 'facade',
+      implementedTools: ['sap_read', 'sap_search'],
+      boundary:
+        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.',
+      surface: implementedFacadeSurface,
+    },
     canonicalTasks: {
       taskCount: tasks.length,
       coveredTaskCount,
@@ -419,7 +452,8 @@ export function buildArtifact(
 
 export async function generateBenchmarkArtifact(): Promise<McpErgonomicsBenchmarkArtifact> {
   const currentSurface = await measureCurrentMcpSurface();
-  return buildArtifact(currentSurface);
+  const implementedFacadeSurface = await measureImplementedFacadeSurface();
+  return buildArtifact(currentSurface, implementedFacadeSurface);
 }
 
 function formatNumber(value: number): string {
@@ -494,7 +528,7 @@ function renderIntroAndHeadlineLines(
   return [
     '---',
     'title: MCP ergonomics benchmark',
-    'description: Deterministic offline comparison of the fine-grained MCP tool surface and a projection of the proposed intent-based facade.',
+    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial read/search facade, and a projection of the remaining full intent-based facade.',
     '---',
     '',
     '# MCP ergonomics benchmark',
@@ -503,6 +537,7 @@ function renderIntroAndHeadlineLines(
     `> - ${artifact.evidenceBoundaries.noLiveSapValidation}`,
     `> - ${artifact.evidenceBoundaries.scriptedRoundTrips}`,
     `> - ${artifact.evidenceBoundaries.toolSelectionErrorRate}`,
+    `> - ${artifact.evidenceBoundaries.implementedFacade}`,
     `> - ${artifact.evidenceBoundaries.projection}`,
     '',
     'This report is generated deterministically. Do not edit it by hand; regenerate it with:',
@@ -575,7 +610,26 @@ function renderProjectionAndLargestSchemaLines(
   const largestTools = [...artifact.currentSurface.tools]
     .sort((a, b) => b.inputSchema.utf8Bytes - a.inputSchema.utf8Bytes)
     .slice(0, 10);
+  const implemented = artifact.implementedReadSearchFacade.surface;
+  const implementedToolNames = implemented.toolNames
+    .map((name) => `\`${name}\``)
+    .join(', ');
   return [
+    '## Implemented partial read/search facade',
+    '',
+    `Status: \`${artifact.implementedReadSearchFacade.status}\`. ${artifact.implementedReadSearchFacade.boundary}`,
+    '',
+    `The explicit \`facade\` surface advertises **${implemented.toolCount} tools**: ${implementedToolNames}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
+    '',
+    '| Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |',
+    '| --- | ---: | ---: |',
+    ...implemented.tools.map(
+      (tool) =>
+        `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
+    ),
+    '',
+    'This measurement is real production registration evidence for the implemented read/search slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.',
+    '',
     '## Projected intent facade',
     '',
     `Status: \`${artifact.projectedFacade.status}\`. ${artifact.projectedFacade.adminToolAliasNote}`,
@@ -590,7 +644,7 @@ function renderProjectionAndLargestSchemaLines(
       return `| \`${tool.name}\` | ${escapeMarkdownCell(actions)} | ${formatNumber(measurement?.inputSchema.utf8Bytes ?? 0)} |`;
     }),
     '',
-    'Projection cost is exact only for these benchmark descriptors. It is not the cost of an implemented production facade; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
+    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial read/search facade measured above, and the full multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
     '',
     '## Largest current input schemas',
     '',

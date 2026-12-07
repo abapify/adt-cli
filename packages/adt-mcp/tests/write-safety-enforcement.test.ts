@@ -50,6 +50,7 @@ async function callOnce(
   policy: WriteSafetyPolicy | undefined,
   name: string,
   args: Record<string, unknown>,
+  toolSurface?: 'full' | 'facade' | 'both',
 ): Promise<{
   result: {
     isError?: boolean;
@@ -60,6 +61,7 @@ async function callOnce(
   let clientFactoryCalls = 0;
   const server = createMcpServer({
     ...(policy ? { writeSafetyPolicy: policy } : {}),
+    ...(toolSurface ? { toolSurface } : {}),
     clientFactory: (params: ConnectionParams) => {
       clientFactoryCalls++;
       // Use the real factory path against the mock ADT server rather than a
@@ -378,6 +380,42 @@ describe('MCP write-safety enforcement', () => {
     const missingAction = evaluateMcpWriteSafety('gcts_config', {}, {});
     assert.equal(missingAction?.decision, 'deny');
     assert.equal(missingAction?.unknownOperation, true);
+  });
+
+  it('uses exact read inventory bindings for every partial facade action', () => {
+    const readActions = [
+      'source',
+      'object',
+      'object_structure',
+      'package_overview',
+      'system_info',
+    ] as const;
+    for (const action of readActions) {
+      const decision = evaluateMcpWriteSafety('sap_read', { action }, {});
+      assert.equal(decision?.decision, 'allow', `sap_read/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+    }
+
+    const searchActions = ['objects', 'object_source', 'packages'] as const;
+    for (const action of searchActions) {
+      const decision = evaluateMcpWriteSafety('sap_search', { action }, {});
+      assert.equal(decision?.decision, 'allow', `sap_search/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+    }
+  });
+
+  it('admits facade reads through production registration without write opt-in', async () => {
+    const { result, clientFactoryCalls } = await callOnce(
+      {},
+      'sap_read',
+      { ...connArgs(), action: 'system_info', scope: 'system' },
+      'facade',
+    );
+    assert.notEqual(result.isError, true);
+    assert.equal(clientFactoryCalls, 1);
+    assert.ok(payload(result).system);
   });
 
   it('applies checkin input-dependent decisions through MCP dispatch', async () => {

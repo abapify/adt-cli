@@ -26,7 +26,7 @@ Defined in [`packages/adt-mcp/src/lib/tools/cts-transport-source-manifest.ts`](h
 | `selector.objFunc` | `string` \| `string[]` | no               | CTS object-function filter Length: 0–∞. Items: 0–∞.                                                            |
 | `selector.pgmid`   | `string` \| `string[]` | no               | CTS program-id filter Length: 0–∞. Items: 0–∞.                                                                 |
 | `selector.type`    | `string` \| `string[]` | no               | ABAP object-type filter Length: 0–∞. Items: 0–∞.                                                               |
-| `concurrency`      | `integer`              | no               | Maximum concurrent metadata/feed requests (hard cap 32) Range: 0–32. Length: 0–∞. Items: 0–∞.                  |
+| `concurrency`      | `integer`              | no               | Maximum concurrent metadata/feed requests (hard cap 32) Range: [1, 32]. Length: 0–∞. Items: 0–∞.               |
 | `destination`      | `string`               | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._

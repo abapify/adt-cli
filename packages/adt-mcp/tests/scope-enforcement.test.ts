@@ -7,6 +7,7 @@ import { createMcpServer } from '../src/lib/server.js';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry.js';
 import type { ToolContext } from '../src/lib/types.js';
 import {
+  isMcpToolListed,
   MCP_TOOL_SCOPE_CATALOGUE,
   type McpRequestAccess,
 } from '../src/lib/tools/scope-catalogue.js';
@@ -268,14 +269,14 @@ test('a direct write dispatch is denied before its handler or destination lease'
   }
 });
 
-test('the catalogue classifies every tool registered by the factory', () => {
+test('the catalogue classifies every tool available across supported surfaces', () => {
   const target = new CapturingServer();
   const server = destinationModeServer(target as unknown as McpServer, {
     requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
   });
   const ctx: ToolContext = { getClient: () => ({}) as never };
 
-  registerTools(server, ctx);
+  registerTools(server, ctx, undefined, 'both');
 
   assert.ok(target.handlers.size > 0);
   const registeredNames = [...target.handlers.keys()].sort();
@@ -432,4 +433,127 @@ test('destination mode hides raw URI fields from all canonical read tools', asyn
     await server.close();
     await destinations.shutdown();
   }
+});
+
+test('destination mode lists the exact partial facade without raw URI fields and enforces destination admission', async () => {
+  const destinations = destinationRegistry(() => undefined);
+  const server = createMcpServer({
+    toolSurface: 'facade',
+    destinationRegistry: destinations,
+    requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'facade-scope-test', version: '0.0.1' });
+  await client.connect(clientTransport);
+
+  try {
+    const tools = await client.listTools();
+    assert.deepEqual(tools.tools.map((tool) => tool.name).sort(), [
+      'sap_read',
+      'sap_search',
+    ]);
+    for (const tool of tools.tools) {
+      const properties = tool.inputSchema.properties as Record<string, unknown>;
+      assert.ok(!Object.hasOwn(properties, 'objectUri'));
+      assert.ok(!Object.hasOwn(properties, 'objectUris'));
+      assert.ok(properties.destination);
+    }
+    assert.deepEqual(
+      (
+        tools.tools.find((tool) => tool.name === 'sap_read')?.inputSchema
+          .properties?.action as { enum?: string[] }
+      ).enum,
+      [
+        'source',
+        'object',
+        'object_structure',
+        'package_overview',
+        'system_info',
+      ],
+    );
+    assert.deepEqual(
+      (
+        tools.tools.find((tool) => tool.name === 'sap_search')?.inputSchema
+          .properties?.action as { enum?: string[] }
+      ).enum,
+      ['objects', 'object_source', 'packages'],
+    );
+
+    const denied = await client.callTool({
+      name: 'sap_read',
+      arguments: {
+        destination: 'prod',
+        action: 'object_structure',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+    });
+    assert.strictEqual(denied.isError, true);
+    assert.strictEqual(
+      (denied.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+
+    const admitted = await client.callTool({
+      name: 'sap_read',
+      arguments: {
+        destination: 'dev',
+        action: 'object_structure',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+    });
+    assert.notStrictEqual(
+      (admitted.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    await destinations.shutdown();
+  }
+});
+
+test('mixed-action facade tools fail closed for scoped-read resource envelopes', async () => {
+  const target = new CapturingServer();
+  const access: McpRequestAccess = {
+    classes: ['server', 'read'],
+    destinationKeys: ['dev'],
+    scoped: {
+      tokenId: 'read-jti',
+      principal: 'engineer@example.invalid',
+      correlationId: 'scoped:execution:read',
+      scopeId: '11111111-1111-4111-8111-111111111111',
+      executionId: '22222222-2222-4222-8222-222222222222',
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
+      toolNames: ['sap_read'],
+      operationClass: 'read',
+      maxToolCalls: 5,
+    },
+  };
+  const server = destinationModeServer(target as unknown as McpServer, {
+    requestAccess: () => access,
+  });
+  let handlerCalls = 0;
+  server.tool('sap_read', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
+
+  assert.equal(isMcpToolListed(access, 'sap_read'), false);
+  const denied = await target.handlers.get('sap_read')!(
+    {
+      destination: 'dev',
+      action: 'object_structure',
+      objectType: 'CLAS',
+      objectName: 'ZCL_SCOPE_TEST',
+    },
+    { sessionId: 'session-1' },
+  );
+  assert.strictEqual(denied.isError, true);
+  assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  assert.strictEqual(handlerCalls, 0);
 });

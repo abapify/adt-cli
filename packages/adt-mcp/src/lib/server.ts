@@ -28,6 +28,7 @@ import {
   resolveWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
+import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
 
 export interface McpServerOptions {
   /** Override the client factory – useful for injecting a mock client in tests. */
@@ -77,6 +78,11 @@ export interface McpServerOptions {
    * default remains read-only and fail-closed for writes.
    */
   writeSafetyPolicy?: WriteSafetyPolicy;
+  /**
+   * Explicit tool surface. Defaults to `full`; when omitted,
+   * `MCP_TOOL_SURFACE` may select `facade` or `both`. Invalid values throw.
+   */
+  toolSurface?: McpToolSurface;
 }
 
 function resolveServerWriteSafetyPolicy(
@@ -108,12 +114,18 @@ type AccessControlOptions = Pick<
   | 'executeWithDeadline'
 >;
 
+interface GuardedToolRegistration {
+  writeSafetyPolicy: WriteSafetyPolicy;
+  accessControl: AccessControlOptions;
+  toolSurface: McpToolSurface;
+}
+
 function registerGuardedTools(
   server: McpServer,
   ctx: ToolContext,
-  writeSafetyPolicy: WriteSafetyPolicy,
-  accessControl: AccessControlOptions,
+  registration: GuardedToolRegistration,
 ): void {
+  const { writeSafetyPolicy, accessControl, toolSurface } = registration;
   const {
     destinationRegistry,
     requestAccess,
@@ -138,7 +150,7 @@ function registerGuardedTools(
         executeWithDeadline,
       })
     : writeSafetyServer(server, writeSafetyPolicy);
-  registerToolDefinitions(registrationServer, ctx);
+  registerToolDefinitions(registrationServer, ctx, toolSurface);
   if (destinationRegistry) {
     installDestinationModeToolListProjection(server, {
       requestAccess,
@@ -169,10 +181,12 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     workspaceRoots,
     flowConfig,
     writeSafetyPolicy,
+    toolSurface,
   } = options ?? {};
 
   const effectiveWriteSafetyPolicy =
     resolveServerWriteSafetyPolicy(writeSafetyPolicy);
+  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
 
@@ -203,7 +217,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       : {}),
   };
 
-  registerGuardedTools(server, ctx, effectiveWriteSafetyPolicy, options ?? {});
+  registerGuardedTools(server, ctx, {
+    writeSafetyPolicy: effectiveWriteSafetyPolicy,
+    accessControl: options ?? {},
+    toolSurface: effectiveToolSurface,
+  });
 
   return server;
 }

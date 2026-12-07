@@ -65,6 +65,16 @@ In **Settings → MCP Servers**:
 
 Point the client at the same binary using its MCP server configuration UI for stdio mode, or configure `http://<host>:<port>/mcp` for Streamable HTTP mode.
 
+## Tool surface selection
+
+The default production surface remains `full`: the existing fine-grained tools only. Operators can explicitly evaluate the initial partial facade with `MCP_TOOL_SURFACE` (or `--tool-surface` for `adt-mcp-http`):
+
+- `full` — default; fine-grained tools only.
+- `facade` — only the experimental implemented `sap_read` and `sap_search` tools.
+- `both` — fine-grained tools plus `sap_read` and `sap_search`.
+
+The implemented facade slice is intentionally partial. `sap_read` supports exactly `source`, `object`, `object_structure`, `package_overview`, and `system_info`; `sap_search` supports exactly `objects`, `object_source`, and `packages`. Both tools share operation implementations and enforcement wrappers with the fine-grained tools and reject raw `objectUri`/`objectUris` escape hatches. `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` do not exist as production tools.
+
 ## Write safety
 
 The MCP server is read-only-safe by default. Catalogued read tools continue to run, while exact inventoried mutating tools are denied before their handler or any SAP request is reached. To enable ordinary writes, set `MCP_WRITE_SAFETY_ALLOW_WRITES=1` in the server environment. Activation, transport mutation, destructive deletion, and external side effects remain behind separate `MCP_WRITE_SAFETY_ALLOW_*` gates. Invalid write-safety configuration fails startup, and denials expose stable `WRITE_SAFETY_*` reason codes without echoing credentials or invocation input values.
@@ -113,6 +123,13 @@ Errors are returned with `isError: true` and a human-readable message.
 ## Tool catalog
 
 The registered tools grouped by category. Each page documents the input schema (Zod), the underlying contract, and an example invocation. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
+
+### Experimental partial facade (explicit opt-in only)
+
+- [`sap_read`](tools/sap_read.md) — partial read facade (`source`, `object`, `object_structure`, `package_overview`, `system_info`)
+- [`sap_search`](tools/sap_search.md) — partial search facade (`objects`, `object_source`, `packages`)
+
+These two tools appear only when `MCP_TOOL_SURFACE` / `--tool-surface` is `facade` or `both`; they are absent from the default `full` surface.
 
 ### Discovery & system
 

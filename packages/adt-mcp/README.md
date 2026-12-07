@@ -42,6 +42,18 @@ For Claude Desktop / Cursor / Windsurf (`mcpServers` format):
 
 For a shared, session-aware server run `adt-mcp-http` (Streamable HTTP). See [MCP setup](https://adt-cli.netlify.app/getting-started/mcp-setup) for client-specific configuration details.
 
+## Tool surface selection
+
+The default production surface is unchanged: `full` exposes the existing fine-grained tools only. An explicit opt-in partial facade is available for evaluation:
+
+- `MCP_TOOL_SURFACE=full` (default): fine-grained tools only.
+- `MCP_TOOL_SURFACE=facade`: only the implemented experimental `sap_read` and `sap_search` tools.
+- `MCP_TOOL_SURFACE=both`: fine-grained tools plus `sap_read` and `sap_search`.
+
+`adt-mcp-http` also accepts `--tool-surface full|facade|both`; the CLI value wins over the environment. Invalid values fail startup.
+
+This is only the initial read/search slice. `sap_read` supports exactly `source`, `object`, `object_structure`, `package_overview`, and `system_info`; `sap_search` supports exactly `objects`, `object_source`, and `packages`. They delegate to the same implementation and enforcement wrappers as the corresponding fine-grained tools. Raw `objectUri`/`objectUris` escape hatches are not accepted. `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` are not implemented, and facade-only mode is not the default.
+
 ## Write safety
 
 The server starts in a read-only-safe posture. Read tools work normally, while repository/transport/activation/destructive/external-side-effect mutations are denied before their handler or any SAP request runs. `sap_connect` and `sap_disconnect` remain available as HTTP transport control-plane operations needed to establish and clean up read-only sessions; stateful mutation batching through `changeset_*` remains write-gated.
@@ -77,7 +89,7 @@ Optional scope restrictions are available as comma-separated environment lists: 
 
 ## MCP ergonomics benchmark
 
-The package includes a deterministic offline benchmark that inspects the real registered MCP tool surface through the MCP SDK without contacting SAP. It measures exact tool count, compact serialized `tools/list` bytes/characters, input-schema bytes/characters, canonical scripted task round trips, and an explicitly approximate characters-per-token heuristic. It also compares those measurements with a **projection-only** model of the proposed intent-based facade; the facade tools are not registered or implemented as production behavior.
+The package includes a deterministic offline benchmark that inspects the real registered MCP tool surface through the MCP SDK without contacting SAP. It measures exact tool count, compact serialized `tools/list` bytes/characters, input-schema bytes/characters, canonical scripted task round trips, and an explicitly approximate characters-per-token heuristic. It separately measures the implemented partial `sap_read`/`sap_search` facade through real registration in explicit facade mode, then compares the default surface with a **projection-only** model of the full proposed intent facade. `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` remain unimplemented projection data.
 
 Generated artifacts live in `packages/adt-mcp/benchmark/generated/`:
 
