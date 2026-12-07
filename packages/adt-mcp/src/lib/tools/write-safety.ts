@@ -299,14 +299,47 @@ function batchActivationInvocations(
   });
 }
 
+function cloneObjectInvocations(
+  args: ToolArguments,
+  base: WriteSafetyOperationInvocation,
+): readonly WriteSafetyOperationInvocation[] {
+  const rawType = stringArgument(args, 'sourceObjectType');
+  if (!rawType || rawType === base.objectType) return [base];
+  // Evaluate both spellings fail-closed: the canonical base type describes the
+  // mutation the runtime performs, while the exact qualified input still lets
+  // operators explicitly deny a qualified alias.
+  return [{ ...base, objectType: rawType }, base];
+}
+
+function multiTransportInvocations(
+  args: ToolArguments,
+  base: WriteSafetyOperationInvocation,
+): readonly WriteSafetyOperationInvocation[] {
+  if (!Array.isArray(args.transports) || args.transports.length === 0) {
+    return [base];
+  }
+  return args.transports.map((transport) => ({
+    ...base,
+    transportRequest:
+      typeof transport === 'string' && transport.trim() !== ''
+        ? transport
+        : undefined,
+  }));
+}
+
 function writeSafetyInvocations(
   operation: string,
   args: ToolArguments,
 ): readonly WriteSafetyOperationInvocation[] {
   const base = mcpWriteSafetyInvocation(operation, args);
-  return operation === 'activate_object'
-    ? batchActivationInvocations(args, base)
-    : [base];
+  if (operation === 'activate_object') {
+    return batchActivationInvocations(args, base);
+  }
+  if (operation === 'clone_object') return cloneObjectInvocations(args, base);
+  if (operation === 'flow_checkout_tr' || operation === 'flow_index_tr') {
+    return multiTransportInvocations(args, base);
+  }
+  return [base];
 }
 
 /**
@@ -376,6 +409,22 @@ function denialResult(
   };
 }
 
+export function writeSafetyInterception(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+):
+  | {
+      isError: true;
+      content: [{ type: 'text'; text: string }];
+    }
+  | undefined {
+  const decision = evaluateMcpWriteSafety(operation, args, policy);
+  return decision?.decision === 'deny'
+    ? denialResult(operation, decision)
+    : undefined;
+}
+
 function parseToolArguments(value: unknown): ToolArguments {
   return isRecord(value) ? value : {};
 }
@@ -402,10 +451,8 @@ function wrapHandler(
 ): ToolHandler {
   return async (...handlerArgs: unknown[]) => {
     const toolArguments = parseToolArguments(handlerArgs[0]);
-    const decision = evaluateMcpWriteSafety(name, toolArguments, policy);
-    if (decision?.decision === 'deny') {
-      return denialResult(name, decision);
-    }
+    const interception = writeSafetyInterception(name, toolArguments, policy);
+    if (interception) return interception;
     return await handler(...handlerArgs);
   };
 }

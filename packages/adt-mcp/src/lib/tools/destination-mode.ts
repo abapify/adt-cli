@@ -76,6 +76,12 @@ function strictCanonicalDestinationSchema(name: string, raw: unknown) {
 
 type Handler = (...handlerArgs: unknown[]) => unknown;
 
+type BeforeExecutionHook = (input: {
+  name: string;
+  toolArguments: Record<string, unknown>;
+  extra: { sessionId?: string };
+}) => unknown | Promise<unknown>;
+
 export interface DestinationModeOptions {
   /**
    * Resolves trusted access for each dispatch. It receives MCP transport
@@ -84,6 +90,12 @@ export interface DestinationModeOptions {
   requestAccess?: (extra: {
     sessionId?: string;
   }) => McpRequestAccess | undefined;
+  /**
+   * Optional interception after trusted scope admission but before counters,
+   * one-shot grant consumption, or handler I/O. A non-undefined result is the
+   * terminal tool result; undefined continues normal dispatch.
+   */
+  beforeExecution?: BeforeExecutionHook;
   consumeExecutionAuthorization?: NonNullable<
     ToolContext['consumeExecutionAuthorization']
   >;
@@ -401,6 +413,13 @@ function wrapToolHandler(
     if (!isScopeAllowed(access, name, toolArguments)) {
       return scopeDeniedResult();
     }
+    const beforeResult = await options.beforeExecution?.({
+      name,
+      toolArguments,
+      extra,
+    });
+    if (beforeResult !== undefined) return beforeResult;
+
     const scoped = access?.scoped;
     if (scoped) {
       if (scoped.operationClass === 'safe_execute') {

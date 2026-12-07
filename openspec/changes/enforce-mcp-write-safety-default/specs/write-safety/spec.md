@@ -45,7 +45,12 @@ The MCP server SHALL evaluate registered SAP-operation tool invocations against 
 #### Scenario: Clone type aliases cannot bypass object scope
 
 - **WHEN** `clone_object` receives a qualified source object type
-- **THEN** policy evaluation uses the same runtime-normalized base object type that the clone implementation uses
+- **THEN** policy evaluation uses the same runtime-normalized base object type that the clone implementation uses and also honors an explicit deny for the exact qualified spelling
+
+#### Scenario: Multi-transport flow operations evaluate every transport
+
+- **WHEN** `flow_checkout_tr` or `flow_index_tr` is invoked with a `transports` array
+- **THEN** transport scope policy is evaluated for every transport in that array rather than treating the invocation as missing transport context
 
 #### Scenario: ABAP execution lifecycle capabilities remain gated
 

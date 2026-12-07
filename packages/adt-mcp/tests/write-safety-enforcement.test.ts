@@ -13,7 +13,11 @@ import {
   writeSafetyServer,
 } from '../src/lib/tools/write-safety';
 import { destinationModeServer } from '../src/lib/tools/destination-mode';
-import { MCP_TOOL_SCOPE_CATALOGUE } from '../src/lib/tools/scope-catalogue';
+import {
+  MCP_TOOL_SCOPE_CATALOGUE,
+  type McpRequestAccess,
+} from '../src/lib/tools/scope-catalogue';
+import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   MCP_WRITE_SAFETY_ENV,
@@ -385,6 +389,95 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(denialCode(result), 'WRITE_SAFETY_READ_ONLY_MODE');
   });
 
+  it('denies static write-safety violations before consuming a safe-execute grant', async () => {
+    const access: McpRequestAccess = {
+      classes: ['server', 'safe_execute'],
+      destinationKeys: ['tst-adt'],
+      scoped: {
+        tokenId: 'invocation-jti',
+        principal: 'engineer@example.invalid',
+        correlationId: 'scoped:execution:001',
+        scopeId: '11111111-1111-4111-8111-111111111111',
+        executionId: '22222222-2222-4222-8222-222222222222',
+        systemSid: 'TST',
+        resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+        toolNames: ['atc_run'],
+        operationClass: 'safe_execute',
+        maxToolCalls: 1,
+        safeExecutePolicy: {
+          operationId: 'atc_run',
+          check: 'atc',
+          maxDurationMs: 30_000,
+          maxResultBytes: 1_024,
+          maxFindings: 10,
+          maxObjects: 2,
+          maxPackages: 1,
+          maxVariants: 1,
+        },
+        authorizationId: '33333333-3333-4333-8333-333333333333',
+        authorizationToken: 'header.payload.signature',
+      },
+    };
+    const destinations = createDestinationContextRegistry({
+      leaseProvider: {
+        async acquire({ destination }) {
+          return {
+            destination,
+            expiresAt: Date.now() + 60_000,
+            version: 1,
+            material: {},
+            release: async () => undefined,
+          };
+        },
+      },
+      contextFactory: {
+        async create() {
+          return { client: {} as never, close: async () => undefined };
+        },
+      },
+      ttlMs: 0,
+    });
+    let consumes = 0;
+    const server = createMcpServer({
+      destinationRegistry: destinations,
+      requestAccess: () => access,
+      consumeExecutionAuthorization: async () => {
+        consumes++;
+        return true;
+      },
+      executeWithDeadline: async ({ operation }) => await operation(),
+      reportExecutionOutcome: async () => true,
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: 'write-safety-order', version: '0.0.1' });
+    await client.connect(clientTransport);
+    try {
+      const result = (await client.callTool({
+        name: 'atc_run',
+        arguments: {
+          destination: 'tst-adt',
+          scope: {
+            kind: 'objects',
+            objects: [{ objectType: 'CLAS', objectName: 'ZCL_RELEASE_GATE' }],
+          },
+          variant: 'DEFAULT',
+        },
+      })) as {
+        isError?: boolean;
+        content: Array<{ type: string; text: string }>;
+      };
+      assert.equal(result.isError, true);
+      assert.equal(denialCode(result), 'WRITE_SAFETY_READ_ONLY_MODE');
+      assert.equal(consumes, 0);
+    } finally {
+      await client.close();
+      await server.close();
+      await destinations.shutdown();
+    }
+  });
+
   it('maps exact object, package, and transport arguments into scope evaluation', () => {
     const objectDenied = evaluateMcpWriteSafety(
       'update_source',
@@ -498,6 +591,41 @@ describe('MCP write-safety enforcement', () => {
       decision?.reasonCode,
       'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
     );
+  });
+
+  it('also honors explicit denies for qualified clone type aliases', () => {
+    const decision = evaluateMcpWriteSafety(
+      'clone_object',
+      {
+        sourceObjectType: 'INTF/OO',
+        sourceObjectName: 'ZIF_SOURCE',
+        targetObjectName: 'ZIF_COPY',
+      },
+      { ...WRITE_OPT_IN, denyObjectTypes: ['INTF/OO'] },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+  });
+
+  it('evaluates every transport in flow transport arrays', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowTransports: ['DEVK900001'],
+    };
+    const denied = evaluateMcpWriteSafety(
+      'flow_index_tr',
+      { transports: ['DEVK900001', 'DEVK900002'] },
+      policy,
+    );
+    assert.equal(denied?.decision, 'deny');
+    assert.equal(denied?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
+
+    const allowed = evaluateMcpWriteSafety(
+      'flow_index_tr',
+      { transports: ['DEVK900001'] },
+      policy,
+    );
+    assert.equal(allowed?.decision, 'allow');
   });
 
   it('gates the activation and cleanup capabilities of ABAP execution', () => {

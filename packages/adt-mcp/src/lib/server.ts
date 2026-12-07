@@ -6,7 +6,11 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
-import { registerTools } from './tools/index';
+import { registerToolDefinitions } from './tools/index';
+import {
+  writeSafetyInterception,
+  writeSafetyServer,
+} from './tools/write-safety';
 import { createSourceCapabilityRegistry } from './source-capabilities.js';
 import type { ConnectionParams, ToolContext } from './types';
 import type { SessionRegistry } from './session/registry.js';
@@ -78,9 +82,9 @@ export interface McpServerOptions {
 function resolveServerWriteSafetyPolicy(
   writeSafetyPolicy: WriteSafetyPolicy | undefined,
 ): WriteSafetyPolicy {
-  return resolveWriteSafetyPolicy(
-    writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
-  );
+  return writeSafetyPolicy === undefined
+    ? writeSafetyPolicyFromEnv()
+    : resolveWriteSafetyPolicy(writeSafetyPolicy);
 }
 
 /**
@@ -117,15 +121,20 @@ function registerGuardedTools(
     reportExecutionOutcome,
     executeWithDeadline,
   } = accessControl;
-  const accessControlledServer = destinationRegistry
+  // Destination admission stays authoritative first. Write safety then runs
+  // before scoped counters, one-shot grant consumption, or handler I/O; in
+  // non-destination mode it is the registration wrapper around every tool.
+  const registrationServer = destinationRegistry
     ? destinationModeServer(server, {
         requestAccess,
+        beforeExecution: ({ name, toolArguments }) =>
+          writeSafetyInterception(name, toolArguments, writeSafetyPolicy),
         consumeExecutionAuthorization,
         reportExecutionOutcome,
         executeWithDeadline,
       })
-    : server;
-  registerTools(accessControlledServer, ctx, writeSafetyPolicy);
+    : writeSafetyServer(server, writeSafetyPolicy);
+  registerToolDefinitions(registrationServer, ctx);
   if (destinationRegistry) {
     installDestinationModeToolListProjection(server, {
       requestAccess,

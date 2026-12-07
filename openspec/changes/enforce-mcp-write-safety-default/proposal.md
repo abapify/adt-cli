@@ -16,4 +16,4 @@ The shared write-safety inventory and evaluator are now available, but the MCP s
 - Affected specs: `write-safety`
 - Affected code: `packages/adt-mcp`; no shared evaluator contract change.
 - Default behavior changes for MCP callers: mutating tools are denied unless writes are explicitly enabled. Read tools continue to run.
-- HTTP session-binding/changeset tools are inventoried state mutations and are therefore also gated. Operators that intentionally use those stateful write workflows must opt in.
+- `sap_connect`/`sap_disconnect` remain available as explicit HTTP transport control-plane operations so read-only sessions can be established and cleaned up. Changeset lifecycle tools remain inventoried state mutations and are write-gated; operators that intentionally use stateful mutation batching must opt in.

@@ -130,15 +130,10 @@ import { writeSafetyServer } from './write-safety';
 import type { WriteSafetyPolicy } from '@abapify/adt-services';
 import { writeSafetyPolicyFromEnv } from '../write-safety-config';
 
-export function registerTools(
-  _server: McpServer,
+export function registerToolDefinitions(
+  server: McpServer,
   ctx: ToolContext,
-  writeSafetyPolicy?: WriteSafetyPolicy,
 ): void {
-  const server = writeSafetyServer(
-    _server,
-    writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
-  );
   // Session lifecycle tools (HTTP transport only)
   registerSapConnectTool(server, ctx);
   registerSapDisconnectTool(server, ctx);
@@ -259,4 +254,21 @@ export function registerTools(
   registerCtsTransportSourceManifestTool(server, ctx);
   registerFlowCheckoutTrTool(server, ctx);
   registerFlowIndexTrTool(server, ctx);
+}
+
+/**
+ * Public direct-composition helper. Canonical server construction uses
+ * `createMcpServer`, which composes this boundary in the correct order with
+ * destination/scoped execution; direct embedders still receive the safe
+ * default here.
+ */
+export function registerTools(
+  server: McpServer,
+  ctx: ToolContext,
+  writeSafetyPolicy?: WriteSafetyPolicy,
+): void {
+  registerToolDefinitions(
+    writeSafetyServer(server, writeSafetyPolicy ?? writeSafetyPolicyFromEnv()),
+    ctx,
+  );
 }
