@@ -1,0 +1,271 @@
+import { allow, deny, type DecisionFacts } from './policy-decision';
+import { deriveInputEffects, type InputEffects } from './policy-input-effects';
+import {
+  findExactInventoryMatch,
+  type ExactInventoryMatch,
+} from './policy-inventory';
+import {
+  createScopeChecks,
+  evaluateExplicitDenyScopes,
+  evaluatePositiveAllowScopes,
+} from './policy-scope';
+import {
+  type ResolvedWriteSafetyPolicy,
+  type WriteSafetyOperationInvocation,
+  type WriteSafetyPolicy,
+  type WriteSafetyPolicyDecision,
+  type WriteSafetyPolicyReasonCode,
+} from './policy-types';
+import { hasPositiveReadShape } from './policy-unknown-operation';
+import { resolveWriteSafetyPolicy } from './policy-validation';
+import type { WriteSafetyRiskClass } from './types';
+
+export { matchesWriteSafetyPackagePattern } from './policy-validation';
+export { resolveWriteSafetyPolicy } from './policy-validation';
+
+const RISK_CONTROLS = [
+  {
+    riskClass: 'activation',
+    policyKey: 'allowActivation',
+    reasonCode: 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED',
+    label: 'Activation',
+  },
+  {
+    riskClass: 'transport_mutation',
+    policyKey: 'allowTransportMutation',
+    reasonCode: 'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    label: 'Transport mutation',
+  },
+  {
+    riskClass: 'destructive_delete',
+    policyKey: 'allowDestructiveDelete',
+    reasonCode: 'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    label: 'Destructive delete',
+  },
+  {
+    riskClass: 'external_side_effects',
+    policyKey: 'allowExternalSideEffects',
+    reasonCode: 'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    label: 'External side effects',
+  },
+] as const;
+
+type RiskControl = (typeof RISK_CONTROLS)[number];
+
+interface InventoriedEvaluationContext {
+  readonly invocation: WriteSafetyOperationInvocation;
+  readonly policy: ResolvedWriteSafetyPolicy;
+  readonly match: ExactInventoryMatch;
+  readonly inputEffects: InputEffects;
+  readonly facts: DecisionFacts;
+  readonly scopeChecks: ReturnType<typeof createScopeChecks>;
+}
+
+type InventoriedDecisionStage = (
+  context: InventoriedEvaluationContext,
+) => WriteSafetyPolicyDecision | undefined;
+
+interface BooleanPolicyGate {
+  readonly denies: (policy: ResolvedWriteSafetyPolicy) => boolean;
+  readonly reasonCode: WriteSafetyPolicyReasonCode;
+  readonly reason: string;
+}
+
+const READ_ONLY_GATE: BooleanPolicyGate = {
+  denies: (policy) => policy.readOnly,
+  reasonCode: 'WRITE_SAFETY_READ_ONLY_MODE',
+  reason: 'Write-safety policy is in read-only mode.',
+};
+
+const WRITE_OPT_IN_GATE: BooleanPolicyGate = {
+  denies: (policy) => !policy.allowWrites,
+  reasonCode: 'WRITE_SAFETY_WRITES_NOT_ENABLED',
+  reason: 'Write operations require the general write opt-in.',
+};
+
+const booleanGateStage = (
+  gate: BooleanPolicyGate,
+): InventoriedDecisionStage => {
+  return (context) => {
+    if (!gate.denies(context.policy)) return undefined;
+    return deny(gate.reasonCode, gate.reason, context.facts);
+  };
+};
+
+const mutatingRiskClasses = (
+  riskClasses: readonly WriteSafetyRiskClass[],
+): readonly WriteSafetyRiskClass[] =>
+  riskClasses.filter((riskClass) => riskClass !== 'read');
+
+function createInventoriedFacts(
+  match: ExactInventoryMatch,
+  inputEffects: InputEffects,
+): DecisionFacts {
+  return {
+    matchedEntry: match.entry,
+    matchedBinding: match.binding,
+    effectiveRiskClasses: inputEffects.riskClasses,
+    unknownOperation: false,
+    inputDependent: match.entry.inputDependent !== undefined,
+    mutationSuppressed: inputEffects.mutationSuppressed,
+  };
+}
+
+function createInventoriedContext(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+  match: ExactInventoryMatch,
+): InventoriedEvaluationContext {
+  const baseRiskClasses = [
+    match.entry.riskClass,
+    ...(match.binding.additionalRiskClasses ?? []),
+  ];
+  const inputEffects = deriveInputEffects(
+    match.entry,
+    invocation.input,
+    baseRiskClasses,
+  );
+  return {
+    invocation,
+    policy,
+    match,
+    inputEffects,
+    facts: createInventoriedFacts(match, inputEffects),
+    scopeChecks: createScopeChecks(invocation, match.entry, policy),
+  };
+}
+
+function evaluateReadBehavior(
+  context: InventoriedEvaluationContext,
+): WriteSafetyPolicyDecision | undefined {
+  if (context.inputEffects.mutationSuppressed) {
+    return allow(
+      'WRITE_SAFETY_ALLOWED_READ',
+      'Documented input flags suppress mutation for this invocation.',
+      context.facts,
+    );
+  }
+  if (mutatingRiskClasses(context.inputEffects.riskClasses).length === 0) {
+    return allow(
+      'WRITE_SAFETY_ALLOWED_READ',
+      'The operation is read-only according to the write-safety inventory.',
+      context.facts,
+    );
+  }
+  return undefined;
+}
+
+function evaluateExplicitScopeRestrictions(
+  context: InventoriedEvaluationContext,
+): WriteSafetyPolicyDecision | undefined {
+  return evaluateExplicitDenyScopes(context.scopeChecks, context.facts);
+}
+
+const riskControlApplies = (
+  control: RiskControl,
+  context: InventoriedEvaluationContext,
+): boolean =>
+  context.inputEffects.riskClasses.includes(control.riskClass) &&
+  !context.policy[control.policyKey];
+
+function evaluateRiskControls(
+  context: InventoriedEvaluationContext,
+): WriteSafetyPolicyDecision | undefined {
+  const control = RISK_CONTROLS.find((candidate) =>
+    riskControlApplies(candidate, context),
+  );
+  if (!control) return undefined;
+  return deny(
+    control.reasonCode,
+    `${control.label} operations are not enabled by write-safety policy.`,
+    context.facts,
+  );
+}
+
+function evaluatePositiveScopeRestrictions(
+  context: InventoriedEvaluationContext,
+): WriteSafetyPolicyDecision | undefined {
+  return evaluatePositiveAllowScopes(context.scopeChecks, context.facts);
+}
+
+/**
+ * Ordered mutation pipeline. The order is semantic: read-only behavior first,
+ * then the hard kill switch, explicit denies, general write opt-in, granular
+ * risk gates, and finally positive scope restrictions.
+ */
+const INVENTORIED_DECISION_STAGES: readonly InventoriedDecisionStage[] = [
+  evaluateReadBehavior,
+  booleanGateStage(READ_ONLY_GATE),
+  evaluateExplicitScopeRestrictions,
+  booleanGateStage(WRITE_OPT_IN_GATE),
+  evaluateRiskControls,
+  evaluatePositiveScopeRestrictions,
+];
+
+function evaluateInventoriedOperation(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+  match: ExactInventoryMatch,
+): WriteSafetyPolicyDecision {
+  const context = createInventoriedContext(invocation, policy, match);
+
+  for (const stage of INVENTORIED_DECISION_STAGES) {
+    const decision = stage(context);
+    if (decision) return decision;
+  }
+
+  return allow(
+    'WRITE_SAFETY_ALLOWED',
+    'The operation is allowed by write-safety policy.',
+    context.facts,
+  );
+}
+
+function createUnknownFacts(readShaped: boolean): DecisionFacts {
+  return {
+    effectiveRiskClasses: readShaped ? ['read'] : [],
+    unknownOperation: true,
+    inputDependent: false,
+    mutationSuppressed: false,
+  };
+}
+
+function evaluateUnknownOperation(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+): WriteSafetyPolicyDecision {
+  const readShaped = hasPositiveReadShape(invocation);
+  const facts = createUnknownFacts(readShaped);
+
+  if (policy.unknownOperations === 'deny' || !readShaped) {
+    return deny(
+      'WRITE_SAFETY_UNKNOWN_OPERATION_DENIED',
+      'The operation is not present in the write-safety inventory and is not allowed by the unknown-operation policy.',
+      facts,
+    );
+  }
+
+  return allow(
+    'WRITE_SAFETY_ALLOWED_UNKNOWN_READ_SHAPED',
+    'The operation is uninventoryed but has a positive read-shaped name; this is not proof of read-only behavior.',
+    facts,
+  );
+}
+
+/**
+ * Evaluate one invocation against the shared write-safety policy.
+ *
+ * This function is pure. It does not enforce the decision, authenticate the
+ * operator, prove SAP permissions, perform I/O, or classify arbitrary dynamic
+ * REST/plugin behavior beyond the inventory metadata.
+ */
+export function evaluateWriteSafetyPolicy(
+  invocation: WriteSafetyOperationInvocation,
+  policy: WriteSafetyPolicy = {},
+): WriteSafetyPolicyDecision {
+  const resolvedPolicy = resolveWriteSafetyPolicy(policy);
+  const match = findExactInventoryMatch(invocation);
+  return match
+    ? evaluateInventoriedOperation(invocation, resolvedPolicy, match)
+    : evaluateUnknownOperation(invocation, resolvedPolicy);
+}

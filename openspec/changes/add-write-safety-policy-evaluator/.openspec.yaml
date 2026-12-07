@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-06
+goal: Provide one transport-neutral policy decision contract without runtime
+  enforcement wiring

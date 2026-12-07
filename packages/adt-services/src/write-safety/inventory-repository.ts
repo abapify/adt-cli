@@ -188,7 +188,18 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       surfaceBindings: [
         ...mcp(['checkin']),
         ...cli(['checkin']),
-        ...dynamicCli(['export', 'deploy']),
+        {
+          surface: 'cli',
+          operation: 'export',
+          availability: 'dynamic-plugin',
+          additionalRiskClasses: ['destructive_delete'],
+        },
+        {
+          surface: 'cli',
+          operation: 'deploy',
+          availability: 'dynamic-plugin',
+          additionalRiskClasses: ['destructive_delete'],
+        },
         ...sdk(['CheckinService.checkin', 'applyPlan']),
       ],
       objectRelevance: 'derived',
