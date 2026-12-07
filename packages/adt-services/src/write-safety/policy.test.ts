@@ -511,6 +511,7 @@ describe('write-safety policy evaluator', () => {
     for (const operation of [
       'BadiService.getDefinition',
       'BadiService.listImplementations',
+      'BadiService.getXMLMetadata',
     ]) {
       const decision = evaluateWriteSafetyPolicy(
         invocation(operation, { surface: 'sdk' }),

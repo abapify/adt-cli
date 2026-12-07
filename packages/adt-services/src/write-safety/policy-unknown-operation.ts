@@ -88,16 +88,59 @@ const MUTATION_OR_DYNAMIC_TOKENS = new Set([
   'server',
 ]);
 
+const isAsciiUpper = (char: string | undefined): boolean =>
+  char !== undefined && char >= 'A' && char <= 'Z';
+const isAsciiLowerOrDigit = (char: string | undefined): boolean =>
+  char !== undefined &&
+  ((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9'));
+const isAsciiAlphaNumeric = (char: string | undefined): boolean =>
+  isAsciiUpper(char) || isAsciiLowerOrDigit(char);
+
+/**
+ * Linear tokenization over operation text. The acronym-word boundary is based
+ * on the next character instead of a backtracking uppercase-run regex.
+ */
+const tokenizeText = (text: string): readonly string[] => {
+  const tokens: string[] = [];
+  let current = '';
+
+  const flush = (): void => {
+    if (current.length > 0) tokens.push(current);
+    current = '';
+  };
+
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (!isAsciiAlphaNumeric(char)) {
+      flush();
+      continue;
+    }
+
+    const previous = text[index - 1];
+    const next = text[index + 1];
+    const startsCamelWord =
+      isAsciiUpper(char) && isAsciiLowerOrDigit(previous) && current.length > 0;
+    const startsAcronymWord =
+      isAsciiUpper(char) &&
+      isAsciiUpper(previous) &&
+      next !== undefined &&
+      next >= 'a' &&
+      next <= 'z';
+    if (startsCamelWord || startsAcronymWord) flush();
+    current += char.toLowerCase();
+  }
+  flush();
+  return tokens;
+};
+
 const lexicalTokens = (
   invocation: WriteSafetyOperationInvocation,
 ): readonly string[] =>
-  [invocation.operation, invocation.action]
-    .filter((part): part is string => part !== undefined)
-    .join(' ')
-    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u);
+  tokenizeText(
+    [invocation.operation, invocation.action]
+      .filter((part): part is string => part !== undefined)
+      .join(' '),
+  );
 
 /**
  * Conservative lexical fallback for operations missing from the inventory.
