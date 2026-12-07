@@ -640,40 +640,24 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
   },
   {
     id: 'inspect-package-contents',
-    title: 'Inspect package contents and statistics',
+    title: 'Inspect package contents and object count',
     category: 'read',
-    goal: 'Read package metadata, list package objects, and collect package statistics for a package overview.',
+    goal: 'Read package metadata, list package objects, and collect the object count for a package overview.',
     baselineAssumptions: [
-      'The package exists and its objects fit within configured result limits.',
-      'The package metadata, object list, and stats are all required for the overview.',
+      'The package exists and its objects fit within the includeObjects result limit.',
+      'The package metadata, object list, and object count are all required for the overview.',
     ],
     currentSequence: [
       {
         tool: 'get_package',
-        purpose: 'Read package metadata.',
-        evidence: [
-          implementation('get-package.ts', 'Tool reads package details.'),
-        ],
-      },
-      {
-        tool: 'list_package_objects',
-        purpose: 'List objects contained in the package.',
+        purpose:
+          'Read package metadata plus contained objects and their count with includeObjects=true.',
         evidence: [
           implementation(
-            'list-package-objects.ts',
-            'Tool performs package-filtered quickSearch.',
+            'get-package.ts',
+            'Tool supports includeObjects and returns objects plus count with package metadata.',
           ),
           integrationEvidence,
-        ],
-      },
-      {
-        tool: 'stat_package',
-        purpose: 'Collect package-level statistics.',
-        evidence: [
-          implementation(
-            'stat-package.ts',
-            'Tool computes or retrieves package statistics.',
-          ),
         ],
       },
     ],
@@ -682,10 +666,10 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
         tool: 'sap_read',
         action: 'package_overview',
         purpose:
-          'Return package metadata, objects, and statistics as one composite read.',
+          'Return package metadata, objects, and object count as one composite read.',
       },
     ],
     projectionRationale:
-      'Projection assumes a composite package-overview read. A narrower facade could keep these as separate reads, so this is explicitly an upper-bound round-trip saving.',
+      'The current surface already composes this overview through get_package(includeObjects=true), so the facade consolidates naming rather than reducing round trips.',
   },
 ];

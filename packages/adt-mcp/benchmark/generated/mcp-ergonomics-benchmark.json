@@ -150,6 +150,7 @@
         "tokens": 28330,
         "label": "approximate_heuristic_not_exact"
       },
+      "sha256": "0f00e6886111144c5ffc116171d5883c92c2a114ee7516a39372e83b838eea38",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
@@ -2453,33 +2454,22 @@
       },
       {
         "id": "inspect-package-contents",
-        "title": "Inspect package contents and statistics",
+        "title": "Inspect package contents and object count",
         "category": "read",
-        "goal": "Read package metadata, list package objects, and collect package statistics for a package overview.",
+        "goal": "Read package metadata, list package objects, and collect the object count for a package overview.",
         "baselineAssumptions": [
-          "The package exists and its objects fit within configured result limits.",
-          "The package metadata, object list, and stats are all required for the overview."
+          "The package exists and its objects fit within the includeObjects result limit.",
+          "The package metadata, object list, and object count are all required for the overview."
         ],
         "currentSequence": [
           {
             "tool": "get_package",
-            "purpose": "Read package metadata.",
+            "purpose": "Read package metadata plus contained objects and their count with includeObjects=true.",
             "evidence": [
               {
                 "kind": "implementation",
                 "path": "packages/adt-mcp/src/lib/tools/get-package.ts",
-                "note": "Tool reads package details."
-              }
-            ]
-          },
-          {
-            "tool": "list_package_objects",
-            "purpose": "List objects contained in the package.",
-            "evidence": [
-              {
-                "kind": "implementation",
-                "path": "packages/adt-mcp/src/lib/tools/list-package-objects.ts",
-                "note": "Tool performs package-filtered quickSearch."
+                "note": "Tool supports includeObjects and returns objects plus count with package metadata."
               },
               {
                 "kind": "integration-test",
@@ -2487,20 +2477,9 @@
                 "note": "In-process mock/fixture integration coverage; not live SAP evidence."
               }
             ]
-          },
-          {
-            "tool": "stat_package",
-            "purpose": "Collect package-level statistics.",
-            "evidence": [
-              {
-                "kind": "implementation",
-                "path": "packages/adt-mcp/src/lib/tools/stat-package.ts",
-                "note": "Tool computes or retrieves package statistics."
-              }
-            ]
           }
         ],
-        "currentRoundTrips": 3,
+        "currentRoundTrips": 1,
         "currentCoverage": {
           "covered": true,
           "missingTools": []
@@ -2509,12 +2488,12 @@
           {
             "tool": "sap_read",
             "action": "package_overview",
-            "purpose": "Return package metadata, objects, and statistics as one composite read."
+            "purpose": "Return package metadata, objects, and object count as one composite read."
           }
         ],
         "projectedRoundTrips": 1,
-        "roundTripDelta": 2,
-        "projectionRationale": "Projection assumes a composite package-overview read. A narrower facade could keep these as separate reads, so this is explicitly an upper-bound round-trip saving."
+        "roundTripDelta": 0,
+        "projectionRationale": "The current surface already composes this overview through get_package(includeObjects=true), so the facade consolidates naming rather than reducing round trips."
       }
     ]
   },
@@ -2541,6 +2520,7 @@
           "tokens": 2860,
           "label": "approximate_heuristic_not_exact"
         },
+        "sha256": "6c4c75d9dd1e5be6fc6fa2e0d47a0760c4dedd47b83a1b2d6570af2315aca9db",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
@@ -2687,17 +2667,6 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "source",
-                "object",
-                "object_structure",
-                "package_overview",
-                "system_info"
-              ]
-            },
             "objectName": {
               "description": "ABAP object name",
               "type": "string"
@@ -2734,6 +2703,17 @@
               "description": "Maximum UTF-8 response size in bytes",
               "type": "integer",
               "exclusiveMinimum": 0
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "source",
+                "object",
+                "object_structure",
+                "package_overview",
+                "system_info"
+              ]
             }
           },
           "required": [
@@ -2771,15 +2751,6 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "objects",
-                "object_source",
-                "packages"
-              ]
-            },
             "query": {
               "description": "Search query or regular expression",
               "type": "string"
@@ -2804,6 +2775,15 @@
               "description": "Maximum number of results",
               "type": "integer",
               "exclusiveMinimum": 0
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "objects",
+                "object_source",
+                "packages"
+              ]
             }
           },
           "required": [
@@ -2841,19 +2821,6 @@
             "systemId": {
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
-            },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "create_object_with_source",
-                "update_source",
-                "edit_method",
-                "delete_object",
-                "clone_object",
-                "checkin_dry_run",
-                "checkin_apply"
-              ]
             },
             "objectName": {
               "description": "ABAP object name",
@@ -2894,6 +2861,19 @@
             "lintBeforeWrite": {
               "description": "Run the local lint gate before writing",
               "type": "boolean"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "create_object_with_source",
+                "update_source",
+                "edit_method",
+                "delete_object",
+                "clone_object",
+                "checkin_dry_run",
+                "checkin_apply"
+              ]
             }
           },
           "required": [
@@ -2931,15 +2911,6 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "object",
-                "objects",
-                "package"
-              ]
-            },
             "objectName": {
               "description": "ABAP object name",
               "type": "string"
@@ -2974,6 +2945,15 @@
                   "objectName"
                 ]
               }
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "object",
+                "objects",
+                "package"
+              ]
             }
           },
           "required": [
@@ -3010,16 +2990,6 @@
             "systemId": {
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
-            },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "syntax_check",
-                "atc_run",
-                "unit_tests",
-                "lint"
-              ]
             },
             "objectName": {
               "description": "ABAP object name",
@@ -3063,6 +3033,16 @@
             "variant": {
               "description": "ATC check variant",
               "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "syntax_check",
+                "atc_run",
+                "unit_tests",
+                "lint"
+              ]
             }
           },
           "required": [
@@ -3100,21 +3080,6 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "inspect_current",
-                "list",
-                "inspect",
-                "objects",
-                "metadata",
-                "create_request_with_task",
-                "create_task",
-                "update",
-                "release"
-              ]
-            },
             "objectName": {
               "description": "ABAP object name",
               "type": "string"
@@ -3146,6 +3111,21 @@
             "target": {
               "description": "Transport target system",
               "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "inspect_current",
+                "list",
+                "inspect",
+                "objects",
+                "metadata",
+                "create_request_with_task",
+                "create_task",
+                "update",
+                "release"
+              ]
             }
           },
           "required": [
@@ -3183,18 +3163,6 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
-            "action": {
-              "description": "Intent action to execute",
-              "type": "string",
-              "enum": [
-                "definition",
-                "references",
-                "callers",
-                "callees",
-                "impact",
-                "type_hierarchy"
-              ]
-            },
             "objectName": {
               "description": "ABAP object name",
               "type": "string"
@@ -3223,6 +3191,18 @@
               "description": "Maximum number of navigation results",
               "type": "integer",
               "exclusiveMinimum": 0
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "definition",
+                "references",
+                "callers",
+                "callees",
+                "impact",
+                "type_hierarchy"
+              ]
             }
           },
           "required": [
@@ -3260,6 +3240,14 @@
               "description": "Logical system id (resolved via the server multi-system configuration)",
               "type": "string"
             },
+            "operation": {
+              "description": "Ancillary service operation when action requires one",
+              "type": "string"
+            },
+            "parameters": {
+              "description": "Operation-specific parameters",
+              "type": "object"
+            },
             "action": {
               "description": "Intent action to execute",
               "type": "string",
@@ -3273,14 +3261,6 @@
                 "flp",
                 "certificates"
               ]
-            },
-            "operation": {
-              "description": "Ancillary service operation when action requires one",
-              "type": "string"
-            },
-            "parameters": {
-              "description": "Operation-specific parameters",
-              "type": "object"
             }
           },
           "required": [
@@ -3321,11 +3301,11 @@
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {
-      "currentTotal": 27,
+      "currentTotal": 25,
       "projectedTotal": 20,
-      "reduction": 7,
-      "reductionPercent": 25.93,
-      "currentAveragePerTask": 1.93,
+      "reduction": 5,
+      "reductionPercent": 20,
+      "currentAveragePerTask": 1.79,
       "projectedAveragePerTask": 1.43
     }
   }

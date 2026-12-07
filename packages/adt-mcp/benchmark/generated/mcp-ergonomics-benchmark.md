@@ -31,9 +31,11 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Compact tools/list result UTF-8 bytes | 113,342 | 11,438 | 101,904 | 89.91% |
 | Input-schema UTF-8 bytes | 91,384 | 9,784 | 81,600 | 89.29% |
 | Approximate tools/list tokens (heuristic) | 28,330 | 2,860 | 25,470 | 89.9% |
-| Canonical scripted round trips (sum) | 27 | 20 | 7 | 25.93% |
+| Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
 The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,342 UTF-8 bytes** / **113,318 Unicode characters**; per-tool input schemas sum to **91,384 UTF-8 bytes** / **91,370 Unicode characters**.
+
+Current compact `tools/list` SHA-256 digest: `0f00e6886111144c5ffc116171d5883c92c2a114ee7516a39372e83b838eea38`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -56,7 +58,7 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 | **Dry-run then apply a local checkin**<br>`checkin-local-directory` | checkin<br>checkin | 2 | sap_write(checkin_dry_run)<br>sap_write(checkin_apply) | 2 | The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips. |
 | **Resolve a symbol definition**<br>`resolve-definition` | find_definition | 1 | sap_navigate(definition) | 1 | This is already one navigation call; the facade consolidates the name but does not reduce the count. |
 | **Analyze object impact**<br>`analyze-object-impact` | find_references<br>get_callers_of | 2 | sap_navigate(impact) | 1 | Projection assumes a composite impact intent. It is plausible but unimplemented; separate reference and caller calls remain the fallback shape. |
-| **Inspect package contents and statistics**<br>`inspect-package-contents` | get_package<br>list_package_objects<br>stat_package | 3 | sap_read(package_overview) | 1 | Projection assumes a composite package-overview read. A narrower facade could keep these as separate reads, so this is explicitly an upper-bound round-trip saving. |
+| **Inspect package contents and object count**<br>`inspect-package-contents` | get_package | 1 | sap_read(package_overview) | 1 | The current surface already composes this overview through get_package(includeObjects=true), so the facade consolidates naming rather than reducing round trips. |
 
 ### Task detail and evidence
 
@@ -219,19 +221,15 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
     - implementation: `packages/adt-mcp/src/lib/tools/call-hierarchy.ts` — Tool exposes callers and callees hierarchy endpoints.
     - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
 
-#### Inspect package contents and statistics
+#### Inspect package contents and object count
 
-- **Goal:** Read package metadata, list package objects, and collect package statistics for a package overview.
-- **Baseline assumptions:** The package exists and its objects fit within configured result limits. The package metadata, object list, and stats are all required for the overview.
+- **Goal:** Read package metadata, list package objects, and collect the object count for a package overview.
+- **Baseline assumptions:** The package exists and its objects fit within the includeObjects result limit. The package metadata, object list, and object count are all required for the overview.
 - **Current coverage:** covered
 - **Current sequence evidence:**
-  - `get_package` — Read package metadata.
-    - implementation: `packages/adt-mcp/src/lib/tools/get-package.ts` — Tool reads package details.
-  - `list_package_objects` — List objects contained in the package.
-    - implementation: `packages/adt-mcp/src/lib/tools/list-package-objects.ts` — Tool performs package-filtered quickSearch.
+  - `get_package` — Read package metadata plus contained objects and their count with includeObjects=true.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-package.ts` — Tool supports includeObjects and returns objects plus count with package metadata.
     - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
-  - `stat_package` — Collect package-level statistics.
-    - implementation: `packages/adt-mcp/src/lib/tools/stat-package.ts` — Tool computes or retrieves package statistics.
 
 ## Projected intent facade
 

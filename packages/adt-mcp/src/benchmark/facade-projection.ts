@@ -68,12 +68,12 @@ function inputSchema(
     type: 'object',
     properties: {
       ...connectionProperties,
+      ...properties,
       action: {
         description: 'Intent action to execute',
         type: 'string',
         enum: [...actions],
       },
-      ...properties,
     },
     required: ['action'],
     $schema: 'http://json-schema.org/draft-07/schema#',

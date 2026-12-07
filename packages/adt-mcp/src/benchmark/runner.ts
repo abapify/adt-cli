@@ -6,6 +6,7 @@
  * an ADT client.
  */
 
+import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../lib/server';
@@ -45,6 +46,7 @@ export interface SurfaceMeasurement {
   toolsListResultJson: SerializedSize & {
     approximateTokens: ApproximateTokenEstimate;
     serialization: string;
+    sha256: string;
   };
   inputSchemas: SerializedSize & {
     approximateTokens: ApproximateTokenEstimate;
@@ -179,7 +181,7 @@ function publicSize(
   };
 }
 
-interface MeasurableToolListResult {
+export interface MeasurableToolListResult {
   tools: readonly {
     name: string;
     description?: string;
@@ -187,7 +189,9 @@ interface MeasurableToolListResult {
   }[];
 }
 
-function measureToolList(result: MeasurableToolListResult): SurfaceMeasurement {
+export function measureToolList(
+  result: MeasurableToolListResult,
+): SurfaceMeasurement {
   const toolsListResultJson = serializedSize(result);
   const schemaMeasurements = result.tools.map((tool) => {
     const inputSchema = serializedSize(tool.inputSchema);
@@ -211,6 +215,9 @@ function measureToolList(result: MeasurableToolListResult): SurfaceMeasurement {
     toolNames: result.tools.map((tool) => tool.name),
     toolsListResultJson: {
       ...publicSize(toolsListResultJson),
+      sha256: createHash('sha256')
+        .update(toolsListResultJson.json, 'utf8')
+        .digest('hex'),
       serialization:
         'Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace.',
     },
@@ -346,8 +353,10 @@ function compareSurfaces(
       projectedTotal: roundTrips.projected,
       reduction: roundTrips.reduction,
       reductionPercent: roundTrips.reductionPercent,
-      currentAveragePerTask: round2(currentRoundTrips / tasks.length),
-      projectedAveragePerTask: round2(projectedRoundTrips / tasks.length),
+      currentAveragePerTask:
+        tasks.length === 0 ? 0 : round2(currentRoundTrips / tasks.length),
+      projectedAveragePerTask:
+        tasks.length === 0 ? 0 : round2(projectedRoundTrips / tasks.length),
     },
   };
 }
@@ -515,6 +524,8 @@ function renderIntroAndHeadlineLines(
     ...headlineComparisonRows(artifact.comparison),
     '',
     `The current surface advertises **${current.toolCount} tools**. Its compact serialized \`tools/list\` result is **${formatNumber(current.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(current.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.inputSchemas.characters)} Unicode characters**.`,
+    '',
+    `Current compact \`tools/list\` SHA-256 digest: \`${current.toolsListResultJson.sha256}\`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.`,
     '',
     `The token row uses the explicit heuristic \`${TOKEN_HEURISTIC}\` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.`,
     '',

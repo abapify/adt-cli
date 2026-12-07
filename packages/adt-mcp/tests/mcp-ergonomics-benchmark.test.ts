@@ -3,9 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'vitest';
+import { beforeAll, describe, it } from 'vitest';
 import {
+  buildArtifact,
   generateBenchmarkArtifact,
+  measureToolList,
   renderJsonArtifact,
   renderMarkdownReport,
   type McpErgonomicsBenchmarkArtifact,
@@ -24,8 +26,12 @@ const repositoryRoot = resolve(
 
 let artifact: McpErgonomicsBenchmarkArtifact | undefined;
 
-async function benchmarkArtifact(): Promise<McpErgonomicsBenchmarkArtifact> {
-  artifact ??= await generateBenchmarkArtifact();
+beforeAll(async () => {
+  artifact = await generateBenchmarkArtifact();
+});
+
+function benchmarkArtifact(): McpErgonomicsBenchmarkArtifact {
+  assert.ok(artifact);
   return artifact;
 }
 
@@ -129,6 +135,40 @@ describe('MCP ergonomics benchmark', () => {
         );
       }
     }
+  });
+
+  it('distinguishes equal-length tools/list mutations by digest', () => {
+    const base = measureToolList({
+      tools: [
+        {
+          name: 'example_tool',
+          description: 'alpha',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    });
+    const mutated = measureToolList({
+      tools: [
+        {
+          name: 'example_tool',
+          description: 'beta!',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    });
+
+    assert.equal(
+      base.toolsListResultJson.utf8Bytes,
+      mutated.toolsListResultJson.utf8Bytes,
+    );
+    assert.notEqual(
+      base.toolsListResultJson.sha256,
+      mutated.toolsListResultJson.sha256,
+    );
+    assert.notEqual(
+      renderJsonArtifact(buildArtifact(base)),
+      renderJsonArtifact(buildArtifact(mutated)),
+    );
   });
 
   it('matches the committed deterministic JSON and Markdown artifacts exactly', async () => {
