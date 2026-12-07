@@ -1,3 +1,14 @@
+## 0.4.116 (2026-12-07)
+
+### 🩹 Fixes
+
+- **write-safety:** enforce effective transport correlation ([#454](https://github.com/abapify/adt-cli/pull/454))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.115 (2026-12-07)
 
 ### 🚀 Features
