@@ -62,6 +62,14 @@ The evaluator SHALL use exact `(surface, operation, action)` inventory bindings.
 - **WHEN** checkin is evaluated with boolean input `dryRun=true`
 - **THEN** the decision treats the invocation as non-mutating, marks mutation as suppressed by input, and does not deny it merely because writes are disabled
 
+#### Scenario: Export/deploy deletion capability is gated
+
+- **WHEN** the first-party `export` or `deploy` CLI operation is evaluated without dry-run suppression
+- **THEN** effective risk classes include `destructive_delete` because pre-deploy package reassignment can delete an existing SAP object, and the destructive-delete control must permit the operation
+
+- **WHEN** the same operation is evaluated with boolean input `dryRun=true`
+- **THEN** mutation suppression still treats the invocation as non-mutating and does not require destructive-delete permission
+
 ### Requirement: Deterministic scope restrictions
 
 The evaluator SHALL support exact case-normalized object-type allow/deny lists, exact case-normalized transport allow/deny lists, and package allow/deny patterns limited to exact values or one trailing `*` prefix wildcard. Deny matches SHALL take precedence over allow matches in every dimension.

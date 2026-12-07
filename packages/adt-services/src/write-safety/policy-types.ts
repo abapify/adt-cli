@@ -72,23 +72,26 @@ export interface ResolvedWriteSafetyPolicy {
   readonly unknownOperations: WriteSafetyUnknownOperationPolicy;
 }
 
+const EMPTY_POLICY_LIST: readonly string[] = Object.freeze([]);
+
 /** Safe default posture: reads can pass; writes and unknown ambiguity fail closed. */
-export const DEFAULT_WRITE_SAFETY_POLICY: ResolvedWriteSafetyPolicy = {
-  schemaVersion: WRITE_SAFETY_POLICY_SCHEMA_VERSION,
-  readOnly: true,
-  allowWrites: false,
-  allowActivation: false,
-  allowTransportMutation: false,
-  allowDestructiveDelete: false,
-  allowExternalSideEffects: false,
-  allowObjectTypes: [],
-  denyObjectTypes: [],
-  allowPackagePatterns: [],
-  denyPackagePatterns: [],
-  allowTransports: [],
-  denyTransports: [],
-  unknownOperations: 'deny-unless-read-shaped',
-};
+export const DEFAULT_WRITE_SAFETY_POLICY: ResolvedWriteSafetyPolicy =
+  Object.freeze({
+    schemaVersion: WRITE_SAFETY_POLICY_SCHEMA_VERSION,
+    readOnly: true,
+    allowWrites: false,
+    allowActivation: false,
+    allowTransportMutation: false,
+    allowDestructiveDelete: false,
+    allowExternalSideEffects: false,
+    allowObjectTypes: EMPTY_POLICY_LIST,
+    denyObjectTypes: EMPTY_POLICY_LIST,
+    allowPackagePatterns: EMPTY_POLICY_LIST,
+    denyPackagePatterns: EMPTY_POLICY_LIST,
+    allowTransports: EMPTY_POLICY_LIST,
+    denyTransports: EMPTY_POLICY_LIST,
+    unknownOperations: 'deny-unless-read-shaped',
+  });
 
 /** Explicit non-goals/boundaries of the pure policy evaluator. */
 export const WRITE_SAFETY_POLICY_EVALUATOR_BOUNDARIES = [

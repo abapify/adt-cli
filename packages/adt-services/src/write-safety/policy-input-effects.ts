@@ -136,14 +136,24 @@ function applyInputEffectRule(
 export function deriveInputEffects(
   entry: WriteSafetyInventoryEntry,
   input: Readonly<Record<string, unknown>> | undefined,
+  baseRiskClasses: readonly WriteSafetyRiskClass[] = [entry.riskClass],
 ): InputEffects {
+  if (
+    INPUT_EFFECT_RULES.some(
+      (rule) =>
+        rule.kind === 'suppress-mutation' && ruleApplies(rule, entry, input),
+    )
+  ) {
+    return withSuppressedMutation();
+  }
+
   const initial: InputEffects = {
-    riskClasses: [entry.riskClass],
+    riskClasses: uniqueRiskClasses(baseRiskClasses),
     mutationSuppressed: false,
   };
   return INPUT_EFFECT_RULES.reduce<InputEffects>(
     (effects, rule) =>
-      ruleApplies(rule, entry, input)
+      rule.kind !== 'suppress-mutation' && ruleApplies(rule, entry, input)
         ? applyInputEffectRule(effects, entry, rule)
         : effects,
     initial,

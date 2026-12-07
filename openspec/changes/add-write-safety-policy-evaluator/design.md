@@ -23,6 +23,7 @@ The inventory's `inputDependent` text is evidence, not executable policy. The ev
 - `sap.repository.object.write` adds effective `activation` risk only when boolean input `activate` is `true` and the entry advertises conditional activation risk.
 - `sap.repository.checkin` replaces primary `activation` risk with `write` when boolean input `activate` is explicitly `false`.
 - `sap.repository.checkin` is treated as non-mutating/read-shaped when boolean input `dryRun` is `true`.
+- first-party CLI `export`/`deploy` bindings carry additional `destructive_delete` risk because their pre-deploy package-reassignment implementation can delete an existing object before recreating it. That surface-specific capability is conservative policy evidence even though whether a particular object is deleted depends on SAP state; dry-run suppression still wins because the implementation skips pre-deploy mutation in dry-run mode.
 
 No attempt is made to parse arbitrary prose or infer arbitrary REST methods. Generic REST/plugin escape hatches remain high-risk/input-dependent inventory entries.
 

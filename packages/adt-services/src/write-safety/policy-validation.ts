@@ -132,6 +132,14 @@ function validateUnknownOperations(policy: WriteSafetyPolicy): void {
   }
 }
 
+function validatePolicyDocument(
+  policy: unknown,
+): asserts policy is WriteSafetyPolicy {
+  if (policy === null || typeof policy !== 'object' || Array.isArray(policy)) {
+    failPolicy('Write-safety policy must be a non-null object.');
+  }
+}
+
 function validatePolicy(policy: WriteSafetyPolicy): void {
   validateSchemaVersion(policy);
   validateBooleanFields(policy);
@@ -158,6 +166,7 @@ const resolveArrayField = (
 export function resolveWriteSafetyPolicy(
   policy: WriteSafetyPolicy = {},
 ): ResolvedWriteSafetyPolicy {
+  validatePolicyDocument(policy);
   validatePolicy(policy);
   return {
     schemaVersion: WRITE_SAFETY_POLICY_SCHEMA_VERSION,

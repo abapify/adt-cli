@@ -116,7 +116,15 @@ function createInventoriedContext(
   policy: ResolvedWriteSafetyPolicy,
   match: ExactInventoryMatch,
 ): InventoriedEvaluationContext {
-  const inputEffects = deriveInputEffects(match.entry, invocation.input);
+  const baseRiskClasses = [
+    match.entry.riskClass,
+    ...(match.binding.additionalRiskClasses ?? []),
+  ];
+  const inputEffects = deriveInputEffects(
+    match.entry,
+    invocation.input,
+    baseRiskClasses,
+  );
   return {
     invocation,
     policy,

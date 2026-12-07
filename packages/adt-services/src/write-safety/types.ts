@@ -67,6 +67,12 @@ export interface WriteSafetySurfaceBinding {
    * CLI/MCP; `dynamic-plugin` marks first-party but config-loaded CLI commands.
    */
   readonly availability?: 'builtin' | 'dynamic-plugin' | 'programmatic';
+  /**
+   * Additional mutation capabilities inherent to this surface implementation.
+   * Use this when one binding performs operations beyond the canonical entry,
+   * for example export/deploy pre-deploy package-reassignment deletion.
+   */
+  readonly additionalRiskClasses?: readonly WriteSafetyRiskClass[];
 }
 
 export type WriteSafetyObjectRelevance =

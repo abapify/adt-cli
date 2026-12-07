@@ -489,6 +489,77 @@ describe('write-safety policy evaluator', () => {
     expect(decision.effectiveRiskClasses).toEqual(['activation']);
   });
 
+  it('rejects null and non-object runtime policy input loudly', () => {
+    for (const policy of [null, [], 'unsafe']) {
+      expect(() =>
+        evaluateWriteSafetyPolicy(invocation('get_source'), policy as never),
+      ).toThrow(WriteSafetyPolicyError);
+    }
+  });
+
+  it('freezes the default policy object and scope arrays', () => {
+    expect(Object.isFrozen(DEFAULT_WRITE_SAFETY_POLICY)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_WRITE_SAFETY_POLICY.allowObjectTypes)).toBe(
+      true,
+    );
+    expect(Object.isFrozen(DEFAULT_WRITE_SAFETY_POLICY.denyTransports)).toBe(
+      true,
+    );
+  });
+
+  it('recognizes camelCase SDK read names without downgrading mutations', () => {
+    for (const operation of [
+      'BadiService.getDefinition',
+      'BadiService.listImplementations',
+    ]) {
+      const decision = evaluateWriteSafetyPolicy(
+        invocation(operation, { surface: 'sdk' }),
+      );
+      expect(decision.reasonCode).toBe(
+        'WRITE_SAFETY_ALLOWED_UNKNOWN_READ_SHAPED',
+      );
+    }
+
+    const mutation = evaluateWriteSafetyPolicy(
+      invocation('BadiService.getAndDeleteDefinition', { surface: 'sdk' }),
+    );
+    expect(mutation.reasonCode).toBe('WRITE_SAFETY_UNKNOWN_OPERATION_DENIED');
+  });
+
+  it('gates export/deploy package-reassignment deletion unless dry-run suppresses mutation', () => {
+    const operation = invocation('export', { surface: 'cli' });
+    const denied = evaluateWriteSafetyPolicy(operation, {
+      ...writesEnabled,
+      allowActivation: true,
+    });
+    expect(denied.effectiveRiskClasses).toEqual([
+      'activation',
+      'destructive_delete',
+    ]);
+    expect(denied.reasonCode).toBe(
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const allowed = evaluateWriteSafetyPolicy(operation, {
+      ...writesEnabled,
+      allowActivation: true,
+      allowDestructiveDelete: true,
+    });
+    expect(allowed.decision).toBe('allow');
+
+    const dryRun = evaluateWriteSafetyPolicy(
+      invocation('export', {
+        surface: 'cli',
+        input: { dryRun: true },
+      }),
+    );
+    expect(dryRun).toMatchObject({
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED_READ',
+      mutationSuppressed: true,
+    });
+  });
+
   it('rejects unsupported schema versions loudly', () => {
     expect(() =>
       evaluateWriteSafetyPolicy(invocation('get_source'), {
