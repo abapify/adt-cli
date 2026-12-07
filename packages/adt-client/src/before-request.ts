@@ -38,7 +38,7 @@ export function registerAdtBeforeRequestHook(
 export async function applyAdtBeforeRequestHooks(
   options: HttpRequestOptions,
 ): Promise<HttpRequestOptions> {
-  for (const hook of globalBeforeRequestHooks) {
+  for (const hook of [...globalBeforeRequestHooks]) {
     await hook(options);
   }
   return options;

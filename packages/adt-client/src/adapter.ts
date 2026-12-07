@@ -296,6 +296,39 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     }
   }
 
+  function snapshotQuery(
+    query: HttpRequestOptions['query'],
+  ): HttpRequestOptions['query'] {
+    if (!query) return query;
+    return Object.fromEntries(
+      Object.entries(query).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? [...value] : value,
+      ]),
+    );
+  }
+
+  function materializeRequestOptions(options: HttpRequestOptions): {
+    url: URL;
+    method: string;
+    hookOptions: HttpRequestOptions;
+  } {
+    const url = resolveAdtUrl(options.url);
+    appendQueryParams(url, options);
+    const method = options.method;
+    return {
+      url,
+      method,
+      hookOptions: {
+        ...options,
+        method,
+        url: url.toString(),
+        query: snapshotQuery(options.query),
+        headers: options.headers ? { ...options.headers } : undefined,
+      },
+    };
+  }
+
   /** Body schema when it is Serializable (has a build method from adt-schemas). */
   function bodySchemaOf(
     options: HttpRequestOptions,
@@ -565,29 +598,24 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     async request<TResponse = unknown>(
       options: HttpRequestOptions,
     ): Promise<TResponse> {
-      options = await applyAdtBeforeRequestHooks(options);
+      const { url, method, hookOptions } = materializeRequestOptions(options);
+      await applyAdtBeforeRequestHooks(hookOptions);
       const executionSignal = activeAdtAbortSignal();
       executionSignal?.throwIfAborted();
       logger?.debug('=== ADAPTER REQUEST START ===');
       logger?.debug('options.url:', options.url);
-      logger?.debug('options.method:', options.method);
+      logger?.debug('options.method:', method);
       logger?.debug('options.body:', options.body ? 'present' : 'undefined');
       logger?.debug(
         'options.bodySchema:',
         options.bodySchema ? 'present' : 'undefined',
       );
 
-      // Build full URL (validated against the configured base origin)
-      const url = resolveAdtUrl(options.url);
-
-      // Add query parameters
-      appendQueryParams(url, options);
-
       // For write operations, ensure CSRF token is initialized
       // Uses the 3-step Eclipse ADT security session flow:
       // create session → fetch CSRF → delete session
       const needsCsrf = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(
-        options.method.toUpperCase(),
+        method.toUpperCase(),
       );
       if (needsCsrf && !sessionManager.hasCsrfToken()) {
         logger?.debug(
@@ -604,7 +632,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       // Prepare headers (pass URL for ETag lookup on PUT/PATCH)
       const headers: Record<string, string> = {
         'X-sap-adt-sessiontype': sessionManager.getSessionTypeHeader(),
-        ...sessionManager.getRequestHeaders(options.method, url.pathname),
+        ...sessionManager.getRequestHeaders(method, url.pathname),
         ...options.headers,
       };
 
@@ -632,7 +660,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       );
 
       // Make request
-      logger?.debug(`HTTP ${options.method} ${url.toString()}`);
+      logger?.debug(`HTTP ${method} ${url.toString()}`);
       {
         const headerNames = Object.keys(headers).sort((a, b) =>
           a.localeCompare(b),
@@ -644,7 +672,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       const response = await requestFetch(
         url.toString(),
         withDispatcher({
-          method: options.method,
+          method,
           headers,
           body: requestBody,
           signal: executionSignal,

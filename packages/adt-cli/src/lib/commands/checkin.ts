@@ -38,12 +38,15 @@ function printCheckinHeader(
 }
 
 /** Emit the CheckinResult as JSON or a human summary; exit non-zero on failures. */
-function printCheckinResult(
+export function printCheckinResult(
   result: CheckinResult,
   json: boolean | undefined,
 ): void {
   if (json) {
     console.log(JSON.stringify(result, null, 2));
+    if (result.aborted || result.apply.totals.failed > 0) {
+      process.exitCode = 1;
+    }
     return;
   }
   console.log(`\n📊 ${result.summary}`);

@@ -131,7 +131,7 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 
 ### Requirement: Deterministic safe CLI denial
 
-CLI write-safety denials SHALL be deterministic and useful without exposing invocation secrets or values. They SHALL include a stable shared reason code and human-readable remediation. Commands invoked with JSON output enabled SHALL receive a machine-readable JSON denial document.
+CLI write-safety denials SHALL be deterministic and useful without exposing invocation secrets or values. They SHALL include a stable shared reason code and human-readable remediation. Pre-action denials on commands invoked with JSON output enabled SHALL receive a machine-readable JSON denial document.
 
 #### Scenario: Stable human-readable denial
 
@@ -140,8 +140,13 @@ CLI write-safety denials SHALL be deterministic and useful without exposing invo
 
 #### Scenario: Stable machine-readable denial
 
-- **WHEN** a denied command invocation has JSON output enabled through its parsed options
+- **WHEN** a denied command invocation has JSON output enabled through its parsed options and the denial is known at the pre-action boundary
 - **THEN** the CLI emits a deterministic JSON document containing `error.code`, `error.message`, and bounded write-safety metadata before terminating the invocation unsuccessfully
+
+#### Scenario: Effective-correlation denial presentation is explicit
+
+- **WHEN** an effective-correlation denial becomes knowable only after SAP LOCK discovery
+- **THEN** the effective-correlation enforcement contract governs presentation and the CLI may use bounded runtime-error text instead of the pre-action JSON document
 
 #### Scenario: Denial is not a silent success
 
