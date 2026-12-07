@@ -88,19 +88,48 @@ const MUTATION_OR_DYNAMIC_TOKENS = new Set([
   'server',
 ]);
 
-const isAsciiUpper = (char: string | undefined): boolean =>
-  char !== undefined && char >= 'A' && char <= 'Z';
-const isAsciiLowerOrDigit = (char: string | undefined): boolean =>
-  char !== undefined &&
-  ((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9'));
-const isAsciiAlphaNumeric = (char: string | undefined): boolean =>
-  isAsciiUpper(char) || isAsciiLowerOrDigit(char);
+const enum OperationCharacterClass {
+  Separator,
+  Lower,
+  Digit,
+  Upper,
+}
+
+const characterClass = (char: string | undefined): OperationCharacterClass => {
+  if (char === undefined || char.length === 0) {
+    return OperationCharacterClass.Separator;
+  }
+  const code = char.charCodeAt(0);
+  if (code >= 65 && code <= 90) return OperationCharacterClass.Upper;
+  if (code >= 97 && code <= 122) return OperationCharacterClass.Lower;
+  if (code >= 48 && code <= 57) return OperationCharacterClass.Digit;
+  return OperationCharacterClass.Separator;
+};
+
+const CAMEL_WORD_PREVIOUS_CLASSES = new Set([
+  OperationCharacterClass.Lower,
+  OperationCharacterClass.Digit,
+]);
+
+const isWordStart = (
+  classes: readonly OperationCharacterClass[],
+  index: number,
+): boolean => {
+  if (classes[index] !== OperationCharacterClass.Upper) return false;
+  const previous = classes[index - 1];
+  if (CAMEL_WORD_PREVIOUS_CLASSES.has(previous)) return true;
+  return (
+    previous === OperationCharacterClass.Upper &&
+    classes[index + 1] === OperationCharacterClass.Lower
+  );
+};
 
 /**
- * Linear tokenization over operation text. The acronym-word boundary is based
- * on the next character instead of a backtracking uppercase-run regex.
+ * Linear tokenization over operation text. Character classes are precomputed
+ * once, so acronym boundaries do not rely on backtracking regular expressions.
  */
 const tokenizeText = (text: string): readonly string[] => {
+  const classes = [...text].map((char) => characterClass(char));
   const tokens: string[] = [];
   let current = '';
 
@@ -110,24 +139,12 @@ const tokenizeText = (text: string): readonly string[] => {
   };
 
   for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    if (!isAsciiAlphaNumeric(char)) {
+    if (classes[index] === OperationCharacterClass.Separator) {
       flush();
       continue;
     }
-
-    const previous = text[index - 1];
-    const next = text[index + 1];
-    const startsCamelWord =
-      isAsciiUpper(char) && isAsciiLowerOrDigit(previous) && current.length > 0;
-    const startsAcronymWord =
-      isAsciiUpper(char) &&
-      isAsciiUpper(previous) &&
-      next !== undefined &&
-      next >= 'a' &&
-      next <= 'z';
-    if (startsCamelWord || startsAcronymWord) flush();
-    current += char.toLowerCase();
+    if (current.length > 0 && isWordStart(classes, index)) flush();
+    current += text[index].toLowerCase();
   }
   flush();
   return tokens;
