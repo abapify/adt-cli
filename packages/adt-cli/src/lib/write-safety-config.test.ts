@@ -104,7 +104,9 @@ describe('CLI write-safety configuration', () => {
           configPath: 'missing.config.ts',
           env: NO_ENV,
         }),
-      ).rejects.toThrow('Explicit CLI config file');
+      ).rejects.toThrow(
+        'Failed to load CLI config for write-safety evaluation',
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

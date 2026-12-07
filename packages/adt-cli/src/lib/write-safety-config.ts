@@ -346,11 +346,6 @@ async function loadExplicitCliConfig(
     );
   }
   const configPath = resolve(cwd, explicitConfigPath);
-  if (!existsSync(configPath)) {
-    throw new CliWriteSafetyConfigError(
-      `Explicit CLI config file for write-safety evaluation was not found: ${configPath}`,
-    );
-  }
   return importStrictCliConfig(configPath);
 }
 
