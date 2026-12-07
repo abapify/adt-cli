@@ -114,13 +114,18 @@ type AccessControlOptions = Pick<
   | 'executeWithDeadline'
 >;
 
+interface GuardedToolRegistration {
+  writeSafetyPolicy: WriteSafetyPolicy;
+  accessControl: AccessControlOptions;
+  toolSurface: McpToolSurface;
+}
+
 function registerGuardedTools(
   server: McpServer,
   ctx: ToolContext,
-  writeSafetyPolicy: WriteSafetyPolicy,
-  accessControl: AccessControlOptions,
-  toolSurface: McpToolSurface,
+  registration: GuardedToolRegistration,
 ): void {
+  const { writeSafetyPolicy, accessControl, toolSurface } = registration;
   const {
     destinationRegistry,
     requestAccess,
@@ -212,13 +217,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       : {}),
   };
 
-  registerGuardedTools(
-    server,
-    ctx,
-    effectiveWriteSafetyPolicy,
-    options ?? {},
-    effectiveToolSurface,
-  );
+  registerGuardedTools(server, ctx, {
+    writeSafetyPolicy: effectiveWriteSafetyPolicy,
+    accessControl: options ?? {},
+    toolSurface: effectiveToolSurface,
+  });
 
   return server;
 }

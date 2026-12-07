@@ -31,7 +31,7 @@ import { startHttpServer } from '../lib/http/server.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
-import type { McpToolSurface } from '../lib/tool-surface';
+import { resolveMcpToolSurface } from '../lib/tool-surface';
 
 type AuthMode = 'none' | 'bearer' | 'proxy' | 'oauth';
 
@@ -366,9 +366,7 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
-    ...(args.toolSurface !== undefined
-      ? { toolSurface: args.toolSurface as McpToolSurface }
-      : {}),
+    toolSurface: resolveMcpToolSurface(args.toolSurface),
   });
 
   if (authMode === 'oauth' && oauthOptions) {
