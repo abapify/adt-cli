@@ -39,6 +39,15 @@ import {
   silentLogger,
 } from '../../src/lib/utils/adt-client-v2';
 
+export const WRITE_ENABLED_PARITY_POLICY = {
+  readOnly: false,
+  allowWrites: true,
+  allowActivation: true,
+  allowTransportMutation: true,
+  allowDestructiveDelete: true,
+  allowExternalSideEffects: true,
+} as const;
+
 // ────────────────────────────────────────────────────────────────────────────
 // Types
 // ────────────────────────────────────────────────────────────────────────────
@@ -178,9 +187,12 @@ export async function startAdtHarness(
   // 4. Build the Commander program exactly once (commander uses singletons)
   const program = await createCLI();
 
-  // 5. Create MCP server with a clientFactory that returns the SAME client
+  // 5. Create MCP server with a clientFactory that returns the SAME client.
+  // Parity tests intentionally exercise legacy mutating tools; production
+  // remains read-only by default, so the harness opts in explicitly.
   const mcpServer = createMcpServer({
     clientFactory: () => client,
+    writeSafetyPolicy: WRITE_ENABLED_PARITY_POLICY,
     ...(options.workspaceRoots
       ? { workspaceRoots: options.workspaceRoots }
       : {}),

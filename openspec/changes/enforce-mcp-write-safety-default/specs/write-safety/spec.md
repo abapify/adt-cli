@@ -52,6 +52,26 @@ The MCP server SHALL evaluate registered SAP-operation tool invocations against 
 - **WHEN** `flow_checkout_tr` or `flow_index_tr` is invoked with a `transports` array
 - **THEN** transport scope policy is evaluated for every transport in that array rather than treating the invocation as missing transport context
 
+#### Scenario: Comma-separated import transports evaluate every member
+
+- **WHEN** `import_transport` receives multiple transports in its comma-separated `transportNumber` input
+- **THEN** transport scope policy is evaluated for every normalized transport member rather than comparing the complete string as one transport
+
+#### Scenario: Runtime type normalization applies to resolved write operations
+
+- **WHEN** `update_source`, `delete_object`, `clone_object`, or `import_object` receives a qualified object type that its implementation normalizes to a base type
+- **THEN** policy evaluation checks the runtime-normalized base type and still honors an explicit deny for the exact qualified spelling
+
+#### Scenario: Context derived only after dispatch fails closed
+
+- **WHEN** package activation would activate object types not knowable before dispatch, check-in package assignment depends on deserialized source layout, a gCTS transport commit's `corrnr` overrides package input, or recursive package import may materialize descendant packages
+- **THEN** the adapter omits unverified object or package context so configured restrictions fail closed instead of treating a root package or `DEVC` selector as proof of every affected object or package
+
+#### Scenario: Import object type hints are enforced by implementation
+
+- **WHEN** `import_object` receives an object type
+- **THEN** the type is passed to the shared import implementation, which uses it to select or reject the matching object before materialization rather than treating the input as an unverified policy-only hint
+
 #### Scenario: ABAP execution lifecycle capabilities remain gated
 
 - **WHEN** `run_abap` creates and activates a temporary class or cleanup may delete it

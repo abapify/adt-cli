@@ -667,6 +667,97 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(keptClass?.decision, 'allow');
   });
 
+  it('fails closed when affected package or object context is unknowable before dispatch', () => {
+    const packageActivation = evaluateMcpWriteSafety(
+      'activate_package',
+      { packageName: 'ZROOT' },
+      {
+        ...WRITE_OPT_IN,
+        allowActivation: true,
+        denyObjectTypes: ['CLAS'],
+      },
+    );
+    assert.equal(packageActivation?.decision, 'deny');
+    assert.equal(
+      packageActivation?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_REQUIRED',
+    );
+
+    const checkin = evaluateMcpWriteSafety(
+      'checkin',
+      { rootPackage: 'ZSAFE' },
+      {
+        ...WRITE_OPT_IN,
+        allowActivation: true,
+        denyPackagePatterns: ['ZSAFE'],
+      },
+    );
+    assert.equal(checkin?.decision, 'deny');
+    assert.equal(checkin?.reasonCode, 'WRITE_SAFETY_PACKAGE_REQUIRED');
+
+    const transportCommit = evaluateMcpWriteSafety(
+      'gcts_commit',
+      { rid: 'ZREPO', corrnr: 'DEVK900001', devc: 'ZSAFE' },
+      {
+        ...WRITE_OPT_IN,
+        allowExternalSideEffects: true,
+        denyPackagePatterns: ['ZSAFE'],
+      },
+    );
+    assert.equal(transportCommit?.decision, 'deny');
+    assert.equal(transportCommit?.reasonCode, 'WRITE_SAFETY_PACKAGE_REQUIRED');
+
+    const recursiveImport = evaluateMcpWriteSafety(
+      'import_package',
+      { packageName: 'ZROOT' },
+      { ...WRITE_OPT_IN, denyPackagePatterns: ['ZROOT_PRIVATE'] },
+    );
+    assert.equal(recursiveImport?.decision, 'deny');
+    assert.equal(recursiveImport?.reasonCode, 'WRITE_SAFETY_PACKAGE_REQUIRED');
+  });
+
+  it('evaluates every comma-separated import transport', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowTransports: ['DEVK900001'],
+    };
+    const denied = evaluateMcpWriteSafety(
+      'import_transport',
+      { transportNumber: 'DEVK900001,DEVK900002' },
+      policy,
+    );
+    assert.equal(denied?.decision, 'deny');
+    assert.equal(denied?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
+
+    const allowed = evaluateMcpWriteSafety(
+      'import_transport',
+      { transportNumber: 'DEVK900001' },
+      policy,
+    );
+    assert.equal(allowed?.decision, 'allow');
+  });
+
+  it('normalizes qualified object types for runtime-resolved write operations', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+      denyObjectTypes: ['INTF'],
+    };
+    for (const operation of [
+      'update_source',
+      'delete_object',
+      'import_object',
+    ] as const) {
+      const decision = evaluateMcpWriteSafety(
+        operation,
+        { objectType: 'INTF/OO', objectName: 'ZIF_TARGET' },
+        policy,
+      );
+      assert.equal(decision?.decision, 'deny', operation);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+    }
+  });
+
   it('lets strict unknown mode deny uninventoryed catalogued reads', () => {
     const defaultMode = evaluateMcpWriteSafety('cts_transport_objects', {}, {});
     assert.equal(defaultMode, undefined);

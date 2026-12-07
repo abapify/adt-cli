@@ -42,15 +42,11 @@ type ExactContextSpec = {
  */
 const EXACT_CONTEXT_SPECS: Readonly<Record<string, ExactContextSpec>> = {
   activate_package: {
-    objectType: 'DEVC',
     objectNameArg: 'packageName',
     packageNameArg: 'packageName',
   },
   changeset_add: { transportArgs: ['transport'] },
-  checkin: {
-    packageNameArg: 'rootPackage',
-    transportArgs: ['transport'],
-  },
+  checkin: { transportArgs: ['transport'] },
   clone_object: {
     objectTypeArg: 'sourceObjectType',
     objectNameArg: 'targetObjectName',
@@ -132,14 +128,14 @@ const EXACT_CONTEXT_SPECS: Readonly<Record<string, ExactContextSpec>> = {
   flow_index_tr: { transportArgs: ['transport', 'transportNumber'] },
   gcts_checkout_branch: { transportArgs: ['corrnr'] },
   gcts_clone_repo: { transportArgs: ['corrnr'] },
-  gcts_commit: { packageNameArg: 'devc', transportArgs: ['corrnr'] },
+  gcts_commit: { transportArgs: ['corrnr'] },
   gcts_config: { transportArgs: ['corrnr'] },
   gcts_create_branch: { transportArgs: ['corrnr'] },
   gcts_create_repo: { transportArgs: ['corrnr'] },
   gcts_delete_repo: { transportArgs: ['corrnr'] },
   gcts_pull: { transportArgs: ['corrnr'] },
   gcts_switch_branch: { transportArgs: ['corrnr'] },
-  import_package: { packageNameArg: 'packageName' },
+  import_package: {},
   import_transport: { transportArgs: ['transportNumber'] },
   publish_service_binding: {
     objectType: 'SRVB',
@@ -170,6 +166,18 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
  * mutations.
  */
 const MCP_TRANSPORT_CONTROL_TOOLS = new Set(['sap_connect', 'sap_disconnect']);
+
+/**
+ * Operations whose implementation resolves object types through the shared
+ * runtime normalization (`type.toUpperCase().split('/')[0]`). Policy must
+ * evaluate the type that the implementation will actually resolve.
+ */
+const RUNTIME_NORMALIZED_TYPE_OPERATIONS = new Set([
+  'clone_object',
+  'update_source',
+  'delete_object',
+  'import_object',
+]);
 
 const GENERIC_TRANSPORT_ARGS = [
   'transport',
@@ -235,6 +243,36 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
+function exactPackageContext(
+  operation: string,
+  args: ToolArguments,
+  spec: ExactContextSpec,
+  nested: InvocationObjectContext,
+): string | undefined {
+  const mapped =
+    stringArgument(args, spec.packageNameArg) ??
+    nested.packageName ??
+    stringArgument(args, 'packageName');
+
+  // `rootPackage` is only the checkout root, not proof of the package assigned
+  // by the deserialized source layout.
+  if (operation === 'checkin') return undefined;
+  // With `corrnr`, gCTS commits the transport regardless of `devc`; without
+  // it the runtime target is `devc ?? rid`.
+  if (operation === 'gcts_commit') {
+    return stringArgument(args, 'corrnr')
+      ? undefined
+      : (stringArgument(args, 'devc') ?? stringArgument(args, 'rid'));
+  }
+  // Recursive package imports include descendant packages unknown before the
+  // SAP read, so the root package is evidence only for explicit non-recursive
+  // mode.
+  if (operation === 'import_package') {
+    return args.recursive === false ? mapped : undefined;
+  }
+  return mapped;
+}
+
 /**
  * Build the transport-neutral invocation. Only exact known argument names are
  * copied; multi-object selectors remain absent rather than being reduced to a
@@ -253,7 +291,7 @@ export function mcpWriteSafetyInvocation(
     nested.objectType ??
     stringArgument(args, 'objectType');
   const objectType =
-    operation === 'clone_object' && rawObjectType
+    RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation) && rawObjectType
       ? rawObjectType.trim().toUpperCase().split('/')[0]
       : rawObjectType;
   const input = inputFlags(args);
@@ -271,10 +309,7 @@ export function mcpWriteSafetyInvocation(
       stringArgument(args, spec.objectNameArg) ??
       nested.objectName ??
       stringArgument(args, 'objectName'),
-    packageName:
-      stringArgument(args, spec.packageNameArg) ??
-      nested.packageName ??
-      stringArgument(args, 'packageName'),
+    packageName: exactPackageContext(operation, args, spec, nested),
     transportRequest:
       nested.transportRequest ??
       firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS),
@@ -299,11 +334,13 @@ function batchActivationInvocations(
   });
 }
 
-function cloneObjectInvocations(
+function runtimeTypeInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
-  const rawType = stringArgument(args, 'sourceObjectType');
+  const rawType =
+    stringArgument(args, 'sourceObjectType') ??
+    stringArgument(args, 'objectType');
   if (!rawType || rawType === base.objectType) return [base];
   // Evaluate both spellings fail-closed: the canonical base type describes the
   // mutation the runtime performs, while the exact qualified input still lets
@@ -315,14 +352,15 @@ function multiTransportInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
-  if (!Array.isArray(args.transports) || args.transports.length === 0) {
-    return [base];
-  }
-  return args.transports.map((transport) => ({
+  const transports = Array.isArray(args.transports)
+    ? args.transports
+    : stringArgument(args, 'transportNumber')?.split(',');
+  if (!transports || transports.length === 0) return [base];
+  return transports.map((transport) => ({
     ...base,
     transportRequest:
       typeof transport === 'string' && transport.trim() !== ''
-        ? transport
+        ? transport.trim()
         : undefined,
   }));
 }
@@ -335,8 +373,14 @@ function writeSafetyInvocations(
   if (operation === 'activate_object') {
     return batchActivationInvocations(args, base);
   }
-  if (operation === 'clone_object') return cloneObjectInvocations(args, base);
-  if (operation === 'flow_checkout_tr' || operation === 'flow_index_tr') {
+  if (RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)) {
+    return runtimeTypeInvocations(args, base);
+  }
+  if (
+    operation === 'flow_checkout_tr' ||
+    operation === 'flow_index_tr' ||
+    operation === 'import_transport'
+  ) {
     return multiTransportInvocations(args, base);
   }
   return [base];

@@ -7,6 +7,7 @@ export {
   runCliCommand,
   callMcpTool,
   assertParity,
+  WRITE_ENABLED_PARITY_POLICY,
   type AdtHarness,
   type CliRunResult,
   type McpCallResult,
