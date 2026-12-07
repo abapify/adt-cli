@@ -169,7 +169,7 @@ function lowerNumericBound(s: JsonSchema): NumericBound {
     return { value: undefined, exclusive: false };
   }
   if (s.type === 'integer') {
-    return { value: s.exclusiveMinimum + 1, exclusive: false };
+    return { value: Math.floor(s.exclusiveMinimum) + 1, exclusive: false };
   }
   return { value: s.exclusiveMinimum, exclusive: true };
 }
@@ -182,7 +182,7 @@ function upperNumericBound(s: JsonSchema): NumericBound {
     return { value: undefined, exclusive: false };
   }
   if (s.type === 'integer') {
-    return { value: s.exclusiveMaximum - 1, exclusive: false };
+    return { value: Math.ceil(s.exclusiveMaximum) - 1, exclusive: false };
   }
   return { value: s.exclusiveMaximum, exclusive: true };
 }
