@@ -1,3 +1,14 @@
+## 0.4.111 (2026-12-07)
+
+### 🚀 Features
+
+- **services:** add shared write-safety policy evaluator ([#449](https://github.com/abapify/adt-cli/pull/449))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.110 (2026-12-06)
 
 ### 🚀 Features
