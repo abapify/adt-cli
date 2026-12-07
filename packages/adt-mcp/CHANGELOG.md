@@ -1,3 +1,14 @@
+## 0.4.113 (2026-12-07)
+
+### 🚀 Features
+
+- **mcp:** benchmark tool ergonomics surface ([#451](https://github.com/abapify/adt-cli/pull/451))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.112 (2026-12-07)
 
 ### 🚀 Features

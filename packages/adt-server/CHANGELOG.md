@@ -1,3 +1,7 @@
+## 0.4.113 (2026-12-07)
+
+This was a version bump only for adt-server to align it with other projects, there were no code changes.
+
 ## 0.4.112 (2026-12-07)
 
 This was a version bump only for adt-server to align it with other projects, there were no code changes.
