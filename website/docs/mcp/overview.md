@@ -112,7 +112,7 @@ Errors are returned with `isError: true` and a human-readable message.
 
 ## Tool catalog
 
-All 96 registered tools grouped by category. Each page documents the input schema (Zod), the underlying contract, and an example invocation.
+The registered tools grouped by category. Each page documents the input schema (Zod), the underlying contract, and an example invocation. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
 
 ### Discovery & system
 

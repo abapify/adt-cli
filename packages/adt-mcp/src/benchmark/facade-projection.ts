@@ -1,0 +1,358 @@
+/**
+ * Benchmark-only projection of the proposed intent-based MCP facade.
+ *
+ * These descriptors are never registered as production MCP tools. They exist
+ * so the benchmark can make surface-cost and round-trip assumptions explicit
+ * instead of hand-waving them in prose.
+ */
+
+export type JsonObject = Record<string, unknown>;
+
+export interface ProjectedFacadeTool {
+  name: string;
+  description: string;
+  inputSchema: JsonObject;
+  execution: {
+    taskSupport: 'forbidden';
+  };
+}
+
+const connectionProperties: JsonObject = {
+  baseUrl: {
+    description: 'SAP system base URL (e.g. https://host:8000)',
+    type: 'string',
+  },
+  client: {
+    description: 'SAP client number',
+    type: 'string',
+  },
+  username: {
+    description: 'Username for basic auth',
+    type: 'string',
+  },
+  password: {
+    description: 'Password for basic auth',
+    type: 'string',
+  },
+  systemId: {
+    description:
+      'Logical system id (resolved via the server multi-system configuration)',
+    type: 'string',
+  },
+};
+
+const targetProperties: JsonObject = {
+  objectName: {
+    description: 'ABAP object name',
+    type: 'string',
+  },
+  objectType: {
+    description: 'ABAP object type (for example PROG, CLAS, INTF, TABL)',
+    type: 'string',
+  },
+  packageName: {
+    description: 'ABAP package name',
+    type: 'string',
+  },
+  transport: {
+    description: 'Transport request number',
+    type: 'string',
+  },
+};
+
+function inputSchema(
+  actions: readonly string[],
+  properties: JsonObject,
+): JsonObject {
+  return {
+    type: 'object',
+    properties: {
+      ...connectionProperties,
+      action: {
+        description: 'Intent action to execute',
+        type: 'string',
+        enum: [...actions],
+      },
+      ...properties,
+    },
+    required: ['action'],
+    $schema: 'http://json-schema.org/draft-07/schema#',
+  };
+}
+
+function projectedTool(
+  name: string,
+  description: string,
+  actions: readonly string[],
+  properties: JsonObject,
+): ProjectedFacadeTool {
+  return {
+    name,
+    description,
+    inputSchema: inputSchema(actions, properties),
+    execution: { taskSupport: 'forbidden' },
+  };
+}
+
+function withRequired(
+  tool: ProjectedFacadeTool,
+  additionalRequired: readonly string[],
+): ProjectedFacadeTool {
+  const currentRequired = Array.isArray(tool.inputSchema.required)
+    ? tool.inputSchema.required.filter(
+        (value): value is string => typeof value === 'string',
+      )
+    : [];
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      required: [...new Set([...currentRequired, ...additionalRequired])],
+    },
+  };
+}
+
+export const PROJECTED_FACADE_ADMIN_TOOL = 'sap_admin';
+export const PROJECTED_FACADE_ADMIN_ALIAS_NOTE =
+  'The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison.';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function projectedFacadeToolActions(
+  tool: ProjectedFacadeTool,
+): readonly string[] {
+  const properties = isRecord(tool.inputSchema.properties)
+    ? tool.inputSchema.properties
+    : {};
+  const action = isRecord(properties.action) ? properties.action : {};
+  const values = action.enum;
+  return Array.isArray(values) &&
+    values.every((value): value is string => typeof value === 'string')
+    ? values
+    : [];
+}
+
+export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
+  projectedTool(
+    'sap_read',
+    'Read SAP repository objects, source, structures, packages, and diagnostic inventory through one explicit read intent.',
+    ['source', 'object', 'object_structure', 'package_overview', 'system_info'],
+    {
+      ...targetProperties,
+      version: {
+        description: 'Object version to read',
+        type: 'string',
+        enum: ['active', 'inactive'],
+      },
+      include: {
+        description: 'Optional class include or source section',
+        type: 'string',
+      },
+      method: {
+        description: 'Optional method selector for class source reads',
+        type: 'string',
+      },
+      maxBytes: {
+        description: 'Maximum UTF-8 response size in bytes',
+        type: 'integer',
+        exclusiveMinimum: 0,
+      },
+    },
+  ),
+  withRequired(
+    projectedTool(
+      'sap_search',
+      'Search SAP repository objects, object source, and packages through one explicit search intent.',
+      ['objects', 'object_source', 'packages'],
+      {
+        query: {
+          description: 'Search query or regular expression',
+          type: 'string',
+        },
+        ...targetProperties,
+        maxResults: {
+          description: 'Maximum number of results',
+          type: 'integer',
+          exclusiveMinimum: 0,
+        },
+      },
+    ),
+    ['query'],
+  ),
+  projectedTool(
+    'sap_write',
+    'Create or mutate repository objects, source, and checked-in serialized files through one explicitly authorized write intent.',
+    [
+      'create_object_with_source',
+      'update_source',
+      'edit_method',
+      'delete_object',
+      'clone_object',
+      'checkin_dry_run',
+      'checkin_apply',
+    ],
+    {
+      ...targetProperties,
+      description: {
+        description: 'Short object description',
+        type: 'string',
+      },
+      sourceCode: {
+        description: 'ABAP source to write',
+        type: 'string',
+      },
+      methodName: {
+        description: 'Method name for a method-scoped edit',
+        type: 'string',
+      },
+      sourceDir: {
+        description: 'Local serialized source directory for checkin',
+        type: 'string',
+      },
+      dryRun: {
+        description: 'Build a mutation plan without applying it',
+        type: 'boolean',
+      },
+      lintBeforeWrite: {
+        description: 'Run the local lint gate before writing',
+        type: 'boolean',
+      },
+    },
+  ),
+  projectedTool(
+    'sap_activate',
+    'Activate one object, a batch of objects, or a package through one explicit activation intent.',
+    ['object', 'objects', 'package'],
+    {
+      ...targetProperties,
+      objects: {
+        description: 'Objects to activate in batch mode',
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            objectType: { type: 'string' },
+            objectName: { type: 'string' },
+          },
+          required: ['objectType', 'objectName'],
+        },
+      },
+    },
+  ),
+  projectedTool(
+    'sap_quality',
+    'Run syntax checks, ATC, ABAP Unit tests, and local lint through one explicitly authorized quality intent.',
+    ['syntax_check', 'atc_run', 'unit_tests', 'lint'],
+    {
+      ...targetProperties,
+      objects: {
+        description: 'Object targets for batch quality execution',
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            objectType: { type: 'string' },
+            objectName: { type: 'string' },
+          },
+          required: ['objectType', 'objectName'],
+        },
+      },
+      coverage: {
+        description: 'Collect AUnit coverage when supported',
+        type: 'boolean',
+      },
+      variant: {
+        description: 'ATC check variant',
+        type: 'string',
+      },
+    },
+  ),
+  projectedTool(
+    'sap_transport',
+    'Inspect, create, update, release, and manage tasks for SAP transport requests through one explicit transport intent.',
+    [
+      'inspect_current',
+      'list',
+      'inspect',
+      'objects',
+      'metadata',
+      'create_request_with_task',
+      'create_task',
+      'update',
+      'release',
+    ],
+    {
+      ...targetProperties,
+      owner: {
+        description: 'Transport owner or task owner',
+        type: 'string',
+      },
+      status: {
+        description: 'Transport status filter',
+        type: 'string',
+      },
+      description: {
+        description: 'Transport description',
+        type: 'string',
+      },
+      target: {
+        description: 'Transport target system',
+        type: 'string',
+      },
+    },
+  ),
+  projectedTool(
+    'sap_navigate',
+    'Resolve definitions and analyze references, callers, callees, impact, and type hierarchy through one navigation intent.',
+    [
+      'definition',
+      'references',
+      'callers',
+      'callees',
+      'impact',
+      'type_hierarchy',
+    ],
+    {
+      ...targetProperties,
+      parentObjectName: {
+        description: 'Parent object for nested symbol navigation',
+        type: 'string',
+      },
+      parentObjectType: {
+        description: 'Parent object type for nested symbol navigation',
+        type: 'string',
+      },
+      maxResults: {
+        description: 'Maximum number of navigation results',
+        type: 'integer',
+        exclusiveMinimum: 0,
+      },
+    },
+  ),
+  projectedTool(
+    PROJECTED_FACADE_ADMIN_TOOL,
+    'Connect, disconnect, inspect systems, and administer ancillary SAP services through one explicit administration intent.',
+    [
+      'connect',
+      'disconnect',
+      'system_info',
+      'discovery',
+      'gcts',
+      'rfc',
+      'flp',
+      'certificates',
+    ],
+    {
+      operation: {
+        description: 'Ancillary service operation when action requires one',
+        type: 'string',
+      },
+      parameters: {
+        description: 'Operation-specific parameters',
+        type: 'object',
+      },
+    },
+  ),
+];

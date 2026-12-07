@@ -1,0 +1,3332 @@
+{
+  "schemaVersion": "mcp-ergonomics-benchmark/v1",
+  "artifactKind": "offline-mcp-surface-benchmark",
+  "deterministic": true,
+  "generatedBy": {
+    "updateCommand": "bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache",
+    "checkCommand": "bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache",
+    "source": "packages/adt-mcp/src/benchmark/run.ts"
+  },
+  "evidenceBoundaries": {
+    "noLiveSapValidation": "No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.",
+    "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
+    "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
+    "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
+    "projection": "The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact."
+  },
+  "methodology": {
+    "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
+    "roundTripBaseline": "One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.",
+    "tokenEstimate": "Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.",
+    "facadeProjection": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task."
+  },
+  "currentSurface": {
+    "toolCount": 118,
+    "toolNames": [
+      "sap_connect",
+      "sap_disconnect",
+      "changeset_begin",
+      "changeset_add",
+      "changeset_commit",
+      "changeset_rollback",
+      "discovery",
+      "system_info",
+      "search_objects",
+      "get_object",
+      "cts_list_transports",
+      "cts_get_transport",
+      "cts_transport_metadata",
+      "cts_create_transport",
+      "cts_create_task",
+      "cts_release_transport",
+      "cts_delete_transport",
+      "cts_search_transports",
+      "atc_run",
+      "get_frozen_source",
+      "get_source",
+      "update_source",
+      "lint_abap",
+      "get_context",
+      "activate_object",
+      "check_syntax",
+      "run_unit_tests",
+      "get_test_classes",
+      "list_package_objects",
+      "grep_objects",
+      "grep_packages",
+      "get_table",
+      "get_table_contents",
+      "run_query",
+      "find_definition",
+      "find_references",
+      "get_callers_of",
+      "get_callees_of",
+      "create_object",
+      "delete_object",
+      "activate_package",
+      "get_function_group",
+      "get_function",
+      "create_function_group",
+      "create_function_module",
+      "delete_function_module",
+      "lock_object",
+      "unlock_object",
+      "get_object_structure",
+      "get_type_hierarchy",
+      "pretty_print",
+      "get_short_dumps",
+      "get_traces",
+      "get_completions",
+      "create_package",
+      "get_installed_components",
+      "get_features",
+      "clone_object",
+      "publish_service_binding",
+      "get_git_types",
+      "git_export",
+      "import_object",
+      "import_package",
+      "import_transport",
+      "cts_update_transport",
+      "cts_reassign_transport",
+      "cts_transport_objects",
+      "stat_package",
+      "get_package",
+      "lookup_user",
+      "run_abap",
+      "get_domain",
+      "get_include",
+      "get_data_element",
+      "get_structure",
+      "get_cds_ddl",
+      "get_cds_dcl",
+      "get_bdef",
+      "create_bdef",
+      "delete_bdef",
+      "get_badi",
+      "create_badi",
+      "delete_badi",
+      "get_srvd",
+      "create_srvd",
+      "delete_srvd",
+      "get_srvb",
+      "create_srvb",
+      "delete_srvb",
+      "unpublish_srvb",
+      "list_pses",
+      "list_certs",
+      "upload_cert",
+      "delete_cert",
+      "checkin",
+      "gcts_list_repos",
+      "gcts_get_repo",
+      "gcts_create_repo",
+      "gcts_clone_repo",
+      "gcts_delete_repo",
+      "gcts_pull",
+      "gcts_checkout_branch",
+      "gcts_list_branches",
+      "gcts_create_branch",
+      "gcts_switch_branch",
+      "gcts_commit",
+      "gcts_log",
+      "gcts_config",
+      "call_rfc",
+      "list_flp_catalogs",
+      "list_flp_groups",
+      "list_flp_tiles",
+      "get_flp_tile",
+      "list_source_versions",
+      "get_source_version",
+      "cts_transport_source_manifest",
+      "flow_checkout_tr",
+      "flow_index_tr"
+    ],
+    "toolsListResultJson": {
+      "utf8Bytes": 113342,
+      "characters": 113318,
+      "approximateTokens": {
+        "heuristic": "ceil(unicode_characters / 4)",
+        "tokens": 28330,
+        "label": "approximate_heuristic_not_exact"
+      },
+      "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
+    },
+    "inputSchemas": {
+      "utf8Bytes": 91384,
+      "characters": 91370,
+      "approximateTokens": {
+        "heuristic": "ceil(unicode_characters / 4)",
+        "tokens": 22843,
+        "label": "approximate_heuristic_not_exact"
+      },
+      "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
+    },
+    "tools": [
+      {
+        "name": "sap_connect",
+        "descriptionCharacters": 128,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "sap_disconnect",
+        "descriptionCharacters": 72,
+        "inputSchema": {
+          "utf8Bytes": 85,
+          "characters": 85,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 22,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "changeset_begin",
+        "descriptionCharacters": 130,
+        "inputSchema": {
+          "utf8Bytes": 588,
+          "characters": 588,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 147,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "changeset_add",
+        "descriptionCharacters": 117,
+        "inputSchema": {
+          "utf8Bytes": 767,
+          "characters": 767,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 192,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "changeset_commit",
+        "descriptionCharacters": 146,
+        "inputSchema": {
+          "utf8Bytes": 401,
+          "characters": 401,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 101,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "changeset_rollback",
+        "descriptionCharacters": 202,
+        "inputSchema": {
+          "utf8Bytes": 401,
+          "characters": 401,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 101,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "discovery",
+        "descriptionCharacters": 47,
+        "inputSchema": {
+          "utf8Bytes": 568,
+          "characters": 568,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 142,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "system_info",
+        "descriptionCharacters": 41,
+        "inputSchema": {
+          "utf8Bytes": 598,
+          "characters": 598,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 150,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "search_objects",
+        "descriptionCharacters": 62,
+        "inputSchema": {
+          "utf8Bytes": 679,
+          "characters": 679,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 170,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_object",
+        "descriptionCharacters": 48,
+        "inputSchema": {
+          "utf8Bytes": 691,
+          "characters": 691,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 173,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_list_transports",
+        "descriptionCharacters": 36,
+        "inputSchema": {
+          "utf8Bytes": 575,
+          "characters": 575,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 144,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_get_transport",
+        "descriptionCharacters": 43,
+        "inputSchema": {
+          "utf8Bytes": 594,
+          "characters": 594,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 149,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_transport_metadata",
+        "descriptionCharacters": 94,
+        "inputSchema": {
+          "utf8Bytes": 606,
+          "characters": 606,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 152,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_create_transport",
+        "descriptionCharacters": 30,
+        "inputSchema": {
+          "utf8Bytes": 822,
+          "characters": 822,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 206,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_create_task",
+        "descriptionCharacters": 72,
+        "inputSchema": {
+          "utf8Bytes": 674,
+          "characters": 674,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 169,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_release_transport",
+        "descriptionCharacters": 27,
+        "inputSchema": {
+          "utf8Bytes": 701,
+          "characters": 701,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 176,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_delete_transport",
+        "descriptionCharacters": 26,
+        "inputSchema": {
+          "utf8Bytes": 604,
+          "characters": 604,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 151,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_search_transports",
+        "descriptionCharacters": 154,
+        "inputSchema": {
+          "utf8Bytes": 921,
+          "characters": 917,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 230,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "atc_run",
+        "descriptionCharacters": 86,
+        "inputSchema": {
+          "utf8Bytes": 1550,
+          "characters": 1550,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 388,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_frozen_source",
+        "descriptionCharacters": 70,
+        "inputSchema": {
+          "utf8Bytes": 450,
+          "characters": 450,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 113,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_source",
+        "descriptionCharacters": 154,
+        "inputSchema": {
+          "utf8Bytes": 1655,
+          "characters": 1655,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 414,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "update_source",
+        "descriptionCharacters": 92,
+        "inputSchema": {
+          "utf8Bytes": 1424,
+          "characters": 1424,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 356,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "lint_abap",
+        "descriptionCharacters": 93,
+        "inputSchema": {
+          "utf8Bytes": 1026,
+          "characters": 1026,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 257,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_context",
+        "descriptionCharacters": 109,
+        "inputSchema": {
+          "utf8Bytes": 897,
+          "characters": 897,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 225,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "activate_object",
+        "descriptionCharacters": 134,
+        "inputSchema": {
+          "utf8Bytes": 989,
+          "characters": 989,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 248,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "check_syntax",
+        "descriptionCharacters": 77,
+        "inputSchema": {
+          "utf8Bytes": 855,
+          "characters": 855,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 214,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "run_unit_tests",
+        "descriptionCharacters": 82,
+        "inputSchema": {
+          "utf8Bytes": 1087,
+          "characters": 1087,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 272,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_test_classes",
+        "descriptionCharacters": 70,
+        "inputSchema": {
+          "utf8Bytes": 595,
+          "characters": 595,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 149,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_package_objects",
+        "descriptionCharacters": 83,
+        "inputSchema": {
+          "utf8Bytes": 787,
+          "characters": 787,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 197,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "grep_objects",
+        "descriptionCharacters": 64,
+        "inputSchema": {
+          "utf8Bytes": 1052,
+          "characters": 1052,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 263,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "grep_packages",
+        "descriptionCharacters": 104,
+        "inputSchema": {
+          "utf8Bytes": 892,
+          "characters": 892,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 223,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_table",
+        "descriptionCharacters": 69,
+        "inputSchema": {
+          "utf8Bytes": 606,
+          "characters": 606,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 152,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_table_contents",
+        "descriptionCharacters": 186,
+        "inputSchema": {
+          "utf8Bytes": 922,
+          "characters": 922,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 231,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "run_query",
+        "descriptionCharacters": 107,
+        "inputSchema": {
+          "utf8Bytes": 709,
+          "characters": 709,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 178,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "find_definition",
+        "descriptionCharacters": 91,
+        "inputSchema": {
+          "utf8Bytes": 952,
+          "characters": 950,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 238,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "find_references",
+        "descriptionCharacters": 105,
+        "inputSchema": {
+          "utf8Bytes": 808,
+          "characters": 808,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 202,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_callers_of",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 811,
+          "characters": 811,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 203,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_callees_of",
+        "descriptionCharacters": 92,
+        "inputSchema": {
+          "utf8Bytes": 811,
+          "characters": 811,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 203,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_object",
+        "descriptionCharacters": 237,
+        "inputSchema": {
+          "utf8Bytes": 1092,
+          "characters": 1092,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 273,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_object",
+        "descriptionCharacters": 177,
+        "inputSchema": {
+          "utf8Bytes": 798,
+          "characters": 798,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 200,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "activate_package",
+        "descriptionCharacters": 98,
+        "inputSchema": {
+          "utf8Bytes": 597,
+          "characters": 597,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 150,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_function_group",
+        "descriptionCharacters": 91,
+        "inputSchema": {
+          "utf8Bytes": 717,
+          "characters": 717,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 180,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_function",
+        "descriptionCharacters": 91,
+        "inputSchema": {
+          "utf8Bytes": 810,
+          "characters": 810,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 203,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_function_group",
+        "descriptionCharacters": 76,
+        "inputSchema": {
+          "utf8Bytes": 900,
+          "characters": 900,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 225,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_function_module",
+        "descriptionCharacters": 89,
+        "inputSchema": {
+          "utf8Bytes": 1016,
+          "characters": 1016,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 254,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_function_module",
+        "descriptionCharacters": 73,
+        "inputSchema": {
+          "utf8Bytes": 796,
+          "characters": 796,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 199,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "lock_object",
+        "descriptionCharacters": 109,
+        "inputSchema": {
+          "utf8Bytes": 738,
+          "characters": 738,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 185,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "unlock_object",
+        "descriptionCharacters": 100,
+        "inputSchema": {
+          "utf8Bytes": 763,
+          "characters": 763,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 191,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_object_structure",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 797,
+          "characters": 797,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 200,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_type_hierarchy",
+        "descriptionCharacters": 95,
+        "inputSchema": {
+          "utf8Bytes": 900,
+          "characters": 900,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 225,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "pretty_print",
+        "descriptionCharacters": 108,
+        "inputSchema": {
+          "utf8Bytes": 588,
+          "characters": 588,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 147,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_short_dumps",
+        "descriptionCharacters": 70,
+        "inputSchema": {
+          "utf8Bytes": 724,
+          "characters": 724,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 181,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_traces",
+        "descriptionCharacters": 70,
+        "inputSchema": {
+          "utf8Bytes": 693,
+          "characters": 693,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 174,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_completions",
+        "descriptionCharacters": 65,
+        "inputSchema": {
+          "utf8Bytes": 996,
+          "characters": 996,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 249,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_package",
+        "descriptionCharacters": 87,
+        "inputSchema": {
+          "utf8Bytes": 1081,
+          "characters": 1081,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 271,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_installed_components",
+        "descriptionCharacters": 100,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_features",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "clone_object",
+        "descriptionCharacters": 120,
+        "inputSchema": {
+          "utf8Bytes": 1125,
+          "characters": 1125,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 282,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "publish_service_binding",
+        "descriptionCharacters": 135,
+        "inputSchema": {
+          "utf8Bytes": 731,
+          "characters": 731,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 183,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_git_types",
+        "descriptionCharacters": 114,
+        "inputSchema": {
+          "utf8Bytes": 608,
+          "characters": 608,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 152,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "git_export",
+        "descriptionCharacters": 137,
+        "inputSchema": {
+          "utf8Bytes": 607,
+          "characters": 607,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 152,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "import_object",
+        "descriptionCharacters": 105,
+        "inputSchema": {
+          "utf8Bytes": 918,
+          "characters": 918,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 230,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "import_package",
+        "descriptionCharacters": 116,
+        "inputSchema": {
+          "utf8Bytes": 990,
+          "characters": 990,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 248,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "import_transport",
+        "descriptionCharacters": 103,
+        "inputSchema": {
+          "utf8Bytes": 1460,
+          "characters": 1460,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 365,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_update_transport",
+        "descriptionCharacters": 89,
+        "inputSchema": {
+          "utf8Bytes": 802,
+          "characters": 802,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 201,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_reassign_transport",
+        "descriptionCharacters": 83,
+        "inputSchema": {
+          "utf8Bytes": 795,
+          "characters": 795,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 199,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_transport_objects",
+        "descriptionCharacters": 112,
+        "inputSchema": {
+          "utf8Bytes": 1111,
+          "characters": 1111,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 278,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "stat_package",
+        "descriptionCharacters": 68,
+        "inputSchema": {
+          "utf8Bytes": 592,
+          "characters": 592,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 148,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_package",
+        "descriptionCharacters": 77,
+        "inputSchema": {
+          "utf8Bytes": 701,
+          "characters": 701,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 176,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "lookup_user",
+        "descriptionCharacters": 140,
+        "inputSchema": {
+          "utf8Bytes": 756,
+          "characters": 756,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 189,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "run_abap",
+        "descriptionCharacters": 172,
+        "inputSchema": {
+          "utf8Bytes": 984,
+          "characters": 982,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 246,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_domain",
+        "descriptionCharacters": 73,
+        "inputSchema": {
+          "utf8Bytes": 592,
+          "characters": 592,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 148,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_include",
+        "descriptionCharacters": 52,
+        "inputSchema": {
+          "utf8Bytes": 616,
+          "characters": 616,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 154,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_data_element",
+        "descriptionCharacters": 33,
+        "inputSchema": {
+          "utf8Bytes": 609,
+          "characters": 609,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 153,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_structure",
+        "descriptionCharacters": 68,
+        "inputSchema": {
+          "utf8Bytes": 686,
+          "characters": 686,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 172,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_cds_ddl",
+        "descriptionCharacters": 79,
+        "inputSchema": {
+          "utf8Bytes": 665,
+          "characters": 665,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 167,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_cds_dcl",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 665,
+          "characters": 665,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 167,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_bdef",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 669,
+          "characters": 669,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 168,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_bdef",
+        "descriptionCharacters": 51,
+        "inputSchema": {
+          "utf8Bytes": 888,
+          "characters": 888,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 222,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_bdef",
+        "descriptionCharacters": 47,
+        "inputSchema": {
+          "utf8Bytes": 638,
+          "characters": 638,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 160,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_badi",
+        "descriptionCharacters": 187,
+        "inputSchema": {
+          "utf8Bytes": 877,
+          "characters": 875,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 219,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_badi",
+        "descriptionCharacters": 68,
+        "inputSchema": {
+          "utf8Bytes": 890,
+          "characters": 890,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 223,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_badi",
+        "descriptionCharacters": 65,
+        "inputSchema": {
+          "utf8Bytes": 660,
+          "characters": 660,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 165,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_srvd",
+        "descriptionCharacters": 90,
+        "inputSchema": {
+          "utf8Bytes": 671,
+          "characters": 671,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 168,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_srvd",
+        "descriptionCharacters": 50,
+        "inputSchema": {
+          "utf8Bytes": 889,
+          "characters": 889,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 223,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_srvd",
+        "descriptionCharacters": 46,
+        "inputSchema": {
+          "utf8Bytes": 638,
+          "characters": 638,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 160,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_srvb",
+        "descriptionCharacters": 101,
+        "inputSchema": {
+          "utf8Bytes": 589,
+          "characters": 589,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 148,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "create_srvb",
+        "descriptionCharacters": 47,
+        "inputSchema": {
+          "utf8Bytes": 889,
+          "characters": 889,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 223,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_srvb",
+        "descriptionCharacters": 43,
+        "inputSchema": {
+          "utf8Bytes": 638,
+          "characters": 638,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 160,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "unpublish_srvb",
+        "descriptionCharacters": 99,
+        "inputSchema": {
+          "utf8Bytes": 567,
+          "characters": 567,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 142,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_pses",
+        "descriptionCharacters": 60,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_certs",
+        "descriptionCharacters": 50,
+        "inputSchema": {
+          "utf8Bytes": 675,
+          "characters": 675,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 169,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "upload_cert",
+        "descriptionCharacters": 57,
+        "inputSchema": {
+          "utf8Bytes": 781,
+          "characters": 781,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 196,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "delete_cert",
+        "descriptionCharacters": 39,
+        "inputSchema": {
+          "utf8Bytes": 787,
+          "characters": 787,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 197,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "checkin",
+        "descriptionCharacters": 108,
+        "inputSchema": {
+          "utf8Bytes": 1417,
+          "characters": 1413,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 354,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_list_repos",
+        "descriptionCharacters": 40,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_get_repo",
+        "descriptionCharacters": 35,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_create_repo",
+        "descriptionCharacters": 47,
+        "inputSchema": {
+          "utf8Bytes": 1082,
+          "characters": 1082,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 271,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_clone_repo",
+        "descriptionCharacters": 47,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_delete_repo",
+        "descriptionCharacters": 51,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_pull",
+        "descriptionCharacters": 42,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_checkout_branch",
+        "descriptionCharacters": 39,
+        "inputSchema": {
+          "utf8Bytes": 719,
+          "characters": 719,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 180,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_list_branches",
+        "descriptionCharacters": 34,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_create_branch",
+        "descriptionCharacters": 36,
+        "inputSchema": {
+          "utf8Bytes": 757,
+          "characters": 757,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 190,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_switch_branch",
+        "descriptionCharacters": 36,
+        "inputSchema": {
+          "utf8Bytes": 661,
+          "characters": 661,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 166,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_commit",
+        "descriptionCharacters": 52,
+        "inputSchema": {
+          "utf8Bytes": 875,
+          "characters": 875,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 219,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_log",
+        "descriptionCharacters": 44,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_config",
+        "descriptionCharacters": 62,
+        "inputSchema": {
+          "utf8Bytes": 806,
+          "characters": 806,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 202,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "call_rfc",
+        "descriptionCharacters": 151,
+        "inputSchema": {
+          "utf8Bytes": 874,
+          "characters": 874,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 219,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_flp_catalogs",
+        "descriptionCharacters": 64,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_flp_groups",
+        "descriptionCharacters": 60,
+        "inputSchema": {
+          "utf8Bytes": 488,
+          "characters": 488,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 122,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_flp_tiles",
+        "descriptionCharacters": 62,
+        "inputSchema": {
+          "utf8Bytes": 574,
+          "characters": 574,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 144,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_flp_tile",
+        "descriptionCharacters": 60,
+        "inputSchema": {
+          "utf8Bytes": 606,
+          "characters": 606,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 152,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "list_source_versions",
+        "descriptionCharacters": 121,
+        "inputSchema": {
+          "utf8Bytes": 854,
+          "characters": 854,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 214,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "get_source_version",
+        "descriptionCharacters": 121,
+        "inputSchema": {
+          "utf8Bytes": 930,
+          "characters": 930,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 233,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "cts_transport_source_manifest",
+        "descriptionCharacters": 156,
+        "inputSchema": {
+          "utf8Bytes": 1434,
+          "characters": 1434,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 359,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "flow_checkout_tr",
+        "descriptionCharacters": 99,
+        "inputSchema": {
+          "utf8Bytes": 1365,
+          "characters": 1365,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 342,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "flow_index_tr",
+        "descriptionCharacters": 84,
+        "inputSchema": {
+          "utf8Bytes": 730,
+          "characters": 730,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 183,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      }
+    ]
+  },
+  "canonicalTasks": {
+    "taskCount": 14,
+    "coveredTaskCount": 14,
+    "coveragePercent": 100,
+    "tasks": [
+      {
+        "id": "read-object-source",
+        "title": "Read source for a known object",
+        "category": "read",
+        "goal": "Read the active main source of a known PROG, CLAS, or INTF object.",
+        "baselineAssumptions": [
+          "The object name and object type are already known.",
+          "No exploratory search, retry, or oversized-source recovery is needed."
+        ],
+        "currentSequence": [
+          {
+            "tool": "get_source",
+            "purpose": "Fetch active source with objectType used for direct URI resolution.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/get-source.ts",
+                "note": "Tool input accepts objectName/objectType and delegates source retrieval."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 1,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_read",
+            "action": "source",
+            "purpose": "Read the same source through the read intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 0,
+        "projectionRationale": "This is already a single-intent read; the projection does not reduce round trips."
+      },
+      {
+        "id": "search-and-read-object",
+        "title": "Search for an object and read its source",
+        "category": "search",
+        "goal": "Find an object by query, select the exact match, then read its source.",
+        "baselineAssumptions": [
+          "The first search result set contains one exact match.",
+          "The caller does not need additional disambiguation."
+        ],
+        "currentSequence": [
+          {
+            "tool": "search_objects",
+            "purpose": "Search repository objects and choose the exact object reference.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/search-objects.ts",
+                "note": "Tool performs quickSearch and returns object references."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "get_source",
+            "purpose": "Read the selected object source.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/get-source.ts",
+                "note": "Tool reads source after object resolution."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 2,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_search",
+            "action": "objects",
+            "purpose": "Find and select the exact object."
+          },
+          {
+            "tool": "sap_read",
+            "action": "source",
+            "purpose": "Read the selected object source."
+          }
+        ],
+        "projectedRoundTrips": 2,
+        "roundTripDelta": 0,
+        "projectionRationale": "Search and read remain separate intent surfaces, so the honest projection keeps two round trips."
+      },
+      {
+        "id": "inspect-object-structure",
+        "title": "Inspect object structure",
+        "category": "read",
+        "goal": "Inspect includes, methods, attributes, and subcomponents of a known object.",
+        "baselineAssumptions": [
+          "The object name and object type are already known.",
+          "The active version is sufficient."
+        ],
+        "currentSequence": [
+          {
+            "tool": "get_object_structure",
+            "purpose": "Fetch the object explorer tree for the object.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/get-object-structure.ts",
+                "note": "Tool dispatches to typed objectstructure endpoints or generic fallback."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 1,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_read",
+            "action": "object_structure",
+            "purpose": "Read the same structural tree through the read intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 0,
+        "projectionRationale": "The current surface already exposes this as one read operation."
+      },
+      {
+        "id": "modify-source-safely",
+        "title": "Modify source with a lint and syntax gate",
+        "category": "write",
+        "goal": "Read current source, write a lint-gated replacement under the ADT lock protocol, then syntax-check the inactive draft.",
+        "baselineAssumptions": [
+          "The object exists and the caller has a transport when required.",
+          "The write succeeds on the first attempt and no lock conflict occurs.",
+          "update_source is used in its full-source mode with lintBeforeWrite enabled."
+        ],
+        "currentSequence": [
+          {
+            "tool": "get_source",
+            "purpose": "Read current source before constructing a correct replacement.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/get-source.ts",
+                "note": "Tool reads active or inactive source before editing."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "update_source",
+            "purpose": "Write replacement source; implementation acquires and releases the ADT lock internally.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/update-source.ts",
+                "note": "Tool implementation wraps the write in lock/PUT/unlock and supports lintBeforeWrite."
+              },
+              {
+                "kind": "documentation",
+                "path": "packages/adt-mcp/AGENTS.md",
+                "note": "Package guide documents the lock protocol and unlock-on-failure invariant."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "check_syntax",
+            "purpose": "Run syntax check on the resulting draft before activation.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/check-syntax.ts",
+                "note": "Tool posts a typed checkObjectList and returns structured messages."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 3,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_read",
+            "action": "source",
+            "purpose": "Read current source before editing."
+          },
+          {
+            "tool": "sap_write",
+            "action": "update_source",
+            "purpose": "Perform the lint-gated locked source write."
+          },
+          {
+            "tool": "sap_quality",
+            "action": "syntax_check",
+            "purpose": "Check the inactive draft."
+          }
+        ],
+        "projectedRoundTrips": 3,
+        "roundTripDelta": 0,
+        "projectionRationale": "Safety still requires separate read, write, and verification decisions; internal SAP lock/HTTP calls are not MCP round trips in either shape."
+      },
+      {
+        "id": "verify-and-activate-object",
+        "title": "Verify and activate an object",
+        "category": "activation",
+        "goal": "Run a syntax check and activate the object only when the scripted check gate passes.",
+        "baselineAssumptions": [
+          "The object exists and has no syntax errors.",
+          "The caller already knows the object name and type."
+        ],
+        "currentSequence": [
+          {
+            "tool": "check_syntax",
+            "purpose": "Run the pre-activation syntax gate.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/check-syntax.ts",
+                "note": "Tool returns hasErrors/hasWarnings plus structured check reports."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "activate_object",
+            "purpose": "Activate the checked object.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/activate-object.ts",
+                "note": "Tool resolves object references and posts typed activation request."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 2,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_quality",
+            "action": "syntax_check",
+            "purpose": "Run the same pre-activation quality gate."
+          },
+          {
+            "tool": "sap_activate",
+            "action": "object",
+            "purpose": "Activate after the quality gate passes."
+          }
+        ],
+        "projectedRoundTrips": 2,
+        "roundTripDelta": 0,
+        "projectionRationale": "Activation remains an explicit separate intent for write-safety reasons even in a facade."
+      },
+      {
+        "id": "run-atc-quality",
+        "title": "Run ATC for an object scope",
+        "category": "quality",
+        "goal": "Run ABAP Test Cockpit checks for one or more known objects and inspect findings.",
+        "baselineAssumptions": [
+          "The target objects are known.",
+          "The ATC variant and scope are valid for the scripted system configuration."
+        ],
+        "currentSequence": [
+          {
+            "tool": "atc_run",
+            "purpose": "Execute ATC for the object scope and return normalized findings.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/atc-run.ts",
+                "note": "Tool accepts a canonical object/package/transport scope and enriches findings."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 1,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_quality",
+            "action": "atc_run",
+            "purpose": "Execute the same ATC quality intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 0,
+        "projectionRationale": "ATC is already intent-shaped as a single operation; facade value is catalog consolidation rather than round-trip reduction."
+      },
+      {
+        "id": "run-aunit-quality",
+        "title": "Run ABAP Unit tests",
+        "category": "quality",
+        "goal": "Run AUnit tests for a known object or package and inspect the normalized test result.",
+        "baselineAssumptions": [
+          "The test target is known.",
+          "No separate test-class discovery step is required."
+        ],
+        "currentSequence": [
+          {
+            "tool": "run_unit_tests",
+            "purpose": "Execute AUnit and return normalized results.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/run-unit-tests.ts",
+                "note": "Tool builds the AUnit run configuration and normalizes results."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 1,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_quality",
+            "action": "unit_tests",
+            "purpose": "Execute the same AUnit quality intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 0,
+        "projectionRationale": "AUnit execution is already one intent-level call; consolidation does not change this scripted count."
+      },
+      {
+        "id": "inspect-current-transport",
+        "title": "Find and inspect a modifiable transport",
+        "category": "transport",
+        "goal": "Find the current user’s modifiable workbench transport, inspect its header, and list its objects.",
+        "baselineAssumptions": [
+          "The first matching modifiable workbench transport is the intended request.",
+          "No pagination or additional transport filtering is required."
+        ],
+        "currentSequence": [
+          {
+            "tool": "cts_search_transports",
+            "purpose": "Search transports filtered by owner, function, and modifiable status.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/cts-search-transports.ts",
+                "note": "Tool exposes user, trfunction, status, and maxResults filters."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "cts_get_transport",
+            "purpose": "Fetch header/details for the selected transport.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/cts-get-transport.ts",
+                "note": "Tool reads one transport request by number."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "cts_transport_objects",
+            "purpose": "List objects contained in the selected transport.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/cts-transport-objects.ts",
+                "note": "Tool lists and filters transport objects."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 3,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_transport",
+            "action": "inspect_current",
+            "purpose": "Resolve the current transport and return header plus objects in one composite inspection intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 2,
+        "projectionRationale": "Projection assumes the transport intent can compose search, header, and object listing for this common inspection workflow. That composite behavior is not implemented."
+      },
+      {
+        "id": "create-transport-and-task",
+        "title": "Create a transport request and task",
+        "category": "transport",
+        "goal": "Create a workbench transport request and then create a modifiable task for the owner.",
+        "baselineAssumptions": [
+          "The owner is known and allowed to own the task.",
+          "Transport creation succeeds and returns the parent request number."
+        ],
+        "currentSequence": [
+          {
+            "tool": "cts_create_transport",
+            "purpose": "Create the parent transport request.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/cts-create-transport.ts",
+                "note": "Tool posts the typed transport create request and extracts the transport number."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "cts_create_task",
+            "purpose": "Create and verify the owner task below the new request.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/cts-create-task.ts",
+                "note": "Tool delegates task creation and verification to the shared lifecycle service."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 2,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_transport",
+            "action": "create_request_with_task",
+            "purpose": "Create the request and initial owner task as one explicit transport-management intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 1,
+        "projectionRationale": "Projection assumes the facade accepts a nested initial task specification. Keeping activation/transport side effects explicit still permits this single transport intent."
+      },
+      {
+        "id": "create-object-with-source",
+        "title": "Create an object with initial source and activate it",
+        "category": "object-creation",
+        "goal": "Create a new object, write initial source, and activate it.",
+        "baselineAssumptions": [
+          "The package and transport inputs are known when required.",
+          "The object type is supported by create_object.",
+          "No syntax-check remediation loop is required."
+        ],
+        "currentSequence": [
+          {
+            "tool": "create_object",
+            "purpose": "Create the empty object shell/metadata.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/create-object.ts",
+                "note": "Tool supports object creation through typed CRUD contracts."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "update_source",
+            "purpose": "Write the initial source under the lock protocol.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/update-source.ts",
+                "note": "Tool acquires a lock, writes source, and releases the lock."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "activate_object",
+            "purpose": "Activate the newly written object.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/activate-object.ts",
+                "note": "Tool posts typed activation object references."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 3,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_write",
+            "action": "create_object_with_source",
+            "purpose": "Create the object shell and initial source as one repository-write intent."
+          },
+          {
+            "tool": "sap_activate",
+            "action": "object",
+            "purpose": "Explicitly activate the new object."
+          }
+        ],
+        "projectedRoundTrips": 2,
+        "roundTripDelta": 1,
+        "projectionRationale": "Projection assumes creation metadata and initial source can be one write intent while activation remains separate for safety."
+      },
+      {
+        "id": "checkin-local-directory",
+        "title": "Dry-run then apply a local checkin",
+        "category": "checkin",
+        "goal": "Build a dry-run checkin plan for a local serialized directory, inspect it, then apply the same checkin.",
+        "baselineAssumptions": [
+          "The local directory and format are already available to the MCP server process.",
+          "The dry-run plan is acceptable and the scripted caller intentionally repeats the call with dryRun=false."
+        ],
+        "currentSequence": [
+          {
+            "tool": "checkin",
+            "purpose": "Run with dryRun=true to build the plan without modifying SAP.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/checkin.ts",
+                "note": "Tool exposes dryRun and delegates to the shared CheckinService."
+              }
+            ]
+          },
+          {
+            "tool": "checkin",
+            "purpose": "Run the accepted plan with dryRun=false.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/checkin.ts",
+                "note": "The same tool applies the plan when dryRun is false."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 2,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_write",
+            "action": "checkin_dry_run",
+            "purpose": "Build the dry-run plan."
+          },
+          {
+            "tool": "sap_write",
+            "action": "checkin_apply",
+            "purpose": "Apply the reviewed plan."
+          }
+        ],
+        "projectedRoundTrips": 2,
+        "roundTripDelta": 0,
+        "projectionRationale": "The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips."
+      },
+      {
+        "id": "resolve-definition",
+        "title": "Resolve a symbol definition",
+        "category": "navigation",
+        "goal": "Resolve an ABAP symbol or object name to its ADT object URI.",
+        "baselineAssumptions": [
+          "The symbol can be resolved through the current quick-search-backed implementation.",
+          "Nested symbol navigation limitations in the current implementation are acceptable for this canonical task."
+        ],
+        "currentSequence": [
+          {
+            "tool": "find_definition",
+            "purpose": "Resolve the symbol/object to an ADT URI.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/find-definition.ts",
+                "note": "Tool documents the current quick-search fallback and nested-symbol limitation."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 1,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_navigate",
+            "action": "definition",
+            "purpose": "Resolve the same definition navigation intent."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 0,
+        "projectionRationale": "This is already one navigation call; the facade consolidates the name but does not reduce the count."
+      },
+      {
+        "id": "analyze-object-impact",
+        "title": "Analyze object impact",
+        "category": "navigation",
+        "goal": "Collect where-used references and upward callers for a known object before changing it.",
+        "baselineAssumptions": [
+          "The object can be resolved directly.",
+          "A first-level where-used result and first-level caller hierarchy are sufficient for the scripted impact pass."
+        ],
+        "currentSequence": [
+          {
+            "tool": "find_references",
+            "purpose": "Collect where-used references through the two-step usageReferences protocol.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/find-references.ts",
+                "note": "Tool delegates to the shared typed usageReferences service."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "get_callers_of",
+            "purpose": "Collect upward call hierarchy entries.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/call-hierarchy.ts",
+                "note": "Tool exposes callers and callees hierarchy endpoints."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 2,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_navigate",
+            "action": "impact",
+            "purpose": "Return a composite impact view containing references and callers."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 1,
+        "projectionRationale": "Projection assumes a composite impact intent. It is plausible but unimplemented; separate reference and caller calls remain the fallback shape."
+      },
+      {
+        "id": "inspect-package-contents",
+        "title": "Inspect package contents and statistics",
+        "category": "read",
+        "goal": "Read package metadata, list package objects, and collect package statistics for a package overview.",
+        "baselineAssumptions": [
+          "The package exists and its objects fit within configured result limits.",
+          "The package metadata, object list, and stats are all required for the overview."
+        ],
+        "currentSequence": [
+          {
+            "tool": "get_package",
+            "purpose": "Read package metadata.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/get-package.ts",
+                "note": "Tool reads package details."
+              }
+            ]
+          },
+          {
+            "tool": "list_package_objects",
+            "purpose": "List objects contained in the package.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/list-package-objects.ts",
+                "note": "Tool performs package-filtered quickSearch."
+              },
+              {
+                "kind": "integration-test",
+                "path": "packages/adt-mcp/tests/integration.test.ts",
+                "note": "In-process mock/fixture integration coverage; not live SAP evidence."
+              }
+            ]
+          },
+          {
+            "tool": "stat_package",
+            "purpose": "Collect package-level statistics.",
+            "evidence": [
+              {
+                "kind": "implementation",
+                "path": "packages/adt-mcp/src/lib/tools/stat-package.ts",
+                "note": "Tool computes or retrieves package statistics."
+              }
+            ]
+          }
+        ],
+        "currentRoundTrips": 3,
+        "currentCoverage": {
+          "covered": true,
+          "missingTools": []
+        },
+        "projectedSequence": [
+          {
+            "tool": "sap_read",
+            "action": "package_overview",
+            "purpose": "Return package metadata, objects, and statistics as one composite read."
+          }
+        ],
+        "projectedRoundTrips": 1,
+        "roundTripDelta": 2,
+        "projectionRationale": "Projection assumes a composite package-overview read. A narrower facade could keep these as separate reads, so this is explicitly an upper-bound round-trip saving."
+      }
+    ]
+  },
+  "projectedFacade": {
+    "status": "projection_only_not_implemented",
+    "adminToolAliasNote": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison.",
+    "surface": {
+      "toolCount": 8,
+      "toolNames": [
+        "sap_read",
+        "sap_search",
+        "sap_write",
+        "sap_activate",
+        "sap_quality",
+        "sap_transport",
+        "sap_navigate",
+        "sap_admin"
+      ],
+      "toolsListResultJson": {
+        "utf8Bytes": 11438,
+        "characters": 11438,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 2860,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
+      },
+      "inputSchemas": {
+        "utf8Bytes": 9784,
+        "characters": 9784,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 2446,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
+      },
+      "tools": [
+        {
+          "name": "sap_read",
+          "descriptionCharacters": 117,
+          "inputSchema": {
+            "utf8Bytes": 1335,
+            "characters": 1335,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 334,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_search",
+          "descriptionCharacters": 94,
+          "inputSchema": {
+            "utf8Bytes": 1106,
+            "characters": 1106,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 277,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_write",
+          "descriptionCharacters": 124,
+          "inputSchema": {
+            "utf8Bytes": 1507,
+            "characters": 1507,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 377,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_activate",
+          "descriptionCharacters": 93,
+          "inputSchema": {
+            "utf8Bytes": 1137,
+            "characters": 1137,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 285,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_quality",
+          "descriptionCharacters": 105,
+          "inputSchema": {
+            "utf8Bytes": 1308,
+            "characters": 1308,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 327,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_transport",
+          "descriptionCharacters": 116,
+          "inputSchema": {
+            "utf8Bytes": 1281,
+            "characters": 1281,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 321,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_navigate",
+          "descriptionCharacters": 119,
+          "inputSchema": {
+            "utf8Bytes": 1264,
+            "characters": 1264,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 316,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_admin",
+          "descriptionCharacters": 119,
+          "inputSchema": {
+            "utf8Bytes": 846,
+            "characters": 846,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 212,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        }
+      ]
+    },
+    "tools": [
+      {
+        "name": "sap_read",
+        "description": "Read SAP repository objects, source, structures, packages, and diagnostic inventory through one explicit read intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "source",
+                "object",
+                "object_structure",
+                "package_overview",
+                "system_info"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "version": {
+              "description": "Object version to read",
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            },
+            "include": {
+              "description": "Optional class include or source section",
+              "type": "string"
+            },
+            "method": {
+              "description": "Optional method selector for class source reads",
+              "type": "string"
+            },
+            "maxBytes": {
+              "description": "Maximum UTF-8 response size in bytes",
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_search",
+        "description": "Search SAP repository objects, object source, and packages through one explicit search intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "objects",
+                "object_source",
+                "packages"
+              ]
+            },
+            "query": {
+              "description": "Search query or regular expression",
+              "type": "string"
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "maxResults": {
+              "description": "Maximum number of results",
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "action",
+            "query"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_write",
+        "description": "Create or mutate repository objects, source, and checked-in serialized files through one explicitly authorized write intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "create_object_with_source",
+                "update_source",
+                "edit_method",
+                "delete_object",
+                "clone_object",
+                "checkin_dry_run",
+                "checkin_apply"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "description": {
+              "description": "Short object description",
+              "type": "string"
+            },
+            "sourceCode": {
+              "description": "ABAP source to write",
+              "type": "string"
+            },
+            "methodName": {
+              "description": "Method name for a method-scoped edit",
+              "type": "string"
+            },
+            "sourceDir": {
+              "description": "Local serialized source directory for checkin",
+              "type": "string"
+            },
+            "dryRun": {
+              "description": "Build a mutation plan without applying it",
+              "type": "boolean"
+            },
+            "lintBeforeWrite": {
+              "description": "Run the local lint gate before writing",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_activate",
+        "description": "Activate one object, a batch of objects, or a package through one explicit activation intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "object",
+                "objects",
+                "package"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "objects": {
+              "description": "Objects to activate in batch mode",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "objectType": {
+                    "type": "string"
+                  },
+                  "objectName": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "objectType",
+                  "objectName"
+                ]
+              }
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_quality",
+        "description": "Run syntax checks, ATC, ABAP Unit tests, and local lint through one explicitly authorized quality intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "syntax_check",
+                "atc_run",
+                "unit_tests",
+                "lint"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "objects": {
+              "description": "Object targets for batch quality execution",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "objectType": {
+                    "type": "string"
+                  },
+                  "objectName": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "objectType",
+                  "objectName"
+                ]
+              }
+            },
+            "coverage": {
+              "description": "Collect AUnit coverage when supported",
+              "type": "boolean"
+            },
+            "variant": {
+              "description": "ATC check variant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_transport",
+        "description": "Inspect, create, update, release, and manage tasks for SAP transport requests through one explicit transport intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "inspect_current",
+                "list",
+                "inspect",
+                "objects",
+                "metadata",
+                "create_request_with_task",
+                "create_task",
+                "update",
+                "release"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "owner": {
+              "description": "Transport owner or task owner",
+              "type": "string"
+            },
+            "status": {
+              "description": "Transport status filter",
+              "type": "string"
+            },
+            "description": {
+              "description": "Transport description",
+              "type": "string"
+            },
+            "target": {
+              "description": "Transport target system",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_navigate",
+        "description": "Resolve definitions and analyze references, callers, callees, impact, and type hierarchy through one navigation intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "definition",
+                "references",
+                "callers",
+                "callees",
+                "impact",
+                "type_hierarchy"
+              ]
+            },
+            "objectName": {
+              "description": "ABAP object name",
+              "type": "string"
+            },
+            "objectType": {
+              "description": "ABAP object type (for example PROG, CLAS, INTF, TABL)",
+              "type": "string"
+            },
+            "packageName": {
+              "description": "ABAP package name",
+              "type": "string"
+            },
+            "transport": {
+              "description": "Transport request number",
+              "type": "string"
+            },
+            "parentObjectName": {
+              "description": "Parent object for nested symbol navigation",
+              "type": "string"
+            },
+            "parentObjectType": {
+              "description": "Parent object type for nested symbol navigation",
+              "type": "string"
+            },
+            "maxResults": {
+              "description": "Maximum number of navigation results",
+              "type": "integer",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      {
+        "name": "sap_admin",
+        "description": "Connect, disconnect, inspect systems, and administer ancillary SAP services through one explicit administration intent.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "baseUrl": {
+              "description": "SAP system base URL (e.g. https://host:8000)",
+              "type": "string"
+            },
+            "client": {
+              "description": "SAP client number",
+              "type": "string"
+            },
+            "username": {
+              "description": "Username for basic auth",
+              "type": "string"
+            },
+            "password": {
+              "description": "Password for basic auth",
+              "type": "string"
+            },
+            "systemId": {
+              "description": "Logical system id (resolved via the server multi-system configuration)",
+              "type": "string"
+            },
+            "action": {
+              "description": "Intent action to execute",
+              "type": "string",
+              "enum": [
+                "connect",
+                "disconnect",
+                "system_info",
+                "discovery",
+                "gcts",
+                "rfc",
+                "flp",
+                "certificates"
+              ]
+            },
+            "operation": {
+              "description": "Ancillary service operation when action requires one",
+              "type": "string"
+            },
+            "parameters": {
+              "description": "Operation-specific parameters",
+              "type": "object"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      }
+    ]
+  },
+  "comparison": {
+    "toolCount": {
+      "current": 118,
+      "projected": 8,
+      "reduction": 110,
+      "reductionPercent": 93.22
+    },
+    "toolsListResultJsonUtf8Bytes": {
+      "current": 113342,
+      "projected": 11438,
+      "reduction": 101904,
+      "reductionPercent": 89.91
+    },
+    "inputSchemaUtf8Bytes": {
+      "current": 91384,
+      "projected": 9784,
+      "reduction": 81600,
+      "reductionPercent": 89.29
+    },
+    "approximateToolsListTokens": {
+      "current": 28330,
+      "projected": 2860,
+      "reduction": 25470,
+      "reductionPercent": 89.9,
+      "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
+    },
+    "canonicalRoundTrips": {
+      "currentTotal": 27,
+      "projectedTotal": 20,
+      "reduction": 7,
+      "reductionPercent": 25.93,
+      "currentAveragePerTask": 1.93,
+      "projectedAveragePerTask": 1.43
+    }
+  }
+}

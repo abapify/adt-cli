@@ -23,6 +23,24 @@
       "cache": true,
       "inputs": ["default", "^default", "{workspaceRoot}/tsconfig.base.json"],
       "dependsOn": ["^build"]
+    },
+    "mcp-ergonomics:update": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/adt-mcp",
+        "command": "bun src/benchmark/run.ts --update"
+      },
+      "cache": false,
+      "dependsOn": ["^build"]
+    },
+    "mcp-ergonomics:check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/adt-mcp",
+        "command": "bun src/benchmark/run.ts --check"
+      },
+      "cache": false,
+      "dependsOn": ["^build"]
     }
   }
 }

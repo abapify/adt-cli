@@ -1,0 +1,639 @@
+/**
+ * Deterministic MCP ergonomics benchmark runner.
+ *
+ * The runner inspects the real `createMcpServer()` registration surface over
+ * in-memory MCP transport. It never invokes a tool handler and never creates
+ * an ADT client.
+ */
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../lib/server';
+import {
+  CANONICAL_AGENT_TASKS,
+  type CanonicalAgentTask,
+} from './canonical-tasks';
+import {
+  PROJECTED_FACADE_ADMIN_ALIAS_NOTE,
+  PROJECTED_FACADE_TOOLS,
+  projectedFacadeToolActions,
+  type ProjectedFacadeTool,
+} from './facade-projection';
+
+export interface SerializedSize {
+  utf8Bytes: number;
+  characters: number;
+}
+
+export interface ApproximateTokenEstimate {
+  heuristic: 'ceil(unicode_characters / 4)';
+  tokens: number;
+  label: 'approximate_heuristic_not_exact';
+}
+
+export interface ToolSurfaceMeasurement {
+  name: string;
+  descriptionCharacters: number;
+  inputSchema: SerializedSize & {
+    approximateTokens: ApproximateTokenEstimate;
+  };
+}
+
+export interface SurfaceMeasurement {
+  toolCount: number;
+  toolNames: readonly string[];
+  toolsListResultJson: SerializedSize & {
+    approximateTokens: ApproximateTokenEstimate;
+    serialization: string;
+  };
+  inputSchemas: SerializedSize & {
+    approximateTokens: ApproximateTokenEstimate;
+    aggregation: string;
+  };
+  tools: readonly ToolSurfaceMeasurement[];
+}
+
+export interface CanonicalTaskBenchmark {
+  id: string;
+  title: string;
+  category: CanonicalAgentTask['category'];
+  goal: string;
+  baselineAssumptions: readonly string[];
+  currentSequence: CanonicalAgentTask['currentSequence'];
+  currentRoundTrips: number;
+  currentCoverage: {
+    covered: boolean;
+    missingTools: readonly string[];
+  };
+  projectedSequence: CanonicalAgentTask['projectedSequence'];
+  projectedRoundTrips: number;
+  roundTripDelta: number;
+  projectionRationale: string;
+}
+
+export interface SurfaceComparison {
+  toolCount: {
+    current: number;
+    projected: number;
+    reduction: number;
+    reductionPercent: number;
+  };
+  toolsListResultJsonUtf8Bytes: {
+    current: number;
+    projected: number;
+    reduction: number;
+    reductionPercent: number;
+  };
+  inputSchemaUtf8Bytes: {
+    current: number;
+    projected: number;
+    reduction: number;
+    reductionPercent: number;
+  };
+  approximateToolsListTokens: {
+    current: number;
+    projected: number;
+    reduction: number;
+    reductionPercent: number;
+    heuristic: string;
+  };
+  canonicalRoundTrips: {
+    currentTotal: number;
+    projectedTotal: number;
+    reduction: number;
+    reductionPercent: number;
+    currentAveragePerTask: number;
+    projectedAveragePerTask: number;
+  };
+}
+
+export interface McpErgonomicsBenchmarkArtifact {
+  schemaVersion: 'mcp-ergonomics-benchmark/v1';
+  artifactKind: 'offline-mcp-surface-benchmark';
+  deterministic: true;
+  generatedBy: {
+    updateCommand: 'bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache';
+    checkCommand: 'bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache';
+    source: 'packages/adt-mcp/src/benchmark/run.ts';
+  };
+  evidenceBoundaries: {
+    noLiveSapValidation: string;
+    scriptedRoundTrips: string;
+    toolSelectionErrorRate: string;
+    serializedJson: string;
+    projection: string;
+  };
+  methodology: {
+    surfaceMeasurement: string;
+    roundTripBaseline: string;
+    tokenEstimate: string;
+    facadeProjection: string;
+  };
+  currentSurface: SurfaceMeasurement;
+  canonicalTasks: {
+    taskCount: number;
+    coveredTaskCount: number;
+    coveragePercent: number;
+    tasks: readonly CanonicalTaskBenchmark[];
+  };
+  projectedFacade: {
+    status: 'projection_only_not_implemented';
+    adminToolAliasNote: string;
+    surface: SurfaceMeasurement;
+    tools: readonly ProjectedFacadeTool[];
+  };
+  comparison: SurfaceComparison;
+}
+
+const TOKEN_HEURISTIC = 'ceil(unicode_characters / 4)';
+
+function unicodeCharacters(value: string): number {
+  return Array.from(value).length;
+}
+
+function serializedSize(value: unknown): SerializedSize & {
+  json: string;
+  approximateTokens: ApproximateTokenEstimate;
+} {
+  const json = JSON.stringify(value);
+  const characters = unicodeCharacters(json);
+  return {
+    json,
+    utf8Bytes: Buffer.byteLength(json, 'utf8'),
+    characters,
+    approximateTokens: {
+      heuristic: TOKEN_HEURISTIC,
+      tokens: Math.ceil(characters / 4),
+      label: 'approximate_heuristic_not_exact',
+    },
+  };
+}
+
+function publicSize(
+  measured: SerializedSize & { approximateTokens: ApproximateTokenEstimate },
+): SerializedSize & { approximateTokens: ApproximateTokenEstimate } {
+  return {
+    utf8Bytes: measured.utf8Bytes,
+    characters: measured.characters,
+    approximateTokens: measured.approximateTokens,
+  };
+}
+
+interface MeasurableToolListResult {
+  tools: readonly {
+    name: string;
+    description?: string;
+    inputSchema: unknown;
+  }[];
+}
+
+function measureToolList(result: MeasurableToolListResult): SurfaceMeasurement {
+  const toolsListResultJson = serializedSize(result);
+  const schemaMeasurements = result.tools.map((tool) => {
+    const inputSchema = serializedSize(tool.inputSchema);
+    return {
+      name: tool.name,
+      descriptionCharacters: unicodeCharacters(tool.description ?? ''),
+      inputSchema: publicSize(inputSchema),
+    };
+  });
+  const aggregateSchemaCharacters = schemaMeasurements.reduce(
+    (sum, tool) => sum + tool.inputSchema.characters,
+    0,
+  );
+  const aggregateSchemaBytes = schemaMeasurements.reduce(
+    (sum, tool) => sum + tool.inputSchema.utf8Bytes,
+    0,
+  );
+
+  return {
+    toolCount: result.tools.length,
+    toolNames: result.tools.map((tool) => tool.name),
+    toolsListResultJson: {
+      ...publicSize(toolsListResultJson),
+      serialization:
+        'Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace.',
+    },
+    inputSchemas: {
+      utf8Bytes: aggregateSchemaBytes,
+      characters: aggregateSchemaCharacters,
+      approximateTokens: {
+        heuristic: TOKEN_HEURISTIC,
+        tokens: Math.ceil(aggregateSchemaCharacters / 4),
+        label: 'approximate_heuristic_not_exact',
+      },
+      aggregation:
+        'Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included.',
+    },
+    tools: schemaMeasurements,
+  };
+}
+
+export async function measureCurrentMcpSurface(): Promise<SurfaceMeasurement> {
+  const server = createMcpServer({
+    // The benchmark must never resolve credentials or create an ADT client.
+    clientFactory: () => {
+      throw new Error(
+        'Benchmark surface inspection is offline; tool execution is not allowed',
+      );
+    },
+    // Explicit empty policy avoids dependence on operator environment variables.
+    writeSafetyPolicy: {},
+  });
+  const client = new Client({ name: 'mcp-ergonomics-benchmark', version: '1' });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const result = await client.listTools();
+    return measureToolList(result);
+  } finally {
+    await client.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
+  }
+}
+
+function measureProjectedFacadeSurface(): SurfaceMeasurement {
+  const result = {
+    tools: PROJECTED_FACADE_TOOLS,
+  };
+  return measureToolList(result);
+}
+
+function round2(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+function reduction(current: number, projected: number) {
+  return {
+    current,
+    projected,
+    reduction: current - projected,
+    reductionPercent:
+      current === 0 ? 0 : round2(((current - projected) / current) * 100),
+  };
+}
+
+function benchmarkCanonicalTasks(
+  currentToolNames: readonly string[],
+): readonly CanonicalTaskBenchmark[] {
+  const available = new Set(currentToolNames);
+  return CANONICAL_AGENT_TASKS.map((task) => {
+    const missingTools = [
+      ...new Set(
+        task.currentSequence
+          .map((step) => step.tool)
+          .filter((tool) => !available.has(tool)),
+      ),
+    ];
+    return {
+      id: task.id,
+      title: task.title,
+      category: task.category,
+      goal: task.goal,
+      baselineAssumptions: task.baselineAssumptions,
+      currentSequence: task.currentSequence,
+      currentRoundTrips: task.currentSequence.length,
+      currentCoverage: {
+        covered: missingTools.length === 0,
+        missingTools,
+      },
+      projectedSequence: task.projectedSequence,
+      projectedRoundTrips: task.projectedSequence.length,
+      roundTripDelta:
+        task.currentSequence.length - task.projectedSequence.length,
+      projectionRationale: task.projectionRationale,
+    };
+  });
+}
+
+function compareSurfaces(
+  current: SurfaceMeasurement,
+  projected: SurfaceMeasurement,
+  tasks: readonly CanonicalTaskBenchmark[],
+): SurfaceComparison {
+  const currentRoundTrips = tasks.reduce(
+    (sum, task) => sum + task.currentRoundTrips,
+    0,
+  );
+  const projectedRoundTrips = tasks.reduce(
+    (sum, task) => sum + task.projectedRoundTrips,
+    0,
+  );
+  const roundTrips = reduction(currentRoundTrips, projectedRoundTrips);
+
+  return {
+    toolCount: reduction(current.toolCount, projected.toolCount),
+    toolsListResultJsonUtf8Bytes: reduction(
+      current.toolsListResultJson.utf8Bytes,
+      projected.toolsListResultJson.utf8Bytes,
+    ),
+    inputSchemaUtf8Bytes: reduction(
+      current.inputSchemas.utf8Bytes,
+      projected.inputSchemas.utf8Bytes,
+    ),
+    approximateToolsListTokens: {
+      ...reduction(
+        current.toolsListResultJson.approximateTokens.tokens,
+        projected.toolsListResultJson.approximateTokens.tokens,
+      ),
+      heuristic: `Approximate only: ${TOKEN_HEURISTIC}; tokenization is model-specific.`,
+    },
+    canonicalRoundTrips: {
+      currentTotal: roundTrips.current,
+      projectedTotal: roundTrips.projected,
+      reduction: roundTrips.reduction,
+      reductionPercent: roundTrips.reductionPercent,
+      currentAveragePerTask: round2(currentRoundTrips / tasks.length),
+      projectedAveragePerTask: round2(projectedRoundTrips / tasks.length),
+    },
+  };
+}
+
+export function buildArtifact(
+  currentSurface: SurfaceMeasurement,
+): McpErgonomicsBenchmarkArtifact {
+  const projectedSurface = measureProjectedFacadeSurface();
+  const tasks = benchmarkCanonicalTasks(currentSurface.toolNames);
+  const coveredTaskCount = tasks.filter(
+    (task) => task.currentCoverage.covered,
+  ).length;
+
+  return {
+    schemaVersion: 'mcp-ergonomics-benchmark/v1',
+    artifactKind: 'offline-mcp-surface-benchmark',
+    deterministic: true,
+    generatedBy: {
+      updateCommand:
+        'bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache',
+      checkCommand: 'bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache',
+      source: 'packages/adt-mcp/src/benchmark/run.ts',
+    },
+    evidenceBoundaries: {
+      noLiveSapValidation:
+        'No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.',
+      scriptedRoundTrips:
+        'Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.',
+      toolSelectionErrorRate:
+        'Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.',
+      serializedJson:
+        'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
+      projection:
+        'The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact.',
+    },
+    methodology: {
+      surfaceMeasurement:
+        'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
+      roundTripBaseline:
+        'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
+      tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
+      facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
+    },
+    currentSurface,
+    canonicalTasks: {
+      taskCount: tasks.length,
+      coveredTaskCount,
+      coveragePercent: round2((coveredTaskCount / tasks.length) * 100),
+      tasks,
+    },
+    projectedFacade: {
+      status: 'projection_only_not_implemented',
+      adminToolAliasNote: PROJECTED_FACADE_ADMIN_ALIAS_NOTE,
+      surface: projectedSurface,
+      tools: PROJECTED_FACADE_TOOLS,
+    },
+    comparison: compareSurfaces(currentSurface, projectedSurface, tasks),
+  };
+}
+
+export async function generateBenchmarkArtifact(): Promise<McpErgonomicsBenchmarkArtifact> {
+  const currentSurface = await measureCurrentMcpSurface();
+  return buildArtifact(currentSurface);
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('en-US', {
+    useGrouping: true,
+    maximumFractionDigits: 2,
+  });
+}
+
+function escapeMarkdownCell(value: string): string {
+  return value.replaceAll('|', '\\|').replaceAll('\n', '<br>');
+}
+
+function sequenceMarkdown(
+  sequence: readonly { tool: string; purpose?: string; action?: string }[],
+): string {
+  return sequence
+    .map((step) => (step.action ? `${step.tool}(${step.action})` : step.tool))
+    .join('<br>');
+}
+
+function comparisonRow(
+  label: string,
+  current: number,
+  projected: number,
+  reductionPercent: number,
+): string {
+  return `| ${label} | ${formatNumber(current)} | ${formatNumber(projected)} | ${formatNumber(current - projected)} | ${formatNumber(reductionPercent)}% |`;
+}
+
+function headlineComparisonRows(
+  comparison: McpErgonomicsBenchmarkArtifact['comparison'],
+): string[] {
+  return [
+    comparisonRow(
+      'Advertised tools',
+      comparison.toolCount.current,
+      comparison.toolCount.projected,
+      comparison.toolCount.reductionPercent,
+    ),
+    comparisonRow(
+      'Compact tools/list result UTF-8 bytes',
+      comparison.toolsListResultJsonUtf8Bytes.current,
+      comparison.toolsListResultJsonUtf8Bytes.projected,
+      comparison.toolsListResultJsonUtf8Bytes.reductionPercent,
+    ),
+    comparisonRow(
+      'Input-schema UTF-8 bytes',
+      comparison.inputSchemaUtf8Bytes.current,
+      comparison.inputSchemaUtf8Bytes.projected,
+      comparison.inputSchemaUtf8Bytes.reductionPercent,
+    ),
+    comparisonRow(
+      'Approximate tools/list tokens (heuristic)',
+      comparison.approximateToolsListTokens.current,
+      comparison.approximateToolsListTokens.projected,
+      comparison.approximateToolsListTokens.reductionPercent,
+    ),
+    comparisonRow(
+      'Canonical scripted round trips (sum)',
+      comparison.canonicalRoundTrips.currentTotal,
+      comparison.canonicalRoundTrips.projectedTotal,
+      comparison.canonicalRoundTrips.reductionPercent,
+    ),
+  ];
+}
+
+function renderIntroAndHeadlineLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  const current = artifact.currentSurface;
+  return [
+    '---',
+    'title: MCP ergonomics benchmark',
+    'description: Deterministic offline comparison of the fine-grained MCP tool surface and a projection of the proposed intent-based facade.',
+    '---',
+    '',
+    '# MCP ergonomics benchmark',
+    '',
+    '> **Evidence boundaries — read before using these numbers.**',
+    `> - ${artifact.evidenceBoundaries.noLiveSapValidation}`,
+    `> - ${artifact.evidenceBoundaries.scriptedRoundTrips}`,
+    `> - ${artifact.evidenceBoundaries.toolSelectionErrorRate}`,
+    `> - ${artifact.evidenceBoundaries.projection}`,
+    '',
+    'This report is generated deterministically. Do not edit it by hand; regenerate it with:',
+    '',
+    '```bash',
+    artifact.generatedBy.updateCommand,
+    '```',
+    '',
+    'Validate freshness with:',
+    '',
+    '```bash',
+    artifact.generatedBy.checkCommand,
+    '```',
+    '',
+    '## Headline measurements',
+    '',
+    '| Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...headlineComparisonRows(artifact.comparison),
+    '',
+    `The current surface advertises **${current.toolCount} tools**. Its compact serialized \`tools/list\` result is **${formatNumber(current.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(current.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.inputSchemas.characters)} Unicode characters**.`,
+    '',
+    `The token row uses the explicit heuristic \`${TOKEN_HEURISTIC}\` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.`,
+    '',
+  ];
+}
+
+function renderCanonicalTaskLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  return [
+    '## Canonical scripted tasks',
+    '',
+    `Canonical coverage: **${artifact.canonicalTasks.coveredTaskCount}/${artifact.canonicalTasks.taskCount} tasks fully covered** by tools advertised in the current surface (${formatNumber(artifact.canonicalTasks.coveragePercent)}%).`,
+    '',
+    '| Task | Current sequence | Current round trips | Projected facade sequence | Projected round trips | Projection note |',
+    '| --- | --- | ---: | --- | ---: | --- |',
+    ...artifact.canonicalTasks.tasks.map(
+      (task) =>
+        `| **${escapeMarkdownCell(task.title)}**<br>\`${task.id}\` | ${escapeMarkdownCell(sequenceMarkdown(task.currentSequence))} | ${task.currentRoundTrips} | ${escapeMarkdownCell(sequenceMarkdown(task.projectedSequence))} | ${task.projectedRoundTrips} | ${escapeMarkdownCell(task.projectionRationale)} |`,
+    ),
+    '',
+    '### Task detail and evidence',
+    '',
+    ...artifact.canonicalTasks.tasks.flatMap((task) => [
+      `#### ${task.title}`,
+      '',
+      `- **Goal:** ${task.goal}`,
+      `- **Baseline assumptions:** ${task.baselineAssumptions.join(' ')}`,
+      `- **Current coverage:** ${task.currentCoverage.covered ? 'covered' : `missing ${task.currentCoverage.missingTools.join(', ')}`}`,
+      '- **Current sequence evidence:**',
+      ...task.currentSequence.flatMap((step) => [
+        `  - \`${step.tool}\` — ${step.purpose}`,
+        ...step.evidence.map(
+          (evidence) =>
+            `    - ${evidence.kind}: \`${evidence.path}\` — ${evidence.note}`,
+        ),
+      ]),
+      '',
+    ]),
+  ];
+}
+
+function renderProjectionAndLargestSchemaLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  const projected = artifact.projectedFacade.surface;
+  const largestTools = [...artifact.currentSurface.tools]
+    .sort((a, b) => b.inputSchema.utf8Bytes - a.inputSchema.utf8Bytes)
+    .slice(0, 10);
+  return [
+    '## Projected intent facade',
+    '',
+    `Status: \`${artifact.projectedFacade.status}\`. ${artifact.projectedFacade.adminToolAliasNote}`,
+    '',
+    '| Projected tool | Actions | Input-schema UTF-8 bytes |',
+    '| --- | --- | ---: |',
+    ...artifact.projectedFacade.tools.map((tool) => {
+      const measurement = projected.tools.find(
+        (entry) => entry.name === tool.name,
+      );
+      const actions = projectedFacadeToolActions(tool).join(', ');
+      return `| \`${tool.name}\` | ${escapeMarkdownCell(actions)} | ${formatNumber(measurement?.inputSchema.utf8Bytes ?? 0)} |`;
+    }),
+    '',
+    'Projection cost is exact only for these benchmark descriptors. It is not the cost of an implemented production facade; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
+    '',
+    '## Largest current input schemas',
+    '',
+    '| Current tool | Input-schema UTF-8 bytes | Input-schema characters |',
+    '| --- | ---: | ---: |',
+    ...largestTools.map(
+      (tool) =>
+        `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
+    ),
+    '',
+  ];
+}
+
+function renderMethodologyAndRerunLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  return [
+    '## Methodology',
+    '',
+    `- ${artifact.methodology.surfaceMeasurement}`,
+    `- ${artifact.methodology.roundTripBaseline}`,
+    `- ${artifact.methodology.tokenEstimate}`,
+    `- ${artifact.methodology.facadeProjection}`,
+    `- ${artifact.evidenceBoundaries.serializedJson}`,
+    '',
+    '## Rerun and freshness',
+    '',
+    '```bash',
+    '# Regenerate both artifacts',
+    artifact.generatedBy.updateCommand,
+    '',
+    '# Fail if committed artifacts do not match the current tool surface',
+    artifact.generatedBy.checkCommand,
+    '```',
+    '',
+    'The artifacts intentionally contain no timestamp or random content. Any real tool registration, description, or schema change changes the deterministic bytes and fails freshness validation until the artifacts are regenerated.',
+    '',
+  ];
+}
+
+export function renderMarkdownReport(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string {
+  const lines = [
+    ...renderIntroAndHeadlineLines(artifact),
+    ...renderCanonicalTaskLines(artifact),
+    ...renderProjectionAndLargestSchemaLines(artifact),
+    ...renderMethodologyAndRerunLines(artifact),
+  ];
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+export function renderJsonArtifact(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string {
+  return `${JSON.stringify(artifact, null, 2)}\n`;
+}
