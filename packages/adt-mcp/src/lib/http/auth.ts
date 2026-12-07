@@ -190,7 +190,7 @@ export function createAuthMiddleware(
   if (options.mode === 'oauth') {
     if (!options.oauth) {
       throw new Error(
-        'createAuthMiddleware: oauth mode requires an `oauth` option',
+        'startHttpServer: authMode=oauth requires `oauth` options (issuer at minimum)',
       );
     }
     const validator = createOAuthValidator(options.oauth);

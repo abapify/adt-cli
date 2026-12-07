@@ -669,21 +669,6 @@ function resolveAuthMode(options: HttpServerOptions): AuthMode {
   const effectiveMode =
     options.trustForwardedAuth && authMode === 'none' ? 'proxy' : authMode;
 
-  if (effectiveMode === 'oauth' && !options.oauth) {
-    throw new Error(
-      'startHttpServer: authMode=oauth requires `oauth` options (issuer at minimum)',
-    );
-  }
-  if (effectiveMode === 'invocation' && !options.invocationVerifier) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires an invocation verifier',
-    );
-  }
-  if (effectiveMode === 'invocation' && !options.destinationServer) {
-    throw new Error(
-      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
-    );
-  }
   return effectiveMode;
 }
 
@@ -735,6 +720,14 @@ export function createHttpMcpHandler(
     invocationVerifier: options.invocationVerifier,
     onUserHint: options.onOAuthUserHint,
   });
+  // Credential-shape validation lives in createAuthMiddleware. This extra
+  // invariant is structural: invocation mode is meaningless without
+  // destination scope enforcement.
+  if (authMode === 'invocation' && !destinationServer) {
+    throw new Error(
+      'createHttpMcpHandler: authMode=invocation requires destinationServer scope enforcement',
+    );
+  }
   const cors = createCorsHandler({ allowedOrigins: options.allowedOrigins });
 
   const sessionMatchesAuthenticatedIdentity = (
