@@ -156,25 +156,52 @@ function typeLabel(s: JsonSchema): string {
   return Array.isArray(s.type) ? s.type.join(' | ') : (s.type ?? 'unknown');
 }
 
-function numericRangeNote(s: JsonSchema): string | undefined {
-  let lo = s.minimum ?? s.exclusiveMinimum;
-  let hi = s.maximum ?? s.exclusiveMaximum;
-  if (lo === undefined && hi === undefined) return undefined;
-  let loExclusive = s.minimum === undefined && s.exclusiveMinimum !== undefined;
-  let hiExclusive = s.maximum === undefined && s.exclusiveMaximum !== undefined;
-  if (s.type === 'integer') {
-    if (loExclusive && lo !== undefined) {
-      lo += 1;
-      loExclusive = false;
-    }
-    if (hiExclusive && hi !== undefined) {
-      hi -= 1;
-      hiExclusive = false;
-    }
+interface NumericBound {
+  value: number | undefined;
+  exclusive: boolean;
+}
+
+function lowerNumericBound(s: JsonSchema): NumericBound {
+  if (s.minimum !== undefined) {
+    return { value: s.minimum, exclusive: false };
   }
-  const left = lo === undefined ? '(-∞' : `${loExclusive ? '(' : '['}${lo}`;
-  const right = hi === undefined ? '∞)' : `${hi}${hiExclusive ? ')' : ']'}`;
-  return `Range: ${left}, ${right}.`;
+  if (s.exclusiveMinimum === undefined) {
+    return { value: undefined, exclusive: false };
+  }
+  if (s.type === 'integer') {
+    return { value: s.exclusiveMinimum + 1, exclusive: false };
+  }
+  return { value: s.exclusiveMinimum, exclusive: true };
+}
+
+function upperNumericBound(s: JsonSchema): NumericBound {
+  if (s.maximum !== undefined) {
+    return { value: s.maximum, exclusive: false };
+  }
+  if (s.exclusiveMaximum === undefined) {
+    return { value: undefined, exclusive: false };
+  }
+  if (s.type === 'integer') {
+    return { value: s.exclusiveMaximum - 1, exclusive: false };
+  }
+  return { value: s.exclusiveMaximum, exclusive: true };
+}
+
+function lowerEndpoint(bound: NumericBound): string {
+  if (bound.value === undefined) return '(-∞';
+  return `${bound.exclusive ? '(' : '['}${bound.value}`;
+}
+
+function upperEndpoint(bound: NumericBound): string {
+  if (bound.value === undefined) return '∞)';
+  return `${bound.value}${bound.exclusive ? ')' : ']'}`;
+}
+
+function numericRangeNote(s: JsonSchema): string | undefined {
+  const lower = lowerNumericBound(s);
+  const upper = upperNumericBound(s);
+  if (lower.value === undefined && upper.value === undefined) return undefined;
+  return `Range: ${lowerEndpoint(lower)}, ${upperEndpoint(upper)}.`;
 }
 
 function constraintNotes(s: JsonSchema): string[] {

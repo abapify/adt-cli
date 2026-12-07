@@ -155,6 +155,8 @@ async function startMockWithRetry(
 export async function startAdtHarness(
   options: AdtHarnessOptions = {},
 ): Promise<AdtHarness> {
+  const { toolSurface = 'full' } = options;
+
   // 1. Start mock ADT HTTP server
   const mock = createMockAdtServer();
   const mockPort = await startMockWithRetry(mock);
@@ -195,7 +197,7 @@ export async function startAdtHarness(
   const mcpServer = createMcpServer({
     clientFactory: () => client,
     writeSafetyPolicy: WRITE_ENABLED_PARITY_POLICY,
-    ...(options.toolSurface ? { toolSurface: options.toolSurface } : {}),
+    toolSurface,
     ...(options.workspaceRoots
       ? { workspaceRoots: options.workspaceRoots }
       : {}),
