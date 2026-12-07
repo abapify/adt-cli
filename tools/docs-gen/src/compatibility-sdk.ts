@@ -150,7 +150,7 @@ function sdkCreate(row: AdkScanRow, ref: MatrixEvidenceRef): OperationSupport {
   }
   if (facts.writeIsReadOnly) {
     return unsupportedSupport({
-      summary: 'The ADK class explicitly overrides save paths as read-only.',
+      summary: 'The ADK class explicitly overrides write paths as read-only.',
     });
   }
   if (facts.hasStaticCreate) {

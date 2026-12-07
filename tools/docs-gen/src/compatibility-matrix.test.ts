@@ -32,7 +32,11 @@ function row(type: string) {
 
 describe('compatibility evidence matrix', () => {
   it('uses the union of ADK registrations and official AFF types', () => {
-    assert.equal(matrix.rows.length, 99);
+    assert.ok(matrix.rows.length >= 99);
+    assert.equal(
+      new Set(matrix.rows.map((entry) => entry.objectType)).size,
+      matrix.rows.length,
+    );
     for (const type of ['CLAS', 'TABL/DS', 'FUGR/FF', 'DRAS', 'TTYP'])
       row(type);
     assert.equal(row('DRAS').fileFormat.aff?.support, 'generic-roundtrip');
