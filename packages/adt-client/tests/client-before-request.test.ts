@@ -112,7 +112,9 @@ describe('ADT client pre-dispatch hooks', () => {
         corrNr: options.query?.corrNr,
       });
     });
-    const fetch = vi.fn(
+    const fetch = vi.fn<
+      (input: string, init?: RequestInit) => Promise<Response>
+    >(
       async () =>
         new Response('ok', { headers: { 'content-type': 'text/plain' } }),
     );
@@ -143,11 +145,13 @@ describe('ADT client pre-dispatch hooks', () => {
       expect(seen[0]?.url).toContain('/sap/bc/adt/original');
       expect(seen[0]?.url).toContain('corrNr=DEVK900001');
 
-      const [requestUrl, init] = fetch.mock.calls[0] as [string, RequestInit];
+      const firstCall = fetch.mock.calls[0];
+      expect(firstCall).toBeDefined();
+      const [requestUrl, init] = firstCall!;
       expect(requestUrl).toContain('/sap/bc/adt/original');
       expect(requestUrl).toContain('corrNr=DEVK900001');
       expect(requestUrl).not.toContain('DEVK900002');
-      expect(init.method).toBe('GET');
+      expect(init?.method).toBe('GET');
     } finally {
       release();
     }
