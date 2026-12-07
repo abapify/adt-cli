@@ -91,9 +91,13 @@ function collectTools(): ToolInfo[] {
     get: (target, prop) =>
       prop in target ? target[prop as keyof typeof target] : () => undefined,
   });
+  // Reference documentation covers every production tool, including the
+  // explicitly opt-in facade tools that are absent from the default surface.
   registerTools(
     server as unknown as Parameters<typeof registerTools>[0],
     {} as Parameters<typeof registerTools>[1],
+    undefined,
+    'both',
   );
   return tools.sort((a, b) => a.name.localeCompare(b.name));
 }

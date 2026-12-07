@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createMcpServer } from '../src/lib/server';
+import {
+  McpToolSurfaceConfigError,
+  resolveMcpToolSurface,
+  type McpToolSurface,
+} from '../src/lib/tool-surface';
+import type { ConnectionParams, ToolContext } from '../src/lib/types';
+import type { AdtClient } from '@abapify/adt-client';
+
+function offlineContext(): Pick<ToolContext, 'getClient'> {
+  return {
+    getClient: (_params: ConnectionParams): AdtClient => {
+      throw new Error('Offline listTools test must not acquire a client');
+    },
+  };
+}
+
+async function listToolNames(
+  toolSurface?: McpToolSurface,
+): Promise<{ names: string[]; server: McpServer; client: Client }> {
+  const server = createMcpServer({
+    clientFactory: offlineContext().getClient,
+    writeSafetyPolicy: {},
+    ...(toolSurface ? { toolSurface } : {}),
+  });
+  const client = new Client({ name: 'tool-surface-test', version: '1' });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const listed = await client.listTools();
+  return {
+    names: listed.tools.map((tool) => tool.name),
+    server,
+    client,
+  };
+}
+
+async function closePair(server: McpServer, client: Client): Promise<void> {
+  await client.close().catch(() => undefined);
+  await server.close().catch(() => undefined);
+}
+
+describe('MCP tool surface configuration', () => {
+  it('keeps the default/full surface fine-grained and facade-free', async () => {
+    const { names, server, client } = await listToolNames('full');
+    try {
+      assert.ok(names.includes('get_source'));
+      assert.ok(names.includes('search_objects'));
+      assert.ok(!names.includes('sap_read'));
+      assert.ok(!names.includes('sap_search'));
+    } finally {
+      await closePair(server, client);
+    }
+  });
+
+  it('uses full mode when no option or environment value exists', async () => {
+    const previous = process.env.MCP_TOOL_SURFACE;
+    delete process.env.MCP_TOOL_SURFACE;
+    try {
+      assert.equal(resolveMcpToolSurface(), 'full');
+      const { names, server, client } = await listToolNames();
+      try {
+        assert.ok(names.includes('get_source'));
+        assert.ok(!names.includes('sap_read'));
+      } finally {
+        await closePair(server, client);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.MCP_TOOL_SURFACE;
+      else process.env.MCP_TOOL_SURFACE = previous;
+    }
+  });
+
+  it('registers exactly the implemented partial facade in facade mode', async () => {
+    const { names, server, client } = await listToolNames('facade');
+    try {
+      assert.deepEqual([...names].sort(), ['sap_read', 'sap_search']);
+    } finally {
+      await closePair(server, client);
+    }
+  });
+
+  it('registers fine-grained tools plus facade tools in both mode', async () => {
+    const { names, server, client } = await listToolNames('both');
+    try {
+      assert.ok(names.includes('get_source'));
+      assert.ok(names.includes('search_objects'));
+      assert.ok(names.includes('sap_read'));
+      assert.ok(names.includes('sap_search'));
+    } finally {
+      await closePair(server, client);
+    }
+  });
+
+  it('exposes exact facade action enums in tools/list', async () => {
+    const server = createMcpServer({
+      clientFactory: offlineContext().getClient,
+      writeSafetyPolicy: {},
+      toolSurface: 'facade',
+    });
+    const client = new Client({ name: 'tool-surface-test', version: '1' });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const listed = await client.listTools();
+      const read = listed.tools.find((tool) => tool.name === 'sap_read');
+      const search = listed.tools.find((tool) => tool.name === 'sap_search');
+      assert.deepEqual(
+        (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        [
+          'source',
+          'object',
+          'object_structure',
+          'package_overview',
+          'system_info',
+        ],
+      );
+      assert.deepEqual(
+        (search?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        ['objects', 'object_source', 'packages'],
+      );
+    } finally {
+      await closePair(server, client);
+    }
+  });
+
+  it('resolves facade mode from MCP_TOOL_SURFACE', () => {
+    assert.equal(resolveMcpToolSurface(undefined, 'facade'), 'facade');
+  });
+
+  it('lets server options win over MCP_TOOL_SURFACE', () => {
+    assert.equal(resolveMcpToolSurface('both', 'facade'), 'both');
+  });
+
+  it('fails fast for invalid surface values', () => {
+    assert.throws(
+      () => resolveMcpToolSurface(undefined, 'compact'),
+      McpToolSurfaceConfigError,
+    );
+    assert.throws(
+      () =>
+        createMcpServer({
+          clientFactory: offlineContext().getClient,
+          writeSafetyPolicy: {},
+          toolSurface: 'compact' as McpToolSurface,
+        }),
+      McpToolSurfaceConfigError,
+    );
+  });
+});

@@ -6,7 +6,7 @@ description: How to read and rerun the deterministic MCP surface benchmark.
 
 # MCP Ergonomics Benchmark
 
-The repository ships a deterministic, offline benchmark for the current fine-grained MCP tool surface and a clearly labelled projection of the proposed intent-based facade shape.
+The repository ships a deterministic, offline benchmark for the current default fine-grained MCP tool surface, the implemented explicit-opt-in partial read/search facade, and a clearly labelled projection of the remaining full intent-based facade shape.
 
 Generated artifacts:
 
@@ -24,11 +24,12 @@ The runner uses the real `createMcpServer()` registration path, connects through
 - an approximate token estimate using the explicit `ceil(unicode_characters / 4)` heuristic;
 - minimum scripted `tools/call` round trips for canonical agent tasks;
 - canonical task coverage by the current advertised surface;
-- a projection-only comparison for the proposed `sap_read`, `sap_search`, `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` shape.
+- a real-registration measurement of the implemented partial `sap_read`/`sap_search` facade in explicit `facade` mode;
+- a projection-only comparison for the full proposed `sap_read`, `sap_search`, `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` shape.
 
 ## Evidence boundaries
 
-The benchmark does **not** contact or validate a live SAP system. Canonical round trips are curated correct scripted sequences, not real LLM agent success rates. Tool-selection error rate is **not measured** and is not inferred from static schema metrics. The intent facade is benchmark projection data only; it is not registered or implemented as production MCP behavior.
+The benchmark does **not** contact or validate a live SAP system. Canonical round trips are curated correct scripted sequences, not real LLM agent success rates. Tool-selection error rate is **not measured** and is not inferred from static schema metrics. The implemented `sap_read`/`sap_search` measurement is real registration evidence for that partial experimental slice only. The full multi-tool intent facade remains projection data as a whole; `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` are not registered or implemented as production MCP behavior.
 
 ## Rerun the benchmark
 
@@ -46,4 +47,4 @@ The artifacts contain no timestamps or random values. A tool registration, descr
 
 ## Regression coverage
 
-`packages/adt-mcp/tests/mcp-ergonomics-benchmark.test.ts` validates canonical task coverage, evidence paths, projection-only labelling, absence of projected production registrations, prominent evidence boundaries, and byte-for-byte artifact freshness.
+`packages/adt-mcp/tests/mcp-ergonomics-benchmark.test.ts` validates canonical task coverage, evidence paths, implemented-partial versus projection-only labelling, absence of facade tools from the default surface, absence of unimplemented facade tools from the measured partial surface, prominent evidence boundaries, and byte-for-byte artifact freshness.

@@ -58,8 +58,16 @@ const sidebarText = [sidebarFile, generatedSidebarFile]
 const sidebarIds = new Set<string>();
 for (const m of sidebarText.matchAll(/['"`]([a-z0-9][a-z0-9/_-]*?)['"`]/gi)) {
   const id = m[1];
-  // Heuristic: doc ids contain at least one path char or match a known root doc
-  if (/[/]/.test(id) || id === 'index') sidebarIds.add(id);
+  // Doc ids normally contain a path separator. Root-level docs (for example
+  // `rest-api`) have no separator, so include a bare id only when its file exists.
+  if (
+    /[/]/.test(id) ||
+    id === 'index' ||
+    existsSync(join(docsDir, `${id}.md`)) ||
+    existsSync(join(docsDir, `${id}.mdx`))
+  ) {
+    sidebarIds.add(id);
+  }
 }
 
 // --- 1. Packages ---

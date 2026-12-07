@@ -1,32 +1,20 @@
 /**
  * Tool: get_source – fetch ABAP source code for an object
  *
- * CLI equivalent: `adt source get <objectName>`
- *
- * Returns the raw ABAP source code for programs, classes, interfaces, etc.
- * Enhanced for arc-1 SAPRead parity:
- *   - `version` (active/inactive)
- *   - `include` for class includes and source sections
- *   - `method` for method-level reads on classes
- *   - `grep` for token-efficient regex search within source
- *   - `format` (raw or structured) for class includes / method boundaries
- *
- * Implementation is delegated to the shared `GetSourceService` in
- * `@abapify/adt-cli` so the CLI and MCP surfaces stay in lock-step.
+ * Thin registration adapter over the shared source-read operation used by
+ * the opt-in sap_read facade.
  */
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { getSource, GetSourceTooLargeError } from '@abapify/adt-services';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import { executeSourceRead } from './read-operations';
 
 const DEFAULT_MAX_SOURCE_BYTES = 1024 * 1024;
 const HARD_MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 
-const sourceToolInputSchema = {
-  ...sessionOrConnectionShape,
+export const sourceOperationInputShape = {
   objectName: z.string().describe('ABAP object name'),
   objectType: z
     .string()
@@ -75,38 +63,10 @@ const sourceToolInputSchema = {
     ),
 };
 
-function sourceTooLargeResult(maxBytes: number) {
-  return {
-    isError: true,
-    content: [
-      {
-        type: 'text' as const,
-        text: JSON.stringify({
-          error: {
-            code: 'SOURCE_TOO_LARGE',
-            message: 'The source exceeds the requested MCP response limit.',
-            maxBytes,
-          },
-        }),
-      },
-    ],
-  };
-}
-
-function errorResult(message: string) {
-  return {
-    isError: true as const,
-    content: [{ type: 'text' as const, text: message }],
-  };
-}
-
-function successResult(payload: unknown) {
-  return {
-    content: [
-      { type: 'text' as const, text: JSON.stringify(payload, null, 2) },
-    ],
-  };
-}
+const sourceToolInputSchema = {
+  ...sessionOrConnectionShape,
+  ...sourceOperationInputShape,
+};
 
 export function registerGetSourceTool(
   server: McpServer,
@@ -116,30 +76,6 @@ export function registerGetSourceTool(
     'get_source',
     'Fetch ABAP source code for an object (program, class, interface, etc.) with optional version, include, method-level, grep filtering, or structured output.',
     sourceToolInputSchema,
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-
-        const result = await getSource(client, {
-          objectName: args.objectName,
-          objectType: args.objectType,
-          version: args.version,
-          include: args.include,
-          method: args.method,
-          grep: args.grep,
-          maxBytes: args.maxBytes,
-          format: args.format,
-        });
-
-        return successResult(result);
-      } catch (error) {
-        if (error instanceof GetSourceTooLargeError) {
-          return sourceTooLargeResult(error.maxBytes);
-        }
-        return errorResult(
-          `Get source failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    },
+    async (args, extra) => executeSourceRead(ctx, args, extra ?? {}),
   );
 }

@@ -31,6 +31,7 @@ import { startHttpServer } from '../lib/http/server.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
+import type { McpToolSurface } from '../lib/tool-surface';
 
 type AuthMode = 'none' | 'bearer' | 'proxy' | 'oauth';
 
@@ -51,6 +52,7 @@ interface ParsedArgs {
   adtConfigFile?: string;
   tlsCert?: string;
   tlsKey?: string;
+  toolSurface?: string;
 }
 
 type FlagHandler = (out: ParsedArgs, next: () => string) => void;
@@ -109,6 +111,7 @@ function printUsage(): void {
       '                    [--oauth-user-claim NAME]\n' +
       '                    [--cors-origin ORIGIN ...]\n' +
       '                    [--adt-config PATH]\n' +
+      '                    [--tool-surface full|facade|both]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
       '\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
@@ -168,6 +171,13 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
   ['--oauth-user-claim', setString('oauthUserClaim')],
   ['--cors-origin', appendValue('allowedOrigins')],
   ['--adt-config', setString('adtConfigFile')],
+  [
+    '--tool-surface',
+    (out, next) => {
+      const value = next();
+      if (value) out.toolSurface = value;
+    },
+  ],
   ['--tls-cert', setString('tlsCert')],
   ['--tls-key', setString('tlsKey')],
   ['--help', printUsage],
@@ -356,6 +366,9 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
+    ...(args.toolSurface !== undefined
+      ? { toolSurface: args.toolSurface as McpToolSurface }
+      : {}),
   });
 
   if (authMode === 'oauth' && oauthOptions) {

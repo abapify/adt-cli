@@ -94,20 +94,47 @@ describe('MCP ergonomics benchmark', () => {
     }
   });
 
-  it('marks the intent facade as projection-only and does not register it', async () => {
+  it('measures the implemented partial facade while keeping the full facade projection-only', async () => {
     const current = await benchmarkArtifact();
+    assert.equal(
+      current.implementedReadSearchFacade.status,
+      'implemented_partial_experimental',
+    );
+    assert.deepEqual(
+      [...current.implementedReadSearchFacade.surface.toolNames].sort(),
+      ['sap_read', 'sap_search'],
+    );
     assert.equal(
       current.projectedFacade.status,
       'projection_only_not_implemented',
     );
-    const registeredNames = new Set(current.currentSurface.toolNames);
+    const defaultNames = new Set(current.currentSurface.toolNames);
     for (const projected of PROJECTED_FACADE_TOOLS) {
       assert.equal(
-        registeredNames.has(projected.name),
+        defaultNames.has(projected.name),
         false,
-        `${projected.name} unexpectedly exists in the production surface`,
+        `${projected.name} unexpectedly exists in the default production surface`,
       );
     }
+    const unimplemented = [
+      'sap_write',
+      'sap_activate',
+      'sap_quality',
+      'sap_transport',
+      'sap_navigate',
+      'sap_admin',
+    ];
+    for (const name of unimplemented) {
+      assert.equal(
+        current.implementedReadSearchFacade.surface.toolNames.includes(name),
+        false,
+        `${name} must remain unimplemented`,
+      );
+    }
+    assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /partial and experimental/i,
+    );
     assert.match(
       current.evidenceBoundaries.projection,
       /projection data only/i,
@@ -166,8 +193,8 @@ describe('MCP ergonomics benchmark', () => {
       mutated.toolsListResultJson.sha256,
     );
     assert.notEqual(
-      renderJsonArtifact(buildArtifact(base)),
-      renderJsonArtifact(buildArtifact(mutated)),
+      renderJsonArtifact(buildArtifact(base, base)),
+      renderJsonArtifact(buildArtifact(mutated, mutated)),
     );
   });
 
@@ -192,6 +219,7 @@ describe('MCP ergonomics benchmark', () => {
       'No live SAP system was contacted or validated',
       'Tool-selection error rate is not measured',
       'benchmark projection data only',
+      'partial and experimental',
     ]) {
       const index = report.indexOf(required);
       assert.ok(index >= 0, `report missing ${required}`);

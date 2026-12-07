@@ -126,11 +126,14 @@ import { registerGetSourceVersionTool } from './get-source-version';
 import { registerCtsTransportSourceManifestTool } from './cts-transport-source-manifest';
 import { registerFlowCheckoutTrTool } from './flow-checkout-tr';
 import { registerFlowIndexTrTool } from './flow-index-tr';
+import { registerSapReadTool } from './sap-read';
+import { registerSapSearchTool } from './sap-search';
 import { writeSafetyServer } from './write-safety';
 import type { WriteSafetyPolicy } from '@abapify/adt-services';
 import { writeSafetyPolicyFromEnv } from '../write-safety-config';
+import type { McpToolSurface } from '../tool-surface';
 
-export function registerToolDefinitions(
+function registerFineGrainedToolDefinitions(
   server: McpServer,
   ctx: ToolContext,
 ): void {
@@ -257,6 +260,25 @@ export function registerToolDefinitions(
 }
 
 /**
+ * Register the explicitly selected production tool surface. `full` is the
+ * legacy default; `facade` contains only the implemented facade tools in this
+ * partial slice; `both` is additive.
+ */
+export function registerToolDefinitions(
+  server: McpServer,
+  ctx: ToolContext,
+  toolSurface: McpToolSurface = 'full',
+): void {
+  if (toolSurface === 'full' || toolSurface === 'both') {
+    registerFineGrainedToolDefinitions(server, ctx);
+  }
+  if (toolSurface === 'facade' || toolSurface === 'both') {
+    registerSapReadTool(server, ctx);
+    registerSapSearchTool(server, ctx);
+  }
+}
+
+/**
  * Public direct-composition helper. Canonical server construction uses
  * `createMcpServer`, which composes this boundary in the correct order with
  * destination/scoped execution; direct embedders still receive the safe
@@ -266,9 +288,11 @@ export function registerTools(
   server: McpServer,
   ctx: ToolContext,
   writeSafetyPolicy?: WriteSafetyPolicy,
+  toolSurface: McpToolSurface = 'full',
 ): void {
   registerToolDefinitions(
     writeSafetyServer(server, writeSafetyPolicy ?? writeSafetyPolicyFromEnv()),
     ctx,
+    toolSurface,
   );
 }

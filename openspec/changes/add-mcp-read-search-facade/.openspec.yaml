@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-07
+goal: Implement the initial explicitly opt-in partial MCP read/search facade while preserving the default fine-grained production surface and existing safety boundaries

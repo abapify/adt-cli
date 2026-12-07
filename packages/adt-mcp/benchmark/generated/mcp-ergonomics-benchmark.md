@@ -1,6 +1,6 @@
 ---
 title: MCP ergonomics benchmark
-description: Deterministic offline comparison of the fine-grained MCP tool surface and a projection of the proposed intent-based facade.
+description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial read/search facade, and a projection of the remaining full intent-based facade.
 ---
 
 # MCP ergonomics benchmark
@@ -9,7 +9,8 @@ description: Deterministic offline comparison of the fine-grained MCP tool surfa
 > - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
 > - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
 > - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
-> - The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
+> - sap_read and sap_search are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, navigation, or administration intents.
+> - The full multi-tool intent facade remains benchmark projection data only as a whole. sap_write, sap_activate, sap_quality, sap_transport, sap_navigate, and sap_admin are not registered or implemented. Projection byte counts are exact only for the projection descriptors in this artifact.
 
 This report is generated deterministically. Do not edit it by hand; regenerate it with:
 
@@ -231,6 +232,19 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
     - implementation: `packages/adt-mcp/src/lib/tools/get-package.ts` — Tool supports includeObjects and returns objects plus count with package metadata.
     - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
 
+## Implemented partial read/search facade
+
+Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.
+
+The explicit `facade` surface advertises **2 tools**: `sap_read`, `sap_search`. Its compact serialized `tools/list` result is **4,292 UTF-8 bytes** / **4,292 Unicode characters**; per-tool input schemas sum to **3,694 UTF-8 bytes** / **3,694 Unicode characters**.
+
+| Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
+| --- | ---: | ---: |
+| `sap_read` | 2,121 | 2,121 |
+| `sap_search` | 1,573 | 1,573 |
+
+This measurement is real production registration evidence for the implemented read/search slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.
+
 ## Projected intent facade
 
 Status: `projection_only_not_implemented`. The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison.
@@ -246,7 +260,7 @@ Status: `projection_only_not_implemented`. The product plan names this final slo
 | `sap_navigate` | definition, references, callers, callees, impact, type_hierarchy | 1,264 |
 | `sap_admin` | connect, disconnect, system_info, discovery, gcts, rfc, flp, certificates | 846 |
 
-Projection cost is exact only for these benchmark descriptors. It is not the cost of an implemented production facade; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.
+Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial read/search facade measured above, and the full multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.
 
 ## Largest current input schemas
 
@@ -265,7 +279,7 @@ Projection cost is exact only for these benchmark descriptors. It is not the cos
 
 ## Methodology
 
-- createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.
+- createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.
 - One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.
 - Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.
 - The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task.

@@ -58,6 +58,7 @@ import {
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { writeSafetyPolicyFromEnv } from '../write-safety-config';
+import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
 import { createCorsHandler } from './cors.js';
 
 export interface HttpServerOptions {
@@ -153,6 +154,11 @@ export interface HttpServerOptions {
   };
   /** Explicit write-safety posture for embedded/test servers; env is used when omitted. */
   writeSafetyPolicy?: WriteSafetyPolicy;
+  /**
+   * Explicit MCP tool surface. Defaults to `full`; `MCP_TOOL_SURFACE` is used
+   * when omitted. Invalid values throw before the HTTP listener starts.
+   */
+  toolSurface?: McpToolSurface;
   /** Inject a logger that writes to stderr by default. */
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -688,6 +694,7 @@ export function createHttpMcpHandler(
   const writeSafetyPolicy = resolveWriteSafetyPolicy(
     options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
   );
+  const toolSurface = resolveMcpToolSurface(options.toolSurface);
 
   // One transport per MCP session, plus the paired McpServer that owns it.
   // The SDK expects `server.connect(transport)` to be called once per pair.
@@ -765,6 +772,7 @@ export function createHttpMcpHandler(
       registry,
       resolveSystem: (id: string) => multiSystem.resolve(id),
       writeSafetyPolicy,
+      toolSurface,
     };
     if (!destinationServer) return base;
     return {

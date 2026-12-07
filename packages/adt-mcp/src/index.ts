@@ -7,6 +7,12 @@
 
 export { createMcpServer, type McpServerOptions } from './lib/server';
 export {
+  MCP_TOOL_SURFACE_MODES,
+  McpToolSurfaceConfigError,
+  resolveMcpToolSurface,
+  type McpToolSurface,
+} from './lib/tool-surface';
+export {
   MCP_WRITE_SAFETY_ENV,
   McpWriteSafetyConfigError,
   writeSafetyPolicyFromEnv,

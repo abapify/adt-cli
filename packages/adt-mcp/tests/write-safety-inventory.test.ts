@@ -27,7 +27,7 @@ function captureRegisteredToolNames(): readonly string[] {
       throw new Error('registration capture must not construct SAP clients');
     },
   };
-  registerTools(server as unknown as McpServer, context);
+  registerTools(server as unknown as McpServer, context, undefined, 'both');
   return server.names;
 }
 

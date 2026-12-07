@@ -161,6 +161,8 @@ const EXACT_CONTEXT_SPECS: Readonly<Record<string, ExactContextSpec>> = {
 /** Mixed-action tools whose argument is a canonical inventory action. */
 const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   gcts_config: 'action',
+  sap_read: 'action',
+  sap_search: 'action',
 };
 
 /**
