@@ -117,6 +117,34 @@ export function resolveWriteSafetyAuditLogPath(
   return validateAuditPath(configured, WRITE_SAFETY_AUDIT_LOG_ENV);
 }
 
+type MutablePartialAuditEvent = {
+  -readonly [K in keyof WriteSafetyAuditEvent]?: WriteSafetyAuditEvent[K];
+};
+
+function invocationAuditFields(
+  invocation: WriteSafetyOperationInvocation,
+): MutablePartialAuditEvent {
+  const fields: MutablePartialAuditEvent = {};
+  if (invocation.action) fields.action = invocation.action;
+  if (invocation.objectType) fields.objectType = invocation.objectType;
+  if (invocation.objectName) fields.objectName = invocation.objectName;
+  if (invocation.packageName) fields.packageName = invocation.packageName;
+  if (invocation.transportRequest) {
+    fields.transportRequest = invocation.transportRequest;
+  }
+  return fields;
+}
+
+function principalAuditField(
+  principal: WriteSafetyAuditPrincipal | undefined,
+): Partial<WriteSafetyAuditEvent> {
+  if (!principal) return {};
+  if (principal.kind === 'unknown') {
+    return { principal: { kind: 'unknown' } };
+  }
+  return { principal };
+}
+
 /** Build the bounded audit event without copying invocation input. */
 export function writeSafetyAuditEventForDecision(input: {
   invocation: WriteSafetyOperationInvocation;
@@ -133,18 +161,12 @@ export function writeSafetyAuditEventForDecision(input: {
     correlationId: input.correlationId,
     surface: invocation.surface,
     operation: invocation.operation,
-    ...(invocation.action ? { action: invocation.action } : {}),
+    ...invocationAuditFields(invocation),
     decision: decision.decision,
     reasonCode: decision.reasonCode,
     reason: decision.reason,
     policyVersion: decision.policyVersion,
     evaluationPoint: input.evaluationPoint,
-    ...(invocation.objectType ? { objectType: invocation.objectType } : {}),
-    ...(invocation.objectName ? { objectName: invocation.objectName } : {}),
-    ...(invocation.packageName ? { packageName: invocation.packageName } : {}),
-    ...(invocation.transportRequest
-      ? { transportRequest: invocation.transportRequest }
-      : {}),
     ...(decision.matchedEntry?.id
       ? { inventoryEntryId: decision.matchedEntry.id }
       : {}),
@@ -152,11 +174,7 @@ export function writeSafetyAuditEventForDecision(input: {
     unknownOperation: decision.unknownOperation,
     inputDependent: decision.inputDependent,
     mutationSuppressed: decision.mutationSuppressed,
-    ...(input.principal && input.principal.kind !== 'unknown'
-      ? { principal: input.principal }
-      : input.principal
-        ? { principal: { kind: 'unknown' } }
-        : {}),
+    ...principalAuditField(input.principal),
   };
 }
 

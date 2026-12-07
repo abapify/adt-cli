@@ -27,7 +27,7 @@
  *                         and scope restrictions.
  */
 
-import { startHttpServer } from '../lib/http/server.js';
+import { startHttpServer, type HttpServerOptions } from '../lib/http/server.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
@@ -330,6 +330,13 @@ function logOAuthEnabled(oauthOptions: OAuthOptions): void {
   );
 }
 
+function writeSafetyAuditLogOption(
+  path: string | undefined,
+): Partial<Pick<HttpServerOptions, 'writeSafetyAuditLogPath'>> {
+  if (path === undefined) return {};
+  return { writeSafetyAuditLogPath: path };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const envAllowed = parseCsvEnv(process.env.MCP_ALLOWED_HOSTS);
@@ -378,9 +385,7 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
-    ...(args.writeSafetyAuditLog !== undefined
-      ? { writeSafetyAuditLogPath: args.writeSafetyAuditLog }
-      : {}),
+    ...writeSafetyAuditLogOption(args.writeSafetyAuditLog),
     toolSurface: resolveMcpToolSurface(args.toolSurface),
   });
 

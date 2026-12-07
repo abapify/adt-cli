@@ -173,6 +173,22 @@ function registerGuardedTools(
   }
 }
 
+function resolveMcpWriteSafetyAudit(
+  writeSafetyAuditLogPath: string | undefined,
+  requestIdentity: McpServerOptions['requestIdentity'],
+): McpWriteSafetyAuditOptions {
+  const auditPath = resolveWriteSafetyAuditLogPath({
+    ...(writeSafetyAuditLogPath !== undefined
+      ? { explicitPath: writeSafetyAuditLogPath }
+      : {}),
+    env: process.env,
+  });
+  return {
+    ...(auditPath ? { sink: createJsonlWriteSafetyAuditSink(auditPath) } : {}),
+    ...(requestIdentity ? { requestIdentity } : {}),
+  };
+}
+
 export function createMcpServer(options?: McpServerOptions): McpServer {
   const server = new McpServer(
     { name: 'adt-mcp', version: '0.1.0' },
@@ -199,18 +215,10 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
 
   const effectiveWriteSafetyPolicy =
     resolveServerWriteSafetyPolicy(writeSafetyPolicy);
-  const writeSafetyAuditPath = resolveWriteSafetyAuditLogPath({
-    ...(writeSafetyAuditLogPath !== undefined
-      ? { explicitPath: writeSafetyAuditLogPath }
-      : {}),
-    env: process.env,
-  });
-  const writeSafetyAudit: McpWriteSafetyAuditOptions = {
-    ...(writeSafetyAuditPath
-      ? { sink: createJsonlWriteSafetyAuditSink(writeSafetyAuditPath) }
-      : {}),
-    ...(requestIdentity ? { requestIdentity } : {}),
-  };
+  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
+    writeSafetyAuditLogPath,
+    requestIdentity,
+  );
   const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
