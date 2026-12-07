@@ -1,3 +1,14 @@
+## 0.4.112 (2026-12-07)
+
+### 🚀 Features
+
+- **mcp:** enforce read-only write safety default ([#450](https://github.com/abapify/adt-cli/pull/450))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.111 (2026-12-07)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
