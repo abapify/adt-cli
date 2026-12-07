@@ -53,6 +53,11 @@ import type {
   TrustedMcpInvocationClaims,
 } from './invocation.js';
 import type { OAuthOptions } from './oauth.js';
+import {
+  resolveWriteSafetyPolicy,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
+import { writeSafetyPolicyFromEnv } from '../write-safety-config';
 import { createCorsHandler } from './cors.js';
 
 export interface HttpServerOptions {
@@ -146,6 +151,8 @@ export interface HttpServerOptions {
       import('../types.js').ToolContext['executeWithDeadline']
     >;
   };
+  /** Explicit write-safety posture for embedded/test servers; env is used when omitted. */
+  writeSafetyPolicy?: WriteSafetyPolicy;
   /** Inject a logger that writes to stderr by default. */
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -665,6 +672,11 @@ export function createHttpMcpHandler(
     createSessionRegistry({ ttlMs: options.ttlMs ?? 30 * 60 * 1000 });
   const multiSystem = options.multiSystem ?? loadMultiSystemConfig();
   const destinationServer = options.destinationServer;
+  // Resolve once at listener startup: invalid operator configuration fails
+  // before the first session and every session gets the same posture.
+  const writeSafetyPolicy = resolveWriteSafetyPolicy(
+    options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
+  );
 
   // One transport per MCP session, plus the paired McpServer that owns it.
   // The SDK expects `server.connect(transport)` to be called once per pair.
@@ -754,6 +766,7 @@ export function createHttpMcpHandler(
     const base = {
       registry,
       resolveSystem: (id: string) => multiSystem.resolve(id),
+      writeSafetyPolicy,
     };
     if (!destinationServer) return base;
     return {

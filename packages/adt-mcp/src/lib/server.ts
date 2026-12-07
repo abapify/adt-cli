@@ -19,6 +19,11 @@ import {
   installDestinationModeToolListProjection,
 } from './tools/destination-mode.js';
 import type { McpRequestAccess } from './tools/scope-catalogue.js';
+import { writeSafetyPolicyFromEnv } from './write-safety-config';
+import {
+  resolveWriteSafetyPolicy,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 
 export interface McpServerOptions {
   /** Override the client factory – useful for injecting a mock client in tests. */
@@ -62,6 +67,20 @@ export interface McpServerOptions {
   workspaceRoots?: readonly string[];
   /** Optional deployment-owned flow configuration. */
   flowConfig?: ToolContext['flowConfig'];
+  /**
+   * Deployment/embedding write-safety policy. When omitted, the server loads
+   * the strict MCP_WRITE_SAFETY_* environment configuration. The evaluator
+   * default remains read-only and fail-closed for writes.
+   */
+  writeSafetyPolicy?: WriteSafetyPolicy;
+}
+
+function resolveServerWriteSafetyPolicy(
+  writeSafetyPolicy: WriteSafetyPolicy | undefined,
+): WriteSafetyPolicy {
+  return resolveWriteSafetyPolicy(
+    writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
+  );
 }
 
 /**
@@ -74,6 +93,47 @@ function defaultClientFactory(params: ConnectionParams): AdtClient {
     password: params.password ?? '',
     client: params.client,
   });
+}
+
+type AccessControlOptions = Pick<
+  McpServerOptions,
+  | 'destinationRegistry'
+  | 'requestAccess'
+  | 'consumeExecutionAuthorization'
+  | 'reportExecutionOutcome'
+  | 'executeWithDeadline'
+>;
+
+function registerGuardedTools(
+  server: McpServer,
+  ctx: ToolContext,
+  writeSafetyPolicy: WriteSafetyPolicy,
+  accessControl: AccessControlOptions,
+): void {
+  const {
+    destinationRegistry,
+    requestAccess,
+    consumeExecutionAuthorization,
+    reportExecutionOutcome,
+    executeWithDeadline,
+  } = accessControl;
+  const accessControlledServer = destinationRegistry
+    ? destinationModeServer(server, {
+        requestAccess,
+        consumeExecutionAuthorization,
+        reportExecutionOutcome,
+        executeWithDeadline,
+      })
+    : server;
+  registerTools(accessControlledServer, ctx, writeSafetyPolicy);
+  if (destinationRegistry) {
+    installDestinationModeToolListProjection(server, {
+      requestAccess,
+      consumeExecutionAuthorization,
+      reportExecutionOutcome,
+      executeWithDeadline,
+    });
+  }
 }
 
 export function createMcpServer(options?: McpServerOptions): McpServer {
@@ -95,7 +155,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     resolveFrozenSource,
     workspaceRoots,
     flowConfig,
+    writeSafetyPolicy,
   } = options ?? {};
+
+  const effectiveWriteSafetyPolicy =
+    resolveServerWriteSafetyPolicy(writeSafetyPolicy);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
 
@@ -126,25 +190,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       : {}),
   };
 
-  registerTools(
-    destinationRegistry
-      ? destinationModeServer(server, {
-          requestAccess,
-          consumeExecutionAuthorization,
-          reportExecutionOutcome,
-          executeWithDeadline,
-        })
-      : server,
-    ctx,
-  );
-  if (destinationRegistry) {
-    installDestinationModeToolListProjection(server, {
-      requestAccess,
-      consumeExecutionAuthorization,
-      reportExecutionOutcome,
-      executeWithDeadline,
-    });
-  }
+  registerGuardedTools(server, ctx, effectiveWriteSafetyPolicy, options ?? {});
 
   return server;
 }

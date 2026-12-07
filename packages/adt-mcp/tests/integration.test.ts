@@ -23,6 +23,7 @@ import { AdtFlowError } from '@abapify/adt-flow';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import type { ConnectionParams, ToolContext } from '../src/lib/types';
 import { registerFlowIndexTrTool } from '../src/lib/tools/flow-index-tr';
+import { WRITE_ENABLED_TEST_POLICY } from './write-policy';
 
 let mockAdt: MockAdtServer;
 let mockPort: number;
@@ -96,6 +97,7 @@ describe('adt-mcp integration tests', () => {
 
     // 2. Create MCP server with a client factory that points at mock
     const server = createMcpServer({
+      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
       clientFactory: (params: ConnectionParams): AdtClient => {
         const adtClient = createAdtClient({
           baseUrl: params.baseUrl,

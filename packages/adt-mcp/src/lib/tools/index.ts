@@ -126,8 +126,19 @@ import { registerGetSourceVersionTool } from './get-source-version';
 import { registerCtsTransportSourceManifestTool } from './cts-transport-source-manifest';
 import { registerFlowCheckoutTrTool } from './flow-checkout-tr';
 import { registerFlowIndexTrTool } from './flow-index-tr';
+import { writeSafetyServer } from './write-safety';
+import type { WriteSafetyPolicy } from '@abapify/adt-services';
+import { writeSafetyPolicyFromEnv } from '../write-safety-config';
 
-export function registerTools(server: McpServer, ctx: ToolContext): void {
+export function registerTools(
+  _server: McpServer,
+  ctx: ToolContext,
+  writeSafetyPolicy?: WriteSafetyPolicy,
+): void {
+  const server = writeSafetyServer(
+    _server,
+    writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
+  );
   // Session lifecycle tools (HTTP transport only)
   registerSapConnectTool(server, ctx);
   registerSapDisconnectTool(server, ctx);

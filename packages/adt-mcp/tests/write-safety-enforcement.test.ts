@@ -1,0 +1,538 @@
+import { describe, it, beforeAll, afterAll } from 'vitest';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
+import { createAdtClient } from '@abapify/adt-client';
+import type { WriteSafetyPolicy } from '@abapify/adt-services';
+import { createMcpServer } from '../src/lib/server';
+import type { ConnectionParams } from '../src/lib/types';
+import {
+  evaluateMcpWriteSafety,
+  writeSafetyServer,
+} from '../src/lib/tools/write-safety';
+import { destinationModeServer } from '../src/lib/tools/destination-mode';
+import { MCP_TOOL_SCOPE_CATALOGUE } from '../src/lib/tools/scope-catalogue';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  MCP_WRITE_SAFETY_ENV,
+  writeSafetyPolicyFromEnv,
+} from '../src/lib/write-safety-config';
+
+let mockAdt: MockAdtServer;
+let mockPort: number;
+const mockCredential = randomBytes(16).toString('hex');
+
+const WRITE_OPT_IN: WriteSafetyPolicy = {
+  readOnly: false,
+  allowWrites: true,
+};
+
+function connArgs(): Record<string, string> {
+  return {
+    baseUrl: `http://localhost:${mockPort}`,
+    username: 'DEVELOPER',
+    password: mockCredential,
+    client: '100',
+  };
+}
+
+async function callOnce(
+  policy: WriteSafetyPolicy | undefined,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{
+  result: {
+    isError?: boolean;
+    content: Array<{ type: string; text: string }>;
+  };
+  clientFactoryCalls: number;
+}> {
+  let clientFactoryCalls = 0;
+  const server = createMcpServer({
+    ...(policy ? { writeSafetyPolicy: policy } : {}),
+    clientFactory: (params: ConnectionParams) => {
+      clientFactoryCalls++;
+      // Use the real factory path against the mock ADT server rather than a
+      // handler double; a denied call must never reach this point.
+      return createMcpServerClient(params);
+    },
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'write-safety-test', version: '0.0.1' });
+  await client.connect(clientTransport);
+  try {
+    const result = (await client.callTool({
+      name,
+      arguments: args,
+    })) as {
+      isError?: boolean;
+      content: Array<{ type: string; text: string }>;
+    };
+    return { result, clientFactoryCalls };
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+
+// Kept separate so the counting factory above has no hidden network behavior.
+function createMcpServerClient(params: ConnectionParams) {
+  return createAdtClient({
+    baseUrl: params.baseUrl,
+    username: params.username ?? '',
+    password: params.password ?? '',
+    client: params.client,
+  });
+}
+
+function payload(result: {
+  content: Array<{ type: string; text: string }>;
+}): Record<string, unknown> {
+  return JSON.parse(result.content[0]?.text ?? '{}') as Record<string, unknown>;
+}
+
+function denialCode(result: {
+  content: Array<{ type: string; text: string }>;
+}): string {
+  const body = payload(result);
+  const error = body.error as { code?: string } | undefined;
+  assert.equal(typeof error?.code, 'string');
+  return error.code;
+}
+
+describe('MCP write-safety enforcement', () => {
+  beforeAll(async () => {
+    mockAdt = createMockAdtServer();
+    const info = await mockAdt.start();
+    mockPort = info.port;
+  });
+
+  afterAll(async () => {
+    await mockAdt?.stop();
+  });
+
+  it('denies a default mutating tool before the client factory or SAP handler runs', async () => {
+    const savedEnv = new Map<string, string | undefined>();
+    for (const name of Object.values(MCP_WRITE_SAFETY_ENV)) {
+      savedEnv.set(name, process.env[name]);
+      delete process.env[name];
+    }
+    let outcome: Awaited<ReturnType<typeof callOnce>>;
+    try {
+      outcome = await callOnce(undefined, 'update_source', {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+        transport: 'DEVK900001',
+      });
+    } finally {
+      for (const [name, value] of savedEnv) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+    assert.equal(outcome.result.isError, true);
+    assert.equal(outcome.clientFactoryCalls, 0);
+    assert.equal(denialCode(outcome.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('keeps a normal read tool reachable with the default policy', async () => {
+    const { result, clientFactoryCalls } = await callOnce(
+      {},
+      'discovery',
+      connArgs(),
+    );
+    assert.notEqual(result.isError, true);
+    assert.equal(clientFactoryCalls, 1);
+    assert.ok(payload(result).workspaces);
+  });
+
+  it('allows a representative write only after explicit write opt-in', async () => {
+    const { result, clientFactoryCalls } = await callOnce(
+      WRITE_OPT_IN,
+      'update_source',
+      {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+      },
+    );
+    assert.notEqual(result.isError, true);
+    assert.equal(clientFactoryCalls, 1);
+    assert.equal((payload(result) as { status?: string }).status, 'updated');
+  });
+
+  it.each([
+    ['activate_object', 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED'],
+    ['cts_create_transport', 'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED'],
+    ['delete_object', 'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED'],
+    ['run_abap', 'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED'],
+  ] as const)('keeps high-risk gate for %s separate', async (tool, code) => {
+    const args: Record<string, unknown> = { ...connArgs() };
+    if (tool === 'activate_object' || tool === 'delete_object') {
+      Object.assign(args, { objectName: 'ZCL_EXAMPLE', objectType: 'CLAS' });
+    }
+    if (tool === 'delete_object')
+      Object.assign(args, { transport: 'DEVK900001' });
+    if (tool === 'cts_create_transport')
+      Object.assign(args, { description: 'test' });
+    if (tool === 'run_abap') Object.assign(args, { source: 'WRITE 1.' });
+    const { result, clientFactoryCalls } = await callOnce(
+      WRITE_OPT_IN,
+      tool,
+      args,
+    );
+    assert.equal(result.isError, true);
+    assert.equal(clientFactoryCalls, 0);
+    assert.equal(denialCode(result), code);
+  });
+
+  it('does not echo secrets or invocation input values in denials', async () => {
+    const objectName = 'ZCL_SECRET_CONTEXT';
+    const transport = 'DEVK999999';
+    const source = 'CLASS secret IMPLEMENTATION. ENDCLASS.';
+    const { result } = await callOnce({}, 'update_source', {
+      ...connArgs(),
+      objectName,
+      objectType: 'CLAS',
+      transport,
+      sourceCode: source,
+    });
+    const text = result.content[0]?.text ?? '';
+    assert.equal(result.isError, true);
+    assert.equal(text.includes(mockCredential), false);
+    assert.equal(text.includes(objectName), false);
+    assert.equal(text.includes(transport), false);
+    assert.equal(text.includes(source), false);
+    const body = payload(result);
+    assert.equal(typeof (body.error as { message?: string }).message, 'string');
+    assert.equal(
+      (body.writeSafety as { operation?: string }).operation,
+      'update_source',
+    );
+  });
+
+  it('keeps SAP session bind/release infrastructure usable in read-only mode', () => {
+    for (const operation of ['sap_connect', 'sap_disconnect']) {
+      assert.equal(evaluateMcpWriteSafety(operation, {}, {}), undefined);
+    }
+
+    const changeset = evaluateMcpWriteSafety('changeset_begin', {}, {});
+    assert.equal(changeset?.decision, 'deny');
+    assert.equal(changeset?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('uses exact inventory bindings for every catalogued write or safe-execute tool', () => {
+    const checked: string[] = [];
+    for (const [name, scope] of Object.entries(MCP_TOOL_SCOPE_CATALOGUE)) {
+      const operations =
+        'actionClasses' in scope
+          ? Object.entries(scope.actionClasses)
+              .filter(([, operationClass]) => operationClass === 'write')
+              .map(([action]) => action)
+          : scope.operationClass === 'write' ||
+              scope.operationClass === 'safe_execute'
+            ? [undefined]
+            : [];
+      for (const action of operations) {
+        const args = action ? { action } : {};
+        const decision = evaluateMcpWriteSafety(name, args, {});
+        checked.push(action ? `${name}/${action}` : name);
+        assert.equal(decision?.decision, 'deny', `${name}/${action}`);
+        assert.equal(
+          decision?.unknownOperation,
+          false,
+          `${name}/${action} must use an exact inventory binding`,
+        );
+      }
+    }
+    assert.ok(checked.length > 40);
+  });
+
+  it('uses exact mixed-action bindings for gcts_config', () => {
+    const getDecision = evaluateMcpWriteSafety(
+      'gcts_config',
+      { action: 'get' },
+      {},
+    );
+    assert.equal(getDecision?.decision, 'allow');
+    assert.equal(getDecision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+    const setDecision = evaluateMcpWriteSafety(
+      'gcts_config',
+      { action: 'set' },
+      {},
+    );
+    assert.equal(setDecision?.decision, 'deny');
+    assert.equal(setDecision?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    const missingAction = evaluateMcpWriteSafety('gcts_config', {}, {});
+    assert.equal(missingAction?.decision, 'deny');
+    assert.equal(missingAction?.unknownOperation, true);
+  });
+
+  it('applies checkin input-dependent decisions through MCP dispatch', async () => {
+    const missingSource = {
+      ...connArgs(),
+      sourceDir: '/definitely/not/a/checkin-source',
+    };
+    const dryRun = await callOnce({}, 'checkin', {
+      ...missingSource,
+      dryRun: true,
+      activate: true,
+    });
+    assert.equal(dryRun.clientFactoryCalls, 1);
+    assert.doesNotMatch(
+      dryRun.result.content[0]?.text ?? '',
+      /WRITE_SAFETY_/,
+      'dry-run must reach the tool handler rather than write-safety denial',
+    );
+
+    const writeOnly = await callOnce(WRITE_OPT_IN, 'checkin', {
+      ...missingSource,
+      dryRun: false,
+      activate: false,
+    });
+    assert.equal(writeOnly.clientFactoryCalls, 1);
+    assert.doesNotMatch(
+      writeOnly.result.content[0]?.text ?? '',
+      /WRITE_SAFETY_/,
+    );
+
+    const activating = await callOnce(WRITE_OPT_IN, 'checkin', {
+      ...missingSource,
+      dryRun: false,
+      activate: true,
+    });
+    assert.equal(activating.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(activating.result),
+      'WRITE_SAFETY_ACTIVATION_NOT_ENABLED',
+    );
+  });
+
+  it('preserves checkin dryRun and activate input-dependent semantics', () => {
+    const dryRun = evaluateMcpWriteSafety(
+      'checkin',
+      { dryRun: true, activate: true },
+      {},
+    );
+    assert.equal(dryRun?.decision, 'allow');
+    assert.equal(dryRun?.mutationSuppressed, true);
+
+    const writeOnly = evaluateMcpWriteSafety(
+      'checkin',
+      { dryRun: false, activate: false },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnly?.decision, 'allow');
+    assert.deepEqual(writeOnly?.effectiveRiskClasses, ['write']);
+
+    const activating = evaluateMcpWriteSafety(
+      'checkin',
+      { dryRun: false, activate: true },
+      WRITE_OPT_IN,
+    );
+    assert.equal(activating?.decision, 'deny');
+    assert.equal(activating?.reasonCode, 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED');
+  });
+
+  it('still denies writes when trusted destination access permits the write class', async () => {
+    const handlers = new Map<
+      string,
+      (
+        args: Record<string, unknown>,
+        extra: { sessionId?: string },
+      ) => Promise<unknown>
+    >();
+    const capturing = {
+      tool(...args: unknown[]): void {
+        handlers.set(
+          args[0] as string,
+          args.at(-1) as (
+            args: Record<string, unknown>,
+            extra: { sessionId?: string },
+          ) => Promise<unknown>,
+        );
+      },
+    };
+    const scopedServer = destinationModeServer(
+      capturing as unknown as McpServer,
+      {
+        requestAccess: () => ({
+          classes: ['write'],
+          destinationKeys: ['dev'],
+        }),
+      },
+    );
+    const guardedServer = writeSafetyServer(scopedServer, {});
+    let handlerCalls = 0;
+    guardedServer.tool('update_source', {}, async () => {
+      handlerCalls++;
+      return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+    });
+
+    const handler = handlers.get('update_source');
+    assert.ok(handler);
+    const result = (await handler(
+      { destination: 'dev', objectName: 'ZCL_ONE', objectType: 'CLAS' },
+      { sessionId: 'session-1' },
+    )) as { isError?: boolean; content: Array<{ type: string; text: string }> };
+    assert.equal(result.isError, true);
+    assert.equal(handlerCalls, 0);
+    assert.equal(denialCode(result), 'WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('maps exact object, package, and transport arguments into scope evaluation', () => {
+    const objectDenied = evaluateMcpWriteSafety(
+      'update_source',
+      { objectType: 'CLAS', objectName: 'ZCL_ONE', transport: 'DEVK900001' },
+      { ...WRITE_OPT_IN, allowObjectTypes: ['INTF'] },
+    );
+    assert.equal(objectDenied?.decision, 'deny');
+    assert.equal(
+      objectDenied?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED',
+    );
+
+    const packageAllowed = evaluateMcpWriteSafety(
+      'create_object',
+      {
+        objectType: 'CLAS',
+        objectName: 'ZCL_ONE',
+        packageName: 'ZAPP',
+        transport: 'DEVK900001',
+      },
+      { ...WRITE_OPT_IN, allowPackagePatterns: ['Z*'] },
+    );
+    assert.equal(packageAllowed?.decision, 'allow');
+
+    const transportAllowed = evaluateMcpWriteSafety(
+      'cts_update_transport',
+      { transportNumber: 'DEVK900001' },
+      {
+        ...WRITE_OPT_IN,
+        allowTransportMutation: true,
+        allowTransports: ['DEVK900001'],
+      },
+    );
+    assert.equal(transportAllowed?.decision, 'allow');
+
+    const nestedAtcObjectDenied = evaluateMcpWriteSafety(
+      'atc_run',
+      {
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_ONE' }],
+        },
+      },
+      {
+        ...WRITE_OPT_IN,
+        allowExternalSideEffects: true,
+        allowObjectTypes: ['INTF'],
+      },
+    );
+    assert.equal(nestedAtcObjectDenied?.decision, 'deny');
+    assert.equal(
+      nestedAtcObjectDenied?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED',
+    );
+  });
+
+  it('lets strict unknown mode deny uninventoryed catalogued reads', () => {
+    const defaultMode = evaluateMcpWriteSafety('cts_transport_objects', {}, {});
+    assert.equal(defaultMode, undefined);
+    const strict = evaluateMcpWriteSafety(
+      'cts_transport_objects',
+      {},
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(strict?.decision, 'deny');
+    assert.equal(strict?.reasonCode, 'WRITE_SAFETY_UNKNOWN_OPERATION_DENIED');
+  });
+
+  it('fails closed for unknown and dynamic-shaped operations', () => {
+    const unknown = evaluateMcpWriteSafety('execute_custom_plugin', {}, {});
+    assert.equal(unknown?.decision, 'deny');
+    assert.equal(unknown?.reasonCode, 'WRITE_SAFETY_UNKNOWN_OPERATION_DENIED');
+    assert.equal(unknown?.unknownOperation, true);
+
+    const dynamic = evaluateMcpWriteSafety('call_rfc', {}, WRITE_OPT_IN);
+    assert.equal(dynamic?.decision, 'deny');
+    assert.equal(
+      dynamic?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+    assert.equal(dynamic?.unknownOperation, false);
+  });
+});
+
+describe('MCP write-safety environment configuration', () => {
+  it('defaults to read-only with writes disabled', () => {
+    const policy = writeSafetyPolicyFromEnv({});
+    assert.equal(policy.readOnly, true);
+    assert.equal(policy.allowWrites, false);
+  });
+
+  it('treats allowWrites as the explicit opt-in that clears default read-only posture', () => {
+    const policy = writeSafetyPolicyFromEnv({
+      [MCP_WRITE_SAFETY_ENV.allowWrites]: '1',
+      [MCP_WRITE_SAFETY_ENV.allowActivation]: 'true',
+      [MCP_WRITE_SAFETY_ENV.allowObjectTypes]: 'CLAS, INTF',
+    });
+    assert.equal(policy.readOnly, false);
+    assert.equal(policy.allowWrites, true);
+    assert.equal(policy.allowActivation, true);
+    assert.deepEqual(policy.allowObjectTypes, ['CLAS', 'INTF']);
+  });
+
+  it('fails loudly for invalid booleans, modes, conflicts, and malformed scopes', () => {
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.allowWrites]: 'sometimes',
+        }),
+      /must be a boolean/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.unknownOperations]: 'allow',
+        }),
+      /must be "deny-unless-read-shaped" or "deny"/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.allowWrites]: 'true',
+          [MCP_WRITE_SAFETY_ENV.readOnly]: 'true',
+        }),
+      /conflicts/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.allowPackagePatterns]: 'Z**',
+        }),
+      /wildcard/i,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.allowObjectTypes]: 'CLAS,,INTF',
+        }),
+      /without empty entries/,
+    );
+    assert.throws(
+      () =>
+        createMcpServer({
+          writeSafetyPolicy: { allowPackagePatterns: ['Z**'] },
+        }),
+      /wildcard/i,
+    );
+  });
+});

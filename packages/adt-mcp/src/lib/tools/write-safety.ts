@@ -1,0 +1,391 @@
+/**
+ * MCP invocation adapter and registration wrapper for shared write-safety
+ * policy enforcement.
+ */
+
+import type {
+  McpServer,
+  RegisteredTool,
+} from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  evaluateWriteSafetyPolicy,
+  findWriteSafetyBinding,
+  type WriteSafetyOperationInvocation,
+  type WriteSafetyPolicy,
+  type WriteSafetyPolicyDecision,
+} from '@abapify/adt-services';
+import { operationClassForMcpTool } from './scope-catalogue';
+
+type ToolHandler = (...handlerArgs: unknown[]) => unknown;
+
+type ToolArguments = Readonly<Record<string, unknown>>;
+
+type InvocationObjectContext = Partial<
+  Pick<
+    WriteSafetyOperationInvocation,
+    'objectType' | 'objectName' | 'packageName' | 'transportRequest'
+  >
+>;
+
+type ExactContextSpec = {
+  readonly objectType?: string;
+  readonly objectTypeArg?: string;
+  readonly objectNameArg?: string;
+  readonly packageNameArg?: string;
+  readonly transportArgs?: readonly string[];
+};
+
+/**
+ * Exact argument bindings for tools whose public names do not use the generic
+ * objectName/objectType/packageName/transport fields. This table is policy
+ * evidence, not a heuristic classifier.
+ */
+const EXACT_CONTEXT_SPECS: Readonly<Record<string, ExactContextSpec>> = {
+  activate_package: {
+    objectType: 'DEVC',
+    objectNameArg: 'packageName',
+    packageNameArg: 'packageName',
+  },
+  changeset_add: { transportArgs: ['transport'] },
+  checkin: {
+    packageNameArg: 'rootPackage',
+    transportArgs: ['transport'],
+  },
+  clone_object: {
+    objectTypeArg: 'sourceObjectType',
+    objectNameArg: 'targetObjectName',
+    packageNameArg: 'targetPackage',
+    transportArgs: ['transport'],
+  },
+  create_badi: {
+    objectType: 'ENHO',
+    objectNameArg: 'badiName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  create_bdef: {
+    objectType: 'BDEF',
+    objectNameArg: 'bdefName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  create_function_group: {
+    objectType: 'FUGR',
+    objectNameArg: 'groupName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  create_function_module: {
+    objectType: 'FUNC',
+    objectNameArg: 'functionName',
+    transportArgs: ['transport'],
+  },
+  create_package: {
+    objectType: 'DEVC',
+    objectNameArg: 'packageName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  create_srvb: {
+    objectType: 'SRVB',
+    objectNameArg: 'srvbName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  create_srvd: {
+    objectType: 'SRVD',
+    objectNameArg: 'srvdName',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  cts_create_task: { transportArgs: ['transport'] },
+  cts_delete_transport: { transportArgs: ['transport'] },
+  cts_reassign_transport: { transportArgs: ['transportNumber'] },
+  cts_release_transport: { transportArgs: ['transport'] },
+  cts_update_transport: { transportArgs: ['transportNumber'] },
+  delete_badi: {
+    objectType: 'ENHO',
+    objectNameArg: 'badiName',
+    transportArgs: ['transport'],
+  },
+  delete_bdef: {
+    objectType: 'BDEF',
+    objectNameArg: 'bdefName',
+    transportArgs: ['transport'],
+  },
+  delete_function_module: {
+    objectType: 'FUNC',
+    objectNameArg: 'functionName',
+    transportArgs: ['transport'],
+  },
+  delete_srvb: {
+    objectType: 'SRVB',
+    objectNameArg: 'srvbName',
+    transportArgs: ['transport'],
+  },
+  delete_srvd: {
+    objectType: 'SRVD',
+    objectNameArg: 'srvdName',
+    transportArgs: ['transport'],
+  },
+  flow_checkout_tr: { transportArgs: ['transport', 'transportNumber'] },
+  flow_index_tr: { transportArgs: ['transport', 'transportNumber'] },
+  gcts_checkout_branch: { transportArgs: ['corrnr'] },
+  gcts_clone_repo: { transportArgs: ['corrnr'] },
+  gcts_commit: { packageNameArg: 'devc', transportArgs: ['corrnr'] },
+  gcts_config: { transportArgs: ['corrnr'] },
+  gcts_create_branch: { transportArgs: ['corrnr'] },
+  gcts_create_repo: { transportArgs: ['corrnr'] },
+  gcts_delete_repo: { transportArgs: ['corrnr'] },
+  gcts_pull: { transportArgs: ['corrnr'] },
+  gcts_switch_branch: { transportArgs: ['corrnr'] },
+  import_package: { packageNameArg: 'packageName' },
+  import_transport: { transportArgs: ['transportNumber'] },
+  publish_service_binding: {
+    objectType: 'SRVB',
+    objectNameArg: 'bindingName',
+    transportArgs: ['transport'],
+  },
+  run_abap: {
+    objectType: 'CLAS',
+    objectNameArg: 'className',
+    packageNameArg: 'packageName',
+    transportArgs: ['transport'],
+  },
+  unpublish_srvb: {
+    objectType: 'SRVB',
+    objectNameArg: 'srvbName',
+  },
+};
+
+/** Mixed-action tools whose argument is a canonical inventory action. */
+const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
+  gcts_config: 'action',
+};
+
+/**
+ * Session bind/release is MCP transport control-plane infrastructure required
+ * for read-only HTTP operation and cleanup. It is not a repository write;
+ * changeset lifecycle remains write-gated because it exists only to batch
+ * mutations.
+ */
+const MCP_TRANSPORT_CONTROL_TOOLS = new Set(['sap_connect', 'sap_disconnect']);
+
+const GENERIC_TRANSPORT_ARGS = [
+  'transport',
+  'transportNumber',
+  'transportRequest',
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function stringArgument(
+  args: ToolArguments,
+  key: string | undefined,
+): string | undefined {
+  if (!key) return undefined;
+  const value = args[key];
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+function firstStringArgument(
+  args: ToolArguments,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = stringArgument(args, key);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function nestedScopeContext(args: ToolArguments): InvocationObjectContext {
+  const scope = args.scope;
+  if (!isRecord(scope)) return {};
+  if (scope.kind === 'package') {
+    return {
+      packageName:
+        typeof scope.packageName === 'string' ? scope.packageName : undefined,
+    };
+  }
+  if (scope.kind === 'transport_request') {
+    return {
+      transportRequest:
+        typeof scope.trkorr === 'string' ? scope.trkorr : undefined,
+    };
+  }
+  if (scope.kind !== 'objects' || !Array.isArray(scope.objects)) return {};
+  const [object] = scope.objects;
+  if (scope.objects.length !== 1 || !isRecord(object)) return {};
+  return {
+    objectType:
+      typeof object.objectType === 'string' ? object.objectType : undefined,
+    objectName:
+      typeof object.objectName === 'string' ? object.objectName : undefined,
+  };
+}
+
+function inputFlags(args: ToolArguments): Record<string, unknown> {
+  const input: Record<string, unknown> = {};
+  for (const key of ['activate', 'dryRun'] as const) {
+    if (typeof args[key] === 'boolean') input[key] = args[key];
+  }
+  return input;
+}
+
+/**
+ * Build the transport-neutral invocation. Only exact known argument names are
+ * copied; multi-object selectors remain absent rather than being reduced to a
+ * misleading first object.
+ */
+export function mcpWriteSafetyInvocation(
+  operation: string,
+  args: ToolArguments,
+): WriteSafetyOperationInvocation {
+  const spec = EXACT_CONTEXT_SPECS[operation] ?? {};
+  const nested = operation === 'atc_run' ? nestedScopeContext(args) : {};
+  const actionArg = INVENTORY_ACTION_ARGS[operation];
+  return {
+    surface: 'mcp',
+    operation,
+    ...(actionArg ? { action: stringArgument(args, actionArg) } : {}),
+    objectType:
+      spec.objectType ??
+      stringArgument(args, spec.objectTypeArg) ??
+      nested.objectType ??
+      stringArgument(args, 'objectType'),
+    objectName:
+      stringArgument(args, spec.objectNameArg) ??
+      nested.objectName ??
+      stringArgument(args, 'objectName'),
+    packageName:
+      stringArgument(args, spec.packageNameArg) ??
+      nested.packageName ??
+      stringArgument(args, 'packageName'),
+    transportRequest:
+      nested.transportRequest ??
+      firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS),
+    input: inputFlags(args),
+  };
+}
+
+/**
+ * Evaluate the exact inventoried operation. Sparse uninventoryed reads are
+ * preserved through the MCP scope catalogue in the default unknown-operation
+ * mode because the shared inventory is a mutation inventory with only a few
+ * read controls. Strict unknown mode intentionally denies those uninventoryed
+ * reads as well.
+ */
+export function evaluateMcpWriteSafety(
+  operation: string,
+  args: ToolArguments,
+  policy: WriteSafetyPolicy,
+): WriteSafetyPolicyDecision | undefined {
+  if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return undefined;
+  const invocation = mcpWriteSafetyInvocation(operation, args);
+  const exact = findWriteSafetyBinding(
+    invocation.surface,
+    invocation.operation,
+    invocation.action,
+  );
+  if (
+    !exact &&
+    policy.unknownOperations !== 'deny' &&
+    operationClassForMcpTool(operation, args) === 'read'
+  ) {
+    return undefined;
+  }
+  return evaluateWriteSafetyPolicy(invocation, policy);
+}
+
+function denialResult(
+  operation: string,
+  decision: WriteSafetyPolicyDecision,
+): {
+  isError: true;
+  content: [{ type: 'text'; text: string }];
+} {
+  const payload = {
+    error: {
+      code: decision.reasonCode,
+      message: `Write-safety policy denied MCP tool '${operation}'. ${decision.reason} Enable the documented MCP write opt-in and any applicable risk gates only when this mutation is intended.`,
+    },
+    writeSafety: {
+      decision: decision.decision,
+      reasonCode: decision.reasonCode,
+      reason: decision.reason,
+      policyVersion: decision.policyVersion,
+      operation,
+      inventoryEntryId: decision.matchedEntry?.id,
+      effectiveRiskClasses: decision.effectiveRiskClasses,
+      unknownOperation: decision.unknownOperation,
+      inputDependent: decision.inputDependent,
+      mutationSuppressed: decision.mutationSuppressed,
+    },
+  };
+  return {
+    isError: true,
+    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+  };
+}
+
+function parseToolArguments(value: unknown): ToolArguments {
+  return isRecord(value) ? value : {};
+}
+
+function normalizeToolArgs(args: readonly unknown[]): {
+  name: string;
+  handler: unknown;
+} {
+  const name = args[0];
+  if (typeof name !== 'string') {
+    throw new TypeError('MCP tools must declare a string name');
+  }
+  const handler = args.at(-1);
+  if (typeof handler !== 'function') {
+    throw new TypeError(`MCP tool ${name} must declare a handler`);
+  }
+  return { name, handler };
+}
+
+function wrapHandler(
+  name: string,
+  handler: ToolHandler,
+  policy: WriteSafetyPolicy,
+): ToolHandler {
+  return async (...handlerArgs: unknown[]) => {
+    const toolArguments = parseToolArguments(handlerArgs[0]);
+    const decision = evaluateMcpWriteSafety(name, toolArguments, policy);
+    if (decision?.decision === 'deny') {
+      return denialResult(name, decision);
+    }
+    return await handler(...handlerArgs);
+  };
+}
+
+/**
+ * Server view that applies write safety exactly once to every tool registered
+ * through `server.tool`, independent of stdio/HTTP and destination wrapping.
+ */
+export function writeSafetyServer(
+  server: McpServer,
+  policy: WriteSafetyPolicy,
+): McpServer {
+  return new Proxy(server, {
+    get(target, property, receiver) {
+      if (property !== 'tool') return Reflect.get(target, property, receiver);
+      return (...args: unknown[]): RegisteredTool => {
+        const { name, handler } = normalizeToolArgs(args);
+        const wrapped = [...args];
+        wrapped[wrapped.length - 1] = wrapHandler(
+          name,
+          handler as ToolHandler,
+          policy,
+        );
+        return Reflect.apply(target.tool, target, wrapped) as RegisteredTool;
+      };
+    },
+  }) as McpServer;
+}
