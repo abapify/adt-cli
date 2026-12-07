@@ -95,14 +95,15 @@ const enum OperationCharacterClass {
   Upper,
 }
 
+const UPPERCASE_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LOWERCASE_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz';
+const DIGIT_CHARACTERS = '0123456789';
+
 const characterClass = (char: string | undefined): OperationCharacterClass => {
-  if (char === undefined || char.length === 0) {
-    return OperationCharacterClass.Separator;
-  }
-  const code = char.charCodeAt(0);
-  if (code >= 65 && code <= 90) return OperationCharacterClass.Upper;
-  if (code >= 97 && code <= 122) return OperationCharacterClass.Lower;
-  if (code >= 48 && code <= 57) return OperationCharacterClass.Digit;
+  if (char === undefined) return OperationCharacterClass.Separator;
+  if (UPPERCASE_CHARACTERS.includes(char)) return OperationCharacterClass.Upper;
+  if (LOWERCASE_CHARACTERS.includes(char)) return OperationCharacterClass.Lower;
+  if (DIGIT_CHARACTERS.includes(char)) return OperationCharacterClass.Digit;
   return OperationCharacterClass.Separator;
 };
 
