@@ -75,6 +75,27 @@ Optional scope restrictions are available as comma-separated environment lists: 
 - Same service layer as `adt`; MCP adds a read-only-safe transport default
 - stdio (`adt-mcp`) and Streamable HTTP (`adt-mcp-http`) transports
 
+## MCP ergonomics benchmark
+
+The package includes a deterministic offline benchmark that inspects the real registered MCP tool surface through the MCP SDK without contacting SAP. It measures exact tool count, compact serialized `tools/list` bytes/characters, input-schema bytes/characters, canonical scripted task round trips, and an explicitly approximate characters-per-token heuristic. It also compares those measurements with a **projection-only** model of the proposed intent-based facade; the facade tools are not registered or implemented as production behavior.
+
+Generated artifacts live in `packages/adt-mcp/benchmark/generated/`:
+
+- [`mcp-ergonomics-benchmark.json`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.json) — machine-readable artifact
+- [`mcp-ergonomics-benchmark.md`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.md) — human-readable report suitable for docs publication
+
+From the repository root:
+
+```bash
+# Regenerate both artifacts
+bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache
+
+# Fail if the committed artifacts no longer match the real tool surface
+bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
+```
+
+Evidence boundaries are part of the artifact: no live SAP validation is performed, scripted round trips do not measure real LLM success, and tool-selection error rate is not inferred from static heuristics.
+
 ## Documentation
 
 **[adt-cli.netlify.app/mcp/overview](https://adt-cli.netlify.app/mcp/overview)**

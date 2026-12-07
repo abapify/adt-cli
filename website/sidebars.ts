@@ -165,6 +165,7 @@ const sidebars: SidebarsConfig = {
       link: { type: 'generated-index' },
       items: [
         'mcp/overview',
+        'mcp/ergonomics-benchmark',
         {
           type: 'category',
           label: 'Tools',

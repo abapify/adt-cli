@@ -1,0 +1,284 @@
+---
+title: MCP ergonomics benchmark
+description: Deterministic offline comparison of the fine-grained MCP tool surface and a projection of the proposed intent-based facade.
+---
+
+# MCP ergonomics benchmark
+
+> **Evidence boundaries — read before using these numbers.**
+> - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
+> - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
+> - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
+> - The intent facade is benchmark projection data only. It is not registered, implemented, validated against SAP, or available as production behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
+
+This report is generated deterministically. Do not edit it by hand; regenerate it with:
+
+```bash
+bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache
+```
+
+Validate freshness with:
+
+```bash
+bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
+```
+
+## Headline measurements
+
+| Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
+| --- | ---: | ---: | ---: | ---: |
+| Advertised tools | 118 | 8 | 110 | 93.22% |
+| Compact tools/list result UTF-8 bytes | 113,342 | 11,438 | 101,904 | 89.91% |
+| Input-schema UTF-8 bytes | 91,384 | 9,784 | 81,600 | 89.29% |
+| Approximate tools/list tokens (heuristic) | 28,330 | 2,860 | 25,470 | 89.9% |
+| Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
+
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,342 UTF-8 bytes** / **113,318 Unicode characters**; per-tool input schemas sum to **91,384 UTF-8 bytes** / **91,370 Unicode characters**.
+
+Current compact `tools/list` SHA-256 digest: `0f00e6886111144c5ffc116171d5883c92c2a114ee7516a39372e83b838eea38`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+
+The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
+
+## Canonical scripted tasks
+
+Canonical coverage: **14/14 tasks fully covered** by tools advertised in the current surface (100%).
+
+| Task | Current sequence | Current round trips | Projected facade sequence | Projected round trips | Projection note |
+| --- | --- | ---: | --- | ---: | --- |
+| **Read source for a known object**<br>`read-object-source` | get_source | 1 | sap_read(source) | 1 | This is already a single-intent read; the projection does not reduce round trips. |
+| **Search for an object and read its source**<br>`search-and-read-object` | search_objects<br>get_source | 2 | sap_search(objects)<br>sap_read(source) | 2 | Search and read remain separate intent surfaces, so the honest projection keeps two round trips. |
+| **Inspect object structure**<br>`inspect-object-structure` | get_object_structure | 1 | sap_read(object_structure) | 1 | The current surface already exposes this as one read operation. |
+| **Modify source with a lint and syntax gate**<br>`modify-source-safely` | get_source<br>update_source<br>check_syntax | 3 | sap_read(source)<br>sap_write(update_source)<br>sap_quality(syntax_check) | 3 | Safety still requires separate read, write, and verification decisions; internal SAP lock/HTTP calls are not MCP round trips in either shape. |
+| **Verify and activate an object**<br>`verify-and-activate-object` | check_syntax<br>activate_object | 2 | sap_quality(syntax_check)<br>sap_activate(object) | 2 | Activation remains an explicit separate intent for write-safety reasons even in a facade. |
+| **Run ATC for an object scope**<br>`run-atc-quality` | atc_run | 1 | sap_quality(atc_run) | 1 | ATC is already intent-shaped as a single operation; facade value is catalog consolidation rather than round-trip reduction. |
+| **Run ABAP Unit tests**<br>`run-aunit-quality` | run_unit_tests | 1 | sap_quality(unit_tests) | 1 | AUnit execution is already one intent-level call; consolidation does not change this scripted count. |
+| **Find and inspect a modifiable transport**<br>`inspect-current-transport` | cts_search_transports<br>cts_get_transport<br>cts_transport_objects | 3 | sap_transport(inspect_current) | 1 | Projection assumes the transport intent can compose search, header, and object listing for this common inspection workflow. That composite behavior is not implemented. |
+| **Create a transport request and task**<br>`create-transport-and-task` | cts_create_transport<br>cts_create_task | 2 | sap_transport(create_request_with_task) | 1 | Projection assumes the facade accepts a nested initial task specification. Keeping activation/transport side effects explicit still permits this single transport intent. |
+| **Create an object with initial source and activate it**<br>`create-object-with-source` | create_object<br>update_source<br>activate_object | 3 | sap_write(create_object_with_source)<br>sap_activate(object) | 2 | Projection assumes creation metadata and initial source can be one write intent while activation remains separate for safety. |
+| **Dry-run then apply a local checkin**<br>`checkin-local-directory` | checkin<br>checkin | 2 | sap_write(checkin_dry_run)<br>sap_write(checkin_apply) | 2 | The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips. |
+| **Resolve a symbol definition**<br>`resolve-definition` | find_definition | 1 | sap_navigate(definition) | 1 | This is already one navigation call; the facade consolidates the name but does not reduce the count. |
+| **Analyze object impact**<br>`analyze-object-impact` | find_references<br>get_callers_of | 2 | sap_navigate(impact) | 1 | Projection assumes a composite impact intent. It is plausible but unimplemented; separate reference and caller calls remain the fallback shape. |
+| **Inspect package contents and object count**<br>`inspect-package-contents` | get_package | 1 | sap_read(package_overview) | 1 | The current surface already composes this overview through get_package(includeObjects=true), so the facade consolidates naming rather than reducing round trips. |
+
+### Task detail and evidence
+
+#### Read source for a known object
+
+- **Goal:** Read the active main source of a known PROG, CLAS, or INTF object.
+- **Baseline assumptions:** The object name and object type are already known. No exploratory search, retry, or oversized-source recovery is needed.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `get_source` — Fetch active source with objectType used for direct URI resolution.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-source.ts` — Tool input accepts objectName/objectType and delegates source retrieval.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Search for an object and read its source
+
+- **Goal:** Find an object by query, select the exact match, then read its source.
+- **Baseline assumptions:** The first search result set contains one exact match. The caller does not need additional disambiguation.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `search_objects` — Search repository objects and choose the exact object reference.
+    - implementation: `packages/adt-mcp/src/lib/tools/search-objects.ts` — Tool performs quickSearch and returns object references.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `get_source` — Read the selected object source.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-source.ts` — Tool reads source after object resolution.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Inspect object structure
+
+- **Goal:** Inspect includes, methods, attributes, and subcomponents of a known object.
+- **Baseline assumptions:** The object name and object type are already known. The active version is sufficient.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `get_object_structure` — Fetch the object explorer tree for the object.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-object-structure.ts` — Tool dispatches to typed objectstructure endpoints or generic fallback.
+
+#### Modify source with a lint and syntax gate
+
+- **Goal:** Read current source, write a lint-gated replacement under the ADT lock protocol, then syntax-check the inactive draft.
+- **Baseline assumptions:** The object exists and the caller has a transport when required. The write succeeds on the first attempt and no lock conflict occurs. update_source is used in its full-source mode with lintBeforeWrite enabled.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `get_source` — Read current source before constructing a correct replacement.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-source.ts` — Tool reads active or inactive source before editing.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `update_source` — Write replacement source; implementation acquires and releases the ADT lock internally.
+    - implementation: `packages/adt-mcp/src/lib/tools/update-source.ts` — Tool implementation wraps the write in lock/PUT/unlock and supports lintBeforeWrite.
+    - documentation: `packages/adt-mcp/AGENTS.md` — Package guide documents the lock protocol and unlock-on-failure invariant.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `check_syntax` — Run syntax check on the resulting draft before activation.
+    - implementation: `packages/adt-mcp/src/lib/tools/check-syntax.ts` — Tool posts a typed checkObjectList and returns structured messages.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Verify and activate an object
+
+- **Goal:** Run a syntax check and activate the object only when the scripted check gate passes.
+- **Baseline assumptions:** The object exists and has no syntax errors. The caller already knows the object name and type.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `check_syntax` — Run the pre-activation syntax gate.
+    - implementation: `packages/adt-mcp/src/lib/tools/check-syntax.ts` — Tool returns hasErrors/hasWarnings plus structured check reports.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `activate_object` — Activate the checked object.
+    - implementation: `packages/adt-mcp/src/lib/tools/activate-object.ts` — Tool resolves object references and posts typed activation request.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Run ATC for an object scope
+
+- **Goal:** Run ABAP Test Cockpit checks for one or more known objects and inspect findings.
+- **Baseline assumptions:** The target objects are known. The ATC variant and scope are valid for the scripted system configuration.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `atc_run` — Execute ATC for the object scope and return normalized findings.
+    - implementation: `packages/adt-mcp/src/lib/tools/atc-run.ts` — Tool accepts a canonical object/package/transport scope and enriches findings.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Run ABAP Unit tests
+
+- **Goal:** Run AUnit tests for a known object or package and inspect the normalized test result.
+- **Baseline assumptions:** The test target is known. No separate test-class discovery step is required.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `run_unit_tests` — Execute AUnit and return normalized results.
+    - implementation: `packages/adt-mcp/src/lib/tools/run-unit-tests.ts` — Tool builds the AUnit run configuration and normalizes results.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Find and inspect a modifiable transport
+
+- **Goal:** Find the current user’s modifiable workbench transport, inspect its header, and list its objects.
+- **Baseline assumptions:** The first matching modifiable workbench transport is the intended request. No pagination or additional transport filtering is required.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `cts_search_transports` — Search transports filtered by owner, function, and modifiable status.
+    - implementation: `packages/adt-mcp/src/lib/tools/cts-search-transports.ts` — Tool exposes user, trfunction, status, and maxResults filters.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `cts_get_transport` — Fetch header/details for the selected transport.
+    - implementation: `packages/adt-mcp/src/lib/tools/cts-get-transport.ts` — Tool reads one transport request by number.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `cts_transport_objects` — List objects contained in the selected transport.
+    - implementation: `packages/adt-mcp/src/lib/tools/cts-transport-objects.ts` — Tool lists and filters transport objects.
+
+#### Create a transport request and task
+
+- **Goal:** Create a workbench transport request and then create a modifiable task for the owner.
+- **Baseline assumptions:** The owner is known and allowed to own the task. Transport creation succeeds and returns the parent request number.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `cts_create_transport` — Create the parent transport request.
+    - implementation: `packages/adt-mcp/src/lib/tools/cts-create-transport.ts` — Tool posts the typed transport create request and extracts the transport number.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `cts_create_task` — Create and verify the owner task below the new request.
+    - implementation: `packages/adt-mcp/src/lib/tools/cts-create-task.ts` — Tool delegates task creation and verification to the shared lifecycle service.
+
+#### Create an object with initial source and activate it
+
+- **Goal:** Create a new object, write initial source, and activate it.
+- **Baseline assumptions:** The package and transport inputs are known when required. The object type is supported by create_object. No syntax-check remediation loop is required.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `create_object` — Create the empty object shell/metadata.
+    - implementation: `packages/adt-mcp/src/lib/tools/create-object.ts` — Tool supports object creation through typed CRUD contracts.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `update_source` — Write the initial source under the lock protocol.
+    - implementation: `packages/adt-mcp/src/lib/tools/update-source.ts` — Tool acquires a lock, writes source, and releases the lock.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `activate_object` — Activate the newly written object.
+    - implementation: `packages/adt-mcp/src/lib/tools/activate-object.ts` — Tool posts typed activation object references.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Dry-run then apply a local checkin
+
+- **Goal:** Build a dry-run checkin plan for a local serialized directory, inspect it, then apply the same checkin.
+- **Baseline assumptions:** The local directory and format are already available to the MCP server process. The dry-run plan is acceptable and the scripted caller intentionally repeats the call with dryRun=false.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `checkin` — Run with dryRun=true to build the plan without modifying SAP.
+    - implementation: `packages/adt-mcp/src/lib/tools/checkin.ts` — Tool exposes dryRun and delegates to the shared CheckinService.
+  - `checkin` — Run the accepted plan with dryRun=false.
+    - implementation: `packages/adt-mcp/src/lib/tools/checkin.ts` — The same tool applies the plan when dryRun is false.
+
+#### Resolve a symbol definition
+
+- **Goal:** Resolve an ABAP symbol or object name to its ADT object URI.
+- **Baseline assumptions:** The symbol can be resolved through the current quick-search-backed implementation. Nested symbol navigation limitations in the current implementation are acceptable for this canonical task.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `find_definition` — Resolve the symbol/object to an ADT URI.
+    - implementation: `packages/adt-mcp/src/lib/tools/find-definition.ts` — Tool documents the current quick-search fallback and nested-symbol limitation.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Analyze object impact
+
+- **Goal:** Collect where-used references and upward callers for a known object before changing it.
+- **Baseline assumptions:** The object can be resolved directly. A first-level where-used result and first-level caller hierarchy are sufficient for the scripted impact pass.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `find_references` — Collect where-used references through the two-step usageReferences protocol.
+    - implementation: `packages/adt-mcp/src/lib/tools/find-references.ts` — Tool delegates to the shared typed usageReferences service.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+  - `get_callers_of` — Collect upward call hierarchy entries.
+    - implementation: `packages/adt-mcp/src/lib/tools/call-hierarchy.ts` — Tool exposes callers and callees hierarchy endpoints.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+#### Inspect package contents and object count
+
+- **Goal:** Read package metadata, list package objects, and collect the object count for a package overview.
+- **Baseline assumptions:** The package exists and its objects fit within the includeObjects result limit. The package metadata, object list, and object count are all required for the overview.
+- **Current coverage:** covered
+- **Current sequence evidence:**
+  - `get_package` — Read package metadata plus contained objects and their count with includeObjects=true.
+    - implementation: `packages/adt-mcp/src/lib/tools/get-package.ts` — Tool supports includeObjects and returns objects plus count with package metadata.
+    - integration-test: `packages/adt-mcp/tests/integration.test.ts` — In-process mock/fixture integration coverage; not live SAP evidence.
+
+## Projected intent facade
+
+Status: `projection_only_not_implemented`. The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison.
+
+| Projected tool | Actions | Input-schema UTF-8 bytes |
+| --- | --- | ---: |
+| `sap_read` | source, object, object_structure, package_overview, system_info | 1,335 |
+| `sap_search` | objects, object_source, packages | 1,106 |
+| `sap_write` | create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, checkin_apply | 1,507 |
+| `sap_activate` | object, objects, package | 1,137 |
+| `sap_quality` | syntax_check, atc_run, unit_tests, lint | 1,308 |
+| `sap_transport` | inspect_current, list, inspect, objects, metadata, create_request_with_task, create_task, update, release | 1,281 |
+| `sap_navigate` | definition, references, callers, callees, impact, type_hierarchy | 1,264 |
+| `sap_admin` | connect, disconnect, system_info, discovery, gcts, rfc, flp, certificates | 846 |
+
+Projection cost is exact only for these benchmark descriptors. It is not the cost of an implemented production facade; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.
+
+## Largest current input schemas
+
+| Current tool | Input-schema UTF-8 bytes | Input-schema characters |
+| --- | ---: | ---: |
+| `get_source` | 1,655 | 1,655 |
+| `atc_run` | 1,550 | 1,550 |
+| `import_transport` | 1,460 | 1,460 |
+| `cts_transport_source_manifest` | 1,434 | 1,434 |
+| `update_source` | 1,424 | 1,424 |
+| `checkin` | 1,417 | 1,413 |
+| `flow_checkout_tr` | 1,365 | 1,365 |
+| `clone_object` | 1,125 | 1,125 |
+| `cts_transport_objects` | 1,111 | 1,111 |
+| `create_object` | 1,092 | 1,092 |
+
+## Methodology
+
+- createMcpServer() is connected to an MCP SDK Client using InMemoryTransport; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.
+- One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.
+- Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.
+- The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task.
+- Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.
+
+## Rerun and freshness
+
+```bash
+# Regenerate both artifacts
+bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache
+
+# Fail if committed artifacts do not match the current tool surface
+bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
+```
+
+The artifacts intentionally contain no timestamp or random content. Any real tool registration, description, or schema change changes the deterministic bytes and fails freshness validation until the artifacts are regenerated.

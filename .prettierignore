@@ -15,3 +15,5 @@
 .claude/commands/opsx/apply.md
 .claude/commands/opsx/explore.md
 .claude/commands/opsx/propose.md
+# Deterministic generated benchmark artifacts are compared byte-for-byte
+packages/adt-mcp/benchmark/generated/**

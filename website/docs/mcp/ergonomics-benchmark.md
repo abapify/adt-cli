@@ -1,0 +1,49 @@
+---
+title: MCP Ergonomics Benchmark
+sidebar_position: 2
+description: How to read and rerun the deterministic MCP surface benchmark.
+---
+
+# MCP Ergonomics Benchmark
+
+The repository ships a deterministic, offline benchmark for the current fine-grained MCP tool surface and a clearly labelled projection of the proposed intent-based facade shape.
+
+Generated artifacts:
+
+- [Human-readable benchmark report](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.md)
+- [Machine-readable JSON artifact](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.json)
+- [Benchmark source](https://github.com/abapify/adt-cli/tree/main/packages/adt-mcp/src/benchmark)
+
+## What it measures
+
+The runner uses the real `createMcpServer()` registration path, connects through the MCP SDK `InMemoryTransport`, and calls `listTools()` only. It reports:
+
+- exact advertised tool count;
+- exact compact serialized `tools/list` result UTF-8 bytes and Unicode characters;
+- exact summed input-schema UTF-8 bytes and Unicode characters;
+- an approximate token estimate using the explicit `ceil(unicode_characters / 4)` heuristic;
+- minimum scripted `tools/call` round trips for canonical agent tasks;
+- canonical task coverage by the current advertised surface;
+- a projection-only comparison for the proposed `sap_read`, `sap_search`, `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` shape.
+
+## Evidence boundaries
+
+The benchmark does **not** contact or validate a live SAP system. Canonical round trips are curated correct scripted sequences, not real LLM agent success rates. Tool-selection error rate is **not measured** and is not inferred from static schema metrics. The intent facade is benchmark projection data only; it is not registered or implemented as production MCP behavior.
+
+## Rerun the benchmark
+
+From the repository root:
+
+```bash
+# Regenerate the JSON and Markdown artifacts
+bunx nx run adt-mcp:mcp-ergonomics:update --skip-nx-cache
+
+# Fail if the committed artifacts no longer match the real tool surface
+bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
+```
+
+The artifacts contain no timestamps or random values. A tool registration, description, or input-schema change makes the freshness check fail until the artifacts are regenerated.
+
+## Regression coverage
+
+`packages/adt-mcp/tests/mcp-ergonomics-benchmark.test.ts` validates canonical task coverage, evidence paths, projection-only labelling, absence of projected production registrations, prominent evidence boundaries, and byte-for-byte artifact freshness.

@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, it } from 'vitest';
+import {
+  buildArtifact,
+  generateBenchmarkArtifact,
+  measureToolList,
+  renderJsonArtifact,
+  renderMarkdownReport,
+  type McpErgonomicsBenchmarkArtifact,
+} from '../src/benchmark/runner';
+import { benchmarkOutputPaths } from '../src/benchmark/run';
+import {
+  PROJECTED_FACADE_TOOLS,
+  projectedFacadeToolActions,
+} from '../src/benchmark/facade-projection';
+import type { CanonicalAgentTask } from '../src/benchmark/canonical-tasks';
+
+const repositoryRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+);
+
+let artifact: McpErgonomicsBenchmarkArtifact | undefined;
+
+beforeAll(async () => {
+  artifact = await generateBenchmarkArtifact();
+});
+
+function benchmarkArtifact(): McpErgonomicsBenchmarkArtifact {
+  assert.ok(artifact);
+  return artifact;
+}
+
+describe('MCP ergonomics benchmark', () => {
+  it('defines 10-15 canonical tasks with complete current-surface coverage', async () => {
+    const current = await benchmarkArtifact();
+    assert.ok(current.canonicalTasks.taskCount >= 10);
+    assert.ok(current.canonicalTasks.taskCount <= 15);
+    assert.equal(
+      current.canonicalTasks.coveredTaskCount,
+      current.canonicalTasks.taskCount,
+    );
+    assert.equal(current.canonicalTasks.coveragePercent, 100);
+
+    const categories = new Set(
+      current.canonicalTasks.tasks.map((task) => task.category),
+    );
+    const requiredCategories: readonly CanonicalAgentTask['category'][] = [
+      'read',
+      'search',
+      'write',
+      'activation',
+      'quality',
+      'transport',
+      'object-creation',
+      'checkin',
+      'navigation',
+    ];
+    for (const category of requiredCategories) {
+      assert.ok(
+        categories.has(category),
+        `missing canonical category ${category}`,
+      );
+    }
+  });
+
+  it('keeps canonical evidence paths connected to repository files', async () => {
+    const current = await benchmarkArtifact();
+    for (const task of current.canonicalTasks.tasks) {
+      for (const step of task.currentSequence) {
+        assert.ok(step.evidence.length > 0, `${task.id}/${step.tool}`);
+        for (const evidence of step.evidence) {
+          const absolutePath = resolve(repositoryRoot, evidence.path);
+          assert.ok(
+            existsSync(absolutePath),
+            `${task.id}/${step.tool} missing evidence path ${evidence.path}`,
+          );
+          if (
+            evidence.kind === 'implementation' ||
+            evidence.kind === 'integration-test'
+          ) {
+            const source = await readFile(absolutePath, 'utf8');
+            assert.ok(
+              source.includes(step.tool),
+              `${evidence.path} no longer names ${step.tool}`,
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it('marks the intent facade as projection-only and does not register it', async () => {
+    const current = await benchmarkArtifact();
+    assert.equal(
+      current.projectedFacade.status,
+      'projection_only_not_implemented',
+    );
+    const registeredNames = new Set(current.currentSurface.toolNames);
+    for (const projected of PROJECTED_FACADE_TOOLS) {
+      assert.equal(
+        registeredNames.has(projected.name),
+        false,
+        `${projected.name} unexpectedly exists in the production surface`,
+      );
+    }
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /projection data only/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.toolSelectionErrorRate,
+      /not measured/i,
+    );
+  });
+
+  it('keeps every projected canonical action inside the facade projection', async () => {
+    const current = await benchmarkArtifact();
+    const actionsByTool = new Map(
+      PROJECTED_FACADE_TOOLS.map((tool) => [
+        tool.name,
+        new Set(projectedFacadeToolActions(tool)),
+      ]),
+    );
+
+    for (const task of current.canonicalTasks.tasks) {
+      for (const step of task.projectedSequence) {
+        assert.ok(
+          actionsByTool.get(step.tool)?.has(step.action),
+          `${task.id} references unmodeled projection ${step.tool}(${step.action})`,
+        );
+      }
+    }
+  });
+
+  it('distinguishes equal-length tools/list mutations by digest', () => {
+    const base = measureToolList({
+      tools: [
+        {
+          name: 'example_tool',
+          description: 'alpha',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    });
+    const mutated = measureToolList({
+      tools: [
+        {
+          name: 'example_tool',
+          description: 'beta!',
+          inputSchema: { type: 'object' },
+        },
+      ],
+    });
+
+    assert.equal(
+      base.toolsListResultJson.utf8Bytes,
+      mutated.toolsListResultJson.utf8Bytes,
+    );
+    assert.notEqual(
+      base.toolsListResultJson.sha256,
+      mutated.toolsListResultJson.sha256,
+    );
+    assert.notEqual(
+      renderJsonArtifact(buildArtifact(base)),
+      renderJsonArtifact(buildArtifact(mutated)),
+    );
+  });
+
+  it('matches the committed deterministic JSON and Markdown artifacts exactly', async () => {
+    const current = await benchmarkArtifact();
+    const { jsonPath, markdownPath } = benchmarkOutputPaths();
+    const [actualJson, actualMarkdown] = await Promise.all([
+      readFile(jsonPath, 'utf8'),
+      readFile(markdownPath, 'utf8'),
+    ]);
+
+    assert.equal(actualJson, renderJsonArtifact(current));
+    assert.equal(actualMarkdown, renderMarkdownReport(current));
+  });
+
+  it('keeps evidence boundaries prominent in the human report', async () => {
+    const current = await benchmarkArtifact();
+    const report = renderMarkdownReport(current);
+    const headlineIndex = report.indexOf('## Headline measurements');
+    for (const required of [
+      'Evidence boundaries — read before using these numbers',
+      'No live SAP system was contacted or validated',
+      'Tool-selection error rate is not measured',
+      'benchmark projection data only',
+    ]) {
+      const index = report.indexOf(required);
+      assert.ok(index >= 0, `report missing ${required}`);
+      assert.ok(
+        index < headlineIndex,
+        `${required} must appear before headline measurements`,
+      );
+    }
+  });
+});
