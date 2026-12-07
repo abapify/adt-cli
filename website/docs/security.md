@@ -210,6 +210,63 @@ This machinery is real, but it is scoped to the destination-aware invocation
 deployment. It should not be read as a default central write gateway for every
 CLI, SDK, stdio MCP, or standalone HTTP MCP execution path.
 
+## Shared write-safety policy enforcement
+
+The repository now has a shared `write-safety-policy/v1` contract and a pure
+write-safety evaluator in `@abapify/adt-services`. The evaluator uses exact
+surface/operation/action inventory bindings, explicit risk gates, object type,
+package, and transport scopes, documented input effects, and fail-closed
+unknown-operation modes. It is a policy decision layer, not SAP authorization
+and not an audit pipeline.
+
+MCP tool registration is wrapped in that evaluator by default. MCP's default
+posture is read-only unless the operator explicitly sets MCP write-safety
+controls such as `MCP_WRITE_SAFETY_ALLOW_WRITES=1`; activation, destructive
+delete, transport mutation, and external side effects have separate gates.
+This MCP enforcement is independent of the destination-aware scoped-execution
+machinery above.
+
+The CLI also evaluates the same shared evaluator in one central Commander
+pre-action boundary, but CLI enforcement is opt-in so the interactive CLI does
+not become read-only by default. It activates only when an
+`ADT_WRITE_SAFETY_*` variable or executable CLI config `writeSafety` object is
+present. Environment values use the CLI `ADT_WRITE_SAFETY_*` namespace rather
+than the MCP names. File policy support is currently bounded to the executable
+command-plugin config formats (`adt.config.ts`, `adt.config.js`, and
+`adt.config.mjs`); separate YAML/JSON configuration surfaces are not CLI
+write-safety inputs in this implementation. A missing explicit config or an
+unimportable discovered config fails closed instead of silently disabling
+enforcement.
+
+CLI extraction is deliberately conservative: canonical command paths and exact
+mixed-action bindings are used where present; object, package, transport, and
+boolean input-effect context is copied only when it is an exact parsed input.
+Loose search filters, unrecognized type hints, SAP-derived package membership,
+and URI-decoupled type metadata are omitted so scoped policies fail closed.
+Typed checkout commands pass their advertised object type as an exact selector.
+Denials occur before the command handler and use stable shared reason codes
+without echoing object names, package names, transport numbers, source content,
+or positional values.
+
+The CLI boundary is not a complete plugin sandbox. Dynamic plugin modules are
+still loaded before command execution and arbitrary downstream plugin behavior
+is controlled only to the extent that the executing canonical command path has
+an exact inventory binding; otherwise shared unknown-operation semantics apply.
+Generic `fetch`, `repl`, and `proxy` commands remain dynamic/external-risk
+operations and are not downgraded by parsing URLs, methods, or interactive
+input. Direct SDK/service calls outside the CLI and future REST writes do not
+automatically pass through this CLI boundary.
+
+Evidence:
+
+- [shared policy contract and evaluator](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy.ts)
+- [write-safety inventory matching](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy-inventory.ts)
+- [MCP write-safety configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/write-safety-config.ts)
+- [MCP invocation adapter](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/write-safety.ts)
+- [CLI write-safety boundary and adapter](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.ts)
+- [CLI write-safety configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety-config.ts)
+- [CLI write-safety tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.test.ts)
+
 ## Local secret-handling guidance
 
 - Treat `~/.adt/` like `~/.ssh/`. Session storage specifies mode `0600` for
@@ -274,10 +331,12 @@ Evidence:
 These are explicit parity and roadmap gaps, not hidden weaknesses. Design
 around them today rather than assuming undocumented controls exist.
 
-1. **No centralized shared write-policy evaluator yet.** CLI, SDK, MCP, and
-   future REST write behavior do not yet flow through one cross-surface policy
-   decision point. The MCP operation catalogue is a building block, not that
-   completed control plane.
+1. **No complete cross-surface write-policy control plane yet.** A centralized
+   shared write-policy evaluator exists, MCP tool registration enforces it by
+   default, and the CLI enforces it when explicitly configured. Direct
+   SDK/service callers outside those adapters, arbitrary plugin internals, and
+   future REST write behavior do not yet flow through one universal control
+   plane.
 2. **No ARC-style operator policy ceiling yet.** There is no documented
    server-wide ceiling combining allow flags, package/transport allowlists,
    deny actions, role scopes, rate limits, and dynamic tool pruning comparable
@@ -290,11 +349,11 @@ around them today rather than assuming undocumented controls exist.
 4. **No production audit or compliance claim.** There is no completed
    tamper-evident audit pipeline, retention model, compliance mapping, or
    production operating evidence to cite here.
-5. **MCP write safety is not centrally enforced by default.** Standalone
-   stdio/HTTP MCP servers can expose write-class tools when the caller has SAP
-   credentials and SAP authorizations. Invocation-mode destination scoping can
-   deny unapproved write classes, but it is not a default global ceiling for
-   every MCP deployment.
+5. **CLI write safety is opt-in and bounded.** Unconfigured interactive CLI
+   behavior remains unchanged. Even when configured, exact inventory coverage
+   applies only to known canonical command paths, unknown plugin commands use
+   unknown-operation semantics, and the pre-action hook is not a sandbox for
+   dynamic plugin module loading or arbitrary downstream plugin behavior.
 6. **No full REST write gateway or complete TUI claim.** REST object writes
    are intentionally absent today, and the TUI remains an emerging read-only
    exploration surface.

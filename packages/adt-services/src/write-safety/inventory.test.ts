@@ -176,7 +176,7 @@ describe('write-safety mutation inventory', () => {
     expect(entry.sideEffects).toContain('local_filesystem');
   });
 
-  it('separates mixed-action gCTS configuration reads from writes', () => {
+  it('separates mixed-action configuration reads from writes', () => {
     expect(findWriteSafetyBinding('mcp', 'gcts_config', 'get')?.riskClass).toBe(
       'read',
     );
@@ -189,6 +189,12 @@ describe('write-safety mutation inventory', () => {
     expect(
       findWriteSafetyBinding('cli', 'gcts config', 'delete')?.mutationKind,
     ).toBe('configure');
+    expect(findWriteSafetyBinding('cli', 'cts tree config')?.riskClass).toBe(
+      'read',
+    );
+    expect(
+      findWriteSafetyBinding('cli', 'cts tree config', 'edit')?.riskClass,
+    ).toBe('write');
   });
 
   it('records dynamic REST and local operational side effects honestly', () => {

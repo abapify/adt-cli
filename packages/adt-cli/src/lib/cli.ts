@@ -84,6 +84,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { loadCommandPlugins, loadStaticPlugins } from './plugin-loader';
+import { registerCliWriteSafetyBoundary } from './write-safety';
 import type { CliCommandPlugin } from '@abapify/adt-plugin';
 // gCTS CLI command plugin (E07) — auto-discovered: shipped as a required
 // dep of adt-cli and registered here so `adt gcts …` is always available.
@@ -288,6 +289,8 @@ export async function createCLI(options?: {
         logResponseFiles: opts.logResponseFiles || false,
       };
     });
+
+  registerCliWriteSafetyBoundary(program);
 
   registerAuthAndCoreCommands(program);
   registerImportAndUtilityCommands(program);

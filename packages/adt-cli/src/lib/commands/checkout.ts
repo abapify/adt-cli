@@ -23,6 +23,11 @@ import {
   displayImportResults,
 } from '../utils/command-helpers';
 
+export interface CheckoutCommandDependencies {
+  initializeClient?: () => Promise<unknown>;
+  createImportService?: () => Pick<ImportService, 'importObject'>;
+}
+
 const OBJECT_TYPE_ALIASES: Record<string, string> = {
   class: 'CLAS',
   clas: 'CLAS',
@@ -47,7 +52,10 @@ const OBJECT_TYPE_ALIASES: Record<string, string> = {
   devc: 'DEVC',
 };
 
-function createObjectTypeSubcommand(typeName: string): Command {
+function createObjectTypeSubcommand(
+  typeName: string,
+  dependencies: CheckoutCommandDependencies = {},
+): Command {
   const upper =
     OBJECT_TYPE_ALIASES[typeName.toLowerCase()] ?? typeName.toUpperCase();
 
@@ -65,15 +73,17 @@ function createObjectTypeSubcommand(typeName: string): Command {
         options: { output?: string; format: string; debug: boolean },
       ) => {
         try {
-          await getAdtClientV2();
+          await (dependencies.initializeClient ?? getAdtClientV2)();
 
-          const importService = new ImportService();
+          const importService =
+            dependencies.createImportService?.() ?? new ImportService();
           const outputPath = options.output || targetFolder || './src';
 
           console.log(`🔍 Downloading ${upper} ${name.toUpperCase()}...`);
 
           const result = await importService.importObject({
             objectName: name.toUpperCase(),
+            objectType: upper,
             outputPath,
             format: options.format,
             debug: options.debug,
@@ -160,7 +170,9 @@ function createPackageSubcommand(): Command {
     );
 }
 
-export function createCheckoutCommand(): Command {
+export function createCheckoutCommand(
+  dependencies: CheckoutCommandDependencies = {},
+): Command {
   const cmd = new Command('checkout').description(
     'Download ABAP objects to abapgit-compatible local files',
   );
@@ -178,7 +190,7 @@ export function createCheckoutCommand(): Command {
     'dcl',
   ];
   for (const type of objectTypes) {
-    cmd.addCommand(createObjectTypeSubcommand(type));
+    cmd.addCommand(createObjectTypeSubcommand(type, dependencies));
   }
 
   // Package subcommand
