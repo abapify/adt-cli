@@ -37,6 +37,21 @@ The MCP server SHALL evaluate registered SAP-operation tool invocations against 
 - **WHEN** a dynamic execution or arbitrary side-effect tool such as `run_abap`, `call_rfc`, `atc_run`, or `run_unit_tests` is invoked
 - **THEN** the exact inventoried high-risk operation is evaluated and is not downgraded by input prose or URL/method guessing
 
+#### Scenario: Batch activation evaluates every object
+
+- **WHEN** `activate_object` is invoked with a batch `objects` array
+- **THEN** object scope policy is evaluated for each object that will actually be activated rather than only for the fallback single-object arguments
+
+#### Scenario: Clone type aliases cannot bypass object scope
+
+- **WHEN** `clone_object` receives a qualified source object type
+- **THEN** policy evaluation uses the same runtime-normalized base object type that the clone implementation uses
+
+#### Scenario: ABAP execution lifecycle capabilities remain gated
+
+- **WHEN** `run_abap` creates and activates a temporary class or cleanup may delete it
+- **THEN** activation and destructive-delete risk gates apply in addition to the external-side-effects gate, with `keepClass=true` suppressing only the conditional deletion capability
+
 ### Requirement: MCP explicit write opt-in
 
 The MCP server SHALL provide a documented explicit operator opt-in for writes using existing MCP environment/configuration conventions. The safe default SHALL remain read-only when no opt-in is present.

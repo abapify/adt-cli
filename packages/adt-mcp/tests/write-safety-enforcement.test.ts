@@ -172,7 +172,6 @@ describe('MCP write-safety enforcement', () => {
     ['activate_object', 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED'],
     ['cts_create_transport', 'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED'],
     ['delete_object', 'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED'],
-    ['run_abap', 'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED'],
   ] as const)('keeps high-risk gate for %s separate', async (tool, code) => {
     const args: Record<string, unknown> = { ...connArgs() };
     if (tool === 'activate_object' || tool === 'delete_object') {
@@ -182,7 +181,6 @@ describe('MCP write-safety enforcement', () => {
       Object.assign(args, { transport: 'DEVK900001' });
     if (tool === 'cts_create_transport')
       Object.assign(args, { description: 'test' });
-    if (tool === 'run_abap') Object.assign(args, { source: 'WRITE 1.' });
     const { result, clientFactoryCalls } = await callOnce(
       WRITE_OPT_IN,
       tool,
@@ -441,6 +439,104 @@ describe('MCP write-safety enforcement', () => {
       nestedAtcObjectDenied?.reasonCode,
       'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED',
     );
+  });
+
+  it('applies object policy to every object in batch activation', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowActivation: true,
+      allowObjectTypes: ['CLAS'],
+    };
+    const denied = evaluateMcpWriteSafety(
+      'activate_object',
+      {
+        objects: [
+          { objectType: 'CLAS', objectName: 'ZCL_ALLOWED' },
+          { objectType: 'INTF', objectName: 'ZIF_DENIED' },
+        ],
+      },
+      policy,
+    );
+    assert.equal(denied?.decision, 'deny');
+    assert.equal(denied?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED');
+
+    const allowed = evaluateMcpWriteSafety(
+      'activate_object',
+      {
+        objects: [
+          { objectType: 'CLAS', objectName: 'ZCL_ALLOWED' },
+          { objectType: 'CLAS', objectName: 'ZCL_ALSO_ALLOWED' },
+        ],
+      },
+      policy,
+    );
+    assert.equal(allowed?.decision, 'allow');
+  });
+
+  it('evaluates clone source types using the runtime-normalized base type', () => {
+    const decision = evaluateMcpWriteSafety(
+      'clone_object',
+      {
+        sourceObjectType: 'INTF/OO',
+        sourceObjectName: 'ZIF_SOURCE',
+        targetObjectName: 'ZIF_COPY',
+      },
+      { ...WRITE_OPT_IN, denyObjectTypes: ['INTF'] },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+  });
+
+  it('keeps the external execution gate separate for ABAP execution', () => {
+    const decision = evaluateMcpWriteSafety(
+      'run_abap',
+      { source: 'out->write( 1 ).', keepClass: true },
+      { ...WRITE_OPT_IN, allowActivation: true, allowDestructiveDelete: true },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(
+      decision?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+  });
+
+  it('gates the activation and cleanup capabilities of ABAP execution', () => {
+    const externalOnly = evaluateMcpWriteSafety(
+      'run_abap',
+      { source: 'out->write( 1 ).' },
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+    );
+    assert.equal(externalOnly?.decision, 'deny');
+    assert.equal(
+      externalOnly?.reasonCode,
+      'WRITE_SAFETY_ACTIVATION_NOT_ENABLED',
+    );
+
+    const withoutDeleteOptIn = evaluateMcpWriteSafety(
+      'run_abap',
+      { source: 'out->write( 1 ).' },
+      {
+        ...WRITE_OPT_IN,
+        allowActivation: true,
+        allowExternalSideEffects: true,
+      },
+    );
+    assert.equal(withoutDeleteOptIn?.decision, 'deny');
+    assert.equal(
+      withoutDeleteOptIn?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const keptClass = evaluateMcpWriteSafety(
+      'run_abap',
+      { source: 'out->write( 1 ).', keepClass: true },
+      {
+        ...WRITE_OPT_IN,
+        allowActivation: true,
+        allowExternalSideEffects: true,
+      },
+    );
+    assert.equal(keptClass?.decision, 'allow');
   });
 
   it('lets strict unknown mode deny uninventoryed catalogued reads', () => {

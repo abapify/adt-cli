@@ -247,15 +247,26 @@ export function mcpWriteSafetyInvocation(
   const spec = EXACT_CONTEXT_SPECS[operation] ?? {};
   const nested = operation === 'atc_run' ? nestedScopeContext(args) : {};
   const actionArg = INVENTORY_ACTION_ARGS[operation];
+  const rawObjectType =
+    spec.objectType ??
+    stringArgument(args, spec.objectTypeArg) ??
+    nested.objectType ??
+    stringArgument(args, 'objectType');
+  const objectType =
+    operation === 'clone_object' && rawObjectType
+      ? rawObjectType.trim().toUpperCase().split('/')[0]
+      : rawObjectType;
+  const input = inputFlags(args);
+  if (operation === 'run_abap') {
+    // The runtime default is cleanup-enabled (`keepClass=false`), so an
+    // absent flag must still expose the conditional deletion capability.
+    input.keepClass = args.keepClass === true;
+  }
   return {
     surface: 'mcp',
     operation,
     ...(actionArg ? { action: stringArgument(args, actionArg) } : {}),
-    objectType:
-      spec.objectType ??
-      stringArgument(args, spec.objectTypeArg) ??
-      nested.objectType ??
-      stringArgument(args, 'objectType'),
+    objectType,
     objectName:
       stringArgument(args, spec.objectNameArg) ??
       nested.objectName ??
@@ -267,8 +278,35 @@ export function mcpWriteSafetyInvocation(
     transportRequest:
       nested.transportRequest ??
       firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS),
-    input: inputFlags(args),
+    input,
   };
+}
+
+function batchActivationInvocations(
+  args: ToolArguments,
+  base: WriteSafetyOperationInvocation,
+): WriteSafetyOperationInvocation[] {
+  if (!Array.isArray(args.objects) || args.objects.length === 0) return [base];
+  return args.objects.map((object) => {
+    if (!isRecord(object)) {
+      return { ...base, objectType: undefined, objectName: undefined };
+    }
+    return {
+      ...base,
+      objectType: stringArgument(object, 'objectType'),
+      objectName: stringArgument(object, 'objectName'),
+    };
+  });
+}
+
+function writeSafetyInvocations(
+  operation: string,
+  args: ToolArguments,
+): readonly WriteSafetyOperationInvocation[] {
+  const base = mcpWriteSafetyInvocation(operation, args);
+  return operation === 'activate_object'
+    ? batchActivationInvocations(args, base)
+    : [base];
 }
 
 /**
@@ -284,11 +322,12 @@ export function evaluateMcpWriteSafety(
   policy: WriteSafetyPolicy,
 ): WriteSafetyPolicyDecision | undefined {
   if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return undefined;
-  const invocation = mcpWriteSafetyInvocation(operation, args);
+  const invocations = writeSafetyInvocations(operation, args);
+  const [firstInvocation] = invocations;
   const exact = findWriteSafetyBinding(
-    invocation.surface,
-    invocation.operation,
-    invocation.action,
+    firstInvocation.surface,
+    firstInvocation.operation,
+    firstInvocation.action,
   );
   if (
     !exact &&
@@ -297,7 +336,13 @@ export function evaluateMcpWriteSafety(
   ) {
     return undefined;
   }
-  return evaluateWriteSafetyPolicy(invocation, policy);
+  let firstDecision: WriteSafetyPolicyDecision | undefined;
+  for (const invocation of invocations) {
+    const decision = evaluateWriteSafetyPolicy(invocation, policy);
+    firstDecision ??= decision;
+    if (decision.decision === 'deny') return decision;
+  }
+  return firstDecision;
 }
 
 function denialResult(

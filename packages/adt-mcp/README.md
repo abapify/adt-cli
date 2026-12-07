@@ -60,7 +60,7 @@ Enable ordinary writes explicitly with the existing environment configuration co
 }
 ```
 
-`MCP_WRITE_SAFETY_ALLOW_WRITES=1` is the general write opt-in. High-risk operation classes still need their own explicit gates:
+`MCP_WRITE_SAFETY_ALLOW_WRITES=1` is the general write opt-in. High-risk operation classes still need their own explicit gates. For example, `run_abap` needs external-side-effects plus activation, and also destructive-delete unless `keepClass=true` is passed:
 
 - `MCP_WRITE_SAFETY_ALLOW_ACTIVATION=1`
 - `MCP_WRITE_SAFETY_ALLOW_TRANSPORT_MUTATION=1`
