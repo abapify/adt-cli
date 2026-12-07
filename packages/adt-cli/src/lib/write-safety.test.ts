@@ -551,6 +551,23 @@ describe('CLI write-safety invocation adapter', () => {
     return cliWriteSafetyInvocations(command);
   }
 
+  async function parseFlowTransports(
+    operation: 'checkout' | 'index',
+    value: string,
+  ) {
+    const command = new Command('tr')
+      .argument('<transport>')
+      .action(() => undefined);
+    const program = new Command('adt');
+    program.addCommand(
+      new Command('flow').addCommand(
+        new Command(operation).addCommand(command),
+      ),
+    );
+    await program.parseAsync(['node', 'adt', 'flow', operation, 'tr', value]);
+    return cliWriteSafetyInvocations(command);
+  }
+
   it('splits comma-separated import transports into separate exact evaluations', async () => {
     const invocations = await parseImportTransport('DEVK900001, DEVK900002');
     expect(invocations.map((item) => item.transportRequest)).toEqual([
@@ -567,6 +584,34 @@ describe('CLI write-safety invocation adapter', () => {
       'DEVK900001',
       'DEVK900002',
     ]);
+  });
+
+  it.each(['checkout', 'index'] as const)(
+    'splits flow %s transport scope into separate exact evaluations',
+    async (operation) => {
+      const invocations = await parseFlowTransports(
+        operation,
+        'DEVK900001, devk900002',
+      );
+      expect(invocations.map((item) => item.transportRequest)).toEqual([
+        'DEVK900001',
+        'devk900002',
+      ]);
+    },
+  );
+
+  it('omits abap run package context because recovered classes are unverified', async () => {
+    const command = new Command('run')
+      .argument('[file]')
+      .option('--package <pkg>', 'Package', '$TMP')
+      .action(() => undefined);
+    const program = new Command('adt');
+    program.addCommand(new Command('abap').addCommand(command));
+    await program.parseAsync(['node', 'adt', 'abap', 'run', 'snippet.abap']);
+
+    expect(
+      cliWriteSafetyInvocations(command).map((item) => item.packageName),
+    ).toEqual([undefined]);
   });
 
   it('uses the runtime-resolved base type for qualified registry fallback hints', async () => {
@@ -591,6 +636,30 @@ describe('CLI write-safety invocation adapter', () => {
     expect(
       cliWriteSafetyInvocations(command).map((item) => item.objectType),
     ).toEqual(['CLAS']);
+  });
+
+  it('omits registry type hints that do not resolve through the raw handler input', async () => {
+    const command = new Command('put')
+      .argument('<objectName>')
+      .argument('<file>')
+      .option('--type <type>')
+      .action(() => undefined);
+    const program = new Command('adt');
+    program.addCommand(new Command('source').addCommand(command));
+    await program.parseAsync([
+      'node',
+      'adt',
+      'source',
+      'put',
+      'ZOBJECT',
+      'input.abap',
+      '--type',
+      ' CLAS',
+    ]);
+
+    expect(
+      cliWriteSafetyInvocations(command).map((item) => item.objectType),
+    ).toEqual([undefined]);
   });
 
   it('passes recursive transport-task input effects to the shared evaluator', async () => {

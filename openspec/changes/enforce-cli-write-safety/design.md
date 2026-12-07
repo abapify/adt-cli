@@ -58,7 +58,10 @@ Important conservative omissions:
 - Derived package scope for existing objects is omitted because it is knowable only after SAP lookup.
 - `gcts commit` package scope is omitted when `corrnr` selects a transport; otherwise `devc ?? rid` is the exact runtime package selector.
 - recursive package import omits package scope when descendants may be materialized; non-recursive exact package input may be used.
+- `abap run --package` is omitted because a leftover class recovered after an already-exists/422 response is not proof of the actual package.
 - recursive transport release/reassignment does not treat the parent request as complete transport scope because child tasks can be mutated; scoped transport restrictions fail closed.
+- comma-separated flow transport scopes are evaluated member by member using the same trim/filter runtime split; `import transport` continues to use `parseTransportNumbers` because that command uses the stricter runtime normalization.
+- transport restrictions are pre-dispatch selector scope. A parent correlation returned by SAP during lock correlation is not claimed as evaluated context in this slice; that boundary is documented rather than silently treated as exact enforcement.
 - generic `fetch`, `repl`, and `proxy` keep their inventoried dynamic/external risk; URL or method text is never parsed to downgrade them.
 
 ## Denial shape and process behavior

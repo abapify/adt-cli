@@ -152,8 +152,8 @@ function registrySelectedObjectType(
   if (!objectName) return undefined;
   if (stringValue(input.options.uri)) return undefined;
 
+  if (!getObjectUri(explicit, objectName)) return undefined;
   const normalized = explicit.trim().toUpperCase();
-  if (!getObjectUri(normalized, objectName)) return undefined;
 
   // The ADK registry first honors exact qualified types and then falls back
   // to the main type. Reflect the type of the URI the command will use.
@@ -224,11 +224,6 @@ function createCommandPackage(input: ParsedCommandInput): string | undefined {
   return stringValue(input.args.package);
 }
 
-function abapRunPackage(input: ParsedCommandInput): string | undefined {
-  if (input.operation !== 'abap run') return undefined;
-  return stringValue(input.options.package);
-}
-
 function materializedPackage(input: ParsedCommandInput): string | undefined {
   const isPackageMaterialization =
     input.operation === 'import package' ||
@@ -247,11 +242,12 @@ function gctsCommitPackage(input: ParsedCommandInput): string | undefined {
   return stringValue(input.options.devc) ?? stringValue(input.args.rid);
 }
 
+// `abap run --package` is not exact package context: creation can recover a
+// leftover class with the same name without proving its actual package.
 function packageName(input: ParsedCommandInput): string | undefined {
   return (
     packageCommandPackage(input) ??
     createCommandPackage(input) ??
-    abapRunPackage(input) ??
     materializedPackage(input) ??
     gctsCommitPackage(input)
   );
@@ -296,8 +292,8 @@ function baseCliWriteSafetyInvocation(
 }
 
 /**
- * Build one or more exact invocations. Comma-separated import transports are
- * evaluated individually because the runtime treats them as separate inputs.
+ * Build one or more exact invocations. Comma-separated transport inputs are
+ * evaluated individually when the runtime treats them as separate inputs.
  */
 export function cliWriteSafetyInvocations(
   command: Command,
@@ -305,20 +301,41 @@ export function cliWriteSafetyInvocations(
   const input = parsedCommandInput(command);
   const base = baseCliWriteSafetyInvocation(input);
 
-  if (input.operation !== 'import transport') return [base];
-  const transports = stringValue(input.args.transports);
-  if (!transports) return [base];
-  try {
-    const transportNumbers = parseTransportNumbers(transports);
-    return transportNumbers.map((transportNumber) => ({
-      ...base,
-      transportRequest: transportNumber,
-    }));
-  } catch {
-    // Runtime normalization rejects an input with no transport member. Keep
-    // policy evaluation fail-closed without inventing artificial members.
+  if (input.operation === 'import transport') {
+    const transports = stringValue(input.args.transports);
+    if (!transports) return [base];
+    try {
+      const transportNumbers = parseTransportNumbers(transports);
+      return transportNumbers.map((transportNumber) => ({
+        ...base,
+        transportRequest: transportNumber,
+      }));
+    } catch {
+      // Runtime normalization rejects an input with no transport member. Keep
+      // policy evaluation fail-closed without inventing artificial members.
+      return [{ ...base, transportRequest: undefined }];
+    }
+  }
+
+  if (
+    input.operation !== 'flow index tr' &&
+    input.operation !== 'flow checkout tr'
+  ) {
+    return [base];
+  }
+  const transportInput = stringValue(input.args.transport);
+  if (!transportInput) return [base];
+  const transports = transportInput
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (transports.length === 0) {
     return [{ ...base, transportRequest: undefined }];
   }
+  return transports.map((transportNumber) => ({
+    ...base,
+    transportRequest: transportNumber,
+  }));
 }
 
 /** Evaluate every exact invocation and return the first denial, if any. */

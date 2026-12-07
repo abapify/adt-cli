@@ -103,11 +103,26 @@ The CLI adapter SHALL extract object, package, transport, dynamic-action, and do
 - **WHEN** `checkin` is invoked with boolean `dryRun=true`
 - **THEN** the shared evaluator treats the invocation as mutation-suppressed according to the inventory input rule and does not deny it merely because writes are disabled
 
+#### Scenario: Comma-separated transport scopes evaluate each member
+
+- **WHEN** `import transport`, `flow checkout tr`, or `flow index tr` receives a comma-separated transport input
+- **THEN** the adapter evaluates each runtime transport member separately and a denial for any member prevents the command action
+
+#### Scenario: Recovered temporary classes are not package proof
+
+- **WHEN** `abap run` receives `--package`
+- **THEN** package scope is omitted because the runtime can recover a same-named leftover class without proving its actual package
+
 #### Scenario: Recursive transport task effects are not reduced to parent scope
 
 - **WHEN** `cts tr release` is invoked with `--release-all` or `cts tr reassign` is invoked with `--recursive`
 - **THEN** the adapter preserves that input effect and the shared evaluator does not treat the parent transport number as complete transport scope because child tasks may be mutated
 - **AND** configured transport allow or deny restrictions fail closed instead of admitting denied child tasks through the parent request
+
+#### Scenario: Transport restrictions are pre-dispatch selector scope
+
+- **WHEN** a command receives a transport or task input and SAP lock correlation later returns a different parent request
+- **THEN** this slice documents transport restrictions as applying to the pre-dispatch selector rather than claiming enforcement over the later SAP-returned parent correlation
 
 #### Scenario: Missing scoped context fails closed
 

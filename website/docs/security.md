@@ -216,8 +216,11 @@ The repository now has a shared `write-safety-policy/v1` contract and a pure
 write-safety evaluator in `@abapify/adt-services`. The evaluator uses exact
 surface/operation/action inventory bindings, explicit risk gates, object type,
 package, and transport scopes, documented input effects, and fail-closed
-unknown-operation modes. It is a policy decision layer, not SAP authorization
-and not an audit pipeline.
+unknown-operation modes. The default `deny-unless-read-shaped` mode still
+allows an unknown command whose name is positively read-shaped without
+inspecting its handler; set the surface-specific unknown-operation control to
+`deny` when every unknown command must be denied. It is a policy decision
+layer, not SAP authorization and not an audit pipeline.
 
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety
@@ -244,9 +247,11 @@ boolean input-effect context is copied only when it is an exact parsed input.
 Loose search filters, unrecognized type hints, SAP-derived package membership,
 and URI-decoupled type metadata are omitted so scoped policies fail closed.
 Typed checkout commands pass their advertised object type as an exact selector.
-Denials occur before the command handler and use stable shared reason codes
-without echoing object names, package names, transport numbers, source content,
-or positional values.
+Transport scope is a pre-dispatch selector scope: it evaluates the transport
+or task supplied to the command, not a different parent correlation that SAP
+may return while locking. Denials occur before the command handler and use
+stable shared reason codes without echoing object names, package names,
+transport numbers, source content, or positional values.
 
 The CLI boundary is not a complete plugin sandbox. Dynamic plugin modules are
 still loaded before command execution and arbitrary downstream plugin behavior
@@ -349,11 +354,13 @@ around them today rather than assuming undocumented controls exist.
 4. **No production audit or compliance claim.** There is no completed
    tamper-evident audit pipeline, retention model, compliance mapping, or
    production operating evidence to cite here.
-5. **CLI write safety is opt-in and bounded.** Unconfigured interactive CLI
-   behavior remains unchanged. Even when configured, exact inventory coverage
-   applies only to known canonical command paths, unknown plugin commands use
-   unknown-operation semantics, and the pre-action hook is not a sandbox for
-   dynamic plugin module loading or arbitrary downstream plugin behavior.
+5. **CLI write safety is opt-in and bounded.** Without an
+   `ADT_WRITE_SAFETY_*` value or `writeSafety` object, interactive CLI behavior
+   remains unchanged; an unimportable discovered config fails closed. Even
+   when configured, exact inventory coverage applies only to known canonical
+   command paths, unknown plugin commands use unknown-operation semantics, and
+   the pre-action hook is not a sandbox for dynamic plugin module loading or
+   arbitrary downstream plugin behavior.
 6. **No full REST write gateway or complete TUI claim.** REST object writes
    are intentionally absent today, and the TUI remains an emerging read-only
    exploration surface.

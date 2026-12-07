@@ -162,6 +162,8 @@ export ADT_WRITE_SAFETY_READ_ONLY=1
 
 # Permit ordinary writes only; activation, destructive delete, transport
 # mutation, and external/dynamic side effects remain separately gated.
+# Clear the explicit read-only variable first when switching posture in one shell.
+unset ADT_WRITE_SAFETY_READ_ONLY
 export ADT_WRITE_SAFETY_ALLOW_WRITES=1
 ```
 
@@ -217,7 +219,9 @@ when they are exact parsed inputs. Loose search filters, unrecognized type
 hints, SAP-derived package membership, and type metadata decoupled from an
 explicit object URI are omitted, causing scoped policies to fail closed. Typed
 `checkout <type>` commands pass their advertised type through as an exact
-selector.
+selector. Transport restrictions are pre-dispatch selector scope: they
+evaluate the supplied transport/task input, not a different parent correlation
+that SAP may return during locking.
 
 This is a static operator posture, not SAP authorization, an audit trail, or a
 plugin sandbox. Dynamically loaded plugin code is still loaded before the
