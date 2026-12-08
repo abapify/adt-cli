@@ -22,9 +22,12 @@ The effective selection has exactly three filters: `owner`, `trfunction`, and
 `status`. Defaults are current typed SAP `userName`, `K`, and `D`. Explicit
 overrides are normalized to uppercase for deterministic output. Exact owner,
 trfunction, and status values are narrow single tokens; `*` is accepted only
-as an explicit override and never manufactured as the implicit owner. Values
-containing whitespace, commas, wildcard fragments, path/query/fragment or
-percent-encoding characters are rejected before client resolution.
+as an explicit override and never manufactured as the implicit owner. Owner
+names may contain single dots between alphanumeric/underscore/hyphen segments
+because SAP user names commonly use dotted forms; leading/trailing/consecutive
+dots remain invalid. Values containing whitespace, commas, wildcard fragments,
+path/query/fragment or percent-encoding characters are rejected before client
+resolution.
 
 The service calls FIND with the effective owner and trfunction because those
 are the only server-supported filters. It then normalizes the response and

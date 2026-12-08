@@ -8,7 +8,16 @@ import {
   type CtsTransportObjectsPayload,
 } from './transport-objects';
 
-export const CTS_INSPECT_CURRENT_OWNER_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
+export const CTS_INSPECT_CURRENT_OWNER_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/u;
+
+export function isValidCtsInspectCurrentOwnerToken(value: string): boolean {
+  return (
+    CTS_INSPECT_CURRENT_OWNER_PATTERN.test(value) &&
+    !value.startsWith('.') &&
+    !value.endsWith('.') &&
+    !value.includes('..')
+  );
+}
 export const CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN = /^[KWTSRXQkwtsrxq*]$/u;
 export const CTS_INSPECT_CURRENT_STATUS_PATTERN = /^[DOPRLdoprl*]$/u;
 
@@ -57,7 +66,7 @@ function invalidInput(field: string, value: string): CtsInspectCurrentError {
 }
 
 const EXACT_TOKEN_RULES = {
-  owner: { pattern: CTS_INSPECT_CURRENT_OWNER_PATTERN },
+  owner: { valid: isValidCtsInspectCurrentOwnerToken },
   trfunction: {
     pattern: CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
     allowed: TRANSPORT_FUNCTIONS,
@@ -78,9 +87,10 @@ function normalizeExactToken(
 
   const rule = EXACT_TOKEN_RULES[field];
   const normalized = value.toUpperCase();
-  const patternMismatch = !rule.pattern.test(value);
+  const validToken =
+    'valid' in rule ? rule.valid(value) : rule.pattern.test(value);
   const disallowedValue = 'allowed' in rule && !rule.allowed.has(normalized);
-  if (patternMismatch || disallowedValue) {
+  if (!validToken || disallowedValue) {
     return throwInvalid(field, value);
   }
   return normalized;

@@ -129,7 +129,15 @@ describe('validateCtsInspectCurrentInput', () => {
     ).toEqual({ owner: 'DEVELOPER', trfunction: 'K', status: 'D' });
   });
 
-  it('accepts explicit wildcards and rejects ambiguous malformed values', () => {
+  it('accepts explicit wildcards and dotted SAP user names', () => {
+    expect(
+      validateCtsInspectCurrentInput({
+        owner: 'john.doe',
+        trfunction: '*',
+        status: '*',
+      }),
+    ).toEqual({ owner: 'JOHN.DOE', trfunction: '*', status: '*' });
+
     expect(
       validateCtsInspectCurrentInput({
         owner: '*',
@@ -137,11 +145,16 @@ describe('validateCtsInspectCurrentInput', () => {
         status: '*',
       }),
     ).toEqual({ owner: '*', trfunction: '*', status: '*' });
+  });
 
+  it('rejects ambiguous malformed values', () => {
     for (const input of [
       { owner: 'DEVELOPER,OTHER' },
       { owner: ' DEVELOPER' },
       { owner: '../USER' },
+      { owner: '.USER' },
+      { owner: 'USER.' },
+      { owner: 'USER..NAME' },
       { owner: 'USER%2F' },
       { trfunction: 'K,W' },
       { trfunction: 'Z' },

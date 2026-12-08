@@ -40,6 +40,7 @@ export {
   CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
   CtsInspectCurrentError,
   inspectCurrentCtsTransport,
+  isValidCtsInspectCurrentOwnerToken,
   validateCtsInspectCurrentInput,
   type CtsInspectCurrentErrorCode,
   type CtsInspectCurrentInput,

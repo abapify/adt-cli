@@ -31,6 +31,7 @@ import {
   CTS_INSPECT_CURRENT_OWNER_PATTERN,
   CTS_INSPECT_CURRENT_STATUS_PATTERN,
   CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
+  isValidCtsInspectCurrentOwnerToken,
 } from '@abapify/adt-services';
 
 export const SAP_TRANSPORT_ACTIONS = [
@@ -55,6 +56,10 @@ const inspectCurrentOwner = z
   .regex(
     CTS_INSPECT_CURRENT_OWNER_PATTERN,
     'must be a SAP user name or explicit wildcard',
+  )
+  .refine(
+    isValidCtsInspectCurrentOwnerToken,
+    'must use single dots only between owner name segments',
   );
 
 const TRANSPORT_ACTION_INPUT_SCHEMAS = {

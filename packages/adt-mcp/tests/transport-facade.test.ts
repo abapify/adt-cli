@@ -384,6 +384,7 @@ describe('sap_transport validation ordering', () => {
       { owner: 'DEVELOPER,OTHER' },
       { owner: ' DEVELOPER' },
       { owner: '../USER' },
+      { owner: 'USER..NAME' },
       { owner: 'USER%2F' },
       { trfunction: 'K,W' },
       { trfunction: 'Z' },
