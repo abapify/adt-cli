@@ -907,8 +907,18 @@ describe('sap_transport validation ordering', () => {
     }
   });
 
-  it('rejects missing or blank newOwner before client resolution', async () => {
-    for (const newOwner of [undefined, '', '   ', '\t\n'] as const) {
+  it('rejects missing, blank, or malformed newOwner before client resolution', async () => {
+    for (const newOwner of [
+      undefined,
+      '',
+      '   ',
+      '\t\n',
+      '../OTHER',
+      'NEW%2FOWNER',
+      'NEWOWNER?x=1',
+      'NEWOWNER,OTHER',
+      'NEW..OWNER',
+    ] as const) {
       const args: Record<string, unknown> = {
         action: 'reassign',
         transport: 'DEVK900001',

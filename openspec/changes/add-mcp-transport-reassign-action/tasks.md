@@ -18,7 +18,7 @@
 ## 3. Facade, CLI parity, and regression tests
 
 - [x] 3.1 Add facade integration coverage proving success delegates to shared reassignment and returns exactly the shared `ReassignTransportResult` shape through mock fixtures.
-- [x] 3.2 Add validation-order tests for malformed transport, blank owner, non-boolean recursive, irrelevant fields, unknown fields, and raw URI escape hatches before client resolution.
+- [x] 3.2 Add validation-order tests for malformed transport, missing/blank/malformed owner, non-boolean recursive, irrelevant fields, unknown fields, and raw URI escape hatches before client resolution.
 - [x] 3.3 Add real CLI↔MCP parity coverage for canonical `adt cts tr reassign <transport> <new-owner> --json` and `sap_transport/reassign` using reset mock state.
 - [x] 3.4 Preserve and extend destination/scoped registration coverage where existing patterns require it.
 - [x] 3.5 Correct mock transport-owner behavior so parent-request reassignment does not implicitly cascade to child tasks, and prove recursive false/true read-back ownership boundaries.

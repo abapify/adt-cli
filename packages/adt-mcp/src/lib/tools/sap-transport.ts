@@ -143,9 +143,7 @@ const TRANSPORT_ACTION_INPUT_SCHEMAS = {
   }),
   reassign: z.looseObject({
     transport: requiredTransport,
-    newOwner: z
-      .string()
-      .refine((value) => value.trim().length > 0, 'must not be blank'),
+    newOwner: createTaskOwner,
     recursive: z.boolean().optional(),
   }),
 } as const;

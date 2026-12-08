@@ -80,9 +80,9 @@ fields.
 
 `reassign` SHALL require a path-safe `transport` and a required `newOwner`.
 Transport validation SHALL follow the existing path-safe transport validation
-style. `newOwner` SHALL be a string whose trimmed value is nonblank. Optional
-`recursive` SHALL be a boolean when present. All validation SHALL run before
-MCP client resolution or SAP I/O.
+style. `newOwner` SHALL use the same bounded SAP user-name validation as other
+transport owner fields. Optional `recursive` SHALL be a boolean when present.
+All validation SHALL run before MCP client resolution or SAP I/O.
 
 #### Scenario: Missing or malformed transport fails before client resolution
 
@@ -91,10 +91,10 @@ MCP client resolution or SAP I/O.
   transport value
 - **THEN** validation rejects the call before `resolveClient` or SAP I/O
 
-#### Scenario: Missing or blank owner fails before client resolution
+#### Scenario: Missing, blank, or malformed owner fails before client resolution
 
-- **WHEN** `reassign` omits `newOwner`, supplies an empty string, or supplies a
-  string whose trimmed value is blank
+- **WHEN** `reassign` omits `newOwner`, supplies a blank string, or supplies a
+  value outside the bounded SAP user-name token shape
 - **THEN** validation rejects the call before `resolveClient` or SAP I/O
 
 #### Scenario: Non-boolean recursive fails before client resolution
