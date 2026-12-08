@@ -184,6 +184,35 @@ describe('sap_quality partial facade integration', () => {
     assert.equal(payload.coverage?.format, 'jacoco');
   });
 
+  it('dispatches atc_run with output parity to fine-grained atc_run for canonical objects scope', async () => {
+    const args = {
+      scope: {
+        kind: 'objects',
+        objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+      },
+      variant: 'TEST_VARIANT',
+    };
+    const fine = await callTool('atc_run', { ...connArgs(), ...args });
+    const facade = await callTool('sap_quality', {
+      ...connArgs(),
+      ...args,
+      action: 'atc_run',
+    });
+    assert.equal(facade.raw.isError, fine.raw.isError);
+    assert.deepEqual(facade.json, fine.json);
+    const payload = facade.json as {
+      checkVariant?: string;
+      findings?: Array<Record<string, unknown>>;
+    };
+    assert.equal(payload.checkVariant, 'TEST_VARIANT');
+    assert.ok(Array.isArray(payload.findings));
+    assert.doesNotMatch(
+      JSON.stringify(payload),
+      /(?:objectUri|worklist|\/sap\/bc\/adt)/iu,
+      'facade ATC output must preserve the URI-free fine-grained contract',
+    );
+  });
+
   it('rejects raw object URI escape hatches', async () => {
     const syntaxResult = await callTool('sap_quality', {
       ...connArgs(),
@@ -206,9 +235,9 @@ describe('sap_quality partial facade integration', () => {
     const quality = tools.tools.find((tool) => tool.name === 'sap_quality');
     assert.deepEqual(
       (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['syntax_check', 'lint', 'unit_tests'],
+      ['syntax_check', 'lint', 'unit_tests', 'atc_run'],
     );
-    for (const forbidden of ['atc_run', 'lint_and_fix', 'list_rules']) {
+    for (const forbidden of ['lint_and_fix', 'list_rules']) {
       assert.ok(
         !(
           quality?.inputSchema.properties?.action as { enum?: string[] }
@@ -329,7 +358,7 @@ describe('sap_quality validation ordering and local-only lint', () => {
   it('rejects unknown quality actions before client resolution', async () => {
     const { result, clientFactoryCalls } =
       await callFacadeWithoutClientResolution({
-        action: 'atc_run',
+        action: 'list_rules',
         objectName: 'ZCL_EXAMPLE',
       });
     assert.equal(result.raw.isError, true);
@@ -356,18 +385,22 @@ describe('sap_quality validation ordering and local-only lint', () => {
     }
   });
 
-  it('rejects coverage union fields for syntax_check before client resolution', async () => {
+  it('rejects coverage and ATC union fields for syntax_check before client resolution', async () => {
     const { result, clientFactoryCalls } =
       await callFacadeWithoutClientResolution({
         action: 'syntax_check',
         objectName: 'ZCL_EXAMPLE',
         withCoverage: true,
         coverageFormat: 'jacoco',
+        scope: { kind: 'package', packageName: 'ZPACKAGE' },
+        variant: 'TEST_VARIANT',
       });
     assert.equal(result.raw.isError, true);
     assert.match(String(result.json), /does not accept/u);
     assert.match(String(result.json), /withCoverage/u);
     assert.match(String(result.json), /coverageFormat/u);
+    assert.match(String(result.json), /scope/u);
+    assert.match(String(result.json), /variant/u);
     assert.equal(clientFactoryCalls, 0);
   });
 
@@ -379,12 +412,14 @@ describe('sap_quality validation ordering and local-only lint', () => {
         objectType: 'CLAS',
         version: 'active',
         coverage: true,
+        variant: 'TEST_VARIANT',
       });
     assert.equal(result.raw.isError, true);
     assert.match(String(result.json), /does not accept/u);
     assert.match(String(result.json), /objectType/u);
     assert.match(String(result.json), /version/u);
     assert.match(String(result.json), /coverage/u);
+    assert.match(String(result.json), /variant/u);
     assert.equal(clientFactoryCalls, 0);
   });
 
@@ -395,11 +430,67 @@ describe('sap_quality validation ordering and local-only lint', () => {
         objectName: 'ZCL_EXAMPLE',
         source: 'REPORT zwrong.',
         version: 'active',
+        scope: { kind: 'package', packageName: 'ZPACKAGE' },
       });
     assert.equal(result.raw.isError, true);
     assert.match(String(result.json), /does not accept/u);
     assert.match(String(result.json), /source/u);
     assert.match(String(result.json), /version/u);
+    assert.match(String(result.json), /scope/u);
     assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects missing or malformed atc_run scope before client resolution', async () => {
+    for (const scope of [
+      undefined,
+      { kind: 'objects', objects: [] },
+      { kind: 'object', objectName: 'ZCL_EXAMPLE' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'atc_run',
+          ...(scope === undefined ? {} : { scope }),
+        });
+      assert.equal(result.raw.isError, true);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant quality union fields for atc_run before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        source: 'REPORT zwrong.',
+        coverage: true,
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /objectName/u);
+    assert.match(String(result.json), /objectType/u);
+    assert.match(String(result.json), /source/u);
+    assert.match(String(result.json), /coverage/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects atc_run raw URI escape hatches before client resolution', async () => {
+    for (const escapeHatch of [
+      { objectUri: '/sap/bc/adt/packages/zpackage' },
+      { objectUris: ['/sap/bc/adt/packages/zpackage'] },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'atc_run',
+          scope: { kind: 'package', packageName: 'ZPACKAGE' },
+          ...escapeHatch,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.equal(clientFactoryCalls, 0);
+    }
   });
 });

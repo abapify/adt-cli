@@ -1,10 +1,10 @@
 /**
  * Tool: sap_quality – opt-in partial quality facade.
  *
- * This slice intentionally covers SAP syntax check, local lint, and the exact
- * shared AUnit unit_tests operation. ATC, fixing, and rule-listing remain
- * outside the facade because they are either projection-only safe-execute work
- * for a later slice or behavior deliberately not compressed into this slice.
+ * This slice intentionally covers SAP syntax check, local lint, the exact
+ * shared AUnit unit_tests operation, and the exact shared ATC atc_run
+ * operation. Fixing and rule-listing remain outside the facade because they
+ * are projection-only behavior deliberately not compressed into this slice.
  */
 
 import { z } from 'zod';
@@ -18,6 +18,7 @@ import {
 } from './read-operations';
 import { executeLintOperation, executeSyntaxCheck } from './quality-operations';
 import { executeUnitTestsOperation } from './unit-test-operations';
+import { atcScopeSchema, executeAtcRunOperation } from './atc-operations';
 import {
   facadeConnectionArgs,
   validateFacadeActionInput,
@@ -27,6 +28,7 @@ export const SAP_QUALITY_ACTIONS = [
   'syntax_check',
   'lint',
   'unit_tests',
+  'atc_run',
 ] as const;
 
 export type SapQualityAction = (typeof SAP_QUALITY_ACTIONS)[number];
@@ -50,6 +52,10 @@ const QUALITY_ACTION_INPUT_SCHEMAS = {
     coverage: z.boolean().optional(),
     coverageFormat: z.enum(['jacoco', 'sonar-generic']).default('jacoco'),
   }),
+  atc_run: z.looseObject({
+    scope: atcScopeSchema,
+    variant: z.string().trim().min(1).max(256).optional(),
+  }),
 } as const;
 
 const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
@@ -63,6 +69,8 @@ const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
     'withCoverage',
     'coverage',
     'coverageFormat',
+    'scope',
+    'variant',
     'objectUri',
     'objectUris',
   ],
@@ -72,6 +80,8 @@ const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
     'withCoverage',
     'coverage',
     'coverageFormat',
+    'scope',
+    'variant',
     'objectUri',
     'objectUris',
   ],
@@ -80,6 +90,21 @@ const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
     'version',
     'lintPreset',
     'ruleOverrides',
+    'scope',
+    'variant',
+    'objectUri',
+    'objectUris',
+  ],
+  atc_run: [
+    'objectName',
+    'objectType',
+    'version',
+    'source',
+    'lintPreset',
+    'ruleOverrides',
+    'withCoverage',
+    'coverage',
+    'coverageFormat',
     'objectUri',
     'objectUris',
   ],
@@ -183,6 +208,28 @@ async function executeQualityUnitTests(
   );
 }
 
+async function executeQualityAtcRun(
+  ctx: ToolContext,
+  args: QualityActionArgs,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const validated = validateQualityActionInput(
+    'atc_run',
+    QUALITY_ACTION_INPUT_SCHEMAS.atc_run,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  return executeAtcRunOperation(
+    ctx,
+    {
+      ...facadeConnectionArgs(args),
+      scope: validated.input.scope,
+      ...(validated.input.variant ? { variant: validated.input.variant } : {}),
+    },
+    extra,
+  );
+}
+
 async function executeQualityAction(
   ctx: ToolContext,
   args: QualityActionArgs,
@@ -197,6 +244,9 @@ async function executeQualityAction(
   if (args.action === 'unit_tests') {
     return executeQualityUnitTests(ctx, args, extra);
   }
+  if (args.action === 'atc_run') {
+    return executeQualityAtcRun(ctx, args, extra);
+  }
   return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
 }
 
@@ -206,13 +256,13 @@ export function registerSapQualityTool(
 ): void {
   server.tool(
     'sap_quality',
-    'EXPERIMENTAL partial quality facade: run SAP syntax check, local ABAP lint, or ABAP Unit tests through one explicit quality action. Only syntax_check, lint, and unit_tests are implemented in this slice; ATC, fixing, and rule listing are not facade actions.',
+    'EXPERIMENTAL partial quality facade: run SAP syntax check, local ABAP lint, ABAP Unit tests, or ATC checks through one explicit quality action. Only syntax_check, lint, unit_tests, and atc_run are implemented in this slice; fixing and rule listing are not facade actions.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_QUALITY_ACTIONS)
         .describe(
-          'Quality action to execute. This partial facade implements syntax_check, lint, and unit_tests only.',
+          'Quality action to execute. This partial facade implements syntax_check, lint, unit_tests, and atc_run only.',
         ),
       objectName: z
         .string()
@@ -256,6 +306,16 @@ export function registerSapQualityTool(
         .enum(['jacoco', 'sonar-generic'])
         .optional()
         .describe('Coverage report format when unit_tests coverage is enabled'),
+      scope: atcScopeSchema
+        .optional()
+        .describe('Canonical ATC target scope for atc_run; never an ADT URI'),
+      variant: z
+        .string()
+        .trim()
+        .min(1)
+        .max(256)
+        .optional()
+        .describe('Optional ATC check variant for atc_run'),
       objectUri: z.never().optional(),
       objectUris: z.never().optional(),
     },

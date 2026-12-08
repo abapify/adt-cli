@@ -105,7 +105,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Exact mixed-action read controls for the implemented partial quality facade slice. lint is local-only and neither read action mutates SAP repository state; AUnit unit_tests is separately inventoried as safe external execution, and ATC remains outside this facade slice.',
+        'Exact mixed-action read controls for the implemented partial quality facade slice. lint is local-only and neither read action mutates SAP repository state; AUnit unit_tests and ATC atc_run are separately inventoried as safe external execution.',
     },
     {
       id: 'control.read.mcp_navigate_facade',

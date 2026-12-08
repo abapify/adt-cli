@@ -289,6 +289,71 @@ test('ADT execution snapshots facade sap_quality scope and projects only unit_te
   }
 });
 
+test('ADT execution projects facade sap_quality to the exact signed ATC action', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('ES256');
+  const { registry: destinationRegistry } = testDestinationRegistry();
+  const server = await startInvocationServer(
+    publicKey,
+    {
+      destinationRegistry,
+      requestIdentity: () => ({ principal: 'untrusted-callback-principal' }),
+      requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
+      consumeExecutionAuthorization: async () => true,
+      executeWithDeadline: async ({ operation }) => await operation(),
+      reportExecutionOutcome: async () => true,
+    },
+    { toolSurface: 'facade' },
+  );
+  const credential = await signInvocation(privateKey, {
+    agentId: 'adt-execution',
+    classes: ['server', 'safe_execute'],
+    constraint: {
+      kind: 'adt-execution-v1',
+      scopeId: '11111111-1111-4111-8111-111111111111',
+      executionId: '22222222-2222-4222-8222-222222222222',
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+      toolNames: ['sap_quality'],
+      safeExecutePolicy: {
+        operationId: 'atc_run',
+        check: 'atc',
+        maxDurationMs: 30_000,
+        maxResultBytes: 1_024,
+        maxFindings: 10,
+        maxObjects: 1,
+        maxPackages: 1,
+        maxVariants: 1,
+      },
+      authorizationId: '33333333-3333-4333-8333-333333333333',
+      authorizationToken: 'header.payload.signature',
+    },
+    limits: { maxToolCalls: 1 },
+  });
+  const transport = createTlsTransport(server.url, {
+    requestInit: { headers: { Authorization: `Bearer ${credential}` } },
+  });
+  const client = new Client({
+    name: 'execution-facade-atc-policy-test',
+    version: '0.0.1',
+  });
+
+  try {
+    await client.connect(transport);
+    const tools = await client.listTools();
+    assert.deepStrictEqual(
+      tools.tools.map((tool) => tool.name),
+      ['sap_quality'],
+    );
+    const actionSchema = tools.tools[0]?.inputSchema.properties?.action as
+      { enum?: string[] } | undefined;
+    assert.deepStrictEqual(actionSchema?.enum, ['atc_run']);
+  } finally {
+    await transport.close();
+    await server.close();
+    await destinationRegistry.shutdown();
+  }
+});
+
 test('AI Review exposes only its signed frozen-source tool', async () => {
   const { privateKey, publicKey } = await generateKeyPair('ES256');
   const destinationRegistry = createDestinationContextRegistry({

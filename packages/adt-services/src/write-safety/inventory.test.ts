@@ -181,6 +181,26 @@ describe('write-safety mutation inventory', () => {
     });
   });
 
+  it('binds facade atc_run to the same external ATC execution operation', () => {
+    const entry = findWriteSafetyBinding('mcp', 'sap_quality', 'atc_run');
+    expect(entry?.id).toBe('sap.execution.atc_run');
+    expect(entry?.riskClass).toBe('external_side_effects');
+    expect(entry?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'sap_quality',
+      action: 'atc_run',
+    });
+    expect(entry?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'atc_run',
+    });
+    expect(entry?.surfaceBindings).toContainEqual({
+      surface: 'cli',
+      operation: 'atc',
+      availability: 'dynamic-plugin',
+    });
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,

@@ -147,8 +147,12 @@ describe('MCP ergonomics benchmark', () => {
       /projection data only/i,
     );
     assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /safe-execute atc_run/i,
+    );
+    assert.match(
       current.evidenceBoundaries.projection,
-      /complete quality facade, especially ATC, remains projection-only/i,
+      /quality lint_and_fix and list_rules remain projection-only/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -156,7 +160,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /quality implements syntax_check, local lint, and safe-execute unit_tests/i,
+      /quality implements syntax_check, local lint, safe-execute unit_tests, and safe-execute atc_run/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /lint_and_fix and list_rules remain projection-only/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,
@@ -190,6 +198,21 @@ describe('MCP ergonomics benchmark', () => {
       current.evidenceBoundaries.toolSelectionErrorRate,
       /not measured/i,
     );
+  });
+
+  it('models deferred quality fixing and rule-listing actions only in the projection', () => {
+    const quality = PROJECTED_FACADE_TOOLS.find(
+      (tool) => tool.name === 'sap_quality',
+    );
+    assert.ok(quality);
+    assert.deepEqual(projectedFacadeToolActions(quality), [
+      'syntax_check',
+      'atc_run',
+      'unit_tests',
+      'lint',
+      'lint_and_fix',
+      'list_rules',
+    ]);
   });
 
   it('keeps every projected canonical action inside the facade projection', async () => {

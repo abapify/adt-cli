@@ -112,6 +112,18 @@ test('ATC analysis is denied to ordinary read authority', async () => {
     { sessionId: 'session-1' },
   );
   assert.strictEqual(deniedFacade.isError, true);
+  const deniedFacadeAtc = await target.handlers.get('sap_quality')!(
+    {
+      destination: 'dev',
+      action: 'atc_run',
+      scope: {
+        kind: 'objects',
+        objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+      },
+    },
+    { sessionId: 'session-1' },
+  );
+  assert.strictEqual(deniedFacadeAtc.isError, true);
   assert.strictEqual(calls, 0);
   assert.strictEqual(
     MCP_TOOL_SCOPE_CATALOGUE.run_unit_tests?.operationClass,
@@ -119,6 +131,10 @@ test('ATC analysis is denied to ordinary read authority', async () => {
   );
   assert.strictEqual(
     operationClassForMcpTool('sap_quality', { action: 'unit_tests' }),
+    'safe_execute',
+  );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'atc_run' }),
     'safe_execute',
   );
   assert.strictEqual(
@@ -612,6 +628,22 @@ test('destination mode lists the exact partial facade without raw URI fields and
     assert.strictEqual(
       (deniedUnitTests.content as Array<{ type: 'text'; text: string }>)[0]
         ?.text,
+      'mcp_scope_denied',
+    );
+
+    const deniedAtc = await client.callTool({
+      name: 'sap_quality',
+      arguments: {
+        destination: 'dev',
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+      },
+    });
+    assert.strictEqual(
+      (deniedAtc.content as Array<{ type: 'text'; text: string }>)[0]?.text,
       'mcp_scope_denied',
     );
 

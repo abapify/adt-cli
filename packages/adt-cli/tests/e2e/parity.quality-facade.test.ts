@@ -5,8 +5,8 @@
  * by real CLI commands remains aligned while the parity harness explicitly
  * opts into `toolSurface: 'both'`. AUnit coverage parity is exercised in
  * parity.coverage.test.ts because that harness already owns the real CLI AUnit
- * coverage comparison; ATC facade parity remains absent because ATC is
- * projection-only in this slice.
+ * coverage comparison; ATC facade parity remains absent because the default
+ * CLI harness has no real ATC command coverage to compare against.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

@@ -25,6 +25,7 @@ import {
   isMcpToolAllowed,
   isMcpToolResourceAllowed,
   isMcpToolListed,
+  safeExecuteOperationForSurfaceAction,
   type McpOperationClass,
   type McpRequestAccess,
 } from './scope-catalogue.js';
@@ -501,7 +502,15 @@ function toolListEntryForAccess(
   if (!projection) return tool;
 
   const visibleActions = Object.entries(projection.actionClasses)
-    .filter(([, operationClass]) => access?.classes.includes(operationClass))
+    .filter(([action, operationClass]) => {
+      if (!access?.classes.includes(operationClass)) return false;
+      const policyOperation = access.scoped?.safeExecutePolicy?.operationId;
+      if (operationClass !== 'safe_execute' || !policyOperation) return true;
+      return (
+        safeExecuteOperationForSurfaceAction(tool.name, action) ===
+        policyOperation
+      );
+    })
     .map(([action]) => action);
 
   return {

@@ -5,6 +5,7 @@ import {
   parseScopedAdtInvocationPolicy,
   type TrustedMcpInvocationClaims,
 } from '../src/lib/http/invocation.js';
+import { SAFE_EXECUTE_OPERATION_SURFACE_NAMES } from '../src/lib/safe-execute-operations.js';
 
 const scopeId = '11111111-1111-4111-8111-111111111111';
 const executionId = '22222222-2222-4222-8222-222222222222';
@@ -128,79 +129,69 @@ describe('Scoped ADT invocation policy', () => {
     });
   }
 
-  it('parses a facade sap_quality surface only for the shared run_unit_tests operation identity', () => {
-    const safeClaims = claims({
-      classes: ['server', 'safe_execute'],
-      constraint: {
-        kind: 'adt-execution-v1',
+  it('declares exact safe-execute operation surface names', () => {
+    assert.deepStrictEqual(SAFE_EXECUTE_OPERATION_SURFACE_NAMES, {
+      atc_run: ['atc_run', 'sap_quality'],
+      run_unit_tests: ['run_unit_tests', 'sap_quality'],
+    });
+  });
+
+  for (const policy of [atcPolicy, aunitPolicy, coveragePolicy]) {
+    it(`parses facade sap_quality for the exact ${policy.operationId}/${policy.check} operation identity`, () => {
+      const safeClaims = claims({
+        classes: ['server', 'safe_execute'],
+        constraint: {
+          kind: 'adt-execution-v1',
+          scopeId,
+          executionId,
+          systemSid: 'TST',
+          resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+          toolNames: ['sap_quality'],
+          safeExecutePolicy: policy,
+          authorizationId,
+          authorizationToken,
+        },
+        limits: { maxToolCalls: 1 },
+      });
+
+      assert.deepStrictEqual(parseScopedAdtInvocationPolicy(safeClaims), {
         scopeId,
         executionId,
         systemSid: 'TST',
         resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
         toolNames: ['sap_quality'],
-        safeExecutePolicy: aunitPolicy,
+        operationClass: 'safe_execute',
+        safeExecutePolicy: policy,
         authorizationId,
         authorizationToken,
-      },
-      limits: { maxToolCalls: 1 },
+        maxToolCalls: 1,
+      });
     });
+  }
 
-    assert.deepStrictEqual(parseScopedAdtInvocationPolicy(safeClaims), {
-      scopeId,
-      executionId,
-      systemSid: 'TST',
-      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
-      toolNames: ['sap_quality'],
-      operationClass: 'safe_execute',
-      safeExecutePolicy: aunitPolicy,
-      authorizationId,
-      authorizationToken,
-      maxToolCalls: 1,
-    });
-
-    const atcFacadeClaims = claims({
-      classes: ['server', 'safe_execute'],
-      constraint: {
-        ...safeClaims.constraint,
-        safeExecutePolicy: atcPolicy,
-      },
-    });
-    assert.strictEqual(
-      parseScopedAdtInvocationPolicy(atcFacadeClaims),
-      undefined,
-    );
-
-    const coverageFacadeClaims = claims({
-      classes: ['server', 'safe_execute'],
-      constraint: {
-        ...safeClaims.constraint,
-        safeExecutePolicy: coveragePolicy,
-      },
-    });
-    assert.deepStrictEqual(
-      parseScopedAdtInvocationPolicy(coverageFacadeClaims)?.safeExecutePolicy,
-      coveragePolicy,
-    );
-  });
-
-  it('rejects facade sap_quality when the signed envelope uses the ATC operation identity', () => {
-    const constraint = {
-      kind: 'adt-execution-v1',
-      scopeId,
-      executionId,
-      systemSid: 'TST',
-      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
-      toolNames: ['sap_quality'],
-      safeExecutePolicy: atcPolicy,
-      authorizationId,
-      authorizationToken,
-    };
-    assert.strictEqual(
-      parseScopedAdtInvocationPolicy(
-        claims({ classes: ['server', 'safe_execute'], constraint }),
-      ),
-      undefined,
-    );
+  it('rejects safe-execute policies signed for the wrong fine-grained surface', () => {
+    for (const [policy, wrongSurface] of [
+      [atcPolicy, 'run_unit_tests'],
+      [aunitPolicy, 'atc_run'],
+    ] as const) {
+      const constraint = {
+        kind: 'adt-execution-v1',
+        scopeId,
+        executionId,
+        systemSid: 'TST',
+        resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+        toolNames: [wrongSurface],
+        safeExecutePolicy: policy,
+        authorizationId,
+        authorizationToken,
+      };
+      assert.strictEqual(
+        parseScopedAdtInvocationPolicy(
+          claims({ classes: ['server', 'safe_execute'], constraint }),
+        ),
+        undefined,
+      );
+    }
   });
 
   it('does not reinterpret other agent policies as scoped execution', () => {

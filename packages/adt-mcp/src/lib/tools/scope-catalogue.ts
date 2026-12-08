@@ -268,6 +268,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         syntax_check: 'read',
         lint: 'read',
         unit_tests: 'safe_execute',
+        atc_run: 'safe_execute',
       },
     },
     sap_activate: {
@@ -311,7 +312,10 @@ export function operationClassForMcpTool(
 
 /**
  * Dynamic-action declaration for a tool, if it has one. The declaration is
- * shared by dispatch and the destination-mode tools/list projection.
+ * shared by dispatch and the destination-mode tools/list projection. Signed
+ * safe-execute policy projections additionally use
+ * safeExecuteOperationForSurfaceAction so a facade advertises only the exact
+ * operation identity carried by the signed envelope.
  */
 export function actionClassesForMcpTool(
   name: string,
@@ -320,14 +324,14 @@ export function actionClassesForMcpTool(
   return entry && 'actionClasses' in entry ? entry.actionClasses : undefined;
 }
 
-function safeExecuteOperationForSurfaceAction(
+export function safeExecuteOperationForSurfaceAction(
   name: string,
   action?: unknown,
 ): SafeExecuteOperationId | undefined {
   if (isSafeExecuteOperationId(name)) return name;
-  return name === 'sap_quality' && action === 'unit_tests'
-    ? 'run_unit_tests'
-    : undefined;
+  if (name !== 'sap_quality') return undefined;
+  if (action === 'unit_tests') return 'run_unit_tests';
+  return action === 'atc_run' ? 'atc_run' : undefined;
 }
 
 function hasSignedSafeExecuteSurface(
@@ -627,10 +631,16 @@ export function isMcpToolResourceAllowed(
       return isScopedUnitTestResourceAllowed(scoped, arguments_);
     }
     if (name === 'sap_quality') {
-      return (
+      if (
         arguments_.action === 'unit_tests' &&
-        scoped.safeExecutePolicy?.operationId === 'run_unit_tests' &&
-        isScopedUnitTestResourceAllowed(scoped, arguments_)
+        scoped.safeExecutePolicy?.operationId === 'run_unit_tests'
+      ) {
+        return isScopedUnitTestResourceAllowed(scoped, arguments_);
+      }
+      return (
+        arguments_.action === 'atc_run' &&
+        scoped.safeExecutePolicy?.operationId === 'atc_run' &&
+        isScopedAtcResourceAllowed(scoped, arguments_)
       );
     }
     return false;
