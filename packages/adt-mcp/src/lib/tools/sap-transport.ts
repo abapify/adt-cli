@@ -113,6 +113,12 @@ function validateTransportActionInput<Schema extends z.ZodType>(
   });
 }
 
+function definedInput<Input extends object>(input: Input): Partial<Input> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([, value]) => value !== undefined),
+  ) as Partial<Input>;
+}
+
 async function executeTransportAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapTransportAction },
@@ -130,9 +136,7 @@ async function executeTransportAction(
         ctx,
         {
           ...facadeConnectionArgs(args),
-          ...(validated.input.maxResults !== undefined
-            ? { maxResults: validated.input.maxResults }
-            : {}),
+          ...definedInput(validated.input),
         },
         extra,
       );
@@ -164,19 +168,8 @@ async function executeTransportAction(
         ctx,
         {
           ...facadeConnectionArgs(args),
+          ...definedInput(validated.input),
           transport: validated.input.transport,
-          ...(validated.input.objFunc !== undefined
-            ? { objFunc: validated.input.objFunc }
-            : {}),
-          ...(validated.input.pgmid !== undefined
-            ? { pgmid: validated.input.pgmid }
-            : {}),
-          ...(validated.input.type !== undefined
-            ? { type: validated.input.type }
-            : {}),
-          ...(validated.input.alsoTransports !== undefined
-            ? { alsoTransports: validated.input.alsoTransports }
-            : {}),
         },
         extra,
       );
