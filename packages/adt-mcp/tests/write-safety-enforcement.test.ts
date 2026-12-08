@@ -1000,6 +1000,75 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(allowedBatch?.decision, 'allow');
   });
 
+  it('does not trust facade selectors that the selected activation action ignores', () => {
+    const activationPolicy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowActivation: true,
+    };
+
+    const spoofedPackageObjectType = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'package',
+        packageName: 'ZROOT',
+        objectType: 'CLAS',
+      },
+      { ...activationPolicy, allowObjectTypes: ['CLAS'] },
+    );
+    assert.equal(spoofedPackageObjectType?.decision, 'deny');
+    assert.equal(
+      spoofedPackageObjectType?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_REQUIRED',
+    );
+
+    const spoofedObjectPackage = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'object',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        packageName: 'ZALLOWED',
+      },
+      { ...activationPolicy, allowPackagePatterns: ['Z*'] },
+    );
+    assert.equal(spoofedObjectPackage?.decision, 'deny');
+    assert.equal(
+      spoofedObjectPackage?.reasonCode,
+      'WRITE_SAFETY_PACKAGE_REQUIRED',
+    );
+  });
+
+  it('evaluates qualified facade activation types using their runtime base type', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowActivation: true,
+      denyObjectTypes: ['CLAS'],
+    };
+
+    const single = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'object',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS/OO',
+      },
+      policy,
+    );
+    assert.equal(single?.decision, 'deny');
+    assert.equal(single?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+
+    const batch = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'objects',
+        objects: [{ objectName: 'ZCL_EXAMPLE', objectType: 'CLAS/OO' }],
+      },
+      policy,
+    );
+    assert.equal(batch?.decision, 'deny');
+    assert.equal(batch?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+  });
+
   it('keeps facade package activation fail-closed for unknowable object-type restrictions', () => {
     const decision = evaluateMcpWriteSafety(
       'sap_activate',

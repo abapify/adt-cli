@@ -49,6 +49,15 @@ const ACTIVATE_ACTION_INPUT_SCHEMAS = {
   }),
 } as const;
 
+const ACTIVATE_ACTION_IRRELEVANT_FIELDS: Record<
+  SapActivateAction,
+  readonly string[]
+> = {
+  object: ['objects', 'packageName'],
+  objects: ['objectName', 'objectType', 'packageName'],
+  package: ['objectName', 'objectType', 'objects'],
+};
+
 function connectionArgs(args: Record<string, unknown>): LegacyConnectionArgs {
   return {
     ...(typeof args.destination === 'string'
@@ -84,6 +93,19 @@ function validateActivateActionInput<Schema extends z.ZodType>(
 ):
   | { ok: true; input: z.output<Schema> }
   | { ok: false; result: TextToolResult } {
+  if (args && typeof args === 'object' && !Array.isArray(args)) {
+    const irrelevantFields = ACTIVATE_ACTION_IRRELEVANT_FIELDS[action].filter(
+      (field) => (args as Record<string, unknown>)[field] !== undefined,
+    );
+    if (irrelevantFields.length > 0) {
+      return {
+        ok: false,
+        result: errorResult(
+          `Invalid sap_activate input for action '${action}': action does not accept ${irrelevantFields.join(', ')}`,
+        ),
+      };
+    }
+  }
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
     return {

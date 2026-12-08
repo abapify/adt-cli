@@ -40,7 +40,7 @@ The generated table describes the union schema for all facade actions. Action-sp
 - `objects` requires a non-empty `objects` array; every item requires `objectName` and `objectType` and the batch behavior matches `activate_object` batch mode.
 - `package` requires `packageName` and matches `activate_package`, including the explicit `no_inactive_objects` result.
 
-Raw `objectUri` and `objectUris` selectors are rejected. Irrelevant union fields are not operation inputs; required fields for the selected action always fail closed first.
+Raw `objectUri` and `objectUris` selectors are rejected. Union fields irrelevant to the selected action are also rejected before dispatch; required fields for the selected action always fail closed first.
 
 ## Write safety
 

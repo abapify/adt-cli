@@ -66,11 +66,20 @@ The `object` facade action SHALL require `objectName` and `objectType`. The
 `objects` facade action SHALL require a non-empty `objects` array, and every
 array item SHALL require `objectName` and `objectType`. The `package` facade
 action SHALL require `packageName`. The facade SHALL NOT expose raw `objectUri`
-or `objectUris` escape hatches.
+or `objectUris` escape hatches. The facade SHALL reject union fields that are
+not inputs to the selected action rather than silently ignoring
+security-relevant selectors.
 
 #### Scenario: Raw URI input is rejected
 
 - **WHEN** a facade call supplies `objectUri` or `objectUris`
+- **THEN** validation rejects the call before client resolution or SAP I/O
+
+#### Scenario: Irrelevant action selectors are rejected
+
+- **WHEN** a facade call supplies an object selector for `package` activation,
+  a package selector for `object` activation, or top-level object selectors for
+  `objects` activation
 - **THEN** validation rejects the call before client resolution or SAP I/O
 
 #### Scenario: Empty batch is rejected

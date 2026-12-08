@@ -334,6 +334,33 @@ describe('sap_activate validation ordering', () => {
     assert.equal(clientFactoryCalls, 0);
   });
 
+  it('rejects action-irrelevant union fields before client resolution', async () => {
+    for (const args of [
+      {
+        action: 'object',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        packageName: 'ZPACKAGE',
+      },
+      {
+        action: 'objects',
+        objects: [{ objectName: 'ZCL_EXAMPLE', objectType: 'CLAS' }],
+        objectType: 'CLAS',
+      },
+      {
+        action: 'package',
+        packageName: 'ZPACKAGE',
+        objectType: 'CLAS',
+      },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /does not accept/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
   it('rejects an empty objects array before client resolution', async () => {
     const { result, clientFactoryCalls } =
       await callFacadeWithoutClientResolution({
