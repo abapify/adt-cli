@@ -58,21 +58,26 @@ function normalizedOwner(value: string | undefined): string | undefined {
   return owner;
 }
 
+function normalizedType(
+  value: TransportType | undefined,
+): TransportType | undefined {
+  if (value === undefined || value === 'K' || value === 'W') return value;
+  throw new Error('Transport type must be K or W');
+}
+
 function creationInput(
   input: CreateTransportRequestWithTaskInput,
 ): TransportCreateOptions {
   if (!input.description.trim()) {
     throw new Error('Transport description must not be blank');
   }
-  if (input.type !== undefined && input.type !== 'K' && input.type !== 'W') {
-    throw new Error('Transport type must be K or W');
-  }
+  const type = normalizedType(input.type);
   const target = normalizeOptional(input.target, 'target');
   const project = normalizeOptional(input.project, 'project');
   const owner = normalizedOwner(input.owner);
   return {
     description: input.description,
-    ...(input.type ? { type: input.type } : {}),
+    ...(type ? { type } : {}),
     ...(target ? { target } : {}),
     ...(project ? { project } : {}),
     ...(owner ? { owner } : {}),
