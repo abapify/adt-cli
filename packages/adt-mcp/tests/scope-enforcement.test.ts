@@ -9,6 +9,7 @@ import type { ToolContext } from '../src/lib/types.js';
 import {
   isMcpToolListed,
   MCP_TOOL_SCOPE_CATALOGUE,
+  operationClassForMcpTool,
   type McpRequestAccess,
 } from '../src/lib/tools/scope-catalogue.js';
 import { destinationModeServer } from '../src/lib/tools/destination-mode.js';
@@ -91,16 +92,42 @@ test('ATC analysis is denied to ordinary read authority', async () => {
     calls++;
     return { content: [{ type: 'text' as const, text: 'permitted' }] };
   });
+  readServer.tool('sap_quality', {}, async () => {
+    calls++;
+    return { content: [{ type: 'text' as const, text: 'permitted' }] };
+  });
 
   const denied = await target.handlers.get('atc_run')!(
     { destination: 'dev' },
     { sessionId: 'session-1' },
   );
   assert.strictEqual(denied.isError, true);
+  const deniedFacade = await target.handlers.get('sap_quality')!(
+    {
+      destination: 'dev',
+      action: 'unit_tests',
+      objectType: 'CLAS',
+      objectName: 'ZCL_EXAMPLE',
+    },
+    { sessionId: 'session-1' },
+  );
+  assert.strictEqual(deniedFacade.isError, true);
   assert.strictEqual(calls, 0);
   assert.strictEqual(
     MCP_TOOL_SCOPE_CATALOGUE.run_unit_tests?.operationClass,
     'safe_execute',
+  );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'unit_tests' }),
+    'safe_execute',
+  );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'syntax_check' }),
+    'read',
+  );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'lint' }),
+    'read',
   );
 });
 
@@ -569,6 +596,21 @@ test('destination mode lists the exact partial facade without raw URI fields and
     });
     assert.notStrictEqual(
       (admittedQuality.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
+
+    const deniedUnitTests = await client.callTool({
+      name: 'sap_quality',
+      arguments: {
+        destination: 'dev',
+        action: 'unit_tests',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+    });
+    assert.strictEqual(
+      (deniedUnitTests.content as Array<{ type: 'text'; text: string }>)[0]
         ?.text,
       'mcp_scope_denied',
     );

@@ -7,8 +7,9 @@
  * the harness mock backend — this exercises the same code path the
  * real CLI uses (just without the commander layer).
  *
- * We then call the corresponding `run_unit_tests` MCP tool with
- * `coverage: true` and assert structural parity: both sides emit a
+ * We then call the corresponding `run_unit_tests` MCP tool and the
+ * `sap_quality` facade `unit_tests` action with `coverage: true` and assert
+ * structural parity: both sides emit a
  * JaCoCo report with the right DOCTYPE, `<report>` root, and an
  * abapGit-style `<sourcefile name="…clas.abap"/>` path.
  */
@@ -33,7 +34,7 @@ describe('CLI + MCP parity (aunit coverage)', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -187,27 +188,36 @@ describe('CLI + MCP parity (aunit coverage)', () => {
 
     const cliXml = chunks.join('');
 
-    // MCP
-    const mcp = await callMcpTool<{
-      coverage: { xml: string };
-    }>(harness, 'run_unit_tests', {
+    // MCP fine-grained and facade surfaces share the same operation.
+    const args = {
       objectName: 'ZCL_EXAMPLE',
       objectType: 'CLAS',
       coverage: true,
       coverageFormat: 'jacoco',
+    } as const;
+    const fineGrained = await callMcpTool<{
+      coverage: { xml: string };
+    }>(harness, 'run_unit_tests', args);
+    const facade = await callMcpTool<{
+      coverage: { xml: string };
+    }>(harness, 'sap_quality', {
+      ...args,
+      action: 'unit_tests',
     });
-    const mcpXml = mcp.json.coverage.xml;
+    expect(facade.isError).toBe(false);
+    expect(facade.json.coverage.xml).toBe(fineGrained.json.coverage.xml);
 
     const cliPackages = (cliXml.match(/<package\s/g) ?? []).length;
-    const mcpPackages = (mcpXml.match(/<package\s/g) ?? []).length;
     const cliClasses = (cliXml.match(/<class\s/g) ?? []).length;
-    const mcpClasses = (mcpXml.match(/<class\s/g) ?? []).length;
     const cliCounters = (cliXml.match(/<counter\s/g) ?? []).length;
-    const mcpCounters = (mcpXml.match(/<counter\s/g) ?? []).length;
-
-    expect(cliPackages).toBeGreaterThan(0);
-    expect(cliPackages).toBe(mcpPackages);
-    expect(cliClasses).toBe(mcpClasses);
-    expect(cliCounters).toBe(mcpCounters);
+    for (const mcpXml of [
+      fineGrained.json.coverage.xml,
+      facade.json.coverage.xml,
+    ]) {
+      expect(cliPackages).toBeGreaterThan(0);
+      expect(cliPackages).toBe((mcpXml.match(/<package\s/g) ?? []).length);
+      expect(cliClasses).toBe((mcpXml.match(/<class\s/g) ?? []).length);
+      expect(cliCounters).toBe((mcpXml.match(/<counter\s/g) ?? []).length);
+    }
   });
 });

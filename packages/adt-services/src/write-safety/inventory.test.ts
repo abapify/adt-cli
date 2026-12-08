@@ -166,6 +166,21 @@ describe('write-safety mutation inventory', () => {
     }
   });
 
+  it('binds facade unit_tests to the same external AUnit execution operation', () => {
+    const entry = findWriteSafetyBinding('mcp', 'sap_quality', 'unit_tests');
+    expect(entry?.id).toBe('sap.execution.unit_tests');
+    expect(entry?.riskClass).toBe('external_side_effects');
+    expect(entry?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'sap_quality',
+      action: 'unit_tests',
+    });
+    expect(entry?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'run_unit_tests',
+    });
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,

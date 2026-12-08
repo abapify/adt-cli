@@ -125,7 +125,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Run ABAP unit tests',
       riskClass: 'external_side_effects',
       mutationKind: 'execute',
-      surfaceBindings: [...mcp(['run_unit_tests']), ...dynamicCli(['aunit'])],
+      surfaceBindings: [
+        ...mcp(['run_unit_tests']),
+        ...mcp(['sap_quality'], 'unit_tests'),
+        ...dynamicCli(['aunit']),
+      ],
       objectRelevance: 'direct-input',
       packageRelevance: 'derived',
       transportRelevance: 'none',
@@ -137,6 +141,16 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'registerRunUnitTestsTool',
         ),
         ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-quality.ts',
+          'registerSapQualityTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/unit-test-operations.ts',
+          'executeUnitTestsOperation',
+        ),
+        ev(
           'plugin',
           'packages/adt-aunit/src/commands/aunit.ts',
           'aunitCommand',
@@ -144,7 +158,7 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Test code can mutate system data; coverage collection adds further analysis execution state.',
+        'Test code can mutate system data; coverage collection adds further analysis execution state. The sap_quality#unit_tests facade binding is the same external execution operation surfaced through the partial quality facade.',
     },
     {
       id: 'sap.execution.rfc_call',

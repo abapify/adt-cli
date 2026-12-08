@@ -101,6 +101,15 @@ test('delegated read envelope permits review checks but denies mutation', () => 
     false,
   );
   assert.strictEqual(
+    isMcpToolAllowed(access, 'sap_quality', {
+      destination: 'dev',
+      action: 'unit_tests',
+      objectType: 'CLAS',
+      objectName: 'ZCL_SCOPE_TEST',
+    }),
+    false,
+  );
+  assert.strictEqual(
     isMcpToolAllowed(access, 'sap_transport', {
       destination: 'dev',
       action: 'inspect',

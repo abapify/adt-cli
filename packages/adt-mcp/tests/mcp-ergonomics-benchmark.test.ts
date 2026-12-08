@@ -148,7 +148,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /complete quality facade, especially ATC\/AUnit, remains projection-only/i,
+      /complete quality facade, especially ATC, remains projection-only/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -156,7 +156,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /quality implements only syntax_check and lint/i,
+      /quality implements syntax_check, local lint, and safe-execute unit_tests/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,

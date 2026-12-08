@@ -7,6 +7,10 @@
  * bearer credential or its decoded payload can never leak through an error.
  */
 import type { KeyObject } from 'node:crypto';
+import {
+  isSafeExecuteOperationId,
+  isSafeExecuteSurfaceForOperation,
+} from '../safe-execute-operations';
 import { jwtVerify, type CryptoKey, type JWTPayload } from 'jose';
 
 const INVOCATION_VERSION = 1;
@@ -513,13 +517,16 @@ function parseScopedToolNames(
     matches: (item) =>
       operationClass === 'read'
         ? scopedReadTools.has(item)
-        : item === 'atc_run' || item === 'run_unit_tests',
+        : isSafeExecuteOperationId(item) || item === 'sap_quality',
   });
   if (!toolNames) return undefined;
   if (operationClass === 'read') {
     return safeExecutePolicy === undefined ? toolNames : undefined;
   }
-  return toolNames[0] === safeExecutePolicy?.operationId
+  const operationId = safeExecutePolicy?.operationId;
+  return operationId &&
+    isSafeExecuteOperationId(operationId) &&
+    isSafeExecuteSurfaceForOperation(toolNames[0] ?? '', operationId)
     ? toolNames
     : undefined;
 }

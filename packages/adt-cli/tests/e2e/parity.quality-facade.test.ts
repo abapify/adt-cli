@@ -3,8 +3,10 @@
  *
  * The facade itself is MCP-only; these cases prove that facade behavior backed
  * by real CLI commands remains aligned while the parity harness explicitly
- * opts into `toolSurface: 'both'`. ATC/AUnit facade parity is deliberately
- * absent because those facade actions are unimplemented in this slice.
+ * opts into `toolSurface: 'both'`. AUnit coverage parity is exercised in
+ * parity.coverage.test.ts because that harness already owns the real CLI AUnit
+ * coverage comparison; ATC facade parity remains absent because ATC is
+ * projection-only in this slice.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

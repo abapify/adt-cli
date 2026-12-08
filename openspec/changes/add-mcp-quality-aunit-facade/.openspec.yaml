@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Extend the opt-in partial MCP quality facade with the exact shared AUnit unit_tests action while preserving safe-execute, scoped-execution, write-safety, and projection boundaries
