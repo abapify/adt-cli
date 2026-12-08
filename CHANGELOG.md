@@ -1,3 +1,14 @@
+## 0.4.130 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add transport create-request-with-task facade action ([#468](https://github.com/abapify/adt-cli/pull/468))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.129 (2026-12-08)
 
 ### 🚀 Features
