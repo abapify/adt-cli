@@ -264,14 +264,14 @@ function isSourceRetrievalFailure(error: unknown): error is AdtFlowError {
     error instanceof AdtFlowError &&
     error.code === 'sap_operation_failed' &&
     SOURCE_READ_OMISSION_DIAGNOSTICS.has(
-      String(error.details?.diagnostic ?? ''),
+      String(error.details?.['diagnostic'] ?? ''),
     )
   );
 }
 
 /** The omission diagnostic recorded for a failed immutable source read. */
 function sourceOmissionDiagnostic(error: AdtFlowError): string {
-  return error.details?.diagnostic === 'SOURCE_VERSION_TOO_LARGE'
+  return error.details?.['diagnostic'] === 'SOURCE_VERSION_TOO_LARGE'
     ? 'SOURCE_VERSION_TOO_LARGE'
     : 'SOURCE_VERSION_READ_FAILED';
 }
@@ -1655,6 +1655,10 @@ function isProgPxReconciliationCandidate(
     // (FORMAT_SOURCE_COMPONENT_UNSUPPORTED) kept the previous object: its
     // AFF text-pool files must survive until a replacement is written.
     result.formatUnsupported !== true &&
+    // Same for a failed immutable source read: no replacement was written,
+    // so folding away the orphaned AFF family would destroy the only local
+    // copy of its text pool.
+    result.sourceReadOmitted !== true &&
     supersedesOrphanedProgPx(ctx, result)
   );
 }

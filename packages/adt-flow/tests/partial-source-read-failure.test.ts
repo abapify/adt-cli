@@ -1,7 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
 import {
   SourceHistoryProtocolError,
@@ -15,6 +17,7 @@ import {
   createFlowCheckoutReport,
   type FlowCheckoutDependencies,
   type FlowObjectIdentity,
+  type FlowObjectModel,
 } from '../src';
 
 const roots: string[] = [];
@@ -111,6 +114,18 @@ function fixtureFormat(): FormatPlugin {
           extension: clas.groups['extension'] ?? '',
         };
       }
+      const progTextPool =
+        /^(?<name>[^.]+)\.prog\.(?<suffix>texts|selections|headings)\.(?<language>[a-z]{2})\.properties$/.exec(
+          filename,
+        );
+      if (progTextPool?.groups) {
+        return {
+          name: (progTextPool.groups['name'] ?? '').toUpperCase(),
+          type: 'PROG',
+          extension: 'properties',
+          suffix: `${progTextPool.groups['suffix']}.${progTextPool.groups['language']}`,
+        };
+      }
       const prog = /^(?<name>[^.]+)\.prog\.(?<extension>abap|xml)$/.exec(
         filename,
       );
@@ -160,16 +175,18 @@ function sourceReadFailure(
 }
 
 interface PortsInput {
-  readSource?: (
-    selected: SourceVersionRef,
-    maxBytes: number,
-    context?: { object?: string; component?: string },
-  ) => Promise<string>;
+  readSource?: TestPorts['readSource'];
 }
 
 interface TestPorts extends FlowCheckoutDependencies {
-  readSource: ReturnType<typeof vi.fn>;
-  loadObject: ReturnType<typeof vi.fn>;
+  readSource: Mock<
+    (
+      selected: SourceVersionRef,
+      maxBytes: number,
+      context?: { object?: string; component?: string },
+    ) => Promise<string>
+  >;
+  loadObject: Mock<(identity: FlowObjectIdentity) => Promise<FlowObjectModel>>;
   setNextManifest: (next: TransportSourceManifest) => void;
 }
 
@@ -180,7 +197,13 @@ function dependencies(input: PortsInput = {}): TestPorts {
     buildManifest: vi.fn(async () => current),
     readSource:
       input.readSource ??
-      vi.fn(async (selected: SourceVersionRef) => `source ${selected.id}\n`),
+      vi.fn(
+        async (
+          selected: SourceVersionRef,
+          _maxBytes: number,
+          _context?: { object?: string; component?: string },
+        ) => `source ${selected.id}\n`,
+      ),
     loadObject: vi.fn(async (identity: FlowObjectIdentity) => ({
       object: { name: identity.name },
       packagePath: ['ZROOT', 'ZROOT_FEATURE'],
@@ -595,6 +618,9 @@ describe('partial checkout with a failed immutable source read', () => {
       fileEvidence: new Map(),
     });
     expect(assessment.status).toBe('partial');
+    if (assessment.status === 'unknown') {
+      throw new Error('The checkout report must assess as partial.');
+    }
     expect(assessment.omissions).toHaveLength(2);
     expect(assessment.omissions).toEqual(
       expect.arrayContaining([
@@ -660,5 +686,94 @@ describe('partial checkout with a failed immutable source read', () => {
         'utf8',
       ),
     ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps the orphaned AFF text-pool family when the program read fails under --partial', async () => {
+    const workspace = await root();
+    const ports = dependencies({
+      readSource: vi.fn(async () => {
+        throw sourceReadFailure('SOURCE_VERSION_READ_FAILED');
+      }),
+    });
+
+    // Seed: an AFF-era PROG/PX descriptor owning a text-pool properties
+    // file, as an earlier AFF checkout would have left the workspace.
+    const orphanContent = 'TEXT pool content\n';
+    const orphanPath = 'src/feature/zdemo_report.prog.texts.en.properties';
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    await writeFile(join(workspace, orphanPath), orphanContent);
+    await mkdir(join(workspace, '.adt/objects/PROG%2FPX'), {
+      recursive: true,
+    });
+    await writeFile(
+      join(workspace, '.adt/objects/PROG%2FPX/zdemo_report.prog%2fpx.adt.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        formatVersion: 1,
+        identity: {
+          canonical: 'R3TR/PROG/PX/ZDEMO_REPORT',
+          pgmid: 'R3TR',
+          type: 'PROG/PX',
+          name: 'ZDEMO_REPORT',
+        },
+        state: 'present',
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+        selections: [
+          {
+            component: 'texts.en',
+            versionId: 'px-head',
+            sourceUri: '/sap/bc/adt/source/px-head',
+          },
+        ],
+        ownedFiles: [
+          {
+            path: orphanPath,
+            hash: createHash('sha256').update(orphanContent).digest('hex'),
+            role: 'source',
+            sourceComponent: 'texts.en',
+          },
+        ],
+        configDigest: 'a'.repeat(64),
+        formatDigest: 'b'.repeat(64),
+      }),
+    );
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: flowConfig,
+      partial: true,
+    });
+
+    // The failed program read is recorded as an omission ...
+    expect(result.skipped).toEqual([
+      {
+        object: 'PROG/ZDEMO_REPORT',
+        component: 'main',
+        diagnostic: 'SOURCE_VERSION_READ_FAILED',
+        sourceTransport: TRANSPORT,
+        stage: 'source',
+      },
+    ]);
+
+    // ... and the orphaned AFF family survives: a failed source read kept
+    // the previous object, so no replacement exists to fold the family
+    // into and the tombstone must not fire.
+    const orphanDescriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zdemo_report.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(orphanDescriptor).toMatchObject({
+      state: 'present',
+      identity: { canonical: 'R3TR/PROG/PX/ZDEMO_REPORT' },
+    });
+    await expect(readFile(join(workspace, orphanPath), 'utf8')).resolves.toBe(
+      orphanContent,
+    );
   });
 });

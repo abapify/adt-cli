@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type { AdkFactory, TransportSourceManifest } from '@abapify/adk';
 import { SourceHistoryProtocolError } from '@abapify/adt-client';
 import type { AdtClient, SourceVersionRef } from '@abapify/adt-client';
@@ -213,7 +214,7 @@ describe('readSource diagnostics', () => {
   } as SourceVersionRef;
 
   function readDependencies(
-    read: () => Promise<string>,
+    read: Mock<() => Promise<string>>,
   ): FlowCheckoutDependencies {
     return createAdtFlowDependencies(client(read), format, {
       buildManifest: vi.fn(async () => manifest),
