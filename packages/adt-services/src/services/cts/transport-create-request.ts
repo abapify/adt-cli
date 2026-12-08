@@ -58,11 +58,19 @@ function normalizedOwner(value: string | undefined): string | undefined {
   return owner;
 }
 
+const COMPOSITE_TRANSPORT_TYPES: ReadonlySet<TransportType> = new Set([
+  'K',
+  'W',
+]);
+
 function normalizedType(
   value: TransportType | undefined,
 ): TransportType | undefined {
-  if (value === undefined || value === 'K' || value === 'W') return value;
-  throw new Error('Transport type must be K or W');
+  if (value === undefined) return undefined;
+  if (!COMPOSITE_TRANSPORT_TYPES.has(value)) {
+    throw new Error('Transport type must be K or W');
+  }
+  return value;
 }
 
 function creationInput(
