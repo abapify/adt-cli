@@ -1,3 +1,7 @@
+## 0.4.118 (2026-12-08)
+
+This was a version bump only for adt-auth to align it with other projects, there were no code changes.
+
 ## 0.4.117 (2026-12-07)
 
 This was a version bump only for adt-auth to align it with other projects, there were no code changes.

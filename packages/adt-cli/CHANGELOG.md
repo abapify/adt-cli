@@ -1,3 +1,14 @@
+## 0.4.118 (2026-12-08)
+
+### 🚀 Features
+
+- **write-safety:** add local audit decision sink ([#456](https://github.com/abapify/adt-cli/pull/456))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.117 (2026-12-07)
 
 ### 🚀 Features
