@@ -1,3 +1,13 @@
+## 0.4.135 (2026-12-08)
+
+### 🩹 Fixes
+
+- **flow:** gate orphan text-pool fold on checkout-boundary provenance ([#475](https://github.com/abapify/adt-cli/pull/475))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.134 (2026-12-08)
 
 ### 🚀 Features
