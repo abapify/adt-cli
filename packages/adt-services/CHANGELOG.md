@@ -1,3 +1,14 @@
+## 0.4.123 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add partial source write facade ([#461](https://github.com/abapify/adt-cli/pull/461))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.122 (2026-12-08)
 
 ### 🚀 Features
