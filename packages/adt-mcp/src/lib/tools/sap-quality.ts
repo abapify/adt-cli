@@ -178,44 +178,41 @@ function lintOperationOptions(input: {
   };
 }
 
-function executeQualityLint(args: QualityActionArgs): TextToolResult {
-  const validated = validateQualityActionInput(
-    'lint',
-    QUALITY_ACTION_INPUT_SCHEMAS.lint,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeLintOperation({
-    action: 'lint',
-    source: validated.input.source,
-    ...lintOperationOptions(validated.input),
-  });
+type LocalLintQualityAction = 'lint' | 'lint_and_fix' | 'list_rules';
+
+function localLintInputSchema(action: LocalLintQualityAction) {
+  switch (action) {
+    case 'lint':
+      return QUALITY_ACTION_INPUT_SCHEMAS.lint;
+    case 'lint_and_fix':
+      return QUALITY_ACTION_INPUT_SCHEMAS.lint_and_fix;
+    case 'list_rules':
+      return QUALITY_ACTION_INPUT_SCHEMAS.list_rules;
+  }
 }
 
-function executeQualityLintAndFix(args: QualityActionArgs): TextToolResult {
+function executeQualityLocalLint(
+  action: LocalLintQualityAction,
+  args: QualityActionArgs,
+): TextToolResult {
   const validated = validateQualityActionInput(
-    'lint_and_fix',
-    QUALITY_ACTION_INPUT_SCHEMAS.lint_and_fix,
+    action,
+    localLintInputSchema(action),
     args,
   );
   if (!validated.ok) return validated.result;
+  const options = lintOperationOptions(validated.input);
+  if (action === 'list_rules') {
+    return executeLintOperation({ action, ...options });
+  }
+  const source = validated.input.source;
+  if (typeof source !== 'string') {
+    return errorResult(`sap_quality/${action} requires source`);
+  }
   return executeLintOperation({
-    action: 'lint_and_fix',
-    source: validated.input.source,
-    ...lintOperationOptions(validated.input),
-  });
-}
-
-function executeQualityListRules(args: QualityActionArgs): TextToolResult {
-  const validated = validateQualityActionInput(
-    'list_rules',
-    QUALITY_ACTION_INPUT_SCHEMAS.list_rules,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeLintOperation({
-    action: 'list_rules',
-    ...lintOperationOptions(validated.input),
+    action,
+    source,
+    ...options,
   });
 }
 
@@ -283,15 +280,15 @@ async function executeQualityAction(
     case 'syntax_check':
       return executeQualitySyntaxCheck(ctx, args, extra);
     case 'lint':
-      return executeQualityLint(args);
+      return executeQualityLocalLint('lint', args);
     case 'unit_tests':
       return executeQualityUnitTests(ctx, args, extra);
     case 'atc_run':
       return executeQualityAtcRun(ctx, args, extra);
     case 'lint_and_fix':
-      return executeQualityLintAndFix(args);
+      return executeQualityLocalLint('lint_and_fix', args);
     case 'list_rules':
-      return executeQualityListRules(args);
+      return executeQualityLocalLint('list_rules', args);
     default:
       return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
   }
