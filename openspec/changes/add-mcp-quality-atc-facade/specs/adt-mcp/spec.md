@@ -109,16 +109,17 @@ read authority SHALL NOT dispatch either safe-execute action.
 
 #### Scenario: Scoped facade ATC mismatches fail closed
 
-- **WHEN** the object keys, object count, package count, variant/count policy
-  dimensions, signed tool surface, operation identity, or operation class
+- **WHEN** the object keys, object count, variant/count policy dimensions,
+  signed tool surface, operation identity, or operation class
   differs from the signed envelope
 - **THEN** facade `atc_run` is denied before grant consumption or SAP I/O
 
 #### Scenario: Package and transport scopes fail closed in scoped execution
 
 - **WHEN** scoped facade or fine-grained ATC receives a package or
-  transport-request scope whose signed object expansion cannot be known before
-  SAP I/O
+  transport-request scope, including a package object reference inside an
+  `objects` scope, whose signed object expansion cannot be known before SAP
+  I/O
 - **THEN** admission is denied before grant consumption or SAP I/O
 
 #### Scenario: ATC and AUnit grants are not interchangeable

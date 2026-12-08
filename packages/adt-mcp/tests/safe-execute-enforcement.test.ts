@@ -724,7 +724,44 @@ describe('Scoped safe-execute catalogue and dispatch', () => {
     }
   });
 
-  it('fails closed facade ATC package, transport, object-count, package-count, and variant-count mismatches', () => {
+  it('fails closed exact ATC package objects because expansion is unknowable', () => {
+    const packageObjectAccess = safeFacadeAtcAccess();
+    packageObjectAccess.scoped = {
+      ...packageObjectAccess.scoped!,
+      resourceKeys: ['DEVC:ZRELEASE'],
+      safeExecutePolicy: { ...atcPolicy, maxObjects: 1, maxPackages: 1 },
+    };
+
+    const packageObjectScope = {
+      kind: 'objects',
+      objects: [{ objectType: 'DEVC', objectName: 'ZRELEASE' }],
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(packageObjectAccess, 'sap_quality', {
+        ...exactFacadeAtcArgs,
+        scope: packageObjectScope,
+      }),
+      false,
+      'an exact package reference still expands server-side beyond the signed object set',
+    );
+
+    const fineGrainedAccess = safeAccess();
+    fineGrainedAccess.scoped = {
+      ...fineGrainedAccess.scoped!,
+      resourceKeys: ['DEVC:ZRELEASE'],
+      safeExecutePolicy: { ...atcPolicy, maxObjects: 1, maxPackages: 1 },
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(fineGrainedAccess, 'atc_run', {
+        ...exactAtcArgs,
+        scope: packageObjectScope,
+      }),
+      false,
+      'fine-grained ATC uses the same fail-closed container admission',
+    );
+  });
+
+  it('fails closed facade ATC package, transport, object-count, and variant-count mismatches', () => {
     const access = safeFacadeAtcAccess();
     for (const scope of [
       { kind: 'package', packageName: 'ZRELEASE' },
@@ -760,29 +797,6 @@ describe('Scoped safe-execute catalogue and dispatch', () => {
       }),
       false,
       'two exact objects exceed the signed maxObjects=1 count bound',
-    );
-
-    const packageCountAccess = safeFacadeAtcAccess();
-    packageCountAccess.scoped = {
-      ...packageCountAccess.scoped!,
-      resourceKeys: ['DEVC:ZRELEASE', 'DEVC:ZRELEASE2'].sort((left, right) =>
-        left.localeCompare(right),
-      ),
-      safeExecutePolicy: { ...atcPolicy, maxPackages: 1 },
-    };
-    assert.strictEqual(
-      isMcpToolResourceAllowed(packageCountAccess, 'sap_quality', {
-        ...exactFacadeAtcArgs,
-        scope: {
-          kind: 'objects',
-          objects: [
-            { objectType: 'DEVC', objectName: 'ZRELEASE' },
-            { objectType: 'DEVC', objectName: 'ZRELEASE2' },
-          ],
-        },
-      }),
-      false,
-      'two exact package objects exceed the signed maxPackages=1 count bound',
     );
 
     const variantCountAccess = safeFacadeAtcAccess();

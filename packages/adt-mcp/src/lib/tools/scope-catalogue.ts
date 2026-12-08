@@ -497,7 +497,6 @@ function validateAtcScope(
   | {
       scopeRecord: Record<string, unknown>;
       maxObjects: number;
-      maxPackages: number;
       maxVariants: number;
     }
   | undefined {
@@ -525,17 +524,16 @@ function validateAtcScope(
   return {
     scopeRecord,
     maxObjects: policy.maxObjects,
-    maxPackages: policy.maxPackages,
     maxVariants: policy.maxVariants,
   };
 }
 
 function collectAtcObjectKeys(
   objects: unknown,
-): { keys: string[]; packageCount: number } | undefined {
+): { keys: string[]; hasPackageReference: boolean } | undefined {
   if (!Array.isArray(objects)) return undefined;
   const keys: string[] = [];
-  let packageCount = 0;
+  let hasPackageReference = false;
   for (const object of objects) {
     if (!object || typeof object !== 'object' || Array.isArray(object)) {
       return undefined;
@@ -543,10 +541,10 @@ function collectAtcObjectKeys(
     const record = object as Record<string, unknown>;
     const key = canonicalObjectKey(record.objectType, record.objectName);
     if (!key) return undefined;
-    if (key.startsWith('DEVC:')) packageCount++;
+    if (key.startsWith('DEVC:')) hasPackageReference = true;
     keys.push(key);
   }
-  return { keys, packageCount };
+  return { keys, hasPackageReference };
 }
 
 function isScopedAtcResourceAllowed(
@@ -562,11 +560,17 @@ function isScopedAtcResourceAllowed(
   const collected = collectAtcObjectKeys(validated.scopeRecord.objects);
   if (!collected) return false;
 
+  if (collected.hasPackageReference) {
+    // A package object reference expands server-side into members that are not
+    // represented by the signed exact object keys. Container grants therefore
+    // fail closed even when the package key itself was signed.
+    return false;
+  }
+
   const sortedKeys = sortedUnique(collected.keys);
   return Boolean(
     sortedKeys &&
     sortedKeys.length <= validated.maxObjects &&
-    collected.packageCount <= validated.maxPackages &&
     exactStringArrays(scoped.resourceKeys, sortedKeys),
   );
 }

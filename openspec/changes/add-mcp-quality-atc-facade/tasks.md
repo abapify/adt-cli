@@ -20,7 +20,7 @@
 - [x] 3.2 Add validation-before-client-resolution tests and update the irrelevant-field matrix coverage for every quality action.
 - [x] 3.3 Update exact enum/surface matrix/docs projection tests, including scoped read projection excluding ATC/AUnit.
 - [x] 3.4 Update write-safety posture, exact facade action binding, and invocation evidence tests.
-- [x] 3.5 Add scoped execution tests for exact ATC grant, wrong object keys, package/transport scope, object-count/package-count mismatch, read grant, AUnit grant, wrong surface, and syntax/lint fail-closed.
+- [x] 3.5 Add scoped execution tests for exact ATC grant, wrong object keys, package/transport scope, exact package-object expansion, object-count mismatch, read grant, AUnit grant, wrong surface, and syntax/lint fail-closed.
 - [x] 3.6 Run existing ATC/AUnit regression tests and real existing CLI/MCP parity tests only where corresponding behavior is already covered.
 
 ## 4. Benchmark and documentation

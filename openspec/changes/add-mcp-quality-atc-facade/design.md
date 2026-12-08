@@ -100,8 +100,12 @@ validation occurred.
   union surface. This is intentional; rejecting irrelevant fields after parse
   keeps each action exact while preserving one facade input schema.
 - Package and transport scopes remain useful in unscoped or write-policy
-  execution but are fail-closed for signed scoped execution. This is stricter
-  than fine-grained functional behavior and is required because the signed
-  object expansion cannot be known before dispatch.
+  execution but are fail-closed for signed scoped execution. A package object
+  reference inside an `objects` scope is also fail-closed because ATC expands
+  it server-side into members absent from the signed object keys. This is
+  stricter than fine-grained functional behavior and is required because the
+  signed object expansion cannot be known before dispatch. `maxPackages`
+  remains part of the strict signed envelope shape for compatibility, but it is
+  not sufficient authority for server-side container expansion.
 - Sharing one operation implementation means any future ATC behavior change
   must update both surfaces through the same module rather than diverging.
