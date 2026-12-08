@@ -174,6 +174,7 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_reassign',
       surfaceBindings: [
         ...mcp(['cts_reassign_transport']),
+        ...mcp(['sap_transport'], 'reassign'),
         ...cli(['cts tr reassign']),
         ...sdk(['CtsTransportLifecycleService.reassign']),
       ],
@@ -186,6 +187,16 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'mcp',
           'packages/adt-mcp/src/lib/tools/cts-reassign-transport.ts',
           'registerCtsReassignTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportReassign',
         ),
         ev(
           'adt-services',

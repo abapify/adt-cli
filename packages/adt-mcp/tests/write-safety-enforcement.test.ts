@@ -977,6 +977,207 @@ describe('MCP write-safety enforcement', () => {
     await mockAdt.reset();
   });
 
+  it('evaluates reassign write gates and transport scopes with fine-grained reassign semantics', () => {
+    const facadeArgs = {
+      action: 'reassign',
+      transport: 'DEVK900001',
+      newOwner: 'NEWOWNER',
+    };
+    const fineArgs = {
+      transportNumber: 'DEVK900001',
+      targetUser: 'NEWOWNER',
+    };
+
+    const defaultReassign = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      {},
+    );
+    assert.equal(defaultReassign?.decision, 'deny');
+    assert.equal(defaultReassign?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultReassign?.unknownOperation, false);
+    assert.equal(
+      defaultReassign?.matchedEntry?.id,
+      'sap.transport.request.reassign',
+    );
+    assert.equal(defaultReassign?.matchedBinding?.action, 'reassign');
+
+    const writeOnlyReassign = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyReassign?.decision, 'deny');
+    assert.equal(
+      writeOnlyReassign?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const mutationOptIn = {
+      ...WRITE_OPT_IN,
+      allowTransportMutation: true,
+    };
+    const admittedReassign = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      mutationOptIn,
+    );
+    assert.equal(admittedReassign?.decision, 'allow');
+    assert.equal(
+      admittedReassign?.matchedEntry?.id,
+      'sap.transport.request.reassign',
+    );
+
+    const positiveOutside = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...mutationOptIn, allowTransports: ['DEVK900999'] },
+    );
+    assert.equal(positiveOutside?.decision, 'deny');
+    assert.equal(
+      positiveOutside?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    const positiveExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      allowTransports: ['DEVK900001'],
+    });
+    assert.equal(positiveExact?.decision, 'allow');
+
+    const negativeExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      denyTransports: ['DEVK900001'],
+    });
+    assert.equal(negativeExact?.decision, 'deny');
+    assert.equal(negativeExact?.reasonCode, 'WRITE_SAFETY_TRANSPORT_DENIED');
+
+    for (const recursive of [false, true] as const) {
+      for (const scope of [
+        { allowTransports: ['DEVK900001'] },
+        { denyTransports: ['DEVK900001'] },
+      ] as const) {
+        const policy = { ...mutationOptIn, ...scope };
+        const facade = evaluateMcpWriteSafety(
+          'sap_transport',
+          { ...facadeArgs, recursive },
+          policy,
+        );
+        const fine = evaluateMcpWriteSafety(
+          'cts_reassign_transport',
+          { ...fineArgs, recursive },
+          policy,
+        );
+        assert.equal(facade?.decision, fine?.decision);
+        assert.equal(facade?.reasonCode, fine?.reasonCode);
+      }
+    }
+
+    const recursivePositiveExact = evaluateMcpWriteSafety(
+      'sap_transport',
+      { ...facadeArgs, recursive: true },
+      { ...mutationOptIn, allowTransports: ['DEVK900001'] },
+    );
+    assert.equal(recursivePositiveExact?.decision, 'deny');
+    assert.equal(
+      recursivePositiveExact?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_REQUIRED',
+    );
+  });
+
+  it('preserves exact facade reassign transport, newOwner, and recursive input as pre-dispatch evidence', () => {
+    for (const recursive of [false, true] as const) {
+      runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+        const interception = writeSafetyInterceptionWithRuntimeContext(
+          'sap_transport',
+          {
+            action: 'reassign',
+            transport: 'devk900001',
+            newOwner: 'newowner',
+            recursive,
+          },
+          {
+            readOnly: false,
+            allowWrites: true,
+            allowTransportMutation: true,
+          },
+        );
+        assert.equal(interception, undefined);
+        const context = currentWriteSafetyRuntimeContext();
+        assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+        assert.equal(context?.invocations[0]?.action, 'reassign');
+        assert.equal(context?.invocations[0]?.transportRequest, 'devk900001');
+        assert.deepEqual(context?.invocations[0]?.input, {
+          recursive,
+          newOwner: 'newowner',
+        });
+        assert.equal(context?.invocations[0]?.objectType, undefined);
+        assert.equal(context?.invocations[0]?.objectName, undefined);
+        assert.equal(context?.invocations[0]?.packageName, undefined);
+      });
+    }
+  });
+
+  it('preserves fine-grained reassign targetUser evidence in the same input form', () => {
+    const invocation = mcpWriteSafetyInvocation('cts_reassign_transport', {
+      transportNumber: 'DEVK900001',
+      targetUser: 'NEWOWNER',
+      recursive: false,
+    });
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+    assert.deepEqual(invocation.input, {
+      recursive: false,
+      targetUser: 'NEWOWNER',
+    });
+  });
+
+  it('denies reassign before client resolution by default and admits full write plus transport-mutation opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'reassign',
+      transport: 'DEVK900001',
+      newOwner: 'NEWOWNER',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const writeOnly = await callOnce(
+      WRITE_OPT_IN,
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(writeOnly.result.isError, true);
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnly.result),
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      status: 'reassigned',
+      transport: 'DEVK900001',
+      previousOwner: 'DEVELOPER',
+      newOwner: 'NEWOWNER',
+      recursive: false,
+    });
+    await mockAdt.reset();
+  });
+
   it('carries exact sap_quality unit_tests action evidence in invocation construction', () => {
     const invocation = mcpWriteSafetyInvocation('sap_quality', {
       action: 'unit_tests',
