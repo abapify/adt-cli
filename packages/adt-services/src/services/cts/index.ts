@@ -1,4 +1,10 @@
 export {
+  CtsTransportCreateRequestService,
+  type CreateTransportRequestWithTaskInput,
+  type CreateTransportRequestWithTaskResult,
+  type CtsTransportCreateRequestOperations,
+} from './transport-create-request';
+export {
   CtsTransportLifecycleService,
   type CtsTransportLifecycleOperations,
   type CtsTransportSummary,

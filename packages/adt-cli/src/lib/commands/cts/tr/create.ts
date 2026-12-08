@@ -13,7 +13,10 @@
 import { Command } from 'commander';
 import { input, select, confirm } from '@inquirer/prompts';
 import { getAdtClientV2 } from '../../../utils/adt-client-v2';
-import { AdkTransportRequest } from '@abapify/adk';
+import {
+  CtsTransportCreateRequestService,
+  type CreateTransportRequestWithTaskResult,
+} from '@abapify/adt-services';
 
 /**
  * Transport creation input (matches schema structure)
@@ -37,6 +40,14 @@ const TYPE_NAMES: Record<string, string> = {
   K: 'Workbench Request',
   W: 'Customizing Request',
 };
+
+function explicitOwnerOptions(
+  existingOptions: Partial<TransportCreateInput>,
+): Partial<TransportCreateInput> {
+  return existingOptions.owner !== undefined
+    ? { owner: existingOptions.owner }
+    : {};
+}
 
 /**
  * Interactive prompts for transport creation
@@ -88,26 +99,25 @@ async function promptForOptions(
     type,
     target: target || 'LOCAL',
     project: project || undefined,
+    ...explicitOwnerOptions(existingOptions),
   };
 }
 
 /**
  * Format transport creation result for display
  */
-function displayResult(tr: AdkTransportRequest): void {
+function displayResult(result: CreateTransportRequestWithTaskResult): void {
   console.log('\n✅ Transport request created successfully!\n');
-  console.log(`🚛 Transport: ${tr.number}`);
-  console.log(`   Description: ${tr.description}`);
-  console.log(`   Type: ${TYPE_NAMES[tr.type] || tr.type}`);
-  console.log(`   Target: ${tr.target || 'LOCAL'}`);
-  console.log(`   Owner: ${tr.owner || '(current user)'}`);
-  console.log(`   Status: ${tr.statusText}`);
+  console.log(`🚛 Transport: ${result.transport}`);
+  console.log(`   Description: ${result.description}`);
+  console.log(`   Type: ${TYPE_NAMES[result.type] || result.type}`);
+  console.log(`   Target: ${result.target || 'LOCAL'}`);
+  console.log(`   Owner: ${result.owner || '(current user)'}`);
+  console.log(`   Status: ${result.status}`);
 
-  // Display tasks if present
-  const tasks = tr.tasks;
-  if (tasks.length > 0) {
+  if (result.tasks.length > 0) {
     console.log('\n📋 Tasks:');
-    for (const task of tasks) {
+    for (const task of result.tasks) {
       console.log(`   └── ${task.number} (${task.owner || 'current user'})`);
     }
   }
@@ -123,6 +133,7 @@ export const ctsCreateCommand = new Command('create')
   )
   .option('--target <target>', 'Target system', 'LOCAL')
   .option('--project <project>', 'CTS project')
+  .option('--owner <owner>', 'SAP user who owns the initial request task')
   .option('--no-interactive', 'Skip interactive prompts (requires -d)')
   .option('--json', 'Output as JSON')
   .action(async (options) => {
@@ -142,6 +153,7 @@ export const ctsCreateCommand = new Command('create')
           type: options.type as 'K' | 'W',
           target: options.target,
           project: options.project,
+          owner: options.owner,
         });
       } else {
         // Non-interactive mode - description is required
@@ -156,6 +168,7 @@ export const ctsCreateCommand = new Command('create')
           type: (options.type as 'K' | 'W') || 'K',
           target: options.target || 'LOCAL',
           project: options.project,
+          owner: options.owner,
         };
       }
 
@@ -171,40 +184,20 @@ export const ctsCreateCommand = new Command('create')
         }
       }
 
-      // Create the transport via ADK layer
-      // ADK expects (options, ctx?) - ctx is AdkContext with client property
-      const tr = await AdkTransportRequest.create(
-        {
-          description: createOptions.description,
-          type: createOptions.type as 'K' | 'W',
-          target: createOptions.target,
-          project: createOptions.project,
-          owner: createOptions.owner,
-        },
-        { client },
-      );
+      const result = await new CtsTransportCreateRequestService(
+        client,
+      ).createRequestWithTask({
+        description: createOptions.description,
+        type: createOptions.type as 'K' | 'W',
+        target: createOptions.target,
+        project: createOptions.project,
+        owner: createOptions.owner,
+      });
 
       if (options.json) {
-        console.log(
-          JSON.stringify(
-            {
-              transport: tr.number,
-              description: tr.description,
-              type: tr.type,
-              target: tr.target,
-              owner: tr.owner,
-              status: tr.statusText,
-              tasks: tr.tasks.map((t) => ({
-                number: t.number,
-                owner: t.owner,
-              })),
-            },
-            null,
-            2,
-          ),
-        );
+        console.log(JSON.stringify(result, null, 2));
       } else {
-        displayResult(tr);
+        displayResult(result);
       }
     } catch (error) {
       console.error(

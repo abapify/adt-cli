@@ -201,6 +201,7 @@ describe('MCP tool surface configuration', () => {
           'objects',
           'metadata',
           'create_task',
+          'create_request_with_task',
         ],
       );
     } finally {

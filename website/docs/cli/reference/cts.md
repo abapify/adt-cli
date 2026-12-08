@@ -230,6 +230,7 @@ adt cts tr create [options]
 | `-t, --type <type>`        | Transport type: K (Workbench) or W (Customizing) | `K`     |
 | `--target <target>`        | Target system                                    | `LOCAL` |
 | `--project <project>`      | CTS project                                      |         |
+| `--owner <owner>`          | SAP user who owns the initial request task       |         |
 | `--no-interactive`         | Skip interactive prompts (requires -d)           |         |
 | `--json`                   | Output as JSON                                   |         |
 

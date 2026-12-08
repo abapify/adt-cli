@@ -1,4 +1,4 @@
-import { findWriteSafetyBinding } from './inventory';
+import { findWriteSafetyOperations } from './inventory';
 import type { WriteSafetyOperationInvocation } from './policy-types';
 import type {
   WriteSafetyInventoryEntry,
@@ -18,19 +18,25 @@ const matchesInvocationBinding = (
   binding.operation === invocation.operation &&
   binding.action === invocation.action;
 
-/** Find the exact surface/operation/action binding for an invocation. */
-export function findExactInventoryMatch(
+/** Find every exact surface/operation/action binding for an invocation. */
+export function findExactInventoryMatches(
   invocation: WriteSafetyOperationInvocation,
-): ExactInventoryMatch | undefined {
-  const entry = findWriteSafetyBinding(
+): readonly ExactInventoryMatch[] {
+  return findWriteSafetyOperations(
     invocation.surface,
     invocation.operation,
     invocation.action,
-  );
-  if (!entry) return undefined;
+  ).flatMap((entry) => {
+    const binding = entry.surfaceBindings.find((candidate) =>
+      matchesInvocationBinding(candidate, invocation),
+    );
+    return binding ? [{ entry, binding }] : [];
+  });
+}
 
-  const binding = entry.surfaceBindings.find((candidate) =>
-    matchesInvocationBinding(candidate, invocation),
-  );
-  return binding ? { entry, binding } : undefined;
+/** Find the first exact binding in stable inventory order. */
+export function findExactInventoryMatch(
+  invocation: WriteSafetyOperationInvocation,
+): ExactInventoryMatch | undefined {
+  return findExactInventoryMatches(invocation)[0];
 }

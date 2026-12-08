@@ -1,7 +1,7 @@
 import { allow, deny, type DecisionFacts } from './policy-decision';
 import { deriveInputEffects, type InputEffects } from './policy-input-effects';
 import {
-  findExactInventoryMatch,
+  findExactInventoryMatches,
   type ExactInventoryMatch,
 } from './policy-inventory';
 import {
@@ -294,13 +294,32 @@ export function evaluateWriteSafetyPolicy(
   evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision {
   const resolvedPolicy = resolveWriteSafetyPolicy(policy);
-  const match = findExactInventoryMatch(invocation);
-  return match
-    ? evaluateInventoriedOperation(
-        invocation,
-        resolvedPolicy,
-        match,
-        evaluationOptions,
-      )
-    : evaluateUnknownOperation(invocation, resolvedPolicy, evaluationOptions);
+  const matches = findExactInventoryMatches(invocation);
+  if (matches.length === 0) {
+    return evaluateUnknownOperation(
+      invocation,
+      resolvedPolicy,
+      evaluationOptions,
+    );
+  }
+
+  // A small number of truthful composite surfaces perform multiple canonical
+  // mutations in one dispatch (notably transport request creation with its
+  // initial task). Evaluate every exact identity conjunctively: any denial
+  // wins, while an allow is reported only when all matched identities allow.
+  let firstAllow: WriteSafetyPolicyDecision | undefined;
+  for (const match of matches) {
+    const decision = evaluateInventoriedOperation(
+      invocation,
+      resolvedPolicy,
+      match,
+      evaluationOptions,
+    );
+    if (decision.decision === 'deny') return decision;
+    firstAllow ??= decision;
+  }
+  return (
+    firstAllow ??
+    evaluateUnknownOperation(invocation, resolvedPolicy, evaluationOptions)
+  );
 }

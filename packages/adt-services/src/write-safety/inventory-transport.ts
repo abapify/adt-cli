@@ -10,7 +10,9 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_create',
       surfaceBindings: [
         ...mcp(['cts_create_transport']),
+        ...mcp(['sap_transport'], 'create_request_with_task'),
         ...cli(['cts tr create']),
+        ...sdk(['CtsTransportCreateRequestService.createRequestWithTask']),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -27,8 +29,21 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'packages/adt-cli/src/lib/commands/cts/tr/create.ts',
           'ctsCreateCommand',
         ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-create-request.ts',
+          'createRequestWithTask',
+        ),
+        ev(
+          'adk',
+          'packages/adk/src/objects/cts/transport/transport.ts',
+          'static async create',
+          'Typed useraction=newrequest creation path used by the canonical CLI composite.',
+        ),
       ],
       confidence: 'source-backed',
+      notes:
+        'Fine-grained MCP cts_create_transport uses the separate non-useraction create implementation and is not evidence of initial task creation; canonical CLI and facade composite creation use the ADK nested-task path.',
     },
     {
       id: 'sap.transport.task.create',
@@ -38,8 +53,11 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       surfaceBindings: [
         ...mcp(['cts_create_task']),
         ...mcp(['sap_transport'], 'create_task'),
+        ...mcp(['sap_transport'], 'create_request_with_task'),
         ...cli(['cts tr task create']),
+        ...cli(['cts tr create']),
         ...sdk(['CtsTransportLifecycleService.createTask']),
+        ...sdk(['CtsTransportCreateRequestService.createRequestWithTask']),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -65,6 +83,18 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'adt-services',
           'packages/adt-services/src/services/cts/transport-lifecycle.ts',
           'createTask',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-create-request.ts',
+          'createRequestWithTask',
+          'Composite creation verification proves the initial nested task exists.',
+        ),
+        ev(
+          'adk',
+          'packages/adk/src/objects/cts/transport/transport.ts',
+          'static async create',
+          'The typed newrequest body includes the initial nested task owner.',
         ),
       ],
       confidence: 'source-backed',
