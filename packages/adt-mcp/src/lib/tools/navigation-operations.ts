@@ -140,6 +140,18 @@ async function executeWithResolvedClient<Input extends BoundedNavigationInput>({
   }
 }
 
+function navigationExecutor<Input extends BoundedNavigationInput>(
+  failureLabel: string,
+  operation: (client: AdtClient, input: Input) => Promise<TextToolResult>,
+): (
+  ctx: ToolContext,
+  args: Input,
+  extra: ToolExtra,
+) => Promise<TextToolResult> {
+  return (ctx, args, extra) =>
+    executeWithResolvedClient({ ctx, args, extra, failureLabel, operation });
+}
+
 async function findReferencesWithClient(
   client: AdtClient,
   args: FindReferencesInput,
@@ -185,19 +197,10 @@ async function findReferencesWithClient(
 }
 
 /** Shared behavior backing `find_references` and facade `references`. */
-export async function executeFindReferences(
-  ctx: ToolContext,
-  args: FindReferencesInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  return executeWithResolvedClient({
-    ctx,
-    args,
-    extra,
-    failureLabel: 'Find references failed',
-    operation: findReferencesWithClient,
-  });
-}
+export const executeFindReferences = navigationExecutor<FindReferencesInput>(
+  'Find references failed',
+  findReferencesWithClient,
+);
 
 export interface CallHierarchyInput extends LegacyConnectionArgs {
   objectName: string;
@@ -269,14 +272,10 @@ export async function executeCallHierarchy(
   extra: ToolExtra,
   config: CallHierarchyOperationConfig,
 ): Promise<TextToolResult> {
-  return executeWithResolvedClient({
-    ctx,
-    args,
-    extra,
-    failureLabel: config.failureLabel,
-    operation: (client, input) =>
-      callHierarchyWithClient(client, input, config),
-  });
+  return navigationExecutor<CallHierarchyInput>(
+    config.failureLabel,
+    (client, input) => callHierarchyWithClient(client, input, config),
+  )(ctx, args, extra);
 }
 
 export interface TypeHierarchyInput extends LegacyConnectionArgs {
@@ -342,40 +341,36 @@ function jsonPayload(result: TextToolResult): unknown {
  * existing operations in a fixed order; it is not a SAP-native endpoint and
  * not a complete transitive impact closure.
  */
-export async function executeImpact(
-  ctx: ToolContext,
+async function impactWithClient(
+  client: AdtClient,
   args: FindReferencesInput,
-  extra: ToolExtra,
 ): Promise<TextToolResult> {
-  return executeWithResolvedClient({
-    ctx,
-    args,
-    extra,
-    failureLabel: 'Find references failed',
-    operation: async (client) => {
-      const references = await findReferencesWithClient(client, args);
-      if (references.isError) return references;
+  const references = await findReferencesWithClient(client, args);
+  if (references.isError) return references;
 
-      const callers = await callHierarchyWithClient(client, args, {
-        endpoint: 'callers',
-        failureLabel: 'Get callers failed',
-        resultKey: 'callers',
-      });
-      if (callers.isError) return callers;
+  const callers = await callHierarchyWithClient(client, args, {
+    endpoint: 'callers',
+    failureLabel: 'Get callers failed',
+    resultKey: 'callers',
+  });
+  if (callers.isError) return callers;
 
-      return successResult({
-        objectName: args.objectName,
-        ...(args.objectType ? { objectType: args.objectType } : {}),
-        composition: {
-          kind: 'client_side_composite',
-          nativeSapEndpoint: false,
-          deterministicOrder: ['references', 'callers'],
-          boundary:
-            'Bounded direct evidence only: where-used references plus upward callers. This is not a complete transitive impact analysis.',
-        },
-        references: jsonPayload(references),
-        callers: jsonPayload(callers),
-      });
+  return successResult({
+    objectName: args.objectName,
+    ...(args.objectType ? { objectType: args.objectType } : {}),
+    composition: {
+      kind: 'client_side_composite',
+      nativeSapEndpoint: false,
+      deterministicOrder: ['references', 'callers'],
+      boundary:
+        'Bounded direct evidence only: where-used references plus upward callers. This is not a complete transitive impact analysis.',
     },
+    references: jsonPayload(references),
+    callers: jsonPayload(callers),
   });
 }
+
+export const executeImpact = navigationExecutor<FindReferencesInput>(
+  'Find references failed',
+  impactWithClient,
+);
