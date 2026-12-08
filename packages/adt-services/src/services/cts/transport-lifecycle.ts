@@ -81,6 +81,34 @@ export interface UpdateTransportResult {
   project?: string;
 }
 
+const UPDATE_FIELDS = ['description', 'target', 'project'] as const;
+type UpdateField = (typeof UPDATE_FIELDS)[number];
+type SuppliedTransportUpdate = Partial<Record<UpdateField, string>>;
+
+function validatedUpdateFields(
+  input: UpdateTransportInput,
+): SuppliedTransportUpdate {
+  const entries = UPDATE_FIELDS.map(
+    (field) => [field, input[field]] as const,
+  ).filter(
+    (entry): entry is readonly [UpdateField, string] => entry[1] !== undefined,
+  );
+  if (entries.length === 0) {
+    throw new Error(
+      'At least one of description, target, or project must be provided',
+    );
+  }
+  const invalid = entries.find(
+    ([, value]) => value.trim().length === 0 || value.trim() !== value,
+  );
+  if (invalid) {
+    throw new Error(
+      `Transport update ${invalid[0]} must not be blank or whitespace-padded`,
+    );
+  }
+  return Object.fromEntries(entries);
+}
+
 export interface CreateTaskInput {
   transport: string;
   owner: string;
@@ -120,25 +148,7 @@ export class CtsTransportLifecycleService {
 
   async update(input: UpdateTransportInput): Promise<UpdateTransportResult> {
     const transport = normalizeTransportIdentifier(input.transport);
-    const supplied = {
-      ...(input.description !== undefined
-        ? { description: input.description }
-        : {}),
-      ...(input.target !== undefined ? { target: input.target } : {}),
-      ...(input.project !== undefined ? { project: input.project } : {}),
-    };
-    if (Object.keys(supplied).length === 0) {
-      throw new Error(
-        'At least one of description, target, or project must be provided',
-      );
-    }
-    for (const [field, value] of Object.entries(supplied)) {
-      if (value.trim().length === 0 || value.trim() !== value) {
-        throw new Error(
-          `Transport update ${field} must not be blank or whitespace-padded`,
-        );
-      }
-    }
+    const supplied = validatedUpdateFields(input);
 
     const model = await this.operations.getTransport(transport, this.client);
     await model.update(supplied);

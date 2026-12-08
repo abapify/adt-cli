@@ -584,14 +584,8 @@ async function executeTransportAction(
             ctx,
             {
               ...facadeConnectionArgs(args),
+              ...definedInput(input),
               transport: input.transport,
-              ...(input.description !== undefined
-                ? { description: input.description }
-                : {}),
-              ...(input.target !== undefined ? { target: input.target } : {}),
-              ...(input.project !== undefined
-                ? { project: input.project }
-                : {}),
             },
             extra,
           ),
