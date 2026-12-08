@@ -26,15 +26,7 @@ export const SAP_ACTIVATE_ACTIONS = ['object', 'objects', 'package'] as const;
 
 export type SapActivateAction = (typeof SAP_ACTIVATE_ACTIONS)[number];
 
-const facadeActivationObjectDescriptor = activationObjectDescriptor
-  .extend({
-    objectName: z.string().min(1).describe('ABAP object name'),
-    objectType: z
-      .string()
-      .min(1)
-      .describe('Object type (e.g. PROG, CLAS, INTF)'),
-  })
-  .strict();
+const facadeActivationObjectDescriptor = activationObjectDescriptor.strict();
 
 const ACTIVATE_ACTION_INPUT_SCHEMAS = {
   object: z.looseObject({
@@ -202,6 +194,7 @@ export function registerSapActivateTool(
         ),
       objects: z
         .array(facadeActivationObjectDescriptor)
+        .min(1)
         .optional()
         .describe(
           'Non-empty array of objects to activate for the objects action; every item requires objectName and objectType',

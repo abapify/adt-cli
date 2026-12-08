@@ -28,10 +28,12 @@ export function registerActivateObjectTool(
       ...sessionOrConnectionShape,
       objectName: z
         .string()
+        .min(1)
         .optional()
         .describe('ABAP object name (single-object mode)'),
       objectType: z
         .string()
+        .min(1)
         .optional()
         .describe('Object type (e.g. PROG, CLAS, INTF) (single-object mode)'),
       objects: z

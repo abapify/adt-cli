@@ -144,22 +144,22 @@
       "flow_index_tr"
     ],
     "toolsListResultJson": {
-      "utf8Bytes": 113516,
-      "characters": 113492,
+      "utf8Bytes": 113572,
+      "characters": 113548,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 28373,
+        "tokens": 28387,
         "label": "approximate_heuristic_not_exact"
       },
-      "sha256": "bc36bb0fc96be60e43eefc8a378ab9b15514128b5a56b91b5793d34d375e374e",
+      "sha256": "847472fb0be2d818c0ae655d55e9ea01e1a122caed889410bcf16d437f067e74",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
-      "utf8Bytes": 91558,
-      "characters": 91544,
+      "utf8Bytes": 91614,
+      "characters": 91600,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 22886,
+        "tokens": 22900,
         "label": "approximate_heuristic_not_exact"
       },
       "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -481,11 +481,11 @@
         "name": "activate_object",
         "descriptionCharacters": 134,
         "inputSchema": {
-          "utf8Bytes": 989,
-          "characters": 989,
+          "utf8Bytes": 1045,
+          "characters": 1045,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 248,
+            "tokens": 262,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1722,22 +1722,22 @@
         "sap_activate"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 10361,
-        "characters": 10361,
+        "utf8Bytes": 10374,
+        "characters": 10374,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 2591,
+          "tokens": 2594,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "b206aa0c898ccfff598c24ca454721e28ad58175d9d87e34d9df07becd21c85b",
+        "sha256": "19518571eea02136d779bccf296b053bb7308dad5aff45b08a984f68a1708e18",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 8637,
-        "characters": 8637,
+        "utf8Bytes": 8650,
+        "characters": 8650,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 2160,
+          "tokens": 2163,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1799,11 +1799,11 @@
           "name": "sap_activate",
           "descriptionCharacters": 334,
           "inputSchema": {
-            "utf8Bytes": 1483,
-            "characters": 1483,
+            "utf8Bytes": 1496,
+            "characters": 1496,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 371,
+              "tokens": 374,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -3393,21 +3393,21 @@
       "reductionPercent": 93.22
     },
     "toolsListResultJsonUtf8Bytes": {
-      "current": 113516,
+      "current": 113572,
       "projected": 11438,
-      "reduction": 102078,
-      "reductionPercent": 89.92
+      "reduction": 102134,
+      "reductionPercent": 89.93
     },
     "inputSchemaUtf8Bytes": {
-      "current": 91558,
+      "current": 91614,
       "projected": 9784,
-      "reduction": 81774,
-      "reductionPercent": 89.31
+      "reduction": 81830,
+      "reductionPercent": 89.32
     },
     "approximateToolsListTokens": {
-      "current": 28373,
+      "current": 28387,
       "projected": 2860,
-      "reduction": 25513,
+      "reduction": 25527,
       "reductionPercent": 89.92,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },

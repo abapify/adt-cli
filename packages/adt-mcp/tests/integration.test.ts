@@ -477,6 +477,37 @@ describe('adt-mcp integration tests', () => {
       assert.strictEqual(data.status, 'activated');
       assert.strictEqual(data.count, 2);
     });
+
+    it('rejects empty object names and types before dispatch', async () => {
+      for (const args of [
+        {
+          objectName: '',
+          objectType: 'CLAS',
+        },
+        {
+          objectName: 'ZCL_EXAMPLE',
+          objectType: '',
+        },
+        {
+          objects: [{ objectName: '', objectType: 'CLAS' }],
+        },
+      ]) {
+        const outcome = await client
+          .callTool({
+            name: 'activate_object',
+            arguments: { ...connArgs(), ...args },
+          })
+          .then(
+            (result) => ({ result }),
+            (error: unknown) => ({ error }),
+          );
+        if ('error' in outcome) {
+          assert.match(String(outcome.error), /small|invalid|empty/iu);
+        } else {
+          assert.strictEqual(outcome.result.isError, true);
+        }
+      }
+    });
   });
 
   // ── check_syntax ───────────────────────────────────────────────

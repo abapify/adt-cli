@@ -70,7 +70,7 @@ describe('CLI + MCP parity (activation facade)', () => {
       packageName: '$TMP',
     });
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
-    expect(['activated', 'no_inactive_objects']).toContain(mcp.json.status);
+    expect(mcp.json.status).toBe('activated');
     expect(mcp.json.packageName).toBe('$TMP');
   });
 });

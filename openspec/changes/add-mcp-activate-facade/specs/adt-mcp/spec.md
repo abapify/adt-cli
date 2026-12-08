@@ -92,6 +92,35 @@ security-relevant selectors.
 - **WHEN** any item in the `objects` array lacks `objectName` or `objectType`
 - **THEN** validation returns an error before client resolution or SAP I/O
 
+### Requirement: Activation object selectors and package inventory references are safe
+
+Activation object selectors SHALL reject empty `objectName` or `objectType`
+values on both the facade and fine-grained activation tool surfaces. Package
+activation SHALL fail closed when inactive-object discovery returns a
+reference without an activation URI. Missing optional reference metadata SHALL
+be omitted from the typed activation request rather than serialized as empty
+`type` or `name` attributes.
+
+#### Scenario: Empty object selectors are rejected
+
+- **WHEN** a caller supplies an empty object name or type for single-object or
+  batch activation
+- **THEN** validation rejects the call before activation I/O
+
+#### Scenario: Missing package activation URI fails closed
+
+- **WHEN** inactive-object discovery returns a reference without an activation
+  URI
+- **THEN** package activation returns an explicit error and does not submit an
+  activation request containing an empty URI
+
+#### Scenario: Missing optional reference metadata is omitted
+
+- **WHEN** inactive-object discovery returns a reference with an activation URI
+  but without type or name metadata
+- **THEN** package activation omits those optional attributes instead of
+  sending empty attributes
+
 ### Requirement: Activation facade input validation is deterministic
 
 The public schema SHALL use an exact zod enum for `action`. Action-specific

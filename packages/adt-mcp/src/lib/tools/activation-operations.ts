@@ -26,8 +26,8 @@ type ObjectReferencesBody = Extract<
 
 /** Single object descriptor for batch activation. */
 export const activationObjectDescriptor = z.object({
-  objectName: z.string().describe('ABAP object name'),
-  objectType: z.string().describe('Object type (e.g. PROG, CLAS, INTF)'),
+  objectName: z.string().min(1).describe('ABAP object name'),
+  objectType: z.string().min(1).describe('Object type (e.g. PROG, CLAS, INTF)'),
 });
 
 export interface ActivationObjectDescriptor {
@@ -156,13 +156,24 @@ export async function executePackageActivation(
       });
     }
 
-    // Step 2: Activate all inactive objects in a single batch call
+    const activatableObjects = objects.flatMap((object) =>
+      object.uri?.trim() ? [{ ...object, uri: object.uri }] : [],
+    );
+    if (activatableObjects.length !== objects.length) {
+      return errorResult(
+        `Package '${packageName}' returned inactive object references without activation URIs`,
+      );
+    }
+
+    // Step 2: Activate all inactive objects in a single batch call. URI is
+    // required; type/name are optional reference metadata and are omitted
+    // rather than serialized as empty attributes.
     const body: ObjectReferencesBody = {
       objectReferences: {
-        objectReference: objects.map((o) => ({
-          uri: o.uri ?? '',
-          type: o.type ?? '',
-          name: (o.name ?? '').toUpperCase(),
+        objectReference: activatableObjects.map((object) => ({
+          uri: object.uri,
+          ...(object.type?.trim() ? { type: object.type } : {}),
+          ...(object.name?.trim() ? { name: object.name.toUpperCase() } : {}),
         })),
       },
     };
