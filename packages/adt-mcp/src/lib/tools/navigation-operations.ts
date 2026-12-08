@@ -114,13 +114,21 @@ function invalidMaxResultsResult(): TextToolResult {
 
 type BoundedNavigationInput = LegacyConnectionArgs & { maxResults?: number };
 
-async function executeWithResolvedClient<Input extends BoundedNavigationInput>(
-  ctx: ToolContext,
-  args: Input,
-  extra: ToolExtra,
-  failureLabel: string,
-  operation: (client: AdtClient, input: Input) => Promise<TextToolResult>,
-): Promise<TextToolResult> {
+interface ResolvedClientOperation<Input extends BoundedNavigationInput> {
+  ctx: ToolContext;
+  args: Input;
+  extra: ToolExtra;
+  failureLabel: string;
+  operation: (client: AdtClient, input: Input) => Promise<TextToolResult>;
+}
+
+async function executeWithResolvedClient<Input extends BoundedNavigationInput>({
+  ctx,
+  args,
+  extra,
+  failureLabel,
+  operation,
+}: ResolvedClientOperation<Input>): Promise<TextToolResult> {
   if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
   try {
     const { client } = await resolveClient(ctx, args, extra);
@@ -182,13 +190,13 @@ export async function executeFindReferences(
   args: FindReferencesInput,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  return executeWithResolvedClient(
+  return executeWithResolvedClient({
     ctx,
     args,
     extra,
-    'Find references failed',
-    findReferencesWithClient,
-  );
+    failureLabel: 'Find references failed',
+    operation: findReferencesWithClient,
+  });
 }
 
 export interface CallHierarchyInput extends LegacyConnectionArgs {
@@ -261,13 +269,14 @@ export async function executeCallHierarchy(
   extra: ToolExtra,
   config: CallHierarchyOperationConfig,
 ): Promise<TextToolResult> {
-  return executeWithResolvedClient(
+  return executeWithResolvedClient({
     ctx,
     args,
     extra,
-    config.failureLabel,
-    (client, input) => callHierarchyWithClient(client, input, config),
-  );
+    failureLabel: config.failureLabel,
+    operation: (client, input) =>
+      callHierarchyWithClient(client, input, config),
+  });
 }
 
 export interface TypeHierarchyInput extends LegacyConnectionArgs {
@@ -338,12 +347,12 @@ export async function executeImpact(
   args: FindReferencesInput,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  return executeWithResolvedClient(
+  return executeWithResolvedClient({
     ctx,
     args,
     extra,
-    'Find references failed',
-    async (client) => {
+    failureLabel: 'Find references failed',
+    operation: async (client) => {
       const references = await findReferencesWithClient(client, args);
       if (references.isError) return references;
 
@@ -368,5 +377,5 @@ export async function executeImpact(
         callers: jsonPayload(callers),
       });
     },
-  );
+  });
 }
