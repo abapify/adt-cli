@@ -613,4 +613,52 @@ describe('partial checkout with a failed immutable source read', () => {
       ]),
     );
   });
+
+  it('fails closed when a concurrent abort accompanies a recoverable read failure', async () => {
+    const workspace = await root();
+    const ports = dependencies({
+      readSource: vi.fn(
+        async (
+          _selected: SourceVersionRef,
+          _maxBytes: number,
+          context?: { object?: string; component?: string },
+        ) => {
+          if (context?.component === 'implementations') {
+            throw sourceReadFailure('SOURCE_VERSION_READ_FAILED');
+          }
+          throw Object.assign(new Error('operation aborted'), {
+            name: 'AbortError',
+          });
+        },
+      ),
+    });
+    ports.setNextManifest(
+      manifest([
+        classEntry('main', 'class-head-main'),
+        classEntry('implementations', 'class-head-impl'),
+      ]),
+    );
+
+    // A recoverable read failure must never mask a concurrent fail-closed
+    // error: cancellation surfaces as cancellation, never as an omission.
+    await expect(
+      createAdtFlowService(ports).checkout({
+        root: workspace,
+        transports: [TRANSPORT],
+        config: flowConfig,
+        partial: true,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'operation aborted',
+    });
+
+    // Cancellation must never persist an omitted descriptor.
+    await expect(
+      readFile(
+        join(workspace, '.adt/objects/CLAS/zdemo_class.clas.adt.json'),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });
