@@ -1,3 +1,7 @@
+## 0.4.134 (2026-12-08)
+
+This was a version bump only for ts-xsd to align it with other projects, there were no code changes.
+
 ## 0.4.133 (2026-12-08)
 
 This was a version bump only for ts-xsd to align it with other projects, there were no code changes.

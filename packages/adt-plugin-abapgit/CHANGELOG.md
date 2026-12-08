@@ -1,3 +1,13 @@
+## 0.4.134 (2026-12-08)
+
+### 🩹 Fixes
+
+- **abapgit:** guard numeric character references in tabl description decode ([#473](https://github.com/abapify/adt-cli/pull/473))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.133 (2026-12-08)
 
 This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
