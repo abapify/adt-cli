@@ -74,6 +74,44 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         'Exact mixed-action read controls for the implemented partial facade slice; unimplemented facade tools and actions remain outside the inventory.',
     },
     {
+      id: 'control.read.mcp_navigate_facade',
+      title: 'Navigate SAP objects through the partial MCP facade',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['sap_navigate'], 'definition'),
+        ...mcp(['sap_navigate'], 'references'),
+        ...mcp(['sap_navigate'], 'callers'),
+        ...mcp(['sap_navigate'], 'callees'),
+        ...mcp(['sap_navigate'], 'impact'),
+        ...mcp(['sap_navigate'], 'type_hierarchy'),
+      ],
+      objectRelevance: 'direct-input',
+      packageRelevance: 'none',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-navigate.ts',
+          'registerSapNavigateTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/navigation-operations.ts',
+          'executeFindReferences',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/navigation-operations.ts',
+          'executeImpact',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Exact mixed-action read controls for the implemented navigation facade slice. impact is explicitly a deterministic client-side references+callers composite, not a SAP-native endpoint.',
+    },
+    {
       id: 'control.read.transport',
       title: 'Read transport metadata (baseline control)',
       riskClass: 'read',

@@ -2,11 +2,12 @@
  * Benchmark-only projection of the proposed intent-based MCP facade.
  *
  * These descriptors are benchmark projection data, not the registration source
- * for production MCP tools. `sap_read` and `sap_search` now have separate real
- * implementations for the partial read/search slice, but the full multi-tool
- * facade represented here remains unimplemented as a whole. The descriptors
- * exist so the benchmark can make surface-cost and round-trip assumptions
- * explicit instead of hand-waving them in prose.
+ * for production MCP tools. `sap_read`, `sap_search`, and `sap_navigate` now
+ * have separate real implementations for partial read-only slices, but the
+ * complete multi-tool facade represented here remains projection data as an
+ * end-state surface. The descriptors exist so the benchmark can make
+ * surface-cost and round-trip assumptions explicit instead of hand-waving
+ * them in prose.
  */
 
 export type JsonObject = Record<string, unknown>;

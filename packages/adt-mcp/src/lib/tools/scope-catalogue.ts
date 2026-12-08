@@ -248,6 +248,16 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         packages: 'read',
       },
     },
+    sap_navigate: {
+      actionClasses: {
+        definition: 'read',
+        references: 'read',
+        callers: 'read',
+        callees: 'read',
+        impact: 'read',
+        type_hierarchy: 'read',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */

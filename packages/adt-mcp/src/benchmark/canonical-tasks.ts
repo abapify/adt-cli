@@ -636,7 +636,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'Projection assumes a composite impact intent. It is plausible but unimplemented; separate reference and caller calls remain the fallback shape.',
+      'End-state projection matches the implemented deterministic client-side references+callers composite. It is bounded direct evidence only, not a SAP-native endpoint or complete transitive impact analysis.',
   },
   {
     id: 'inspect-package-contents',

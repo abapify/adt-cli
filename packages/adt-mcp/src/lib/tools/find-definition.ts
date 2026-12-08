@@ -17,8 +17,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
-import { extractObjectReferences, resolveObjectUri } from './utils';
+import { executeFindDefinition } from './navigation-operations';
 
 export function registerFindDefinitionTool(
   server: McpServer,
@@ -49,99 +48,6 @@ export function registerFindDefinitionTool(
         .optional()
         .describe('Parent object type (e.g. CLAS)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-
-        // Prefer the parent object when the caller asks for a nested symbol;
-        // the ADT URI of the parent is the "closest" definition we can offer
-        // without the proprietary navigation/target POST body.
-        if (args.parentObjectName) {
-          const parentUri = await resolveObjectUri(
-            client,
-            args.parentObjectName,
-            args.parentObjectType,
-          );
-          if (parentUri) {
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: JSON.stringify(
-                    {
-                      objectName: args.objectName,
-                      parentObjectName: args.parentObjectName,
-                      uri: parentUri,
-                      note: 'Returned parent object URI — nested symbol navigation requires the proprietary POST /sap/bc/adt/navigation/target protocol, not yet supported.',
-                    },
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
-          }
-        }
-
-        // Fallback: resolve by name + optional type via quick-search.
-        const searchResult =
-          await client.adt.repository.informationsystem.search.quickSearch({
-            query: args.objectName,
-            maxResults: 10,
-          });
-        const target = extractObjectReferences(searchResult).find(
-          (o) =>
-            String(o.name ?? '').toUpperCase() ===
-              args.objectName.toUpperCase() &&
-            (!args.objectType ||
-              String(o.type ?? '')
-                .toUpperCase()
-                .startsWith(args.objectType.toUpperCase())),
-        );
-
-        if (!target?.uri) {
-          const typeSuffix = args.objectType
-            ? ` (type: ${args.objectType})`
-            : '';
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text' as const,
-                text: `Could not resolve '${args.objectName}'${typeSuffix} — no search hit matched.`,
-              },
-            ],
-          };
-        }
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  objectName: args.objectName,
-                  objectType: target.type,
-                  uri: target.uri,
-                  packageName: (target as { packageName?: string }).packageName,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `Find definition failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeFindDefinition(ctx, args, extra ?? {}),
   );
 }

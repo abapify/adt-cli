@@ -451,6 +451,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
   try {
     const tools = await client.listTools();
     assert.deepEqual(tools.tools.map((tool) => tool.name).sort(), [
+      'sap_navigate',
       'sap_read',
       'sap_search',
     ]);
@@ -479,6 +480,20 @@ test('destination mode lists the exact partial facade without raw URI fields and
           .properties?.action as { enum?: string[] }
       ).enum,
       ['objects', 'object_source', 'packages'],
+    );
+    assert.deepEqual(
+      (
+        tools.tools.find((tool) => tool.name === 'sap_navigate')?.inputSchema
+          .properties?.action as { enum?: string[] }
+      ).enum,
+      [
+        'definition',
+        'references',
+        'callers',
+        'callees',
+        'impact',
+        'type_hierarchy',
+      ],
     );
 
     const denied = await client.callTool({
@@ -509,6 +524,21 @@ test('destination mode lists the exact partial facade without raw URI fields and
       (admitted.content as Array<{ type: 'text'; text: string }>)[0]?.text,
       'mcp_scope_denied',
     );
+
+    const admittedNavigate = await client.callTool({
+      name: 'sap_navigate',
+      arguments: {
+        destination: 'dev',
+        action: 'definition',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+    });
+    assert.notStrictEqual(
+      (admittedNavigate.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
   } finally {
     await client.close();
     await server.close();
@@ -529,7 +559,7 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
       executionId: '22222222-2222-4222-8222-222222222222',
       systemSid: 'TST',
       resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
-      toolNames: ['sap_read'],
+      toolNames: ['sap_read', 'sap_navigate'],
       operationClass: 'read',
       maxToolCalls: 5,
     },
@@ -542,18 +572,28 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
     handlerCalls++;
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
+  server.tool('sap_navigate', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
 
   assert.equal(isMcpToolListed(access, 'sap_read'), false);
-  const denied = await target.handlers.get('sap_read')!(
-    {
-      destination: 'dev',
-      action: 'object_structure',
-      objectType: 'CLAS',
-      objectName: 'ZCL_SCOPE_TEST',
-    },
-    { sessionId: 'session-1' },
-  );
-  assert.strictEqual(denied.isError, true);
-  assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  assert.equal(isMcpToolListed(access, 'sap_navigate'), false);
+  for (const [name, action] of [
+    ['sap_read', 'object_structure'],
+    ['sap_navigate', 'definition'],
+  ] as const) {
+    const denied = await target.handlers.get(name)!(
+      {
+        destination: 'dev',
+        action,
+        objectType: 'CLAS',
+        objectName: 'ZCL_SCOPE_TEST',
+      },
+      { sessionId: 'session-1' },
+    );
+    assert.strictEqual(denied.isError, true);
+    assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  }
   assert.strictEqual(handlerCalls, 0);
 });

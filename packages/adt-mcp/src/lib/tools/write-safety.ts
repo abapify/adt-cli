@@ -185,6 +185,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   gcts_config: 'action',
   sap_read: 'action',
   sap_search: 'action',
+  sap_navigate: 'action',
 };
 
 /**

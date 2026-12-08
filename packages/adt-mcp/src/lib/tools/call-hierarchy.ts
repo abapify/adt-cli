@@ -1,22 +1,18 @@
 /**
  * Tools: get_callers_of + get_callees_of – call hierarchy navigation
  *
- * get_callers_of: traverse the call hierarchy upward (who calls this
- *   method/function/subroutine).
- * get_callees_of: traverse the call hierarchy downward (what does this
- *   method/function/subroutine call).
- *
- * ADT endpoints:
- *   GET /sap/bc/adt/repository/informationsystem/callers
- *   GET /sap/bc/adt/repository/informationsystem/callees
+ * Behavior is implemented once in `navigation-operations.ts` and shared with
+ * the opt-in navigation facade.
  */
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
-import { resolveObjectUri } from './utils';
+import {
+  executeCallHierarchy,
+  type CallHierarchyOperationConfig,
+} from './navigation-operations';
 
 const callHierarchyShape = {
   ...sessionOrConnectionShape,
@@ -30,37 +26,13 @@ const callHierarchyShape = {
   objectUri: z.never().optional(),
   maxResults: z
     .number()
+    .int()
+    .min(1)
     .optional()
-    .describe('Maximum number of results (default: 50)'),
+    .describe('Maximum number of results (positive integer, default: 50)'),
 };
 
-async function fetchCallHierarchy(
-  client: ReturnType<ToolContext['getClient']>,
-  endpoint: 'callers' | 'callees',
-  objectName: string,
-  objectType: string | undefined,
-  maxResults: number,
-): Promise<{ objectUri: string; result: unknown } | null> {
-  const resolvedUri = await resolveObjectUri(client, objectName, objectType);
-  if (!resolvedUri) return null;
-
-  const params = new URLSearchParams({
-    objectUri: resolvedUri,
-    maxResults: String(maxResults),
-  });
-
-  const result = await client.fetch(
-    `/sap/bc/adt/repository/informationsystem/${endpoint}?${params.toString()}`,
-    { method: 'GET', headers: { Accept: 'application/json' } },
-  );
-
-  return { objectUri: resolvedUri, result };
-}
-
-type CallHierarchyToolConfig = {
-  endpoint: 'callers' | 'callees';
-  failureLabel: string;
-  resultKey: 'callers' | 'callees';
+type CallHierarchyToolConfig = CallHierarchyOperationConfig & {
   toolDescription: string;
   toolName: 'get_callers_of' | 'get_callees_of';
 };
@@ -74,55 +46,12 @@ function registerCallHierarchyTool(
     config.toolName,
     config.toolDescription,
     callHierarchyShape,
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await fetchCallHierarchy(
-          client,
-          config.endpoint,
-          args.objectName,
-          args.objectType,
-          args.maxResults ?? 50,
-        );
-        if (!res) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text' as const,
-                text: `Object '${args.objectName}' not found`,
-              },
-            ],
-          };
-        }
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  objectName: args.objectName,
-                  objectUri: res.objectUri,
-                  [config.resultKey]: res.result,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `${config.failureLabel}: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) =>
+      executeCallHierarchy(ctx, args, extra ?? {}, {
+        endpoint: config.endpoint,
+        failureLabel: config.failureLabel,
+        resultKey: config.resultKey,
+      }),
   );
 }
 
