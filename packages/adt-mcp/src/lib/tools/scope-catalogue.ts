@@ -609,6 +609,23 @@ function isScopedUnitTestResourceAllowed(
   return unitTestOptionsMatchPolicy(policy, normalized);
 }
 
+function isScopedQualityResourceAllowed(
+  scoped: McpScopedAccess,
+  arguments_: Record<string, unknown>,
+): boolean {
+  if (
+    arguments_.action === 'unit_tests' &&
+    scoped.safeExecutePolicy?.operationId === 'run_unit_tests'
+  ) {
+    return isScopedUnitTestResourceAllowed(scoped, arguments_);
+  }
+  return (
+    arguments_.action === 'atc_run' &&
+    scoped.safeExecutePolicy?.operationId === 'atc_run' &&
+    isScopedAtcResourceAllowed(scoped, arguments_)
+  );
+}
+
 /**
  * Applies a signed resource constraint after the ordinary class check. A
  * frozen AI Review has no ambient read authority: it can ask only for an exact
@@ -631,17 +648,7 @@ export function isMcpToolResourceAllowed(
       return isScopedUnitTestResourceAllowed(scoped, arguments_);
     }
     if (name === 'sap_quality') {
-      if (
-        arguments_.action === 'unit_tests' &&
-        scoped.safeExecutePolicy?.operationId === 'run_unit_tests'
-      ) {
-        return isScopedUnitTestResourceAllowed(scoped, arguments_);
-      }
-      return (
-        arguments_.action === 'atc_run' &&
-        scoped.safeExecutePolicy?.operationId === 'atc_run' &&
-        isScopedAtcResourceAllowed(scoped, arguments_)
-      );
+      return isScopedQualityResourceAllowed(scoped, arguments_);
     }
     return false;
   }
