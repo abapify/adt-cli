@@ -101,19 +101,23 @@ interface Reference {
   packageName?: string;
 }
 
-/** Shared behavior backing `find_references` and facade `references`. */
-export async function executeFindReferences(
-  ctx: ToolContext,
+function invalidMaxResults(value: unknown): boolean {
+  return (
+    value !== undefined &&
+    (typeof value !== 'number' || !Number.isInteger(value) || value < 1)
+  );
+}
+
+function invalidMaxResultsResult(): TextToolResult {
+  return errorResult('maxResults must be a positive integer');
+}
+
+async function findReferencesWithClient(
+  client: AdtClient,
   args: FindReferencesInput,
-  extra: ToolExtra,
 ): Promise<TextToolResult> {
   try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const rawMax = args.maxResults;
-    const maxResults =
-      typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax >= 0
-        ? rawMax
-        : 100;
+    const maxResults = args.maxResults ?? 100;
 
     const objectUri = await resolveObjectUri(
       client,
@@ -145,6 +149,23 @@ export async function executeFindReferences(
       description: result.description,
       results,
     });
+  } catch (error) {
+    return errorResult(
+      `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Shared behavior backing `find_references` and facade `references`. */
+export async function executeFindReferences(
+  ctx: ToolContext,
+  args: FindReferencesInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    return await findReferencesWithClient(client, args);
   } catch (error) {
     return errorResult(
       `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -187,15 +208,12 @@ export interface CallHierarchyOperationConfig {
   resultKey: 'callers' | 'callees';
 }
 
-/** Shared behavior backing `get_callers_of`/`get_callees_of` and facade actions. */
-export async function executeCallHierarchy(
-  ctx: ToolContext,
+async function callHierarchyWithClient(
+  client: AdtClient,
   args: CallHierarchyInput,
-  extra: ToolExtra,
   config: CallHierarchyOperationConfig,
 ): Promise<TextToolResult> {
   try {
-    const { client } = await resolveClient(ctx, args, extra);
     const res = await fetchCallHierarchy(
       client,
       config.endpoint,
@@ -211,6 +229,24 @@ export async function executeCallHierarchy(
       objectUri: res.objectUri,
       [config.resultKey]: res.result,
     });
+  } catch (error) {
+    return errorResult(
+      `${config.failureLabel}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Shared behavior backing `get_callers_of`/`get_callees_of` and facade actions. */
+export async function executeCallHierarchy(
+  ctx: ToolContext,
+  args: CallHierarchyInput,
+  extra: ToolExtra,
+  config: CallHierarchyOperationConfig,
+): Promise<TextToolResult> {
+  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    return await callHierarchyWithClient(client, args, config);
   } catch (error) {
     return errorResult(
       `${config.failureLabel}: ${error instanceof Error ? error.message : String(error)}`,
@@ -286,10 +322,21 @@ export async function executeImpact(
   args: FindReferencesInput,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  const references = await executeFindReferences(ctx, args, extra);
+  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
+
+  let client: AdtClient;
+  try {
+    ({ client } = await resolveClient(ctx, args, extra));
+  } catch (error) {
+    return errorResult(
+      `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  const references = await findReferencesWithClient(client, args);
   if (references.isError) return references;
 
-  const callers = await executeCallHierarchy(ctx, args, extra, {
+  const callers = await callHierarchyWithClient(client, args, {
     endpoint: 'callers',
     failureLabel: 'Get callers failed',
     resultKey: 'callers',

@@ -29,14 +29,14 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,342 | 11,438 | 101,904 | 89.91% |
-| Input-schema UTF-8 bytes | 91,384 | 9,784 | 81,600 | 89.29% |
-| Approximate tools/list tokens (heuristic) | 28,330 | 2,860 | 25,470 | 89.9% |
+| Compact tools/list result UTF-8 bytes | 113,516 | 11,438 | 102,078 | 89.92% |
+| Input-schema UTF-8 bytes | 91,558 | 9,784 | 81,774 | 89.31% |
+| Approximate tools/list tokens (heuristic) | 28,373 | 2,860 | 25,513 | 89.92% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
-The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,342 UTF-8 bytes** / **113,318 Unicode characters**; per-tool input schemas sum to **91,384 UTF-8 bytes** / **91,370 Unicode characters**.
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,516 UTF-8 bytes** / **113,492 Unicode characters**; per-tool input schemas sum to **91,558 UTF-8 bytes** / **91,544 Unicode characters**.
 
-Current compact `tools/list` SHA-256 digest: `0f00e6886111144c5ffc116171d5883c92c2a114ee7516a39372e83b838eea38`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Current compact `tools/list` SHA-256 digest: `bc36bb0fc96be60e43eefc8a378ab9b15514128b5a56b91b5793d34d375e374e`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -236,13 +236,13 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, and administration intents remain unimplemented. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **3 tools**: `sap_read`, `sap_search`, `sap_navigate`. Its compact serialized `tools/list` result is **6,503 UTF-8 bytes** / **6,503 Unicode characters**; per-tool input schemas sum to **5,536 UTF-8 bytes** / **5,536 Unicode characters**.
+The explicit `facade` surface advertises **3 tools**: `sap_read`, `sap_search`, `sap_navigate`. Its compact serialized `tools/list` result is **6,659 UTF-8 bytes** / **6,659 Unicode characters**; per-tool input schemas sum to **5,692 UTF-8 bytes** / **5,692 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
 | `sap_read` | 2,131 | 2,131 |
 | `sap_search` | 1,573 | 1,573 |
-| `sap_navigate` | 1,832 | 1,832 |
+| `sap_navigate` | 1,988 | 1,988 |
 
 This measurement is real production registration evidence for the implemented read/search/navigation slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.
 

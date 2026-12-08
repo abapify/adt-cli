@@ -57,9 +57,10 @@ or claim unsupported protocol behavior.
 
 The `impact` action SHALL be implemented only as a deterministic client-side
 composition of the existing references operation followed by the existing
-callers operation. Its result SHALL identify the composition as non-native and
-bounded direct evidence. It SHALL NOT claim to use a SAP-native composite
-endpoint or to compute a complete transitive impact closure.
+callers operation over one resolved target client. Its result SHALL identify
+the composition as non-native and bounded direct evidence. It SHALL NOT claim
+to use a SAP-native composite endpoint or to compute a complete transitive
+impact closure.
 
 #### Scenario: Impact returns component evidence
 
@@ -78,9 +79,8 @@ endpoint or to compute a complete transitive impact closure.
 The public schema SHALL use an exact zod enum for `action`. Action-specific
 required inputs SHALL be validated before client resolution or SAP I/O. Unknown
 actions SHALL fail validation. The schema SHALL reject raw SAP `objectUri` and
-`objectUris` escape hatches. `maxResults` SHALL be a bounded integer.
-`parentObjectName`, `parentObjectType`, and `includeSubTypes` SHALL be optional
-and honestly documented according to the behavior that actually exists.
+`objectUris` escape hatches. Optional parent and hierarchy-expansion inputs
+SHALL be honestly documented according to the behavior that actually exists.
 
 #### Scenario: Missing action-specific input fails before SAP I/O
 
@@ -88,15 +88,26 @@ and honestly documented according to the behavior that actually exists.
 - **WHEN** `objectName` is absent
 - **THEN** validation returns an error before client resolution or SAP I/O
 
+#### Scenario: Raw URI input is rejected
+
+- **WHEN** a facade call supplies `objectUri` or `objectUris`
+- **THEN** validation rejects the call before client resolution or SAP I/O
+
+### Requirement: Navigation result limits are bounded and action-applicable
+
+`maxResults` SHALL be an integer from 1 through 1000 for references, callers,
+callees, and impact. `type_hierarchy` SHALL reject `maxResults` because the
+hierarchy response has no bounded result-list semantics.
+
 #### Scenario: Invalid result bound is rejected before SAP I/O
 
 - **WHEN** a caller supplies a non-integer `maxResults`, zero, a negative
   number, or a value above the documented upper bound
 - **THEN** validation rejects the call before client resolution or SAP I/O
 
-#### Scenario: Raw URI input is rejected
+#### Scenario: Type hierarchy rejects irrelevant result bound
 
-- **WHEN** a facade call supplies `objectUri` or `objectUris`
+- **WHEN** a caller supplies `maxResults` with action `type_hierarchy`
 - **THEN** validation rejects the call before client resolution or SAP I/O
 
 ### Requirement: Navigation facade authorization uses existing enforcement machinery

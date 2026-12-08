@@ -20,11 +20,13 @@ replacement for fine-grained navigation tools, and not evidence of live SAP
   return only the parent object URI because the proprietary navigation/target
   POST protocol is not implemented and no typed protocol evidence exists here.
 - Implement `impact` only as a deterministic client-side composite of the
-  existing references and callers operations; do not present it as a SAP-native
-  endpoint or a complete transitive impact analysis.
+  existing references and callers operations over one resolved target client;
+  do not present it as a SAP-native endpoint or a complete transitive impact
+  analysis.
 - Validate exact zod action enums and action-specific input requirements before
   client resolution or SAP I/O. Reject raw `objectUri`/`objectUris` escape
-  hatches and bound optional result limits.
+  hatches, bound optional result limits, reject irrelevant `maxResults` for
+  `type_hierarchy`, and never forward non-positive limits to SAP.
 - Classify every implemented action as read in the scope catalogue and exact
   write-safety inventory; pass actions through destination admission, scoped
   execution, write-safety evaluation, audit, and effective-transport machinery.

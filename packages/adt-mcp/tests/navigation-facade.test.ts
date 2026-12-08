@@ -13,6 +13,7 @@ let mockAdt: MockAdtServer;
 let port: number;
 let client: Client;
 let mcpServer: ReturnType<typeof createMcpServer>;
+let clientFactoryCalls = 0;
 const password = randomBytes(16).toString('hex');
 
 function connArgs(): Record<string, string> {
@@ -70,13 +71,15 @@ describe('sap_navigate partial facade integration', () => {
     mcpServer = createMcpServer({
       toolSurface: 'both',
       writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
-      clientFactory: (params: ConnectionParams): AdtClient =>
-        createAdtClient({
+      clientFactory: (params: ConnectionParams): AdtClient => {
+        clientFactoryCalls++;
+        return createAdtClient({
           baseUrl: params.baseUrl,
           username: params.username ?? '',
           password: params.password ?? '',
           client: params.client,
-        }),
+        });
+      },
     });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -151,6 +154,7 @@ describe('sap_navigate partial facade integration', () => {
       objectName: 'ZCL_EXAMPLE',
       objectType: 'CLAS',
     });
+    clientFactoryCalls = 0;
     const impact = await callTool('sap_navigate', {
       ...connArgs(),
       action: 'impact',
@@ -159,6 +163,7 @@ describe('sap_navigate partial facade integration', () => {
     });
 
     assert.notEqual(impact.raw.isError, true);
+    assert.equal(clientFactoryCalls, 1);
     const payload = impact.json as {
       composition?: {
         kind?: string;
@@ -187,66 +192,85 @@ describe('sap_navigate partial facade integration', () => {
     });
     assert.equal(result.raw.isError, true);
   });
+
+  it('rejects zero maxResults through fine-grained navigation tools', async () => {
+    for (const tool of ['find_references', 'get_callers_of'] as const) {
+      const result = await callTool(tool, {
+        ...connArgs(),
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        maxResults: 0,
+      });
+      assert.equal(result.raw.isError, true, tool);
+    }
+  });
 });
+
+async function callFacadeWithoutClientResolution(
+  args: Record<string, unknown>,
+): Promise<{
+  result: { json: unknown; raw: { isError?: boolean; content: unknown } };
+  clientFactoryCalls: number;
+}> {
+  let clientFactoryCalls = 0;
+  const server = createMcpServer({
+    toolSurface: 'facade',
+    writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+    clientFactory: () => {
+      clientFactoryCalls++;
+      throw new Error('client resolution must not happen');
+    },
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const offlineClient = new Client({ name: 'validation-test', version: '1' });
+  await server.connect(serverTransport);
+  await offlineClient.connect(clientTransport);
+  try {
+    const result = await callToolOn(offlineClient, 'sap_navigate', {
+      baseUrl: 'http://offline.invalid',
+      ...args,
+    });
+    return { result, clientFactoryCalls };
+  } finally {
+    await offlineClient.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
+  }
+}
 
 describe('sap_navigate validation ordering', () => {
   it('rejects missing action-specific input before client resolution', async () => {
-    let clientFactoryCalls = 0;
-    const server = createMcpServer({
-      toolSurface: 'facade',
-      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
-      clientFactory: () => {
-        clientFactoryCalls++;
-        throw new Error('client resolution must not happen');
-      },
-    });
-    const [clientTransport, serverTransport] =
-      InMemoryTransport.createLinkedPair();
-    const offlineClient = new Client({ name: 'validation-test', version: '1' });
-    await server.connect(serverTransport);
-    await offlineClient.connect(clientTransport);
-    try {
-      const result = await callToolOn(offlineClient, 'sap_navigate', {
-        baseUrl: 'http://offline.invalid',
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
         action: 'references',
       });
-      assert.equal(result.raw.isError, true);
-      assert.match(String(result.json), /objectName/u);
-      assert.equal(clientFactoryCalls, 0);
-    } finally {
-      await offlineClient.close().catch(() => undefined);
-      await server.close().catch(() => undefined);
-    }
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /objectName/u);
+    assert.equal(clientFactoryCalls, 0);
   });
 
   it('rejects out-of-range maxResults before client resolution', async () => {
-    let clientFactoryCalls = 0;
-    const server = createMcpServer({
-      toolSurface: 'facade',
-      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
-      clientFactory: () => {
-        clientFactoryCalls++;
-        throw new Error('client resolution must not happen');
-      },
-    });
-    const [clientTransport, serverTransport] =
-      InMemoryTransport.createLinkedPair();
-    const offlineClient = new Client({ name: 'validation-test', version: '1' });
-    await server.connect(serverTransport);
-    await offlineClient.connect(clientTransport);
-    try {
-      const result = await callToolOn(offlineClient, 'sap_navigate', {
-        baseUrl: 'http://offline.invalid',
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
         action: 'references',
         objectName: 'ZCL_EXAMPLE',
         maxResults: 0,
       });
-      assert.equal(result.raw.isError, true);
-      assert.match(String(result.json), /maxResults/u);
-      assert.equal(clientFactoryCalls, 0);
-    } finally {
-      await offlineClient.close().catch(() => undefined);
-      await server.close().catch(() => undefined);
-    }
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /maxResults/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects maxResults for type hierarchy before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'type_hierarchy',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        maxResults: 1,
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /maxResults is not supported/u);
+    assert.equal(clientFactoryCalls, 0);
   });
 });

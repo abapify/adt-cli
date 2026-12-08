@@ -160,6 +160,11 @@ async function executeNavigateAction(
       return executeImpact(ctx, validated.input, extra);
     }
     case 'type_hierarchy': {
+      if (args.maxResults !== undefined) {
+        return errorResult(
+          "Invalid sap_navigate input for action 'type_hierarchy': maxResults is not supported by the type hierarchy operation",
+        );
+      }
       const validated = validateNavigateActionInput(
         'type_hierarchy',
         NAVIGATE_ACTION_INPUT_SCHEMAS.type_hierarchy,
@@ -208,7 +213,7 @@ export function registerSapNavigateTool(
         .optional()
         .describe('Optional parent object type hint for action=definition'),
       maxResults: boundedMaxResults.describe(
-        'Maximum number of navigation results (integer, 1-1000). Defaults preserve each fine-grained operation: 100 for references and 50 for callers/callees; impact applies one supplied value to both component operations.',
+        'Maximum number of navigation results (integer, 1-1000). Supported only for references, callers, callees, and impact; type_hierarchy rejects it because the hierarchy response has no bounded result-list semantics. Defaults preserve each fine-grained operation: 100 for references and 50 for callers/callees; impact applies one supplied value to both component operations.',
       ),
       includeSubTypes: z
         .boolean()

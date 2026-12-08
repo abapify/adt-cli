@@ -32,8 +32,10 @@ export function registerFindReferencesTool(
       objectUri: z.never().optional(),
       maxResults: z
         .number()
+        .int()
+        .min(1)
         .optional()
-        .describe('Maximum number of results (default: 100)'),
+        .describe('Maximum number of results (positive integer, default: 100)'),
     },
     async (args, extra) => executeFindReferences(ctx, args, extra ?? {}),
   );

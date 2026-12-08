@@ -4,8 +4,8 @@
 
 - [x] 1.1 Extract reusable navigation operation logic from `find_definition`, `find_references`, `get_callers_of`, `get_callees_of`, and `get_type_hierarchy` without changing fine-grained behavior.
 - [x] 1.2 Implement production `sap_navigate` with exactly `definition`, `references`, `callers`, `callees`, `impact`, and `type_hierarchy` actions.
-- [x] 1.3 Validate action-specific required inputs and bounded `maxResults` before client resolution or SAP I/O; reject raw URI escape hatches.
-- [x] 1.4 Implement `impact` as an explicitly labeled deterministic references+callers composite.
+- [x] 1.3 Validate action-specific required inputs and bounded `maxResults` before client resolution or SAP I/O; reject raw URI escape hatches and irrelevant result bounds.
+- [x] 1.4 Implement `impact` as an explicitly labeled deterministic references+callers composite over one resolved target client.
 
 ## 2. Registration and enforcement
 

@@ -24,11 +24,11 @@ Only behavior backed by current fine-grained tools is implemented:
 - `callers` and `callees` delegate to the corresponding call-hierarchy tools.
 - `type_hierarchy` delegates to `get_type_hierarchy` behavior.
 - `impact` is a deterministic sequential client-side composition of references
-  followed by callers. Its output labels the composition as non-native,
-  bounded, direct evidence rather than a SAP endpoint or complete transitive
-  closure. Both component payloads are the exact operation payloads produced by
-  the shared implementations; component failure is returned as an error rather
-  than silently partially applied.
+  followed by callers over one resolved target client. Its output labels the
+  composition as non-native, bounded, direct evidence rather than a SAP
+  endpoint or complete transitive closure. Both component payloads are the
+  exact operation payloads produced by the shared implementations; component
+  failure is returned as an error rather than silently partially applied.
 
 No proprietary `/sap/bc/adt/navigation/target` body is invented.
 
@@ -36,8 +36,9 @@ No proprietary `/sap/bc/adt/navigation/target` body is invented.
 
 Navigation logic moves to a shared operation module analogous to
 `read-operations.ts`. Fine-grained handlers become thin adapters; facade
-handlers dispatch to the same functions. Output shape and error text of the
-fine-grained tools remain unchanged.
+handlers dispatch to the same functions. For valid inputs, output shape and
+error text of the fine-grained tools remain unchanged; invalid result bounds
+are now rejected before client resolution rather than forwarded to SAP.
 
 ### Validation and public schema
 
@@ -45,9 +46,13 @@ The public facade schema exposes one exact zod enum for the six implemented
 actions. Broad optional fields exist only because one public MCP schema covers
 all actions; dispatch applies action-specific zod validation before
 `resolveClient` or SAP I/O. `objectUri` and `objectUris` are explicit `never`
-fields. `maxResults` is an integer bounded to 1..1000. Parent fields are
+fields. `maxResults` is an integer bounded to 1..1000 for references, callers,
+callees, and impact. `type_hierarchy` rejects `maxResults` because the
+hierarchy response has no bounded result-list semantics. Parent fields are
 optional hints and honestly documented. `includeSubTypes` is optional and only
-meaningful for `type_hierarchy`.
+meaningful for `type_hierarchy`. The shared reference and call-hierarchy
+operations also reject non-positive or non-integer limits defensively so an
+invalid value is never forwarded to SAP.
 
 ### Surface and authorization integration
 

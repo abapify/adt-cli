@@ -26,8 +26,10 @@ const callHierarchyShape = {
   objectUri: z.never().optional(),
   maxResults: z
     .number()
+    .int()
+    .min(1)
     .optional()
-    .describe('Maximum number of results (default: 50)'),
+    .describe('Maximum number of results (positive integer, default: 50)'),
 };
 
 type CallHierarchyToolConfig = CallHierarchyOperationConfig & {
