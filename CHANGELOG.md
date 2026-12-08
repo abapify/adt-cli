@@ -1,3 +1,14 @@
+## 0.4.125 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add quality facade unit tests ([#463](https://github.com/abapify/adt-cli/pull/463))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.124 (2026-12-08)
 
 ### 🚀 Features
