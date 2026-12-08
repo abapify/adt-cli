@@ -723,6 +723,10 @@ describe('serialize — numeric character references in ADT descriptions', () =>
       xml.includes('&amp;#x110000;'),
       `expected the above-range reference kept verbatim, XML:\n${xml}`,
     );
+    assert.ok(
+      xml.includes('&amp;#0;'),
+      `expected the null reference kept verbatim, XML:\n${xml}`,
+    );
   });
 
   it('decodes valid numeric references in ADT descriptions', async () => {
