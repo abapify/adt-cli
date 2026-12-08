@@ -133,6 +133,7 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_release',
       surfaceBindings: [
         ...mcp(['cts_release_transport']),
+        ...mcp(['sap_transport'], 'release'),
         ...cli(['cts tr release']),
         ...sdk(['CtsTransportLifecycleService.release']),
       ],
@@ -145,6 +146,16 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'mcp',
           'packages/adt-mcp/src/lib/tools/cts-release-transport.ts',
           'registerCtsReleaseTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportRelease',
         ),
         ev(
           'adt-services',

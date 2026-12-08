@@ -283,7 +283,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     'sap_transport',
-    'Inspect, create, update, release, and manage tasks for SAP transport requests through one explicit transport intent.',
+    'End-state projection for transport inspection, creation, release, update, and task management through one explicit transport intent. Release is implemented in the partial production facade; update, delete, reassignment, and broader task management remain projection-only.',
     [
       'inspect_current',
       'list',
@@ -312,6 +312,10 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       target: {
         description: 'Transport target system',
         type: 'string',
+      },
+      releaseAll: {
+        description: 'Release all modifiable tasks before the request',
+        type: 'boolean',
       },
     },
   ),

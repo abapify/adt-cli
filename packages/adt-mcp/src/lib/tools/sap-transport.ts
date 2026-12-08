@@ -3,10 +3,10 @@
  *
  * This slice intentionally covers read-only current-transport composition,
  * list/inspection behavior, object reads, typed metadata, exactly one
- * write-gated task-creation mutation, and exactly one write-gated composite
- * request-with-initial-task creation mutation. Update, release, delete,
- * reassignment, general filtered search, and other transport mutations remain
- * outside this facade slice.
+ * write-gated task-creation mutation, exactly one write-gated composite
+ * request-with-initial-task creation mutation, and exactly one write-gated
+ * release mutation. Update, delete, reassignment, general filtered search,
+ * and other transport mutations remain outside this facade slice.
  */
 
 import { z } from 'zod';
@@ -26,6 +26,7 @@ import {
   executeTransportList,
   executeTransportMetadata,
   executeTransportObjects,
+  executeTransportRelease,
 } from './transport-operations';
 import {
   facadeConnectionArgs,
@@ -46,6 +47,7 @@ export const SAP_TRANSPORT_ACTIONS = [
   'metadata',
   'create_task',
   'create_request_with_task',
+  'release',
 ] as const;
 
 export type SapTransportAction = (typeof SAP_TRANSPORT_ACTIONS)[number];
@@ -132,6 +134,10 @@ const TRANSPORT_ACTION_INPUT_SCHEMAS = {
       .optional(),
     owner: createTaskOwner.optional(),
   }),
+  release: z.looseObject({
+    transport: requiredTransport,
+    releaseAll: z.boolean().optional(),
+  }),
 } as const;
 
 const TRANSPORT_RAW_URI_FIELDS = [
@@ -173,6 +179,22 @@ const TRANSPORT_CREATE_REQUEST_IRRELEVANT_FIELDS = [
   'recursive',
 ] as const;
 
+const TRANSPORT_RELEASE_IRRELEVANT_FIELDS = [
+  'maxResults',
+  'objFunc',
+  'pgmid',
+  'type',
+  'alsoTransports',
+  'owner',
+  'status',
+  'trfunction',
+  'user',
+  ...TRANSPORT_CREATE_FIELDS,
+  'transportNumber',
+  'newOwner',
+  'recursive',
+] as const;
+
 const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   SapTransportAction,
   readonly string[]
@@ -185,6 +207,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'type',
     'alsoTransports',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   list: [
@@ -197,6 +220,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   inspect: [
@@ -209,6 +233,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   objects: [
@@ -217,6 +242,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   metadata: [
@@ -229,6 +255,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   create_task: [
@@ -237,6 +264,10 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   ],
   create_request_with_task: [
     ...TRANSPORT_CREATE_REQUEST_IRRELEVANT_FIELDS,
+    ...TRANSPORT_RAW_URI_FIELDS,
+  ],
+  release: [
+    ...TRANSPORT_RELEASE_IRRELEVANT_FIELDS,
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
 };
@@ -261,127 +292,157 @@ function definedInput<Input extends object>(input: Input): Partial<Input> {
   ) as Partial<Input>;
 }
 
+type TransportActionArgs = Record<string, unknown> & {
+  action: SapTransportAction;
+};
+
+async function executeValidatedTransportAction<
+  Schema extends z.ZodType,
+>(options: {
+  action: SapTransportAction;
+  schema: Schema;
+  args: TransportActionArgs;
+  execute: (input: z.output<Schema>) => Promise<TextToolResult>;
+}): Promise<TextToolResult> {
+  const validated = validateTransportActionInput(
+    options.action,
+    options.schema,
+    options.args,
+  );
+  if (!validated.ok) return validated.result;
+  return options.execute(validated.input);
+}
+
 async function executeTransportAction(
   ctx: ToolContext,
-  args: Record<string, unknown> & { action: SapTransportAction },
+  args: TransportActionArgs,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
   switch (args.action) {
-    case 'inspect_current': {
-      const validated = validateTransportActionInput(
-        'inspect_current',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.inspect_current,
+    case 'inspect_current':
+      return executeValidatedTransportAction({
+        action: 'inspect_current',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.inspect_current,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportInspectCurrent(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-        },
-        extra,
-      );
-    }
-    case 'list': {
-      const validated = validateTransportActionInput(
-        'list',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.list,
+        execute: (input) =>
+          executeTransportInspectCurrent(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+            },
+            extra,
+          ),
+      });
+    case 'list':
+      return executeValidatedTransportAction({
+        action: 'list',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.list,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportList(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-        },
-        extra,
-      );
-    }
-    case 'inspect': {
-      const validated = validateTransportActionInput(
-        'inspect',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.inspect,
+        execute: (input) =>
+          executeTransportList(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+            },
+            extra,
+          ),
+      });
+    case 'inspect':
+      return executeValidatedTransportAction({
+        action: 'inspect',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.inspect,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportInspect(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'objects': {
-      const validated = validateTransportActionInput(
-        'objects',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.objects,
+        execute: (input) =>
+          executeTransportInspect(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'objects':
+      return executeValidatedTransportAction({
+        action: 'objects',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.objects,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportObjects(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'metadata': {
-      const validated = validateTransportActionInput(
-        'metadata',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.metadata,
+        execute: (input) =>
+          executeTransportObjects(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'metadata':
+      return executeValidatedTransportAction({
+        action: 'metadata',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.metadata,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportMetadata(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'create_task': {
-      const validated = validateTransportActionInput(
-        'create_task',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.create_task,
+        execute: (input) =>
+          executeTransportMetadata(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'create_task':
+      return executeValidatedTransportAction({
+        action: 'create_task',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.create_task,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportCreateTask(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-          owner: validated.input.owner,
-        },
-        extra,
-      );
-    }
-    case 'create_request_with_task': {
-      const validated = validateTransportActionInput(
-        'create_request_with_task',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.create_request_with_task,
+        execute: (input) =>
+          executeTransportCreateTask(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+              owner: input.owner,
+            },
+            extra,
+          ),
+      });
+    case 'create_request_with_task':
+      return executeValidatedTransportAction({
+        action: 'create_request_with_task',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.create_request_with_task,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportCreateRequestWithTask(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-          description: validated.input.description,
-        },
-        extra,
-      );
-    }
+        execute: (input) =>
+          executeTransportCreateRequestWithTask(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+              description: input.description,
+            },
+            extra,
+          ),
+      });
+    case 'release':
+      return executeValidatedTransportAction({
+        action: 'release',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.release,
+        args,
+        execute: (input) =>
+          executeTransportRelease(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+              releaseAll: input.releaseAll,
+            },
+            extra,
+          ),
+      });
     default:
       return errorResult(
         `Unknown sap_transport action: ${String(args.action)}`,
@@ -398,7 +459,7 @@ export function registerSapTransportTool(
     action: z
       .enum(SAP_TRANSPORT_ACTIONS)
       .describe(
-        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, write-gated create_task, and write-gated create_request_with_task only.',
+        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, write-gated create_task, write-gated create_request_with_task, and write-gated release only.',
       ),
     maxResults: z
       .number()
@@ -408,7 +469,7 @@ export function registerSapTransportTool(
       .string()
       .optional()
       .describe(
-        'Transport request or task number required by inspect, objects, metadata, and create_task; rejected for inspect_current, list, and server-generated create_request_with_task',
+        'Transport request or task number required by inspect, objects, metadata, create_task, and release; rejected for inspect_current, list, and server-generated create_request_with_task',
       ),
     objFunc: z
       .string()
@@ -470,12 +531,18 @@ export function registerSapTransportTool(
       .describe(
         'Transport function filter for inspect_current only (default K/workbench). Rejected by other actions.',
       ),
+    releaseAll: z
+      .boolean()
+      .optional()
+      .describe(
+        'Optional only for release: release all modifiable tasks before the request (default false). Rejected by all other actions.',
+      ),
   };
   server.registerTool(
     'sap_transport',
     {
       description:
-        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, or create one transport request with its initial task through one explicit transport action. General search filters, update/release/delete, reassignment, and other task management are not facade actions. Task creation and composite request creation mutate SAP transport state and are write-gated.",
+        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, create one transport request with its initial task, or release one transport through one explicit transport action. General search filters, update/delete, reassignment, and other task management are not facade actions. Task creation, composite request creation, and release mutate SAP transport state and are write-gated.",
       inputSchema: z.strictObject(inputShape),
     },
     async (args, extra) =>

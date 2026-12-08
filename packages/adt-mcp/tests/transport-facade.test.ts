@@ -313,6 +313,70 @@ describe('sap_transport partial facade integration', () => {
     }
   });
 
+  it('dispatches release through the shared lifecycle result shape', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-release-test');
+    try {
+      const facade = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'release',
+        transport: 'DEVK900001',
+      });
+      assert.notEqual(facade.raw.isError, true, String(facade.json));
+      assert.deepEqual(facade.json, {
+        status: 'released',
+        transport: 'DEVK900001',
+        releaseAll: false,
+        result: { success: true },
+      });
+      assert.deepEqual(Object.keys(facade.json as Record<string, unknown>), [
+        'status',
+        'transport',
+        'releaseAll',
+        'result',
+      ]);
+
+      await mockAdt.reset();
+      const fine = await callToolOn(writeClient, 'cts_release_transport', {
+        ...connArgs(),
+        transport: 'DEVK900001',
+      });
+      assert.notEqual(fine.raw.isError, true, String(fine.json));
+      assert.deepEqual(facade.json, fine.json);
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
+  it('passes explicit releaseAll false and true through the shared service semantics', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('facade', 'transport-release-all-test');
+    try {
+      for (const releaseAll of [false, true] as const) {
+        await mockAdt.reset();
+        const result = await callToolOn(writeClient, 'sap_transport', {
+          ...connArgs(),
+          action: 'release',
+          transport: 'DEVK900001',
+          releaseAll,
+        });
+        assert.notEqual(result.raw.isError, true, String(result.json));
+        assert.deepEqual(result.json, {
+          status: 'released',
+          transport: 'DEVK900001',
+          releaseAll,
+          result: { success: true },
+        });
+      }
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('preserves omitted-owner current-user behavior for create_request_with_task in typed fixtures', async () => {
     const { server: writeServer, client: writeClient } =
       await connectWriteEnabledClient('facade', 'transport-create-owner-test');
@@ -366,6 +430,7 @@ describe('sap_transport partial facade integration', () => {
         'metadata',
         'create_task',
         'create_request_with_task',
+        'release',
       ],
     );
   });
@@ -469,9 +534,22 @@ describe('sap_transport validation ordering', () => {
       { action: 'objects', transport: 'DEVK900001/../systeminformation' },
       { action: 'metadata', transport: 'DEVK900001?x=1' },
       { action: 'metadata', transport: 'DEVK900001#x' },
+      { action: 'release' },
+      { action: 'release', transport: '' },
+      { action: 'release', transport: '   ' },
+      { action: 'release', transport: ' DEVK900001 ' },
+      { action: 'release', transport: '..' },
+      { action: 'release', transport: '../systeminformation' },
+      { action: 'release', transport: '%2e%2e%2fsysteminformation' },
+      { action: 'release', transport: 'DEVK900001/../systeminformation' },
+      { action: 'release', transport: 'DEVK900001?x=1' },
+      { action: 'release', transport: 'DEVK900001#x' },
     ]) {
       const { result, clientFactoryCalls } =
-        await callFacadeWithoutClientResolution(args);
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
       assert.equal(result.raw.isError, true);
       assert.match(resultText(result), /Invalid sap_transport input/u);
       assert.equal(clientFactoryCalls, 0);
@@ -518,20 +596,47 @@ describe('sap_transport validation ordering', () => {
       { action: 'inspect_current', pgmid: 'R3TR' },
       { action: 'inspect_current', type: 'CLAS' },
       { action: 'inspect_current', alsoTransports: ['DEVK900001'] },
+      { action: 'inspect_current', releaseAll: false },
+      { action: 'list', releaseAll: false },
       { action: 'inspect', maxResults: 1, transport: 'DEVK900001' },
       { action: 'inspect', objFunc: 'D', transport: 'DEVK900001' },
+      { action: 'inspect', releaseAll: true, transport: 'DEVK900001' },
       { action: 'objects', maxResults: 1, transport: 'DEVK900001' },
       { action: 'objects', owner: 'DEVELOPER', transport: 'DEVK900001' },
+      { action: 'objects', releaseAll: false, transport: 'DEVK900001' },
       { action: 'metadata', type: 'CLAS', transport: 'DEVK900001' },
       {
         action: 'metadata',
         alsoTransports: ['DEVK900001'],
         transport: 'DEVK900001',
       },
+      { action: 'metadata', releaseAll: true, transport: 'DEVK900001' },
+      { action: 'release', maxResults: 1, transport: 'DEVK900001' },
+      { action: 'release', objFunc: 'D', transport: 'DEVK900001' },
+      { action: 'release', pgmid: 'R3TR', transport: 'DEVK900001' },
+      { action: 'release', type: 'CLAS', transport: 'DEVK900001' },
+      {
+        action: 'release',
+        alsoTransports: ['DEVK900001'],
+        transport: 'DEVK900001',
+      },
+      { action: 'release', owner: 'DEVELOPER', transport: 'DEVK900001' },
+      { action: 'release', status: 'D', transport: 'DEVK900001' },
+      { action: 'release', trfunction: 'K', transport: 'DEVK900001' },
+      {
+        action: 'release',
+        description: 'transport description',
+        transport: 'DEVK900001',
+      },
+      { action: 'release', target: 'TST', transport: 'DEVK900001' },
+      { action: 'release', project: 'PROJ', transport: 'DEVK900001' },
     ];
     for (const args of cases) {
       const { result, clientFactoryCalls } =
-        await callFacadeWithoutClientResolution(args);
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
       assert.equal(result.raw.isError, true);
       assert.match(resultText(result), /action does not accept/u);
       assert.equal(clientFactoryCalls, 0);
@@ -669,6 +774,56 @@ describe('sap_transport validation ordering', () => {
       assert.match(
         resultText(result),
         /Input validation error|Unrecognized key|action does not accept/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects non-boolean releaseAll before client resolution', async () => {
+    for (const releaseAll of ['true', 1, null, {}]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'release',
+            transport: 'DEVK900001',
+            releaseAll,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(releaseAll));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects mutation-shaped, raw URI, and unknown non-union fields for release before execution', async () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { user: 'DEVELOPER' },
+      { transportNumber: 'DEVK900001' },
+      { newOwner: 'OTHER' },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const invalid of invalidCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'release',
+            transport: 'DEVK900001',
+            ...invalid,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(invalid));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error|Unrecognized key|action does not accept/u,
       );
       assert.equal(clientFactoryCalls, 0);
     }

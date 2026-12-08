@@ -180,11 +180,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /transport implements the read-only inspect_current\/list\/inspect\/objects\/metadata inspection slice plus write-gated create_task and composite create_request_with_task/i,
+      /transport implements the read-only inspect_current\/list\/inspect\/objects\/metadata inspection slice plus write-gated create_task, composite create_request_with_task, and release/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /update\/release\/delete\/reassign or other task-management actions remain projection-only/i,
+      /update\/delete\/reassign or other task-management actions remain projection-only/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,

@@ -67,7 +67,7 @@ function destinationRegistry(onLease: () => void, onContext = () => undefined) {
   });
 }
 
-test('transport facade action classes separate reads from task creation', () => {
+test('transport facade action classes separate reads from transport mutations', () => {
   for (const action of [
     'inspect_current',
     'list',
@@ -80,14 +80,18 @@ test('transport facade action classes separate reads from task creation', () => 
       'read',
     );
   }
-  for (const action of ['create_task', 'create_request_with_task'] as const) {
+  for (const action of [
+    'create_task',
+    'create_request_with_task',
+    'release',
+  ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_transport', { action }),
       'write',
     );
   }
   assert.strictEqual(
-    operationClassForMcpTool('sap_transport', { action: 'release' }),
+    operationClassForMcpTool('sap_transport', { action: 'update' }),
     'write',
   );
 });
@@ -113,7 +117,7 @@ test('a read-scoped caller can dispatch a permitted read tool', async () => {
   assert.strictEqual(calls, 1);
 });
 
-test('transport create_task is denied to ordinary read authority before dispatch', async () => {
+test('transport mutations are denied to ordinary read authority before dispatch', async () => {
   const target = new CapturingServer();
   const server = destinationModeServer(target as unknown as McpServer, {
     requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
@@ -124,7 +128,11 @@ test('transport create_task is denied to ordinary read authority before dispatch
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
 
-  for (const action of ['create_task', 'create_request_with_task'] as const) {
+  for (const action of [
+    'create_task',
+    'create_request_with_task',
+    'release',
+  ] as const) {
     const denied = await target.handlers.get('sap_transport')!(
       {
         destination: 'dev',
@@ -771,6 +779,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'metadata',
         'create_task',
         'create_request_with_task',
+        'release',
       ],
     );
 
@@ -937,6 +946,53 @@ test('safe-execute scoped execution stays fail-closed for sap_write source-write
       sourceCode: 'CLASS zcl_scope_test DEFINITION.\nENDCLASS.\n',
     },
     { sessionId: 'write-scope-session' },
+  );
+  assert.equal(denied.isError, true);
+  assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
+  assert.equal(handlerCalls, 0);
+});
+
+test('safe-execute scoped execution stays fail-closed for sap_transport release', async () => {
+  const target = new CapturingServer();
+  const access: McpRequestAccess = {
+    classes: ['write'],
+    destinationKeys: ['dev'],
+    scoped: {
+      tokenId: 'transport-release-jti',
+      principal: 'transport-user',
+      correlationId: 'scoped:execution:transport-release',
+      scopeId: '55555555-5555-4555-8555-555555555555',
+      authorizationId: 'transport-release-authorization',
+      authorizationToken: 'transport-release-token',
+      executionId: '66666666-6666-4666-8666-666666666666',
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
+      toolNames: ['sap_transport'],
+      operationClass: 'safe_execute',
+      maxToolCalls: 1,
+    },
+  };
+  const server = destinationModeServer(target as unknown as McpServer, {
+    requestAccess: () => access,
+  });
+  let handlerCalls = 0;
+  server.tool('sap_transport', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
+
+  assert.equal(
+    isMcpToolListed(access, 'sap_transport'),
+    false,
+    'transport release does not have a truthful exact scoped write envelope',
+  );
+  const denied = await target.handlers.get('sap_transport')!(
+    {
+      destination: 'dev',
+      action: 'release',
+      transport: 'DEVK900001',
+    },
+    { sessionId: 'transport-release-scope-session' },
   );
   assert.equal(denied.isError, true);
   assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
