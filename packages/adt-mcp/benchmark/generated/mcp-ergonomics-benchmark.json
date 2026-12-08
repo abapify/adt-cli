@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "mcp-ergonomics-benchmark/v2",
+  "schemaVersion": "mcp-ergonomics-benchmark/v3",
   "artifactKind": "offline-mcp-surface-benchmark",
   "deterministic": true,
   "generatedBy": {
@@ -12,8 +12,8 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "implementedFacade": "sap_read and sap_search are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, navigation, or administration intents.",
-    "projection": "The full multi-tool intent facade remains benchmark projection data only as a whole. sap_write, sap_activate, sap_quality, sap_transport, sap_navigate, and sap_admin are not registered or implemented. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_read, sap_search, and sap_navigate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, or administration intents.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_quality, sap_transport, and sap_admin are not registered or implemented; sap_navigate appears in the projection as target end-state modeling even though a partial read-only implementation now exists. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
     "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
@@ -1701,37 +1701,39 @@
       }
     ]
   },
-  "implementedReadSearchFacade": {
+  "implementedPartialFacade": {
     "status": "implemented_partial_experimental",
     "toolSurface": "facade",
     "implementedTools": [
       "sap_read",
-      "sap_search"
+      "sap_search",
+      "sap_navigate"
     ],
-    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.",
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, and administration intents remain unimplemented. Navigation is partial and read-only.",
     "surface": {
-      "toolCount": 2,
+      "toolCount": 3,
       "toolNames": [
         "sap_read",
-        "sap_search"
+        "sap_search",
+        "sap_navigate"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 4302,
-        "characters": 4302,
+        "utf8Bytes": 6503,
+        "characters": 6503,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 1076,
+          "tokens": 1626,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "29e5e6bbbe8dc39ee1eb8a81efc4868213822a69bacfce8c56255728014b8c89",
+        "sha256": "8b514aa95a9be16f62d6106f398a00fd0caea1ee60d9eeddfaf1220bee88ab44",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 3704,
-        "characters": 3704,
+        "utf8Bytes": 5536,
+        "characters": 5536,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 926,
+          "tokens": 1384,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1759,6 +1761,19 @@
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
               "tokens": 394,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_navigate",
+          "descriptionCharacters": 273,
+          "inputSchema": {
+            "utf8Bytes": 1832,
+            "characters": 1832,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 458,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -2516,7 +2531,7 @@
         ],
         "projectedRoundTrips": 1,
         "roundTripDelta": 1,
-        "projectionRationale": "Projection assumes a composite impact intent. It is plausible but unimplemented; separate reference and caller calls remain the fallback shape."
+        "projectionRationale": "End-state projection matches the implemented deterministic client-side references+callers composite. It is bounded direct evidence only, not a SAP-native endpoint or complete transitive impact analysis."
       },
       {
         "id": "inspect-package-contents",
@@ -2564,7 +2579,7 @@
     ]
   },
   "projectedFacade": {
-    "status": "projection_only_not_implemented",
+    "status": "projection_only_as_complete_facade",
     "adminToolAliasNote": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison.",
     "surface": {
       "toolCount": 8,

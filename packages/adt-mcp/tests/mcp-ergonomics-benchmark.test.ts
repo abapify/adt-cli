@@ -97,16 +97,21 @@ describe('MCP ergonomics benchmark', () => {
   it('measures the implemented partial facade while keeping the full facade projection-only', async () => {
     const current = await benchmarkArtifact();
     assert.equal(
-      current.implementedReadSearchFacade.status,
+      current.implementedPartialFacade.status,
       'implemented_partial_experimental',
     );
     assert.deepEqual(
-      [...current.implementedReadSearchFacade.surface.toolNames].sort(),
-      ['sap_read', 'sap_search'],
+      [...current.implementedPartialFacade.surface.toolNames].sort(),
+      ['sap_navigate', 'sap_read', 'sap_search'],
     );
+    assert.deepEqual(current.implementedPartialFacade.implementedTools, [
+      'sap_read',
+      'sap_search',
+      'sap_navigate',
+    ]);
     assert.equal(
       current.projectedFacade.status,
-      'projection_only_not_implemented',
+      'projection_only_as_complete_facade',
     );
     const defaultNames = new Set(current.currentSurface.toolNames);
     for (const projected of PROJECTED_FACADE_TOOLS) {
@@ -121,12 +126,11 @@ describe('MCP ergonomics benchmark', () => {
       'sap_activate',
       'sap_quality',
       'sap_transport',
-      'sap_navigate',
       'sap_admin',
     ];
     for (const name of unimplemented) {
       assert.equal(
-        current.implementedReadSearchFacade.surface.toolNames.includes(name),
+        current.implementedPartialFacade.surface.toolNames.includes(name),
         false,
         `${name} must remain unimplemented`,
       );
@@ -138,6 +142,10 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.evidenceBoundaries.projection,
       /projection data only/i,
+    );
+    assert.doesNotMatch(
+      current.evidenceBoundaries.projection,
+      /sap_navigate[^\n]*not registered or implemented/i,
     );
     assert.match(
       current.evidenceBoundaries.toolSelectionErrorRate,

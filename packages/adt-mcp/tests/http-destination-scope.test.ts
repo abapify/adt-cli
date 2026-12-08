@@ -348,3 +348,63 @@ test('HTTP destination mode rejects a session used by another authenticated prin
     await destinations.shutdown();
   }
 });
+
+test('HTTP destination mode projects and admits read-only sap_navigate actions exactly', async () => {
+  const { registry: destinations, stats } = testDestinationRegistry();
+  const server = await startTestServer({
+    toolSurface: 'facade',
+    destinationServer: {
+      destinationRegistry: destinations,
+      requestIdentity: () => ({ principal: 'http-navigate-facade-test' }),
+      requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
+    },
+  });
+  const transport = createTlsTransport(server.url);
+  const client = new Client({
+    name: 'http-navigate-facade-test',
+    version: '1',
+  });
+  await client.connect(transport);
+
+  try {
+    const tools = await client.listTools();
+    const names = tools.tools.map((tool) => tool.name).sort();
+    assert.deepStrictEqual(names, ['sap_navigate', 'sap_read', 'sap_search']);
+    const navigate = tools.tools.find((tool) => tool.name === 'sap_navigate');
+    assert.ok(navigate);
+    const actionSchema = navigate.inputSchema.properties?.action as
+      { enum?: unknown[] } | undefined;
+    assert.deepStrictEqual(actionSchema?.enum, [
+      'definition',
+      'references',
+      'callers',
+      'callees',
+      'impact',
+      'type_hierarchy',
+    ]);
+    assert.equal(navigate.inputSchema.properties?.objectUri, undefined);
+    assert.equal(navigate.inputSchema.properties?.objectUris, undefined);
+    assert.deepEqual(navigate.inputSchema.properties?.baseUrl, { not: {} });
+    assert.notEqual(navigate.inputSchema.properties?.destination, undefined);
+
+    const result = await client.callTool({
+      name: 'sap_navigate',
+      arguments: {
+        destination: 'dev',
+        action: 'definition',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+    });
+    assert.notStrictEqual(
+      (result.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+    assert.strictEqual(stats.leases, 1);
+    assert.strictEqual(stats.contexts, 1);
+  } finally {
+    await transport.close();
+    await server.close();
+    await destinations.shutdown();
+  }
+});

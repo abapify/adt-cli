@@ -3,37 +3,15 @@
  *
  * Delegates to the shared typed `UsageReferencesService` on
  * `@abapify/adt-client`, which runs the real SAP ADT where-used protocol
- * (2-step POST):
- *
- *   1. POST /repository/informationsystem/usageReferences/scope
- *   2. POST /repository/informationsystem/usageReferences
- *
- * The earlier GET /usages endpoint used by this tool does not exist on
- * real SAP systems (verified on TRL BTP trial, 2025-11). See
- * `@abapify/adt-contracts/adt/repository/informationsystem/usagereferences`
- * for the full protocol reference.
- *
- * Response parsing lives in the shared service; we extract the most useful
- * fields (object name/type/uri/package) and return them as JSON so the
- * MCP client gets structured data without depending on an XSD schema for
- * the usagereferences namespace.
+ * (2-step POST). Response shaping lives in `navigation-operations.ts` and is
+ * shared with the opt-in navigation facade.
  */
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
-import { resolveObjectUri } from './utils';
-
-interface Reference {
-  isResult?: string;
-  usageInformation?: string;
-  name?: string;
-  type?: string;
-  responsible?: string;
-  packageName?: string;
-}
+import { executeFindReferences } from './navigation-operations';
 
 export function registerFindReferencesTool(
   server: McpServer,
@@ -57,77 +35,6 @@ export function registerFindReferencesTool(
         .optional()
         .describe('Maximum number of results (default: 100)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const rawMax = args.maxResults;
-        const maxResults =
-          typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax >= 0
-            ? rawMax
-            : 100;
-
-        const objectUri = await resolveObjectUri(
-          client,
-          args.objectName,
-          args.objectType,
-        );
-        if (!objectUri) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text' as const,
-                text: `Object '${args.objectName}' not found`,
-              },
-            ],
-          };
-        }
-
-        const result = await client.services.usageReferences.findReferences({
-          uri: objectUri,
-          maxResults,
-        });
-
-        // Map into the exact historical MCP shape (undefined keys omitted in
-        // JSON output exactly as before).
-        const results: Reference[] = result.references.map((ref) => ({
-          isResult: ref.isResult,
-          usageInformation: ref.usageInformation,
-          name: ref.name,
-          type: ref.type,
-          responsible: ref.responsible,
-          packageName: ref.packageName,
-        }));
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  objectName: args.objectName,
-                  objectUri,
-                  numberOfResults: result.numberOfResults,
-                  description: result.description,
-                  results,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeFindReferences(ctx, args, extra ?? {}),
   );
 }

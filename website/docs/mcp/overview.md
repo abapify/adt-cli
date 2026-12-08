@@ -67,13 +67,13 @@ Point the client at the same binary using its MCP server configuration UI for st
 
 ## Tool surface selection
 
-The default production surface remains `full`: the existing fine-grained tools only. Operators can explicitly evaluate the initial partial facade with `MCP_TOOL_SURFACE` (or `--tool-surface` for `adt-mcp-http`):
+The default production surface remains `full`: the existing fine-grained tools only. Operators can explicitly evaluate the partial facade with `MCP_TOOL_SURFACE` (or `--tool-surface` for `adt-mcp-http`):
 
 - `full` — default; fine-grained tools only.
-- `facade` — only the experimental implemented `sap_read` and `sap_search` tools.
-- `both` — fine-grained tools plus `sap_read` and `sap_search`.
+- `facade` — only the experimental implemented `sap_read`, `sap_search`, and `sap_navigate` tools.
+- `both` — fine-grained tools plus `sap_read`, `sap_search`, and `sap_navigate`.
 
-The implemented facade slice is intentionally partial. `sap_read` supports exactly `source`, `object`, `object_structure`, `package_overview`, and `system_info`; `sap_search` supports exactly `objects`, `object_source`, and `packages`. Both tools share operation implementations and enforcement wrappers with the fine-grained tools and reject raw `objectUri`/`objectUris` escape hatches. `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` do not exist as production tools.
+The implemented facade slice is intentionally partial. `sap_read` supports exactly `source`, `object`, `object_structure`, `package_overview`, and `system_info`; `sap_search` supports exactly `objects`, `object_source`, and `packages`; `sap_navigate` supports exactly `definition`, `references`, `callers`, `callees`, `impact`, and `type_hierarchy`. These tools share operation implementations and enforcement wrappers with the fine-grained tools and reject raw `objectUri`/`objectUris` escape hatches. `sap_navigate` preserves the documented parent-URI limitation for nested-symbol definition input; `impact` is a deterministic client-side references+callers composite, not a SAP-native endpoint or complete transitive impact analysis. `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, and `sap_admin` do not exist as production tools.
 
 ## Write safety
 
@@ -128,8 +128,9 @@ The registered tools grouped by category. Each page documents the input schema (
 
 - [`sap_read`](tools/sap_read.md) — partial read facade (`source`, `object`, `object_structure`, `package_overview`, `system_info`)
 - [`sap_search`](tools/sap_search.md) — partial search facade (`objects`, `object_source`, `packages`)
+- [`sap_navigate`](tools/sap_navigate.md) — partial read-only navigation facade (`definition`, `references`, `callers`, `callees`, `impact`, `type_hierarchy`)
 
-These two tools appear only when `MCP_TOOL_SURFACE` / `--tool-surface` is `facade` or `both`; they are absent from the default `full` surface.
+These three tools appear only when `MCP_TOOL_SURFACE` / `--tool-surface` is `facade` or `both`; they are absent from the default `full` surface.
 
 ### Discovery & system
 

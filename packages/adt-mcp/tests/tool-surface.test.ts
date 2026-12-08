@@ -54,6 +54,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(names.includes('search_objects'));
       assert.ok(!names.includes('sap_read'));
       assert.ok(!names.includes('sap_search'));
+      assert.ok(!names.includes('sap_navigate'));
     } finally {
       await closePair(server, client);
     }
@@ -68,6 +69,7 @@ describe('MCP tool surface configuration', () => {
       try {
         assert.ok(names.includes('get_source'));
         assert.ok(!names.includes('sap_read'));
+        assert.ok(!names.includes('sap_navigate'));
       } finally {
         await closePair(server, client);
       }
@@ -80,7 +82,11 @@ describe('MCP tool surface configuration', () => {
   it('registers exactly the implemented partial facade in facade mode', async () => {
     const { names, server, client } = await listToolNames('facade');
     try {
-      assert.deepEqual([...names].sort(), ['sap_read', 'sap_search']);
+      assert.deepEqual([...names].sort(), [
+        'sap_navigate',
+        'sap_read',
+        'sap_search',
+      ]);
     } finally {
       await closePair(server, client);
     }
@@ -93,6 +99,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(names.includes('search_objects'));
       assert.ok(names.includes('sap_read'));
       assert.ok(names.includes('sap_search'));
+      assert.ok(names.includes('sap_navigate'));
     } finally {
       await closePair(server, client);
     }
@@ -113,6 +120,9 @@ describe('MCP tool surface configuration', () => {
       const listed = await client.listTools();
       const read = listed.tools.find((tool) => tool.name === 'sap_read');
       const search = listed.tools.find((tool) => tool.name === 'sap_search');
+      const navigate = listed.tools.find(
+        (tool) => tool.name === 'sap_navigate',
+      );
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         [
@@ -126,6 +136,17 @@ describe('MCP tool surface configuration', () => {
       assert.deepEqual(
         (search?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         ['objects', 'object_source', 'packages'],
+      );
+      assert.deepEqual(
+        (navigate?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        [
+          'definition',
+          'references',
+          'callers',
+          'callees',
+          'impact',
+          'type_hierarchy',
+        ],
       );
     } finally {
       await closePair(server, client);

@@ -128,6 +128,7 @@ import { registerFlowCheckoutTrTool } from './flow-checkout-tr';
 import { registerFlowIndexTrTool } from './flow-index-tr';
 import { registerSapReadTool } from './sap-read';
 import { registerSapSearchTool } from './sap-search';
+import { registerSapNavigateTool } from './sap-navigate';
 import { writeSafetyServer } from './write-safety';
 import type { WriteSafetyPolicy } from '@abapify/adt-services';
 import { writeSafetyPolicyFromEnv } from '../write-safety-config';
@@ -275,6 +276,7 @@ export function registerToolDefinitions(
   if (toolSurface === 'facade' || toolSurface === 'both') {
     registerSapReadTool(server, ctx);
     registerSapSearchTool(server, ctx);
+    registerSapNavigateTool(server, ctx);
   }
 }
 

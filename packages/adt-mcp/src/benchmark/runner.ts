@@ -111,7 +111,7 @@ export interface SurfaceComparison {
 }
 
 export interface McpErgonomicsBenchmarkArtifact {
-  schemaVersion: 'mcp-ergonomics-benchmark/v2';
+  schemaVersion: 'mcp-ergonomics-benchmark/v3';
   artifactKind: 'offline-mcp-surface-benchmark';
   deterministic: true;
   generatedBy: {
@@ -134,10 +134,10 @@ export interface McpErgonomicsBenchmarkArtifact {
     facadeProjection: string;
   };
   currentSurface: SurfaceMeasurement;
-  implementedReadSearchFacade: {
+  implementedPartialFacade: {
     status: 'implemented_partial_experimental';
     toolSurface: 'facade';
-    implementedTools: readonly ['sap_read', 'sap_search'];
+    implementedTools: readonly ['sap_read', 'sap_search', 'sap_navigate'];
     boundary: string;
     surface: SurfaceMeasurement;
   };
@@ -148,7 +148,7 @@ export interface McpErgonomicsBenchmarkArtifact {
     tasks: readonly CanonicalTaskBenchmark[];
   };
   projectedFacade: {
-    status: 'projection_only_not_implemented';
+    status: 'projection_only_as_complete_facade';
     adminToolAliasNote: string;
     surface: SurfaceMeasurement;
     tools: readonly ProjectedFacadeTool[];
@@ -394,7 +394,7 @@ export function buildArtifact(
   ).length;
 
   return {
-    schemaVersion: 'mcp-ergonomics-benchmark/v2',
+    schemaVersion: 'mcp-ergonomics-benchmark/v3',
     artifactKind: 'offline-mcp-surface-benchmark',
     deterministic: true,
     generatedBy: {
@@ -413,9 +413,9 @@ export function buildArtifact(
       serializedJson:
         'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
       implementedFacade:
-        'sap_read and sap_search are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, navigation, or administration intents.',
+        'sap_read, sap_search, and sap_navigate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, or administration intents.',
       projection:
-        'The full multi-tool intent facade remains benchmark projection data only as a whole. sap_write, sap_activate, sap_quality, sap_transport, sap_navigate, and sap_admin are not registered or implemented. Projection byte counts are exact only for the projection descriptors in this artifact.',
+        'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_quality, sap_transport, and sap_admin are not registered or implemented; sap_navigate appears in the projection as target end-state modeling even though a partial read-only implementation now exists. Projection byte counts are exact only for the projection descriptors in this artifact.',
     },
     methodology: {
       surfaceMeasurement:
@@ -426,12 +426,12 @@ export function buildArtifact(
       facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
     },
     currentSurface,
-    implementedReadSearchFacade: {
+    implementedPartialFacade: {
       status: 'implemented_partial_experimental',
       toolSurface: 'facade',
-      implementedTools: ['sap_read', 'sap_search'],
+      implementedTools: ['sap_read', 'sap_search', 'sap_navigate'],
       boundary:
-        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, navigation, and administration intents remain unimplemented.',
+        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, and administration intents remain unimplemented. Navigation is partial and read-only.',
       surface: implementedFacadeSurface,
     },
     canonicalTasks: {
@@ -441,7 +441,7 @@ export function buildArtifact(
       tasks,
     },
     projectedFacade: {
-      status: 'projection_only_not_implemented',
+      status: 'projection_only_as_complete_facade',
       adminToolAliasNote: PROJECTED_FACADE_ADMIN_ALIAS_NOTE,
       surface: projectedSurface,
       tools: PROJECTED_FACADE_TOOLS,
@@ -528,7 +528,7 @@ function renderIntroAndHeadlineLines(
   return [
     '---',
     'title: MCP ergonomics benchmark',
-    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial read/search facade, and a projection of the remaining full intent-based facade.',
+    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial read/search/navigation facade, and a projection of the complete intent-based facade.',
     '---',
     '',
     '# MCP ergonomics benchmark',
@@ -610,14 +610,14 @@ function renderProjectionAndLargestSchemaLines(
   const largestTools = [...artifact.currentSurface.tools]
     .sort((a, b) => b.inputSchema.utf8Bytes - a.inputSchema.utf8Bytes)
     .slice(0, 10);
-  const implemented = artifact.implementedReadSearchFacade.surface;
+  const implemented = artifact.implementedPartialFacade.surface;
   const implementedToolNames = implemented.toolNames
     .map((name) => `\`${name}\``)
     .join(', ');
   return [
-    '## Implemented partial read/search facade',
+    '## Implemented partial read/search/navigation facade',
     '',
-    `Status: \`${artifact.implementedReadSearchFacade.status}\`. ${artifact.implementedReadSearchFacade.boundary}`,
+    `Status: \`${artifact.implementedPartialFacade.status}\`. ${artifact.implementedPartialFacade.boundary}`,
     '',
     `The explicit \`facade\` surface advertises **${implemented.toolCount} tools**: ${implementedToolNames}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
     '',
@@ -628,7 +628,7 @@ function renderProjectionAndLargestSchemaLines(
         `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
     ),
     '',
-    'This measurement is real production registration evidence for the implemented read/search slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.',
+    'This measurement is real production registration evidence for the implemented read/search/navigation slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.',
     '',
     '## Projected intent facade',
     '',
@@ -644,7 +644,7 @@ function renderProjectionAndLargestSchemaLines(
       return `| \`${tool.name}\` | ${escapeMarkdownCell(actions)} | ${formatNumber(measurement?.inputSchema.utf8Bytes ?? 0)} |`;
     }),
     '',
-    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial read/search facade measured above, and the full multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
+    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate remains in this projection as end-state modeling even though its partial read-only slice is implemented.',
     '',
     '## Largest current input schemas',
     '',

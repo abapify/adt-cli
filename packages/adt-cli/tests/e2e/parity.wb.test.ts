@@ -48,7 +48,7 @@ describe('parity: wb (E15)', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -86,6 +86,18 @@ describe('parity: wb (E15)', () => {
     // Both paths parse the same usageReferenceResult XML — the reference
     // list should match (the key is identity, not field naming).
     expect(mcp.json.results).toHaveLength(cliPayload!.usages.length);
+
+    const facade = await callMcpTool<{
+      objectUri: string;
+      results: Array<Record<string, unknown>>;
+    }>(harness, 'sap_navigate', {
+      action: 'references',
+      objectName: OBJECT_NAME,
+      objectType: OBJECT_TYPE,
+    });
+    expect(facade.isError).toBe(false);
+    expect(facade.json.objectUri).toBe(cliPayload!.objectUri);
+    expect(facade.json.results).toHaveLength(cliPayload!.usages.length);
   });
 
   it('callers: CLI `wb callers --json` and MCP `get_callers_of`', async () => {
@@ -114,6 +126,21 @@ describe('parity: wb (E15)', () => {
     expect(JSON.stringify(mcp.json.callers)).toBe(
       JSON.stringify(cliPayload!.callers),
     );
+
+    const facade = await callMcpTool<{ objectUri: string; callers: unknown }>(
+      harness,
+      'sap_navigate',
+      {
+        action: 'callers',
+        objectName: OBJECT_NAME,
+        objectType: OBJECT_TYPE,
+      },
+    );
+    expect(facade.isError).toBe(false);
+    expect(facade.json.objectUri).toBe(cliPayload!.objectUri);
+    expect(JSON.stringify(facade.json.callers)).toBe(
+      JSON.stringify(cliPayload!.callers),
+    );
   });
 
   it('callees: CLI `wb callees --json` and MCP `get_callees_of`', async () => {
@@ -139,6 +166,21 @@ describe('parity: wb (E15)', () => {
     expect(mcp.isError).toBe(false);
     expect(mcp.json.objectUri).toBe(cliPayload!.objectUri);
     expect(JSON.stringify(mcp.json.callees)).toBe(
+      JSON.stringify(cliPayload!.callees),
+    );
+
+    const facade = await callMcpTool<{ objectUri: string; callees: unknown }>(
+      harness,
+      'sap_navigate',
+      {
+        action: 'callees',
+        objectName: OBJECT_NAME,
+        objectType: OBJECT_TYPE,
+      },
+    );
+    expect(facade.isError).toBe(false);
+    expect(facade.json.objectUri).toBe(cliPayload!.objectUri);
+    expect(JSON.stringify(facade.json.callees)).toBe(
       JSON.stringify(cliPayload!.callees),
     );
   });
@@ -170,6 +212,18 @@ describe('parity: wb (E15)', () => {
     // schema differs slightly but `uri` is the invariant the MCP client
     // cares about.
     expect(mcp.json.uri).toBe(cliPayload?.uri);
+
+    const facade = await callMcpTool<{ uri?: string }>(
+      harness,
+      'sap_navigate',
+      {
+        action: 'definition',
+        objectName: OBJECT_NAME,
+        objectType: OBJECT_TYPE,
+      },
+    );
+    expect(facade.isError).toBe(false);
+    expect(facade.json.uri).toBe(cliPayload?.uri);
   });
 
   it('outline: CLI `wb outline --json` and MCP `get_object_structure`', async () => {

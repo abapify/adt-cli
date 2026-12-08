@@ -404,6 +404,29 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
       assert.equal(decision?.unknownOperation, false);
     }
+
+    const navigateActions = [
+      'definition',
+      'references',
+      'callers',
+      'callees',
+      'impact',
+      'type_hierarchy',
+    ] as const;
+    for (const action of navigateActions) {
+      const decision = evaluateMcpWriteSafety('sap_navigate', { action }, {});
+      assert.equal(decision?.decision, 'allow', `sap_navigate/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+    }
+
+    const missingNavigateAction = evaluateMcpWriteSafety(
+      'sap_navigate',
+      {},
+      {},
+    );
+    assert.equal(missingNavigateAction?.decision, 'deny');
+    assert.equal(missingNavigateAction?.unknownOperation, true);
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {
@@ -416,6 +439,21 @@ describe('MCP write-safety enforcement', () => {
     assert.notEqual(result.isError, true);
     assert.equal(clientFactoryCalls, 1);
     assert.ok(payload(result).system);
+
+    const navigate = await callOnce(
+      {},
+      'sap_navigate',
+      {
+        ...connArgs(),
+        action: 'references',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+      'facade',
+    );
+    assert.notEqual(navigate.result.isError, true);
+    assert.equal(navigate.clientFactoryCalls, 1);
+    assert.equal(payload(navigate.result).objectName, 'ZCL_EXAMPLE');
   });
 
   it('applies checkin input-dependent decisions through MCP dispatch', async () => {
