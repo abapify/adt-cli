@@ -88,6 +88,48 @@ describe('sap_transport partial read-only facade integration', () => {
     await mockAdt.stop();
   });
 
+  it('dispatches inspect_current with the deterministic composite shape', async () => {
+    const result = await callTool('sap_transport', {
+      ...connArgs(),
+      action: 'inspect_current',
+    });
+    assert.notEqual(result.raw.isError, true, String(result.json));
+    const payload = result.json as {
+      selection: Record<string, unknown>;
+      matchCount: number;
+      transport: string;
+      header: { number: string };
+      objects: {
+        transports: string[];
+        filter: Record<string, unknown>;
+        objects: unknown[];
+      };
+    };
+    assert.deepEqual(Object.keys(payload), [
+      'selection',
+      'matchCount',
+      'transport',
+      'header',
+      'objects',
+    ]);
+    assert.deepEqual(payload.selection, {
+      owner: 'DEVELOPER',
+      trfunction: 'K',
+      status: 'D',
+      ownerSource: 'current_user',
+    });
+    assert.equal(payload.matchCount, 1);
+    assert.equal(payload.transport, 'DEVK900001');
+    assert.equal(payload.header.number, 'DEVK900001');
+    assert.deepEqual(payload.objects.transports, ['DEVK900001']);
+    assert.deepEqual(payload.objects.filter, {
+      obj_func: '*',
+      pgmid: '*',
+      type: '*',
+    });
+    assert.ok(payload.objects.objects.length > 0);
+  });
+
   it('dispatches list with output parity to cts_list_transports', async () => {
     await parity('cts_list_transports', {}, { action: 'list' });
     await parity(
@@ -168,12 +210,13 @@ describe('sap_transport partial read-only facade integration', () => {
     const transport = tools.tools.find((tool) => tool.name === 'sap_transport');
     assert.deepEqual(
       (transport?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['list', 'inspect', 'objects', 'metadata'],
+      ['inspect_current', 'list', 'inspect', 'objects', 'metadata'],
     );
   });
 
   it('runs valid read actions under the default read-only write-safety posture', async () => {
     for (const args of [
+      { action: 'inspect_current' },
       { action: 'list' },
       { action: 'inspect', transport: 'DEVK900001' },
       { action: 'objects', transport: 'DEVK900001' },
@@ -240,7 +283,7 @@ describe('sap_transport validation ordering', () => {
     let outcome: Awaited<ReturnType<typeof callFacadeWithoutClientResolution>>;
     try {
       outcome = await callFacadeWithoutClientResolution({
-        action: 'inspect_current',
+        action: 'not_a_transport_action',
       });
       assert.equal(outcome.result.raw.isError, true);
     } catch (error) {
@@ -310,6 +353,12 @@ describe('sap_transport validation ordering', () => {
 
   it('rejects irrelevant union fields for every action before dispatch', async () => {
     const cases: Record<string, unknown>[] = [
+      { action: 'inspect_current', transport: 'DEVK900001' },
+      { action: 'inspect_current', maxResults: 1 },
+      { action: 'inspect_current', objFunc: 'D' },
+      { action: 'inspect_current', pgmid: 'R3TR' },
+      { action: 'inspect_current', type: 'CLAS' },
+      { action: 'inspect_current', alsoTransports: ['DEVK900001'] },
       { action: 'inspect', maxResults: 1, transport: 'DEVK900001' },
       { action: 'inspect', objFunc: 'D', transport: 'DEVK900001' },
       { action: 'objects', maxResults: 1, transport: 'DEVK900001' },
@@ -330,6 +379,28 @@ describe('sap_transport validation ordering', () => {
     }
   });
 
+  it('rejects malformed inspect_current filters before client resolution', async () => {
+    for (const malformed of [
+      { owner: 'DEVELOPER,OTHER' },
+      { owner: ' DEVELOPER' },
+      { owner: '../USER' },
+      { owner: 'USER%2F' },
+      { trfunction: 'K,W' },
+      { trfunction: 'Z' },
+      { status: 'D,R' },
+      { status: '?' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'inspect_current',
+          ...malformed,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
   it('rejects raw object and transport URI escape hatches before client resolution', async () => {
     for (const escapeHatch of [
       { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
@@ -340,6 +411,20 @@ describe('sap_transport validation ordering', () => {
         await callFacadeWithoutClientResolution({
           action: 'inspect',
           transport: 'DEVK900001',
+          ...escapeHatch,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.equal(clientFactoryCalls, 0);
+    }
+
+    for (const escapeHatch of [
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'inspect_current',
           ...escapeHatch,
         });
       assert.equal(result.raw.isError, true);

@@ -408,7 +408,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'Projection assumes the transport intent can compose search, header, and object listing for this common inspection workflow. That composite behavior is not implemented.',
+      'The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; mutating transport actions remain projection-only.',
   },
   {
     id: 'create-transport-and-task',

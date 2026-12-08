@@ -182,10 +182,12 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       riskClass: 'read',
       mutationKind: 'none',
       surfaceBindings: [
+        ...mcp(['sap_transport'], 'inspect_current'),
         ...mcp(['sap_transport'], 'list'),
         ...mcp(['sap_transport'], 'inspect'),
         ...mcp(['sap_transport'], 'objects'),
         ...mcp(['sap_transport'], 'metadata'),
+        ...cli(['cts tr inspect-current']),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -217,12 +219,27 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'packages/adt-mcp/src/lib/tools/transport-operations.ts',
           'executeTransportMetadata',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportInspectCurrent',
+        ),
+        ev(
+          'cli',
+          'packages/adt-cli/src/lib/commands/cts/tr/inspect-current.ts',
+          'ctsInspectCurrentCommand',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-inspect-current.ts',
+          'inspectCurrentCtsTransport',
+        ),
       ],
       confidence: 'source-backed',
       inputDependent:
-        'list consumes no transport selector; inspect, objects, and metadata require a direct transport number. objects may merge explicit additional transport numbers through the same read-only CTS inventory path.',
+        'inspect_current discovers its transport through read-only selection rather than caller input; list consumes no transport selector; inspect, objects, and metadata require a direct transport number. objects may merge explicit additional transport numbers through the same read-only CTS inventory path.',
       notes:
-        'Exact mixed-action read controls for the implemented partial transport facade slice. inspect_current, filtered search, create/update/release/delete, and task-management actions remain outside the inventory and unimplemented.',
+        'Exact mixed-action read controls for the implemented partial transport facade slice. Filtered search, create/update/release/delete, and task-management actions remain outside the inventory and unimplemented.',
     },
     {
       id: 'control.read.gcts_config',

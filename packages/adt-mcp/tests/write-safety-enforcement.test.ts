@@ -6,7 +6,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient } from '@abapify/adt-client';
 import {
+  createWriteSafetyRuntimeScope,
   currentWriteSafetyRuntimeContext,
+  runWithWriteSafetyRuntimeScope,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { createMcpServer } from '../src/lib/server';
@@ -544,6 +546,7 @@ describe('MCP write-safety enforcement', () => {
     );
 
     const transportActions = [
+      'inspect_current',
       'list',
       'inspect',
       'objects',
@@ -665,6 +668,21 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(invocation.objectName, undefined);
     assert.equal(invocation.packageName, undefined);
     assert.equal(invocation.transportRequest, undefined);
+  });
+
+  it('does not carry irrelevant inspect_current transport input as policy evidence', () => {
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+      const interception = writeSafetyInterceptionWithRuntimeContext(
+        'sap_transport',
+        { action: 'inspect_current', transport: 'DEVK900001' },
+        { readOnly: true },
+      );
+      assert.equal(interception, undefined);
+      const context = currentWriteSafetyRuntimeContext();
+      assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+      assert.equal(context?.invocations[0]?.action, 'inspect_current');
+      assert.equal(context?.invocations[0]?.transportRequest, undefined);
+    });
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {

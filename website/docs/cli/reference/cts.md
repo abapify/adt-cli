@@ -122,19 +122,20 @@ adt cts tr [options] [command]
 
 **Subcommands**
 
-| Command                      | Description                                                            |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `adt cts tr list`            | List transport requests                                                |
-| `adt cts tr get`             | Get transport request details                                          |
-| `adt cts tr objects`         | List objects in a transport request with optional filters              |
-| `adt cts tr create`          | Create a new transport request                                         |
-| `adt cts tr set`             | Update transport request (non-interactive, for scripting)              |
-| `adt cts tr delete`          | Delete transport request (with mandatory confirmation)                 |
-| `adt cts tr release`         | Release transport request                                              |
-| `adt cts tr reassign`        | Change the owner of a transport request                                |
-| `adt cts tr source-manifest` | Build a metadata-only exact source manifest for one or more transports |
-| `adt cts tr metadata`        | Get typed CTS request/task metadata for automation                     |
-| `adt cts tr task`            | Transport task operations                                              |
+| Command                      | Description                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `adt cts tr list`            | List transport requests                                                            |
+| `adt cts tr get`             | Get transport request details                                                      |
+| `adt cts tr inspect-current` | Inspect the first matching modifiable workbench transport for the current SAP user |
+| `adt cts tr objects`         | List objects in a transport request with optional filters                          |
+| `adt cts tr create`          | Create a new transport request                                                     |
+| `adt cts tr set`             | Update transport request (non-interactive, for scripting)                          |
+| `adt cts tr delete`          | Delete transport request (with mandatory confirmation)                             |
+| `adt cts tr release`         | Release transport request                                                          |
+| `adt cts tr reassign`        | Change the owner of a transport request                                            |
+| `adt cts tr source-manifest` | Build a metadata-only exact source manifest for one or more transports             |
+| `adt cts tr metadata`        | Get typed CTS request/task metadata for automation                                 |
+| `adt cts tr task`            | Transport task operations                                                          |
 
 ### `adt cts tr list`
 
@@ -171,6 +172,23 @@ adt cts tr get [options] <transport>
 | ----------- | --------------------------------- | ------- |
 | `--json`    | Output as JSON                    |         |
 | `--objects` | Show list of objects in transport |         |
+
+### `adt cts tr inspect-current`
+
+Inspect the first matching modifiable workbench transport for the current SAP user
+
+```bash
+adt cts tr inspect-current [options]
+```
+
+**Options**
+
+| Option                | Description                                               | Default |
+| --------------------- | --------------------------------------------------------- | ------- |
+| `--owner <user>`      | Transport owner override (exact SAP user or explicit *)   |         |
+| `--trfunction <code>` | Transport function override (K/W/T/S/R/X/Q or explicit *) |         |
+| `--status <code>`     | Transport status override (D/O/P/R/L or explicit *)       |         |
+| `--json`              | Output as JSON                                            |         |
 
 ### `adt cts tr objects`
 

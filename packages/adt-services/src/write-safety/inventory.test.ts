@@ -229,6 +229,30 @@ describe('write-safety mutation inventory', () => {
     expect(externalEntries).toEqual([]);
   });
 
+  it('binds every implemented transport facade action to exact read inventory', () => {
+    for (const action of [
+      'inspect_current',
+      'list',
+      'inspect',
+      'objects',
+      'metadata',
+    ] as const) {
+      const entry = findWriteSafetyBinding('mcp', 'sap_transport', action);
+      expect(entry?.id).toBe('control.read.mcp_transport_facade');
+      expect(entry?.riskClass).toBe('read');
+      expect(entry?.mutationKind).toBe('none');
+      expect(entry?.sideEffects).toEqual([]);
+      expect(entry?.surfaceBindings).toContainEqual({
+        surface: 'mcp',
+        operation: 'sap_transport',
+        action,
+      });
+    }
+    expect(findWriteSafetyBinding('cli', 'cts tr inspect-current')?.id).toBe(
+      'control.read.mcp_transport_facade',
+    );
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,

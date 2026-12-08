@@ -45,7 +45,7 @@ describe('parity: cts', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -54,6 +54,35 @@ describe('parity: cts', () => {
 
   beforeEach(async () => {
     await harness.mock.reset();
+  });
+
+  it('inspect current transport: CLI and facade MCP return identical JSON', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'inspect-current',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    expect(cli.json).toBeDefined();
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      { action: 'inspect_current' },
+    );
+    expect(mcp.isError).toBe(false);
+    expect(mcp.json).toEqual(cli.json);
+    expect(mcp.json).toMatchObject({
+      selection: {
+        owner: 'DEVELOPER',
+        trfunction: 'K',
+        status: 'D',
+        ownerSource: 'current_user',
+      },
+      matchCount: 1,
+      transport: 'DEVK900001',
+    });
   });
 
   // ──────────────────────────────────────────────────────────────────────────

@@ -28,3 +28,21 @@ export {
   dedupeCtsInventoryToOwners,
   type CtsInventoryOwnerGroup,
 } from './cts-inventory-owners';
+export {
+  readCtsTransportObjects,
+  type CtsTransportObjectFilterValue,
+  type CtsTransportObjectRow,
+  type CtsTransportObjectsPayload,
+} from './transport-objects';
+export {
+  CTS_INSPECT_CURRENT_OWNER_PATTERN,
+  CTS_INSPECT_CURRENT_STATUS_PATTERN,
+  CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
+  CtsInspectCurrentError,
+  inspectCurrentCtsTransport,
+  validateCtsInspectCurrentInput,
+  type CtsInspectCurrentErrorCode,
+  type CtsInspectCurrentInput,
+  type CtsInspectCurrentResult,
+  type CtsInspectCurrentSelection,
+} from './transport-inspect-current';

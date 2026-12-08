@@ -1,10 +1,10 @@
 /**
  * Tool: sap_transport – opt-in partial read-only transport facade.
  *
- * This slice intentionally covers only transport list/inspection behavior
- * backed by the current fine-grained CTS read tools. Transport mutation,
- * task management, filtered search, and composite current-state inspection
- * remain outside this facade slice.
+ * This slice intentionally covers read-only current-transport composition,
+ * list/inspection behavior, object reads, and typed metadata. Transport
+ * mutation, task management, and general filtered search remain outside this
+ * facade slice.
  */
 
 import { z } from 'zod';
@@ -18,6 +18,7 @@ import {
 } from './read-operations';
 import {
   executeTransportInspect,
+  executeTransportInspectCurrent,
   executeTransportList,
   executeTransportMetadata,
   executeTransportObjects,
@@ -26,8 +27,14 @@ import {
   facadeConnectionArgs,
   validateFacadeActionInput,
 } from './facade-validation';
+import {
+  CTS_INSPECT_CURRENT_OWNER_PATTERN,
+  CTS_INSPECT_CURRENT_STATUS_PATTERN,
+  CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
+} from '@abapify/adt-services';
 
 export const SAP_TRANSPORT_ACTIONS = [
+  'inspect_current',
   'list',
   'inspect',
   'objects',
@@ -43,7 +50,31 @@ const requiredTransport = z
     'must be a path-safe transport number',
   );
 
+const inspectCurrentOwner = z
+  .string()
+  .regex(
+    CTS_INSPECT_CURRENT_OWNER_PATTERN,
+    'must be a SAP user name or explicit wildcard',
+  );
+
 const TRANSPORT_ACTION_INPUT_SCHEMAS = {
+  inspect_current: z.looseObject({
+    owner: z.union([z.literal('*'), inspectCurrentOwner]).optional(),
+    trfunction: z
+      .string()
+      .regex(
+        CTS_INSPECT_CURRENT_TRFUNCTION_PATTERN,
+        'must be one transport function code or explicit wildcard',
+      )
+      .optional(),
+    status: z
+      .string()
+      .regex(
+        CTS_INSPECT_CURRENT_STATUS_PATTERN,
+        'must be one transport status code or explicit wildcard',
+      )
+      .optional(),
+  }),
   list: z.looseObject({
     maxResults: z.number().optional(),
   }),
@@ -66,6 +97,14 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   SapTransportAction,
   readonly string[]
 > = {
+  inspect_current: [
+    'transport',
+    'maxResults',
+    'objFunc',
+    'pgmid',
+    'type',
+    'alsoTransports',
+  ],
   list: [
     'transport',
     'objFunc',
@@ -125,6 +164,22 @@ async function executeTransportAction(
   extra: ToolExtra,
 ): Promise<TextToolResult> {
   switch (args.action) {
+    case 'inspect_current': {
+      const validated = validateTransportActionInput(
+        'inspect_current',
+        TRANSPORT_ACTION_INPUT_SCHEMAS.inspect_current,
+        args,
+      );
+      if (!validated.ok) return validated.result;
+      return executeTransportInspectCurrent(
+        ctx,
+        {
+          ...facadeConnectionArgs(args),
+          ...definedInput(validated.input),
+        },
+        extra,
+      );
+    }
     case 'list': {
       const validated = validateTransportActionInput(
         'list',
@@ -203,13 +258,13 @@ export function registerSapTransportTool(
 ): void {
   server.tool(
     'sap_transport',
-    'EXPERIMENTAL partial read-only transport facade: list transports, inspect one transport, list filtered transport objects, or read typed transport metadata through one explicit transport action. Only list, inspect, objects, and metadata are implemented in this slice; composite inspection, search filters, create/update/release/delete, and task management are not facade actions.',
+    "EXPERIMENTAL partial read-only transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, or read typed transport metadata through one explicit transport action. General search filters, create/update/release/delete, and task management are not facade actions.",
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_TRANSPORT_ACTIONS)
         .describe(
-          'Transport action to execute. This partial read-only facade implements list, inspect, objects, and metadata only.',
+          'Transport action to execute. This partial read-only facade implements inspect_current, list, inspect, objects, and metadata only.',
         ),
       maxResults: z
         .number()
@@ -219,7 +274,7 @@ export function registerSapTransportTool(
         .string()
         .optional()
         .describe(
-          'Transport request or task number required by inspect, objects, and metadata; rejected for list',
+          'Transport request or task number required by inspect, objects, and metadata; rejected for inspect_current and list',
         ),
       objFunc: z
         .string()
@@ -249,19 +304,19 @@ export function registerSapTransportTool(
         .string()
         .optional()
         .describe(
-          'Projection-only transport owner filter; rejected by every implemented action in this slice',
+          'Transport owner filter for inspect_current only; omitted means the typed current SAP user, explicit * means any owner. Rejected by other actions.',
         ),
       status: z
         .string()
         .optional()
         .describe(
-          'Projection-only transport status filter; rejected by every implemented action in this slice',
+          'Transport status filter for inspect_current only (default D/modifiable). Rejected by other actions.',
         ),
       trfunction: z
         .string()
         .optional()
         .describe(
-          'Projection-only transport function filter; rejected by every implemented action in this slice',
+          'Transport function filter for inspect_current only (default K/workbench). Rejected by other actions.',
         ),
       objectUri: z.never().optional(),
       objectUris: z.never().optional(),

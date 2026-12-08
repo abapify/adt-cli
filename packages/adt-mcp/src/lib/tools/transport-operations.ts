@@ -5,10 +5,13 @@
  * functions so both surfaces preserve one behavior implementation.
  */
 
-import { initializeAdk, resolveTransportObjects } from '@abapify/adk';
 import type { TransportObjectSelector } from '@abapify/adk';
-import { FileLockStore } from '@abapify/adt-locks';
-import { CtsTransportMetadataService } from '@abapify/adt-services';
+import {
+  CtsTransportMetadataService,
+  inspectCurrentCtsTransport,
+  readCtsTransportObjects,
+  type CtsInspectCurrentInput,
+} from '@abapify/adt-services';
 import type { ToolContext } from '../types';
 import { resolveClient, type LegacyConnectionArgs } from './session-helpers';
 import {
@@ -38,6 +41,31 @@ export async function executeTransportList(
   } catch (error) {
     return errorResult(
       `List transports failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+export interface InspectCurrentTransportOperationInput
+  extends LegacyConnectionArgs, CtsInspectCurrentInput {}
+
+/** Execute the shared current-transport composite used by the facade. */
+export async function executeTransportInspectCurrent(
+  ctx: ToolContext,
+  args: InspectCurrentTransportOperationInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    return successResult(
+      await inspectCurrentCtsTransport(client, {
+        owner: args.owner,
+        trfunction: args.trfunction,
+        status: args.status,
+      }),
+    );
+  } catch (error) {
+    return errorResult(
+      `Inspect current transport failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
@@ -105,33 +133,15 @@ export async function executeTransportObjects(
 ): Promise<TextToolResult> {
   try {
     const { client } = await resolveClient(ctx, args, extra);
-    initializeAdk(client, { lockStore: new FileLockStore() });
 
     const allTransportNumbers = [
       args.transport,
       ...(args.alsoTransports ?? []),
     ];
     const selector = transportObjectSelector(args);
-    const { objects, sourceTransportMap } = await resolveTransportObjects(
-      allTransportNumbers,
-      selector,
+    return successResult(
+      await readCtsTransportObjects(client, allTransportNumbers, selector),
     );
-
-    return successResult({
-      transports: allTransportNumbers,
-      filter: {
-        obj_func: selector.objFunc ?? '*',
-        pgmid: selector.pgmid ?? '*',
-        type: selector.type ?? '*',
-      },
-      objects: objects.map((object) => ({
-        pgmid: object.pgmid,
-        type: object.type,
-        name: object.name,
-        obj_func: object.objFunc,
-        source_transport: sourceTransportMap.get(object.key) ?? args.transport,
-      })),
-    });
   } catch (error) {
     return errorResult(
       `cts_transport_objects failed: ${error instanceof Error ? error.message : String(error)}`,
