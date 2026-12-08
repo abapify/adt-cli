@@ -56,6 +56,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(!names.includes('sap_search'));
       assert.ok(!names.includes('sap_navigate'));
       assert.ok(!names.includes('sap_quality'));
+      assert.ok(!names.includes('sap_activate'));
     } finally {
       await closePair(server, client);
     }
@@ -72,6 +73,7 @@ describe('MCP tool surface configuration', () => {
         assert.ok(!names.includes('sap_read'));
         assert.ok(!names.includes('sap_navigate'));
         assert.ok(!names.includes('sap_quality'));
+        assert.ok(!names.includes('sap_activate'));
       } finally {
         await closePair(server, client);
       }
@@ -85,6 +87,7 @@ describe('MCP tool surface configuration', () => {
     const { names, server, client } = await listToolNames('facade');
     try {
       assert.deepEqual([...names].sort(), [
+        'sap_activate',
         'sap_navigate',
         'sap_quality',
         'sap_read',
@@ -104,6 +107,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(names.includes('sap_search'));
       assert.ok(names.includes('sap_navigate'));
       assert.ok(names.includes('sap_quality'));
+      assert.ok(names.includes('sap_activate'));
     } finally {
       await closePair(server, client);
     }
@@ -128,6 +132,9 @@ describe('MCP tool surface configuration', () => {
         (tool) => tool.name === 'sap_navigate',
       );
       const quality = listed.tools.find((tool) => tool.name === 'sap_quality');
+      const activate = listed.tools.find(
+        (tool) => tool.name === 'sap_activate',
+      );
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         [
@@ -156,6 +163,10 @@ describe('MCP tool surface configuration', () => {
       assert.deepEqual(
         (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         ['syntax_check', 'lint'],
+      );
+      assert.deepEqual(
+        (activate?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        ['object', 'objects', 'package'],
       );
     } finally {
       await closePair(server, client);

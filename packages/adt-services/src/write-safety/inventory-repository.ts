@@ -292,6 +292,9 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       mutationKind: 'activate',
       surfaceBindings: [
         ...mcp(['activate_object', 'activate_package']),
+        ...mcp(['sap_activate'], 'object'),
+        ...mcp(['sap_activate'], 'objects'),
+        ...mcp(['sap_activate'], 'package'),
         ...cli(OBJECT_ACTIVATE_CLI_COMMANDS),
       ],
       objectRelevance: 'direct-input',
@@ -327,6 +330,21 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/activate-package.ts',
           'registerActivatePackageTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-activate.ts',
+          'registerSapActivateTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/activation-operations.ts',
+          'executeObjectActivation',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/activation-operations.ts',
+          'executePackageActivation',
         ),
         ev(
           'cli',

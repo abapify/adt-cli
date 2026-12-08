@@ -187,6 +187,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   sap_search: 'action',
   sap_navigate: 'action',
   sap_quality: 'action',
+  sap_activate: 'action',
 };
 
 /**
@@ -203,6 +204,8 @@ const MCP_TRANSPORT_CONTROL_TOOLS = new Set(['sap_connect', 'sap_disconnect']);
  * evaluate the type that the implementation will actually resolve.
  */
 const RUNTIME_NORMALIZED_TYPE_OPERATIONS = new Set([
+  'activate_object',
+  'sap_activate',
   'clone_object',
   'update_source',
   'delete_object',
@@ -278,6 +281,12 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
+function normalizedRuntimeObjectType(
+  objectType: string | undefined,
+): string | undefined {
+  return objectType?.trim().toUpperCase().split('/')[0];
+}
+
 function exactPackageContext(
   operation: string,
   args: ToolArguments,
@@ -325,26 +334,34 @@ export function mcpWriteSafetyInvocation(
     stringArgument(args, spec.objectTypeArg) ??
     nested.objectType ??
     stringArgument(args, 'objectType');
-  const objectType =
-    RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation) && rawObjectType
-      ? rawObjectType.trim().toUpperCase().split('/')[0]
-      : rawObjectType;
+  const objectType = RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)
+    ? normalizedRuntimeObjectType(rawObjectType)
+    : rawObjectType;
   const input = inputFlags(args);
   if (operation === 'run_abap') {
     // The runtime default is cleanup-enabled (`keepClass=false`), so an
     // absent flag must still expose the conditional deletion capability.
     input.keepClass = args.keepClass === true;
   }
+  const activationAction =
+    operation === 'sap_activate' ? stringArgument(args, 'action') : undefined;
+  const objectSelectorIsOperationInput =
+    operation !== 'sap_activate' || activationAction === 'object';
+  const packageSelectorIsOperationInput =
+    operation !== 'sap_activate' || activationAction === 'package';
   return {
     surface: 'mcp',
     operation,
     ...(actionArg ? { action: stringArgument(args, actionArg) } : {}),
-    objectType,
-    objectName:
-      stringArgument(args, spec.objectNameArg) ??
-      nested.objectName ??
-      stringArgument(args, 'objectName'),
-    packageName: exactPackageContext(operation, args, spec, nested),
+    objectType: objectSelectorIsOperationInput ? objectType : undefined,
+    objectName: objectSelectorIsOperationInput
+      ? (stringArgument(args, spec.objectNameArg) ??
+        nested.objectName ??
+        stringArgument(args, 'objectName'))
+      : undefined,
+    packageName: packageSelectorIsOperationInput
+      ? exactPackageContext(operation, args, spec, nested)
+      : undefined,
     transportRequest:
       nested.transportRequest ??
       firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS),
@@ -352,20 +369,37 @@ export function mcpWriteSafetyInvocation(
   };
 }
 
+function activationObjectTypeInvocations(
+  base: WriteSafetyOperationInvocation,
+  objectType: string | undefined,
+  objectName: string | undefined,
+): WriteSafetyOperationInvocation[] {
+  const normalizedObjectType = normalizedRuntimeObjectType(objectType);
+  if (objectType && normalizedObjectType !== objectType) {
+    return [
+      { ...base, objectType, objectName },
+      { ...base, objectType: normalizedObjectType, objectName },
+    ];
+  }
+  return [{ ...base, objectType, objectName }];
+}
+
 function batchActivationInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
-): WriteSafetyOperationInvocation[] {
-  if (!Array.isArray(args.objects) || args.objects.length === 0) return [base];
-  return args.objects.map((object) => {
+): readonly WriteSafetyOperationInvocation[] {
+  if (!Array.isArray(args.objects) || args.objects.length === 0) {
+    return runtimeTypeInvocations(args, base);
+  }
+  return args.objects.flatMap((object) => {
     if (!isRecord(object)) {
-      return { ...base, objectType: undefined, objectName: undefined };
+      return [{ ...base, objectType: undefined, objectName: undefined }];
     }
-    return {
-      ...base,
-      objectType: stringArgument(object, 'objectType'),
-      objectName: stringArgument(object, 'objectName'),
-    };
+    return activationObjectTypeInvocations(
+      base,
+      stringArgument(object, 'objectType'),
+      stringArgument(object, 'objectName'),
+    );
   });
 }
 
@@ -425,7 +459,10 @@ function writeSafetyInvocations(
   args: ToolArguments,
 ): readonly WriteSafetyOperationInvocation[] {
   const base = mcpWriteSafetyInvocation(operation, args);
-  if (operation === 'activate_object') {
+  if (
+    operation === 'activate_object' ||
+    (operation === 'sap_activate' && args.action === 'objects')
+  ) {
     return batchActivationInvocations(args, base);
   }
   if (RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)) {

@@ -9,8 +9,8 @@ description: Deterministic offline comparison of the default fine-grained MCP to
 > - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
 > - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
 > - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
-> - sap_read, sap_search, sap_navigate, and sap_quality are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, and the surface does not include write, activation, transport, or administration intents.
-> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_transport, and sap_admin are not registered or implemented. sap_quality appears in the projection as target end-state modeling even though only its syntax_check and lint slice is implemented; the complete quality facade, especially ATC/AUnit, remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.
+> - sap_read, sap_search, sap_navigate, sap_quality, and sap_activate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, and the surface does not include write, transport, or administration intents.
+> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_transport, and sap_admin are not registered or implemented. sap_quality and sap_activate appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, and activation remains a mutating write-gated slice rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
 
 This report is generated deterministically. Do not edit it by hand; regenerate it with:
 
@@ -29,14 +29,14 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,516 | 11,438 | 102,078 | 89.92% |
-| Input-schema UTF-8 bytes | 91,558 | 9,784 | 81,774 | 89.31% |
-| Approximate tools/list tokens (heuristic) | 28,373 | 2,860 | 25,513 | 89.92% |
+| Compact tools/list result UTF-8 bytes | 113,572 | 11,438 | 102,134 | 89.93% |
+| Input-schema UTF-8 bytes | 91,614 | 9,784 | 81,830 | 89.32% |
+| Approximate tools/list tokens (heuristic) | 28,387 | 2,860 | 25,527 | 89.92% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
-The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,516 UTF-8 bytes** / **113,492 Unicode characters**; per-tool input schemas sum to **91,558 UTF-8 bytes** / **91,544 Unicode characters**.
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,572 UTF-8 bytes** / **113,548 Unicode characters**; per-tool input schemas sum to **91,614 UTF-8 bytes** / **91,600 Unicode characters**.
 
-Current compact `tools/list` SHA-256 digest: `bc36bb0fc96be60e43eefc8a378ab9b15514128b5a56b91b5793d34d375e374e`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Current compact `tools/list` SHA-256 digest: `847472fb0be2d818c0ae655d55e9ea01e1a122caed889410bcf16d437f067e74`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -234,9 +234,9 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 ## Implemented partial facade
 
-Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Navigation is partial and read-only.
+Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **4 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`. Its compact serialized `tools/list` result is **8,448 UTF-8 bytes** / **8,448 Unicode characters**; per-tool input schemas sum to **7,154 UTF-8 bytes** / **7,154 Unicode characters**.
+The explicit `facade` surface advertises **5 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`. Its compact serialized `tools/list` result is **10,374 UTF-8 bytes** / **10,374 Unicode characters**; per-tool input schemas sum to **8,650 UTF-8 bytes** / **8,650 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
@@ -244,8 +244,9 @@ The explicit `facade` surface advertises **4 tools**: `sap_read`, `sap_search`, 
 | `sap_search` | 1,573 | 1,573 |
 | `sap_navigate` | 1,988 | 1,988 |
 | `sap_quality` | 1,462 | 1,462 |
+| `sap_activate` | 1,496 | 1,496 |
 
-This measurement is real production registration evidence for the implemented read/search/navigation/quality slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.
+This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation slice only. Activation is mutating and write-gated. It is not evidence for any unimplemented facade tool or live SAP behavior.
 
 ## Projected intent facade
 
@@ -262,7 +263,7 @@ Status: `projection_only_as_complete_facade`. The product plan names this final 
 | `sap_navigate` | definition, references, callers, callees, impact, type_hierarchy | 1,264 |
 | `sap_admin` | connect, disconnect, system_info, discovery, gcts, rfc, flp, certificates | 846 |
 
-Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate and sap_quality remain in this projection as end-state modeling even though partial slices are implemented.
+Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate, sap_quality, and sap_activate remain in this projection as end-state modeling even though partial slices are implemented.
 
 ## Largest current input schemas
 
