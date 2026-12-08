@@ -1,3 +1,14 @@
+## 0.4.126 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add quality facade ATC action ([#464](https://github.com/abapify/adt-cli/pull/464))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.125 (2026-12-08)
 
 ### 🚀 Features
