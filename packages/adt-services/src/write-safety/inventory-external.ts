@@ -103,7 +103,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Run ATC analysis',
       riskClass: 'external_side_effects',
       mutationKind: 'execute',
-      surfaceBindings: [...mcp(['atc_run']), ...dynamicCli(['atc'])],
+      surfaceBindings: [
+        ...mcp(['atc_run']),
+        ...mcp(['sap_quality'], 'atc_run'),
+        ...dynamicCli(['atc']),
+      ],
       objectRelevance: 'direct-input',
       packageRelevance: 'derived',
       transportRelevance: 'optional-input',
@@ -114,11 +118,21 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'packages/adt-mcp/src/lib/tools/atc-run.ts',
           'registerAtcRunTool',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-quality.ts',
+          'registerSapQualityTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/atc-operations.ts',
+          'executeAtcRunOperation',
+        ),
         ev('plugin', 'packages/adt-atc/src/commands/atc.ts', 'atcCommand'),
       ],
       confidence: 'source-backed',
       notes:
-        'ATC creates analysis execution state in SAP even though it is not a repository write.',
+        'ATC creates analysis execution state in SAP even though it is not a repository write. The sap_quality#atc_run facade binding is the same external execution operation surfaced through the partial quality facade.',
     },
     {
       id: 'sap.execution.unit_tests',

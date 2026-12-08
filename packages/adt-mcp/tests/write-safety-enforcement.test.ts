@@ -506,6 +506,38 @@ describe('MCP write-safety enforcement', () => {
       'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
     );
 
+    const defaultFacadeAtc = evaluateMcpWriteSafety(
+      'sap_quality',
+      {
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+      },
+      {},
+    );
+    assert.equal(defaultFacadeAtc?.decision, 'deny');
+    assert.equal(defaultFacadeAtc?.matchedEntry?.id, 'sap.execution.atc_run');
+    assert.equal(defaultFacadeAtc?.matchedBinding?.action, 'atc_run');
+
+    const writeOnlyFacadeAtc = evaluateMcpWriteSafety(
+      'sap_quality',
+      {
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+      },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyFacadeAtc?.decision, 'deny');
+    assert.equal(
+      writeOnlyFacadeAtc?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+
     const transportActions = [
       'list',
       'inspect',
@@ -535,13 +567,23 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(unknownTransportAction?.decision, 'deny');
     assert.equal(unknownTransportAction?.unknownOperation, true);
 
-    const strictUnknownQuality = evaluateMcpWriteSafety(
+    const strictKnownQualityAtc = evaluateMcpWriteSafety(
       'sap_quality',
-      { action: 'atc_run' },
+      {
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+      },
       { unknownOperations: 'deny' },
     );
-    assert.equal(strictUnknownQuality?.decision, 'deny');
-    assert.equal(strictUnknownQuality?.unknownOperation, true);
+    assert.equal(strictKnownQualityAtc?.decision, 'deny');
+    assert.equal(strictKnownQualityAtc?.unknownOperation, false);
+    assert.equal(
+      strictKnownQualityAtc?.matchedEntry?.id,
+      'sap.execution.atc_run',
+    );
 
     const missingNavigateAction = evaluateMcpWriteSafety(
       'sap_navigate',
@@ -564,6 +606,60 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(invocation.action, 'unit_tests');
     assert.equal(invocation.objectType, 'CLAS');
     assert.equal(invocation.objectName, 'ZCL_EXAMPLE');
+  });
+
+  it('carries exact facade ATC nested object, package, and transport evidence', () => {
+    const objectInvocation = mcpWriteSafetyInvocation('sap_quality', {
+      action: 'atc_run',
+      objectType: 'PROG',
+      objectName: 'ZWRONG_IRRELEVANT_UNION_FIELD',
+      scope: {
+        kind: 'objects',
+        objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+      },
+    });
+    assert.equal(objectInvocation.operation, 'sap_quality');
+    assert.equal(objectInvocation.action, 'atc_run');
+    assert.equal(objectInvocation.objectType, 'CLAS');
+    assert.equal(objectInvocation.objectName, 'ZCL_EXAMPLE');
+
+    const packageInvocation = mcpWriteSafetyInvocation('sap_quality', {
+      action: 'atc_run',
+      scope: { kind: 'package', packageName: 'ZPACKAGE' },
+    });
+    assert.equal(packageInvocation.packageName, 'ZPACKAGE');
+    assert.equal(packageInvocation.objectType, undefined);
+    assert.equal(packageInvocation.objectName, undefined);
+
+    const transportInvocation = mcpWriteSafetyInvocation('sap_quality', {
+      action: 'atc_run',
+      scope: { kind: 'transport_request', trkorr: 'DEVK900001' },
+    });
+    assert.equal(transportInvocation.transportRequest, 'DEVK900001');
+    assert.equal(transportInvocation.objectType, undefined);
+    assert.equal(transportInvocation.objectName, undefined);
+  });
+
+  it('omits misleading singular evidence for multi-object facade ATC scopes', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_quality', {
+      action: 'atc_run',
+      objectType: 'CLAS',
+      objectName: 'ZCL_WRONG',
+      packageName: 'ZWRONG_PACKAGE',
+      transport: 'DEVK900999',
+      scope: {
+        kind: 'objects',
+        objects: [
+          { objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' },
+          { objectType: 'PROG', objectName: 'ZEXAMPLE' },
+        ],
+      },
+    });
+    assert.equal(invocation.action, 'atc_run');
+    assert.equal(invocation.objectType, undefined);
+    assert.equal(invocation.objectName, undefined);
+    assert.equal(invocation.packageName, undefined);
+    assert.equal(invocation.transportRequest, undefined);
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {
@@ -1447,6 +1543,40 @@ describe('MCP write-safety enforcement', () => {
     );
     assert.equal(decision?.decision, 'deny');
     assert.equal(decision?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
+  });
+
+  it('evaluates qualified ATC nested object types using their runtime base type', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowExternalSideEffects: true,
+      denyObjectTypes: ['CLAS'],
+    };
+
+    for (const [operation, args] of [
+      [
+        'atc_run',
+        {
+          scope: {
+            kind: 'objects',
+            objects: [{ objectType: 'CLAS/OO', objectName: 'ZCL_TARGET' }],
+          },
+        },
+      ],
+      [
+        'sap_quality',
+        {
+          action: 'atc_run',
+          scope: {
+            kind: 'objects',
+            objects: [{ objectType: 'CLAS/OO', objectName: 'ZCL_TARGET' }],
+          },
+        },
+      ],
+    ] as const) {
+      const decision = evaluateMcpWriteSafety(operation, args, policy);
+      assert.equal(decision?.decision, 'deny', operation);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+    }
   });
 
   it('evaluates qualified AUnit types using their runtime base type', () => {

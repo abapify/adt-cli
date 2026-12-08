@@ -248,8 +248,15 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     'sap_quality',
-    'Run syntax checks, ATC, ABAP Unit tests, and local lint through one explicitly authorized quality intent.',
-    ['syntax_check', 'atc_run', 'unit_tests', 'lint'],
+    'Run syntax checks, ATC, ABAP Unit tests, local lint, lint fixing, and rule listing through one explicitly authorized quality intent.',
+    [
+      'syntax_check',
+      'atc_run',
+      'unit_tests',
+      'lint',
+      'lint_and_fix',
+      'list_rules',
+    ],
     {
       ...targetProperties,
       objects: {

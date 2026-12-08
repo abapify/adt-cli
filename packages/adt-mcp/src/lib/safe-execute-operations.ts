@@ -7,7 +7,7 @@
  * still requiring the signed credential to name exactly one public surface.
  */
 export const SAFE_EXECUTE_OPERATION_SURFACE_NAMES = {
-  atc_run: ['atc_run'],
+  atc_run: ['atc_run', 'sap_quality'],
   run_unit_tests: ['run_unit_tests', 'sap_quality'],
 } as const;
 

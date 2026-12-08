@@ -9,8 +9,8 @@ description: Deterministic offline comparison of the default fine-grained MCP to
 > - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
 > - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
 > - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
-> - sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements syntax_check, local lint, and safe-execute unit_tests, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, sap_transport implements only the read-only list/inspect/objects/metadata transport-inspection slice, and the surface does not include administration intents or transport management.
-> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is not registered or implemented. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC, remains projection-only, create/delete/clone/checkin write actions remain projection-only, activation/source writing remain mutating write-gated slices rather than default behavior, and inspect_current plus every create/update/release/delete/task transport action remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.
+> - sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements syntax_check, local lint, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, sap_transport implements only the read-only list/inspect/objects/metadata transport-inspection slice, and the surface does not include administration intents or transport management.
+> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is not registered or implemented. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules remain projection-only, create/delete/clone/checkin write actions remain projection-only, activation/source writing remain mutating write-gated slices rather than default behavior, and inspect_current plus every create/update/release/delete/task transport action remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.
 
 This report is generated deterministically. Do not edit it by hand; regenerate it with:
 
@@ -29,9 +29,9 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,708 | 11,438 | 102,270 | 89.94% |
-| Input-schema UTF-8 bytes | 91,750 | 9,784 | 81,966 | 89.34% |
-| Approximate tools/list tokens (heuristic) | 28,421 | 2,860 | 25,561 | 89.94% |
+| Compact tools/list result UTF-8 bytes | 113,708 | 11,493 | 102,215 | 89.89% |
+| Input-schema UTF-8 bytes | 91,750 | 9,812 | 81,938 | 89.31% |
+| Approximate tools/list tokens (heuristic) | 28,421 | 2,874 | 25,547 | 89.89% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
 The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,708 UTF-8 bytes** / **113,684 Unicode characters**; per-tool input schemas sum to **91,750 UTF-8 bytes** / **91,736 Unicode characters**.
@@ -234,16 +234,16 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 ## Implemented partial facade
 
-Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements only the read-only list/inspect/objects/metadata inspection slice, while inspect_current and create/update/release/delete/task actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements syntax_check, local lint, and safe-execute unit_tests, while ATC quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
+Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements only the read-only list/inspect/objects/metadata inspection slice, while inspect_current and create/update/release/delete/task actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements syntax_check, local lint, safe-execute unit_tests, and safe-execute atc_run, while lint_and_fix and list_rules remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **15,520 UTF-8 bytes** / **15,520 Unicode characters**; per-tool input schemas sum to **12,876 UTF-8 bytes** / **12,876 Unicode characters**.
+The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **16,643 UTF-8 bytes** / **16,643 Unicode characters**; per-tool input schemas sum to **13,984 UTF-8 bytes** / **13,984 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
 | `sap_read` | 2,131 | 2,131 |
 | `sap_search` | 1,573 | 1,573 |
 | `sap_navigate` | 1,988 | 1,988 |
-| `sap_quality` | 1,988 | 1,988 |
+| `sap_quality` | 3,096 | 3,096 |
 | `sap_activate` | 1,496 | 1,496 |
 | `sap_write` | 1,586 | 1,586 |
 | `sap_transport` | 2,114 | 2,114 |
@@ -260,7 +260,7 @@ Status: `projection_only_as_complete_facade`. The product plan names this final 
 | `sap_search` | objects, object_source, packages | 1,106 |
 | `sap_write` | create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, checkin_apply | 1,507 |
 | `sap_activate` | object, objects, package | 1,137 |
-| `sap_quality` | syntax_check, atc_run, unit_tests, lint | 1,308 |
+| `sap_quality` | syntax_check, atc_run, unit_tests, lint, lint_and_fix, list_rules | 1,336 |
 | `sap_transport` | inspect_current, list, inspect, objects, metadata, create_request_with_task, create_task, update, release | 1,281 |
 | `sap_navigate` | definition, references, callers, callees, impact, type_hierarchy | 1,264 |
 | `sap_admin` | connect, disconnect, system_info, discovery, gcts, rfc, flp, certificates | 846 |

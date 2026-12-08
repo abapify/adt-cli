@@ -97,6 +97,12 @@ function safeFacadeAunitAccess(): McpRequestAccess {
   return access;
 }
 
+function safeFacadeAtcAccess(): McpRequestAccess {
+  const access = safeAccess();
+  access.scoped = { ...access.scoped!, toolNames: ['sap_quality'] };
+  return access;
+}
+
 const exactFacadeAunitArgs = {
   destination: 'tst-adt',
   action: 'unit_tests',
@@ -112,6 +118,11 @@ const exactAtcArgs = {
     objects: [{ objectType: 'CLAS', objectName: 'ZCL_RELEASE_GATE' }],
   },
   variant: 'DEFAULT',
+};
+
+const exactFacadeAtcArgs = {
+  ...exactAtcArgs,
+  action: 'atc_run',
 };
 
 describe('Scoped safe-execute catalogue and dispatch', () => {
@@ -666,6 +677,230 @@ describe('Scoped safe-execute catalogue and dispatch', () => {
         false,
       );
     }
+  });
+
+  it('admits facade atc_run only for the exact signed ATC object scope', () => {
+    const access = safeFacadeAtcAccess();
+    assert.strictEqual(
+      isMcpToolAllowed(access, 'sap_quality', exactFacadeAtcArgs),
+      true,
+    );
+    assert.strictEqual(
+      isMcpToolResourceAllowed(access, 'sap_quality', exactFacadeAtcArgs),
+      true,
+    );
+
+    const wrongKeyCandidates = [
+      {
+        ...exactFacadeAtcArgs,
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_OTHER' }],
+        },
+      },
+      {
+        ...exactFacadeAtcArgs,
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: undefined, objectName: 'ZCL_RELEASE_GATE' }],
+        },
+      },
+      {
+        ...exactFacadeAtcArgs,
+        scope: {
+          kind: 'objects',
+          objects: [
+            { objectType: 'CLAS', objectName: 'ZCL_RELEASE_GATE' },
+            { objectType: 'CLAS', objectName: 'ZCL_OTHER' },
+          ],
+        },
+      },
+    ];
+    for (const candidate of wrongKeyCandidates) {
+      assert.strictEqual(
+        isMcpToolResourceAllowed(access, 'sap_quality', candidate),
+        false,
+      );
+    }
+  });
+
+  it('fails closed exact ATC package objects because expansion is unknowable', () => {
+    const packageObjectAccess = safeFacadeAtcAccess();
+    packageObjectAccess.scoped = {
+      ...packageObjectAccess.scoped!,
+      resourceKeys: ['DEVC:ZRELEASE'],
+      safeExecutePolicy: { ...atcPolicy, maxObjects: 1, maxPackages: 1 },
+    };
+
+    const packageObjectScope = {
+      kind: 'objects',
+      objects: [{ objectType: 'DEVC', objectName: 'ZRELEASE' }],
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(packageObjectAccess, 'sap_quality', {
+        ...exactFacadeAtcArgs,
+        scope: packageObjectScope,
+      }),
+      false,
+      'an exact package reference still expands server-side beyond the signed object set',
+    );
+
+    const fineGrainedAccess = safeAccess();
+    fineGrainedAccess.scoped = {
+      ...fineGrainedAccess.scoped!,
+      resourceKeys: ['DEVC:ZRELEASE'],
+      safeExecutePolicy: { ...atcPolicy, maxObjects: 1, maxPackages: 1 },
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(fineGrainedAccess, 'atc_run', {
+        ...exactAtcArgs,
+        scope: packageObjectScope,
+      }),
+      false,
+      'fine-grained ATC uses the same fail-closed container admission',
+    );
+  });
+
+  it('fails closed facade ATC package, transport, object-count, and variant-count mismatches', () => {
+    const access = safeFacadeAtcAccess();
+    for (const scope of [
+      { kind: 'package', packageName: 'ZRELEASE' },
+      { kind: 'transport_request', trkorr: 'TSTK900001' },
+    ]) {
+      assert.strictEqual(
+        isMcpToolResourceAllowed(access, 'sap_quality', {
+          ...exactFacadeAtcArgs,
+          scope,
+        }),
+        false,
+      );
+    }
+
+    const objectCountAccess = safeFacadeAtcAccess();
+    objectCountAccess.scoped = {
+      ...objectCountAccess.scoped!,
+      resourceKeys: ['CLAS:ZCL_RELEASE_GATE', 'PROG:ZRELEASE_REPORT'].sort(
+        (left, right) => left.localeCompare(right),
+      ),
+      safeExecutePolicy: { ...atcPolicy, maxObjects: 1 },
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(objectCountAccess, 'sap_quality', {
+        ...exactFacadeAtcArgs,
+        scope: {
+          kind: 'objects',
+          objects: [
+            { objectType: 'CLAS', objectName: 'ZCL_RELEASE_GATE' },
+            { objectType: 'PROG', objectName: 'ZRELEASE_REPORT' },
+          ],
+        },
+      }),
+      false,
+      'two exact objects exceed the signed maxObjects=1 count bound',
+    );
+
+    const variantCountAccess = safeFacadeAtcAccess();
+    variantCountAccess.scoped = {
+      ...variantCountAccess.scoped!,
+      safeExecutePolicy: { ...atcPolicy, maxVariants: 0 },
+    };
+    assert.strictEqual(
+      isMcpToolResourceAllowed(
+        variantCountAccess,
+        'sap_quality',
+        exactFacadeAtcArgs,
+      ),
+      false,
+      'the single effective ATC variant exceeds a zero maxVariants bound',
+    );
+  });
+
+  it('fails closed facade ATC with read, AUnit, wrong-surface, and ordinary-read envelopes', () => {
+    const facadeAccess = safeFacadeAtcAccess();
+    const readAccess: McpRequestAccess = {
+      ...facadeAccess,
+      classes: ['server', 'read'],
+      scoped: {
+        ...facadeAccess.scoped!,
+        operationClass: 'read',
+        safeExecutePolicy: undefined,
+      },
+    };
+    assert.strictEqual(
+      isMcpToolAllowed(readAccess, 'sap_quality', exactFacadeAtcArgs),
+      false,
+    );
+    assert.strictEqual(
+      isMcpToolResourceAllowed(readAccess, 'sap_quality', exactFacadeAtcArgs),
+      false,
+    );
+
+    const aunitAccess = safeFacadeAunitAccess();
+    assert.strictEqual(
+      isMcpToolResourceAllowed(aunitAccess, 'sap_quality', exactFacadeAtcArgs),
+      false,
+    );
+
+    const wrongSurface = safeAccess();
+    assert.strictEqual(
+      isMcpToolAllowed(wrongSurface, 'sap_quality', exactFacadeAtcArgs),
+      false,
+    );
+
+    const ordinaryRead: McpRequestAccess = {
+      classes: ['server', 'read'],
+      destinationKeys: ['tst-adt'],
+    };
+    assert.strictEqual(
+      isMcpToolAllowed(ordinaryRead, 'sap_quality', exactFacadeAtcArgs),
+      false,
+    );
+  });
+
+  it('keeps scoped facade syntax_check and lint fail-closed for an ATC grant', () => {
+    const access = safeFacadeAtcAccess();
+    for (const action of ['syntax_check', 'lint'] as const) {
+      const args = { ...exactFacadeAtcArgs, action };
+      assert.strictEqual(isMcpToolAllowed(access, 'sap_quality', args), false);
+      assert.strictEqual(
+        isMcpToolResourceAllowed(access, 'sap_quality', args),
+        false,
+      );
+    }
+  });
+
+  it('dispatches facade atc_run through the existing safe-execute machinery for an exact grant', async () => {
+    const target = new CapturingServer();
+    const events: string[] = [];
+    const access = safeFacadeAtcAccess();
+    const server = destinationModeServer(target as unknown as McpServer, {
+      requestAccess: () => access,
+      consumeExecutionAuthorization: async (input) => {
+        events.push(`consume:${input.operationId}`);
+        return true;
+      },
+      executeWithDeadline: async ({ operation }) => await operation(),
+      reportExecutionOutcome: async ({ outcome }) => {
+        events.push(`outcome:${outcome}`);
+        return true;
+      },
+    });
+    server.tool('sap_quality', {}, async () => {
+      events.push('handler');
+      return { content: [{ type: 'text' as const, text: 'permitted' }] };
+    });
+
+    const result = await target.handlers.get('sap_quality')!(
+      exactFacadeAtcArgs,
+      { sessionId: 'session-1' },
+    );
+
+    assert.strictEqual(result.isError, undefined);
+    assert.deepStrictEqual(events, [
+      'consume:atc_run',
+      'handler',
+      'outcome:succeeded',
+    ]);
   });
 
   it('dispatches facade unit_tests through the existing safe-execute machinery for an exact grant', async () => {

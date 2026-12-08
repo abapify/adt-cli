@@ -1,0 +1,111 @@
+## Context
+
+Fine-grained `atc_run` is already canonical: callers pass a nested scope
+(`package`, `transport_request`, or `objects`) rather than ADT URIs. The tool
+resolves object URIs only after trusted client selection, resolves the check
+variant, creates and runs an ATC worklist, normalizes findings, enriches check
+categories through the check-variant index and documentation bridge, strips
+internal documentation URIs from model-facing output, applies signed
+safe-execute limits, and preserves deterministic versus outcome-unknown error
+semantics.
+
+The existing scoped execution design treats signed operation identity and
+public surface as separate dimensions. ATC uses the distinct operation identity
+`atc_run`; AUnit uses `run_unit_tests`. This distinction is essential because
+ATC scope has object count, package count, and variant dimensions that AUnit
+does not have.
+
+## Decisions
+
+### Shared operation implementation
+
+The fine-grained ATC handler body moves into a shared operation module in the
+MCP operation layer, following the existing AUnit facade architecture. Both
+fine-grained `atc_run` and facade `sap_quality#atc_run` become thin adapters.
+The operation keeps `extractSafeExecutePolicy(..., 'atc_run')` because that is
+the signed operation identity regardless of public surface.
+
+The refactor is behavior-preserving. It deliberately does not copy or weaken:
+canonical scope validation, object URI resolution, variant defaulting, worklist
+creation/run/fetch sequencing, finding normalization, category enrichment,
+documentation-bridge resolution and URI-free output, `maxFindings` limits, or
+non-deterministic error propagation.
+
+### Exact facade input contract
+
+The public action enum becomes exactly `syntax_check`, `lint`, `unit_tests`,
+`atc_run`. Facade ATC accepts the same nested `scope` discriminated union and
+optional `variant` as fine-grained ATC. It does not accept raw `objectUri` or
+`objectUris`. Action-specific zod validation runs before client resolution or
+SAP I/O.
+
+The irrelevant-field matrix is explicit in both directions:
+
+- syntax/lint/AUnit actions reject ATC fields `scope` and `variant`;
+- ATC rejects syntax/lint/AUnit-only fields such as `objectName`, `objectType`,
+  `version`, `source`, lint options, and coverage options;
+- every action rejects raw URI escape hatches.
+
+Connection/session fields remain transport concerns and are not modeled as
+quality-union evidence.
+
+### Scoped execution
+
+`sap_quality#atc_run` is classified as `safe_execute`. The safe-execute surface
+matrix explicitly allows operation identity `atc_run` on public surfaces
+`atc_run` and `sap_quality`; operation identity `run_unit_tests` remains
+allowed on `run_unit_tests` and `sap_quality`. This does not make grants
+interchangeable: dispatch requires the signed policy operation identity to
+match the operation implied by the public surface/action exactly. The
+destination-mode tools/list projection also filters mixed facade actions by
+that signed operation identity, so an ATC envelope advertises only `atc_run`
+and an AUnit envelope advertises only `unit_tests` rather than the whole
+safe-execute action class.
+
+Facade ATC resource admission delegates to the same canonical comparison as
+fine-grained ATC. Only materialized `objects` scopes can be admitted because
+their canonical keys can be compared exactly with signed resource keys, unique
+sorted object counts, package counts, and the variant/count policy dimensions.
+Package and transport-request scopes fail closed under scoped execution because
+their object expansion is unknowable before SAP I/O. AUnit grants cannot
+dispatch facade ATC, ATC grants cannot dispatch facade AUnit, ordinary read
+authority cannot dispatch either safe-execute action, and scoped syntax/lint
+remain fail-closed.
+
+### Write safety and audit
+
+The existing `sap.execution.atc_run` inventory entry gains an exact MCP binding
+for `sap_quality` action `atc_run`; fine-grained `atc_run` and dynamic CLI ATC
+bindings remain unchanged. Invocation construction for facade ATC reuses the
+same nested scope evidence extraction as fine-grained ATC: exact package,
+transport, or single-object evidence is exposed where canonical input makes it
+knowable, while multi-object expansion is not collapsed into misleading first
+object evidence. No raw URI evidence is introduced. Qualified single-object
+type hints such as `CLAS/OO` are evaluated both as exact input evidence and as
+the runtime base type used by object URI resolution, mirroring the existing
+activation/AUnit protection against type-alias policy bypasses.
+
+### Benchmark and docs truthfulness
+
+Benchmark prose now says implemented facade quality includes safe-execute ATC
+and AUnit. The complete quality facade remains projection-only only with
+respect to unimplemented `lint_and_fix`, `list_rules`, and any remaining
+end-state quality behavior. Generated benchmark artifacts are regenerated by
+their owning benchmark generator. Documentation states that no live SAP/BTP
+validation occurred.
+
+## Risks / Trade-offs
+
+- The facade schema becomes broader because nested ATC scope is part of the
+  union surface. This is intentional; rejecting irrelevant fields after parse
+  keeps each action exact while preserving one facade input schema.
+- Package and transport scopes remain useful in unscoped or write-policy
+  execution but are fail-closed for signed scoped execution. A package object
+  reference inside an `objects` scope is also fail-closed because ATC expands
+  it server-side into members absent from the signed object keys. This is
+  stricter than fine-grained functional behavior and is required because the
+  signed object expansion cannot be known before dispatch. `maxPackages`
+  remains part of the strict signed envelope shape for compatibility, but it is
+  not sufficient authority for server-side container expansion.
+- Sharing one operation implementation means any future ATC behavior change
+  must update both surfaces through the same module rather than diverging.
