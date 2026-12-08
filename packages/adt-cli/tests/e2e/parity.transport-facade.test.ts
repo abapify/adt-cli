@@ -4,8 +4,8 @@
  * The facade itself is MCP-only; these cases exercise real corresponding CLI
  * CTS commands while the parity harness explicitly opts into `toolSurface:
  * 'both'` and write-safety opt-ins. Composite filtered search and transport
- * management beyond exact task creation, composite creation, and release have
- * no implemented facade counterpart.
+ * management beyond exact task creation, composite creation, release, and
+ * reassign have no implemented facade counterpart.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -171,6 +171,40 @@ describe('CLI + MCP parity (transport facade)', () => {
       harness,
       'sap_transport',
       { action: 'release', transport: 'DEVK900001' },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
+  });
+
+  it('parity: sap_transport reassign covers canonical CLI reassign JSON output', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'reassign',
+      'DEVK900001',
+      'NEWOWNER',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<Record<string, unknown>>(cli);
+    expect(cliPayload).toEqual({
+      status: 'reassigned',
+      transport: 'DEVK900001',
+      previousOwner: 'DEVELOPER',
+      newOwner: 'NEWOWNER',
+      recursive: false,
+    });
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      {
+        action: 'reassign',
+        transport: 'DEVK900001',
+        newOwner: 'NEWOWNER',
+      },
     );
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
     expect(mcp.json).toEqual(cliPayload);

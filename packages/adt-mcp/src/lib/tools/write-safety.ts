@@ -303,6 +303,19 @@ function writeSafetyInputFlags(
     // absent flag must still expose the conditional deletion capability.
     input.keepClass = args.keepClass === true;
   }
+  if (
+    operation === 'sap_transport' &&
+    args.action === 'reassign' &&
+    typeof args.newOwner === 'string'
+  ) {
+    input.newOwner = args.newOwner;
+  }
+  if (
+    operation === 'cts_reassign_transport' &&
+    typeof args.targetUser === 'string'
+  ) {
+    input.targetUser = args.targetUser;
+  }
   return input;
 }
 

@@ -350,6 +350,101 @@ describe('sap_transport partial facade integration', () => {
     }
   });
 
+  it('dispatches reassign through the shared lifecycle result shape', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-reassign-test');
+    try {
+      const facade = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'reassign',
+        transport: 'DEVK900001',
+        newOwner: 'NEWOWNER',
+      });
+      assert.notEqual(facade.raw.isError, true, String(facade.json));
+      assert.deepEqual(facade.json, {
+        status: 'reassigned',
+        transport: 'DEVK900001',
+        previousOwner: 'DEVELOPER',
+        newOwner: 'NEWOWNER',
+        recursive: false,
+      });
+      assert.deepEqual(Object.keys(facade.json as Record<string, unknown>), [
+        'status',
+        'transport',
+        'previousOwner',
+        'newOwner',
+        'recursive',
+      ]);
+
+      await mockAdt.reset();
+      const fine = await callToolOn(writeClient, 'cts_reassign_transport', {
+        ...connArgs(),
+        transportNumber: 'DEVK900001',
+        targetUser: 'NEWOWNER',
+      });
+      assert.notEqual(fine.raw.isError, true, String(fine.json));
+      assert.deepEqual(facade.json, fine.json);
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
+  it('passes explicit recursive false and true through the shared reassign semantics', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient(
+        'both',
+        'transport-reassign-recursive-test',
+      );
+    try {
+      for (const recursive of [false, true] as const) {
+        await mockAdt.reset();
+        const result = await callToolOn(writeClient, 'sap_transport', {
+          ...connArgs(),
+          action: 'reassign',
+          transport: 'DEVK900001',
+          newOwner: 'NEWOWNER',
+          recursive,
+        });
+        assert.notEqual(result.raw.isError, true, String(result.json));
+        assert.deepEqual(result.json, {
+          status: 'reassigned',
+          transport: 'DEVK900001',
+          previousOwner: 'DEVELOPER',
+          newOwner: 'NEWOWNER',
+          recursive,
+        });
+
+        const readback = await callToolOn(writeClient, 'cts_get_transport', {
+          ...connArgs(),
+          transport: 'DEVK900001',
+        });
+        assert.notEqual(readback.raw.isError, true, String(readback.json));
+        const readbackPayload = readback.json as {
+          owner?: string;
+          tasks?: Array<{ number: string; owner?: string }>;
+        };
+        assert.equal(readbackPayload.owner, 'NEWOWNER');
+        const taskOwners = Object.fromEntries(
+          (readbackPayload.tasks ?? []).map((task) => [
+            task.number,
+            task.owner,
+          ]),
+        );
+        assert.equal(
+          taskOwners.DEVK900002,
+          recursive ? 'NEWOWNER' : 'DEVELOPER',
+        );
+        assert.equal(taskOwners.DEVK900003, 'DEVELOPER2');
+      }
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('passes explicit releaseAll false and true through the shared service semantics', async () => {
     const { server: writeServer, client: writeClient } =
       await connectWriteEnabledClient('facade', 'transport-release-all-test');
@@ -431,6 +526,7 @@ describe('sap_transport partial facade integration', () => {
         'create_task',
         'create_request_with_task',
         'release',
+        'reassign',
       ],
     );
   });
@@ -544,6 +640,28 @@ describe('sap_transport validation ordering', () => {
       { action: 'release', transport: 'DEVK900001/../systeminformation' },
       { action: 'release', transport: 'DEVK900001?x=1' },
       { action: 'release', transport: 'DEVK900001#x' },
+      { action: 'reassign', newOwner: 'NEWOWNER' },
+      { action: 'reassign', transport: '', newOwner: 'NEWOWNER' },
+      { action: 'reassign', transport: '   ', newOwner: 'NEWOWNER' },
+      { action: 'reassign', transport: ' DEVK900001 ', newOwner: 'NEWOWNER' },
+      { action: 'reassign', transport: '..', newOwner: 'NEWOWNER' },
+      {
+        action: 'reassign',
+        transport: '../systeminformation',
+        newOwner: 'NEWOWNER',
+      },
+      {
+        action: 'reassign',
+        transport: '%2e%2e%2fsysteminformation',
+        newOwner: 'NEWOWNER',
+      },
+      {
+        action: 'reassign',
+        transport: 'DEVK900001/../systeminformation',
+        newOwner: 'NEWOWNER',
+      },
+      { action: 'reassign', transport: 'DEVK900001?x=1', newOwner: 'NEWOWNER' },
+      { action: 'reassign', transport: 'DEVK900001#x', newOwner: 'NEWOWNER' },
     ]) {
       const { result, clientFactoryCalls } =
         await callFacadeWithoutClientResolution(
@@ -597,13 +715,21 @@ describe('sap_transport validation ordering', () => {
       { action: 'inspect_current', type: 'CLAS' },
       { action: 'inspect_current', alsoTransports: ['DEVK900001'] },
       { action: 'inspect_current', releaseAll: false },
+      { action: 'inspect_current', newOwner: 'NEWOWNER' },
+      { action: 'inspect_current', recursive: false },
       { action: 'list', releaseAll: false },
+      { action: 'list', newOwner: 'NEWOWNER' },
+      { action: 'list', recursive: true },
       { action: 'inspect', maxResults: 1, transport: 'DEVK900001' },
       { action: 'inspect', objFunc: 'D', transport: 'DEVK900001' },
       { action: 'inspect', releaseAll: true, transport: 'DEVK900001' },
+      { action: 'inspect', newOwner: 'NEWOWNER', transport: 'DEVK900001' },
+      { action: 'inspect', recursive: true, transport: 'DEVK900001' },
       { action: 'objects', maxResults: 1, transport: 'DEVK900001' },
       { action: 'objects', owner: 'DEVELOPER', transport: 'DEVK900001' },
       { action: 'objects', releaseAll: false, transport: 'DEVK900001' },
+      { action: 'objects', newOwner: 'NEWOWNER', transport: 'DEVK900001' },
+      { action: 'objects', recursive: false, transport: 'DEVK900001' },
       { action: 'metadata', type: 'CLAS', transport: 'DEVK900001' },
       {
         action: 'metadata',
@@ -611,6 +737,8 @@ describe('sap_transport validation ordering', () => {
         transport: 'DEVK900001',
       },
       { action: 'metadata', releaseAll: true, transport: 'DEVK900001' },
+      { action: 'metadata', newOwner: 'NEWOWNER', transport: 'DEVK900001' },
+      { action: 'metadata', recursive: true, transport: 'DEVK900001' },
       { action: 'release', maxResults: 1, transport: 'DEVK900001' },
       { action: 'release', objFunc: 'D', transport: 'DEVK900001' },
       { action: 'release', pgmid: 'R3TR', transport: 'DEVK900001' },
@@ -779,6 +907,58 @@ describe('sap_transport validation ordering', () => {
     }
   });
 
+  it('rejects missing, blank, or malformed newOwner before client resolution', async () => {
+    for (const newOwner of [
+      undefined,
+      '',
+      '   ',
+      '\t\n',
+      '../OTHER',
+      'NEW%2FOWNER',
+      'NEWOWNER?x=1',
+      'NEWOWNER,OTHER',
+      'NEW..OWNER',
+    ] as const) {
+      const args: Record<string, unknown> = {
+        action: 'reassign',
+        transport: 'DEVK900001',
+      };
+      if (newOwner !== undefined) args.newOwner = newOwner;
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(newOwner));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects non-boolean recursive before client resolution', async () => {
+    for (const recursive of ['true', 1, null, {}]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'reassign',
+            transport: 'DEVK900001',
+            newOwner: 'NEWOWNER',
+            recursive,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(recursive));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
   it('rejects non-boolean releaseAll before client resolution', async () => {
     for (const releaseAll of ['true', 1, null, {}]) {
       const { result, clientFactoryCalls } =
@@ -794,6 +974,47 @@ describe('sap_transport validation ordering', () => {
       assert.match(
         resultText(result),
         /Invalid sap_transport input|Input validation error/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant, mutation-shaped, raw URI, and unknown fields for reassign before execution', async () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { maxResults: 1 },
+      { objFunc: 'D' },
+      { pgmid: 'R3TR' },
+      { type: 'CLAS' },
+      { alsoTransports: ['DEVK900002'] },
+      { owner: 'DEVELOPER' },
+      { status: 'D' },
+      { trfunction: 'K' },
+      { user: 'DEVELOPER' },
+      { description: 'transport description' },
+      { target: 'TST' },
+      { project: 'PROJ' },
+      { transportNumber: 'DEVK900001' },
+      { releaseAll: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const invalid of invalidCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'reassign',
+            transport: 'DEVK900001',
+            newOwner: 'NEWOWNER',
+            ...invalid,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(invalid));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error|Unrecognized key|action does not accept/u,
       );
       assert.equal(clientFactoryCalls, 0);
     }

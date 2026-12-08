@@ -84,6 +84,7 @@ test('transport facade action classes separate reads from transport mutations', 
     'create_task',
     'create_request_with_task',
     'release',
+    'reassign',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_transport', { action }),
@@ -132,6 +133,7 @@ test('transport mutations are denied to ordinary read authority before dispatch'
     'create_task',
     'create_request_with_task',
     'release',
+    'reassign',
   ] as const) {
     const denied = await target.handlers.get('sap_transport')!(
       {
@@ -780,6 +782,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'create_task',
         'create_request_with_task',
         'release',
+        'reassign',
       ],
     );
 
@@ -952,7 +955,7 @@ test('safe-execute scoped execution stays fail-closed for sap_write source-write
   assert.equal(handlerCalls, 0);
 });
 
-test('safe-execute scoped execution stays fail-closed for sap_transport release', async () => {
+test('safe-execute scoped execution stays fail-closed for sap_transport write mutations', async () => {
   const target = new CapturingServer();
   const access: McpRequestAccess = {
     classes: ['write'],
@@ -984,18 +987,21 @@ test('safe-execute scoped execution stays fail-closed for sap_transport release'
   assert.equal(
     isMcpToolListed(access, 'sap_transport'),
     false,
-    'transport release does not have a truthful exact scoped write envelope',
+    'transport write mutations do not have truthful exact scoped write envelopes',
   );
-  const denied = await target.handlers.get('sap_transport')!(
-    {
-      destination: 'dev',
-      action: 'release',
-      transport: 'DEVK900001',
-    },
-    { sessionId: 'transport-release-scope-session' },
-  );
-  assert.equal(denied.isError, true);
-  assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
+  for (const action of ['release', 'reassign'] as const) {
+    const denied = await target.handlers.get('sap_transport')!(
+      {
+        destination: 'dev',
+        action,
+        transport: 'DEVK900001',
+        newOwner: 'NEWOWNER',
+      },
+      { sessionId: 'transport-write-scope-session' },
+    );
+    assert.equal(denied.isError, true);
+    assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
+  }
   assert.equal(handlerCalls, 0);
 });
 

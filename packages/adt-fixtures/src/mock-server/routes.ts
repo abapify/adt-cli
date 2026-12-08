@@ -1845,26 +1845,18 @@ function applyTransportOwnerUpdate(
       name: 'owner',
       value: targetUser,
     });
-    const taskNumbers = [...f.transportTaskResponses.keys()];
-    for (const taskNumber of taskNumbers) {
-      f.transportSingle = replaceTaskAttribute(f.transportSingle, {
-        taskNumber,
-        name: 'owner',
-        value: targetUser,
-      });
-    }
-    // Snapshot before mutating the map in the loop body.
+    // Reassigning the parent request does not cascade to tasks in ADT;
+    // recursive reassignment is explicit client-side orchestration over the
+    // modifiable task endpoints. Keep the embedded parent representation
+    // consistent without touching task owners.
     for (const [taskNumber, response] of [...f.transportTaskResponses]) {
-      let updated = replaceRequestAttribute(response, {
-        name: 'owner',
-        value: targetUser,
-      });
-      updated = replaceTaskAttribute(updated, {
+      f.transportTaskResponses.set(
         taskNumber,
-        name: 'owner',
-        value: targetUser,
-      });
-      f.transportTaskResponses.set(taskNumber, updated);
+        replaceRequestAttribute(response, {
+          name: 'owner',
+          value: targetUser,
+        }),
+      );
     }
     return undefined;
   }

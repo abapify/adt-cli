@@ -318,6 +318,36 @@ describe('write-safety mutation inventory', () => {
     ]);
   });
 
+  it('binds facade reassign and fine-grained surfaces to one reassign mutation identity', () => {
+    const facade = findWriteSafetyBinding('mcp', 'sap_transport', 'reassign');
+    expect(facade?.id).toBe('sap.transport.request.reassign');
+    expect(facade?.riskClass).toBe('transport_mutation');
+    expect(facade?.mutationKind).toBe('transport_reassign');
+    expect(facade?.transportRelevance).toBe('required-input');
+    expect(facade?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'sap_transport',
+      action: 'reassign',
+    });
+
+    const fineGrained = findWriteSafetyBinding('mcp', 'cts_reassign_transport');
+    const cli = findWriteSafetyBinding('cli', 'cts tr reassign');
+    const sdk = findWriteSafetyBinding(
+      'sdk',
+      'CtsTransportLifecycleService.reassign',
+    );
+    expect(fineGrained?.id).toBe(facade?.id);
+    expect(cli?.id).toBe(facade?.id);
+    expect(sdk?.id).toBe(facade?.id);
+
+    const reassignEntries = WRITE_SAFETY_MUTATION_INVENTORY.entries.filter(
+      (entry) => entry.mutationKind === 'transport_reassign',
+    );
+    expect(reassignEntries.map((entry) => entry.id)).toEqual([
+      'sap.transport.request.reassign',
+    ]);
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,

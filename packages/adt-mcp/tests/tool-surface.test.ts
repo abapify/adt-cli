@@ -203,6 +203,7 @@ describe('MCP tool surface configuration', () => {
           'create_task',
           'create_request_with_task',
           'release',
+          'reassign',
         ],
       );
     } finally {

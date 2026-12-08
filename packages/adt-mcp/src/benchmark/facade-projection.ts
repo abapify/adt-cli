@@ -283,7 +283,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     'sap_transport',
-    'End-state projection for transport inspection, creation, release, update, and task management through one explicit transport intent. Release is implemented in the partial production facade; update, delete, reassignment, and broader task management remain projection-only.',
+    'End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release and reassign are implemented in the partial production facade; update, delete, and broader task management remain projection-only.',
     [
       'inspect_current',
       'list',
@@ -293,7 +293,9 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'create_task',
       'create_request_with_task',
       'update',
+      'delete',
       'release',
+      'reassign',
     ],
     {
       ...targetProperties,
@@ -315,6 +317,14 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       },
       releaseAll: {
         description: 'Release all modifiable tasks before the request',
+        type: 'boolean',
+      },
+      newOwner: {
+        description: 'SAP username of the new transport owner',
+        type: 'string',
+      },
+      recursive: {
+        description: 'Also reassign all modifiable tasks',
         type: 'boolean',
       },
     },

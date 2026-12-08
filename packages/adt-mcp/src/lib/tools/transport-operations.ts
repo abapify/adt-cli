@@ -159,6 +159,24 @@ export const executeTransportRelease =
       }),
   });
 
+export interface ReassignTransportOperationInput extends LegacyConnectionArgs {
+  transport: string;
+  newOwner: string;
+  recursive?: boolean;
+}
+
+/** Execute the exact behavior shared by `cts_reassign_transport` and facade reassign. */
+export const executeTransportReassign =
+  defineTransportOperation<ReassignTransportOperationInput>({
+    errorPrefix: 'Reassign transport failed',
+    execute: (client, input) =>
+      new CtsTransportLifecycleService(client).reassign({
+        transport: input.transport,
+        newOwner: input.newOwner,
+        recursive: input.recursive,
+      }),
+  });
+
 export interface CreateTransportTaskOperationInput extends LegacyConnectionArgs {
   transport: string;
   owner: string;

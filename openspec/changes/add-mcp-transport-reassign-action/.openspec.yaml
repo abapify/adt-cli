@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement exactly the write-gated sap_transport reassign facade action through the existing lifecycle service while preserving update/delete and all other transport mutation projection boundaries
