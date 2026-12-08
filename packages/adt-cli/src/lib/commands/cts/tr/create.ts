@@ -41,6 +41,12 @@ const TYPE_NAMES: Record<string, string> = {
   W: 'Customizing Request',
 };
 
+function explicitOwnerOptions(
+  existingOptions: Partial<TransportCreateInput>,
+): Partial<TransportCreateInput> {
+  return existingOptions.owner ? { owner: existingOptions.owner } : {};
+}
+
 /**
  * Interactive prompts for transport creation
  */
@@ -91,7 +97,7 @@ async function promptForOptions(
     type,
     target: target || 'LOCAL',
     project: project || undefined,
-    ...(existingOptions.owner ? { owner: existingOptions.owner } : {}),
+    ...explicitOwnerOptions(existingOptions),
   };
 }
 
