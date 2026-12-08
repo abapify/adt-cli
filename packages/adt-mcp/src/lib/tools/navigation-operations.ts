@@ -112,6 +112,26 @@ function invalidMaxResultsResult(): TextToolResult {
   return errorResult('maxResults must be a positive integer');
 }
 
+type BoundedNavigationInput = LegacyConnectionArgs & { maxResults?: number };
+
+async function executeWithResolvedClient<Input extends BoundedNavigationInput>(
+  ctx: ToolContext,
+  args: Input,
+  extra: ToolExtra,
+  failureLabel: string,
+  operation: (client: AdtClient, input: Input) => Promise<TextToolResult>,
+): Promise<TextToolResult> {
+  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    return await operation(client, args);
+  } catch (error) {
+    return errorResult(
+      `${failureLabel}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 async function findReferencesWithClient(
   client: AdtClient,
   args: FindReferencesInput,
@@ -162,15 +182,13 @@ export async function executeFindReferences(
   args: FindReferencesInput,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    return await findReferencesWithClient(client, args);
-  } catch (error) {
-    return errorResult(
-      `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  return executeWithResolvedClient(
+    ctx,
+    args,
+    extra,
+    'Find references failed',
+    findReferencesWithClient,
+  );
 }
 
 export interface CallHierarchyInput extends LegacyConnectionArgs {
@@ -243,15 +261,13 @@ export async function executeCallHierarchy(
   extra: ToolExtra,
   config: CallHierarchyOperationConfig,
 ): Promise<TextToolResult> {
-  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    return await callHierarchyWithClient(client, args, config);
-  } catch (error) {
-    return errorResult(
-      `${config.failureLabel}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  return executeWithResolvedClient(
+    ctx,
+    args,
+    extra,
+    config.failureLabel,
+    (client, input) => callHierarchyWithClient(client, input, config),
+  );
 }
 
 export interface TypeHierarchyInput extends LegacyConnectionArgs {
@@ -322,38 +338,35 @@ export async function executeImpact(
   args: FindReferencesInput,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  if (invalidMaxResults(args.maxResults)) return invalidMaxResultsResult();
+  return executeWithResolvedClient(
+    ctx,
+    args,
+    extra,
+    'Find references failed',
+    async (client) => {
+      const references = await findReferencesWithClient(client, args);
+      if (references.isError) return references;
 
-  let client: AdtClient;
-  try {
-    ({ client } = await resolveClient(ctx, args, extra));
-  } catch (error) {
-    return errorResult(
-      `Find references failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+      const callers = await callHierarchyWithClient(client, args, {
+        endpoint: 'callers',
+        failureLabel: 'Get callers failed',
+        resultKey: 'callers',
+      });
+      if (callers.isError) return callers;
 
-  const references = await findReferencesWithClient(client, args);
-  if (references.isError) return references;
-
-  const callers = await callHierarchyWithClient(client, args, {
-    endpoint: 'callers',
-    failureLabel: 'Get callers failed',
-    resultKey: 'callers',
-  });
-  if (callers.isError) return callers;
-
-  return successResult({
-    objectName: args.objectName,
-    ...(args.objectType ? { objectType: args.objectType } : {}),
-    composition: {
-      kind: 'client_side_composite',
-      nativeSapEndpoint: false,
-      deterministicOrder: ['references', 'callers'],
-      boundary:
-        'Bounded direct evidence only: where-used references plus upward callers. This is not a complete transitive impact analysis.',
+      return successResult({
+        objectName: args.objectName,
+        ...(args.objectType ? { objectType: args.objectType } : {}),
+        composition: {
+          kind: 'client_side_composite',
+          nativeSapEndpoint: false,
+          deterministicOrder: ['references', 'callers'],
+          boundary:
+            'Bounded direct evidence only: where-used references plus upward callers. This is not a complete transitive impact analysis.',
+        },
+        references: jsonPayload(references),
+        callers: jsonPayload(callers),
+      });
     },
-    references: jsonPayload(references),
-    callers: jsonPayload(callers),
-  });
+  );
 }
