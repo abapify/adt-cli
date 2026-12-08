@@ -292,144 +292,157 @@ function definedInput<Input extends object>(input: Input): Partial<Input> {
   ) as Partial<Input>;
 }
 
+type TransportActionArgs = Record<string, unknown> & {
+  action: SapTransportAction;
+};
+
+async function executeValidatedTransportAction<
+  Schema extends z.ZodType,
+>(options: {
+  action: SapTransportAction;
+  schema: Schema;
+  args: TransportActionArgs;
+  execute: (input: z.output<Schema>) => Promise<TextToolResult>;
+}): Promise<TextToolResult> {
+  const validated = validateTransportActionInput(
+    options.action,
+    options.schema,
+    options.args,
+  );
+  if (!validated.ok) return validated.result;
+  return options.execute(validated.input);
+}
+
 async function executeTransportAction(
   ctx: ToolContext,
-  args: Record<string, unknown> & { action: SapTransportAction },
+  args: TransportActionArgs,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
   switch (args.action) {
-    case 'inspect_current': {
-      const validated = validateTransportActionInput(
-        'inspect_current',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.inspect_current,
+    case 'inspect_current':
+      return executeValidatedTransportAction({
+        action: 'inspect_current',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.inspect_current,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportInspectCurrent(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-        },
-        extra,
-      );
-    }
-    case 'list': {
-      const validated = validateTransportActionInput(
-        'list',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.list,
+        execute: (input) =>
+          executeTransportInspectCurrent(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+            },
+            extra,
+          ),
+      });
+    case 'list':
+      return executeValidatedTransportAction({
+        action: 'list',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.list,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportList(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-        },
-        extra,
-      );
-    }
-    case 'inspect': {
-      const validated = validateTransportActionInput(
-        'inspect',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.inspect,
+        execute: (input) =>
+          executeTransportList(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+            },
+            extra,
+          ),
+      });
+    case 'inspect':
+      return executeValidatedTransportAction({
+        action: 'inspect',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.inspect,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportInspect(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'objects': {
-      const validated = validateTransportActionInput(
-        'objects',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.objects,
+        execute: (input) =>
+          executeTransportInspect(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'objects':
+      return executeValidatedTransportAction({
+        action: 'objects',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.objects,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportObjects(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'metadata': {
-      const validated = validateTransportActionInput(
-        'metadata',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.metadata,
+        execute: (input) =>
+          executeTransportObjects(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'metadata':
+      return executeValidatedTransportAction({
+        action: 'metadata',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.metadata,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportMetadata(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-        },
-        extra,
-      );
-    }
-    case 'create_task': {
-      const validated = validateTransportActionInput(
-        'create_task',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.create_task,
+        execute: (input) =>
+          executeTransportMetadata(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+            },
+            extra,
+          ),
+      });
+    case 'create_task':
+      return executeValidatedTransportAction({
+        action: 'create_task',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.create_task,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportCreateTask(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-          owner: validated.input.owner,
-        },
-        extra,
-      );
-    }
-    case 'create_request_with_task': {
-      const validated = validateTransportActionInput(
-        'create_request_with_task',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.create_request_with_task,
+        execute: (input) =>
+          executeTransportCreateTask(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+              owner: input.owner,
+            },
+            extra,
+          ),
+      });
+    case 'create_request_with_task':
+      return executeValidatedTransportAction({
+        action: 'create_request_with_task',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.create_request_with_task,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportCreateRequestWithTask(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          ...definedInput(validated.input),
-          description: validated.input.description,
-        },
-        extra,
-      );
-    }
-    case 'release': {
-      const validated = validateTransportActionInput(
-        'release',
-        TRANSPORT_ACTION_INPUT_SCHEMAS.release,
+        execute: (input) =>
+          executeTransportCreateRequestWithTask(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              ...definedInput(input),
+              description: input.description,
+            },
+            extra,
+          ),
+      });
+    case 'release':
+      return executeValidatedTransportAction({
+        action: 'release',
+        schema: TRANSPORT_ACTION_INPUT_SCHEMAS.release,
         args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeTransportRelease(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          transport: validated.input.transport,
-          releaseAll: validated.input.releaseAll,
-        },
-        extra,
-      );
-    }
+        execute: (input) =>
+          executeTransportRelease(
+            ctx,
+            {
+              ...facadeConnectionArgs(args),
+              transport: input.transport,
+              releaseAll: input.releaseAll,
+            },
+            extra,
+          ),
+      });
     default:
       return errorResult(
         `Unknown sap_transport action: ${String(args.action)}`,
