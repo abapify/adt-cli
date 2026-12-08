@@ -80,6 +80,7 @@ function commaSelector(
     .split(',')
     .map((part) => (uppercase ? part.trim().toUpperCase() : part.trim()))
     .filter(Boolean);
+  if (parts.length === 0) return undefined;
   return parts.length === 1 ? parts[0] : parts;
 }
 

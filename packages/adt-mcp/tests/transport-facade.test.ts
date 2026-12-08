@@ -131,6 +131,25 @@ describe('sap_transport partial read-only facade integration', () => {
     );
   });
 
+  it('treats comma-only object selectors as no filter', async () => {
+    for (const field of ['objFunc', 'pgmid', 'type'] as const) {
+      const result = await callTool('sap_transport', {
+        ...connArgs(),
+        action: 'objects',
+        transport: 'DEVK900001',
+        [field]: ', ',
+      });
+      assert.notEqual(result.raw.isError, true);
+      const payload = result.json as {
+        filter: Record<string, unknown>;
+      };
+      assert.equal(
+        payload.filter[field === 'objFunc' ? 'obj_func' : field],
+        '*',
+      );
+    }
+  });
+
   it('dispatches metadata with output parity to cts_transport_metadata', async () => {
     await parity(
       'cts_transport_metadata',

@@ -102,6 +102,28 @@ describe('CLI + MCP parity (transport facade)', () => {
     });
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
     expect(mcp.json).toEqual(cliObjects);
+
+    const cliCommaOnly = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'objects',
+      'DEVK900001',
+      '--type',
+      ', ',
+      '--json',
+    ]);
+    expect(
+      cliCommaOnly.exitCode,
+      cliCommaOnly.stderr || cliCommaOnly.stdout,
+    ).toBe(0);
+    const cliCommaOnlyObjects = extractJson(cliCommaOnly);
+    const mcpCommaOnly = await callMcpTool(harness, 'sap_transport', {
+      action: 'objects',
+      transport: 'DEVK900001',
+      type: ', ',
+    });
+    expect(mcpCommaOnly.isError, JSON.stringify(mcpCommaOnly.json)).toBe(false);
+    expect(mcpCommaOnly.json).toEqual(cliCommaOnlyObjects);
   });
 
   it('parity: sap_transport metadata covers the CLI metadata path', async () => {
