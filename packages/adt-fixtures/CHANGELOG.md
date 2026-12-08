@@ -1,3 +1,14 @@
+## 0.4.132 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add transport reassign facade action ([#470](https://github.com/abapify/adt-cli/pull/470))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.131 (2026-12-08)
 
 This was a version bump only for @abapify/adt-fixtures to align it with other projects, there were no code changes.
