@@ -280,9 +280,9 @@ function isFailClosedSourceReadError(error: unknown): boolean {
  * in user-facing error messages. Returns undefined when nothing safe is
  * found.
  */
-export function summarizeSafeSapError(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const parts: string[] = [];
+/** The bounded, cycle-safe chain of error nodes reached via `cause`. */
+function safeErrorCauseChain(error: unknown): Record<string, unknown>[] {
+  const chain: Record<string, unknown>[] = [];
   const visited = new Set<object>();
   let current: unknown = error;
   for (let depth = 0; depth < SAFE_ERROR_CAUSE_DEPTH; depth++) {
@@ -290,14 +290,41 @@ export function summarizeSafeSapError(error: unknown): string | undefined {
     if (visited.has(current as object)) break;
     visited.add(current as object);
     const record = current as Record<string, unknown>;
-    for (const part of [
-      safeHttpStatusPrefix(record),
-      safeExceptionTypeSuffix(record),
-      safeErrorCodeSuffix(record),
-    ]) {
-      if (part !== undefined && !parts.includes(part)) parts.push(part);
-    }
+    chain.push(record);
     current = record['cause'];
+  }
+  return chain;
+}
+
+/** Append one error node's safe parts, skipping already-seen values. */
+function appendSafeErrorParts(
+  parts: string[],
+  record: Record<string, unknown>,
+): void {
+  for (const part of [
+    safeHttpStatusPrefix(record),
+    safeExceptionTypeSuffix(record),
+    safeErrorCodeSuffix(record),
+  ]) {
+    if (part !== undefined && !parts.includes(part)) parts.push(part);
+  }
+}
+
+/**
+ * Summarize safe, credential-free diagnostic metadata from a thrown SAP
+ * error: an integer HTTP status with a short status text, the ADT exception
+ * type, and a string error code. The walk follows `error.cause` (bounded
+ * depth, cycle-safe) so transport codes nested under a Node/Undici
+ * `TypeError: fetch failed` are captured too. Full URLs, hostnames, headers,
+ * tokens and raw bodies are never included, so the summary is safe to embed
+ * in user-facing error messages. Returns undefined when nothing safe is
+ * found.
+ */
+export function summarizeSafeSapError(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const parts: string[] = [];
+  for (const record of safeErrorCauseChain(error)) {
+    appendSafeErrorParts(parts, record);
   }
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
