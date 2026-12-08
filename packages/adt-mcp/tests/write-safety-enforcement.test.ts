@@ -545,49 +545,6 @@ describe('MCP write-safety enforcement', () => {
       'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
     );
 
-    const transportActions = [
-      'inspect_current',
-      'list',
-      'inspect',
-      'objects',
-      'metadata',
-    ] as const;
-    for (const action of transportActions) {
-      const decision = evaluateMcpWriteSafety(
-        'sap_transport',
-        { action, transport: 'DEVK900001' },
-        {},
-      );
-      assert.equal(decision?.decision, 'allow', `sap_transport/${action}`);
-      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
-      assert.equal(decision?.unknownOperation, false);
-      assert.equal(
-        decision?.matchedEntry?.id,
-        'control.read.mcp_transport_facade',
-      );
-      assert.equal(decision?.matchedBinding?.action, action);
-    }
-    const unknownTransportAction = evaluateMcpWriteSafety(
-      'sap_transport',
-      { action: 'update', transport: 'DEVK900001' },
-      { unknownOperations: 'deny' },
-    );
-    assert.equal(unknownTransportAction?.decision, 'deny');
-    assert.equal(unknownTransportAction?.unknownOperation, true);
-
-    const releaseBinding = evaluateMcpWriteSafety(
-      'sap_transport',
-      { action: 'release', transport: 'DEVK900001' },
-      {},
-    );
-    assert.equal(releaseBinding?.decision, 'deny');
-    assert.equal(releaseBinding?.unknownOperation, false);
-    assert.equal(
-      releaseBinding?.matchedEntry?.id,
-      'sap.transport.request.release',
-    );
-    assert.equal(releaseBinding?.matchedBinding?.action, 'release');
-
     const strictKnownQualityAtc = evaluateMcpWriteSafety(
       'sap_quality',
       {
@@ -613,6 +570,52 @@ describe('MCP write-safety enforcement', () => {
     );
     assert.equal(missingNavigateAction?.decision, 'deny');
     assert.equal(missingNavigateAction?.unknownOperation, true);
+  });
+
+  it('uses exact transport facade inventory bindings', () => {
+    const transportActions = [
+      'inspect_current',
+      'list',
+      'inspect',
+      'objects',
+      'metadata',
+    ] as const;
+    for (const action of transportActions) {
+      const decision = evaluateMcpWriteSafety(
+        'sap_transport',
+        { action, transport: 'DEVK900001' },
+        {},
+      );
+      assert.equal(decision?.decision, 'allow', `sap_transport/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(
+        decision?.matchedEntry?.id,
+        'control.read.mcp_transport_facade',
+      );
+      assert.equal(decision?.matchedBinding?.action, action);
+    }
+
+    const unknownTransportAction = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'update', transport: 'DEVK900001' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(unknownTransportAction?.decision, 'deny');
+    assert.equal(unknownTransportAction?.unknownOperation, true);
+
+    const releaseBinding = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'release', transport: 'DEVK900001' },
+      {},
+    );
+    assert.equal(releaseBinding?.decision, 'deny');
+    assert.equal(releaseBinding?.unknownOperation, false);
+    assert.equal(
+      releaseBinding?.matchedEntry?.id,
+      'sap.transport.request.release',
+    );
+    assert.equal(releaseBinding?.matchedBinding?.action, 'release');
   });
 
   it('evaluates create_task write gates and transport scopes', () => {
