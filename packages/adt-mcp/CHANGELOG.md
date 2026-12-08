@@ -1,3 +1,14 @@
+## 0.4.124 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add partial transport facade ([#462](https://github.com/abapify/adt-cli/pull/462))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.123 (2026-12-08)
 
 ### 🚀 Features
