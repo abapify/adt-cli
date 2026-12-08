@@ -97,7 +97,9 @@ function lineFromLocation(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
   const match = /(?:^|[?#&])start=(\d+)(?:[,&#]|$)/u.exec(value);
   if (!match) return undefined;
-  const line = Number.parseInt(match[1]!, 10);
+  const capture = match[1];
+  if (capture === undefined) return undefined;
+  const line = Number.parseInt(capture, 10);
   return Number.isSafeInteger(line) && line > 0 ? line : undefined;
 }
 
@@ -201,7 +203,8 @@ async function resolveVariant(
 function worklistIdFrom(response: unknown): string {
   if (typeof response === 'string') {
     const match = /id="([^"]+)"/u.exec(response);
-    if (match) return match[1]!;
+    const capture = match?.[1];
+    if (capture !== undefined) return capture;
     if (response.trim()) return response.trim();
   }
   const result = record(response);

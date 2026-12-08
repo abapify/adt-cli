@@ -293,6 +293,36 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
+function writeSafetyInputFlags(
+  operation: string,
+  args: ToolArguments,
+): Record<string, unknown> {
+  const input = inputFlags(args);
+  if (operation === 'run_abap') {
+    // The runtime default is cleanup-enabled (`keepClass=false`), so an
+    // absent flag must still expose the conditional deletion capability.
+    input.keepClass = args.keepClass === true;
+  }
+  return input;
+}
+
+function activationSelectorUse(
+  operation: string,
+  args: ToolArguments,
+): {
+  objectSelectorIsOperationInput: boolean;
+  packageSelectorIsOperationInput: boolean;
+} {
+  const activationAction =
+    operation === 'sap_activate' ? stringArgument(args, 'action') : undefined;
+  return {
+    objectSelectorIsOperationInput:
+      operation !== 'sap_activate' || activationAction === 'object',
+    packageSelectorIsOperationInput:
+      operation !== 'sap_activate' || activationAction === 'package',
+  };
+}
+
 function normalizedRuntimeObjectType(
   objectType: string | undefined,
 ): string | undefined {
@@ -329,6 +359,45 @@ function exactPackageContext(
   return mapped;
 }
 
+function invocationObjectType(
+  operation: string,
+  args: ToolArguments,
+  spec: ExactContextSpec,
+  nested: InvocationObjectContext,
+): string | undefined {
+  const rawObjectType =
+    spec.objectType ??
+    stringArgument(args, spec.objectTypeArg) ??
+    nested.objectType ??
+    stringArgument(args, 'objectType');
+  return RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)
+    ? normalizedRuntimeObjectType(rawObjectType)
+    : rawObjectType;
+}
+
+function invocationObjectName(
+  args: ToolArguments,
+  spec: ExactContextSpec,
+  nested: InvocationObjectContext,
+): string | undefined {
+  return (
+    stringArgument(args, spec.objectNameArg) ??
+    nested.objectName ??
+    stringArgument(args, 'objectName')
+  );
+}
+
+function invocationTransportRequest(
+  args: ToolArguments,
+  spec: ExactContextSpec,
+  nested: InvocationObjectContext,
+): string | undefined {
+  return (
+    nested.transportRequest ??
+    firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS)
+  );
+}
+
 /**
  * Build the transport-neutral invocation. Only exact known argument names are
  * copied; multi-object selectors remain absent rather than being reduced to a
@@ -343,42 +412,22 @@ export function mcpWriteSafetyInvocation(
     ? nestedScopeContext(args)
     : {};
   const actionArg = INVENTORY_ACTION_ARGS[operation];
-  const rawObjectType =
-    spec.objectType ??
-    stringArgument(args, spec.objectTypeArg) ??
-    nested.objectType ??
-    stringArgument(args, 'objectType');
-  const objectType = RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)
-    ? normalizedRuntimeObjectType(rawObjectType)
-    : rawObjectType;
-  const input = inputFlags(args);
-  if (operation === 'run_abap') {
-    // The runtime default is cleanup-enabled (`keepClass=false`), so an
-    // absent flag must still expose the conditional deletion capability.
-    input.keepClass = args.keepClass === true;
-  }
-  const activationAction =
-    operation === 'sap_activate' ? stringArgument(args, 'action') : undefined;
-  const objectSelectorIsOperationInput =
-    operation !== 'sap_activate' || activationAction === 'object';
-  const packageSelectorIsOperationInput =
-    operation !== 'sap_activate' || activationAction === 'package';
+  const objectType = invocationObjectType(operation, args, spec, nested);
+  const input = writeSafetyInputFlags(operation, args);
+  const { objectSelectorIsOperationInput, packageSelectorIsOperationInput } =
+    activationSelectorUse(operation, args);
   const invocation: WriteSafetyOperationInvocation = {
     surface: 'mcp',
     operation,
     ...(actionArg ? { action: stringArgument(args, actionArg) } : {}),
     objectType: objectSelectorIsOperationInput ? objectType : undefined,
     objectName: objectSelectorIsOperationInput
-      ? (stringArgument(args, spec.objectNameArg) ??
-        nested.objectName ??
-        stringArgument(args, 'objectName'))
+      ? invocationObjectName(args, spec, nested)
       : undefined,
     packageName: packageSelectorIsOperationInput
       ? exactPackageContext(operation, args, spec, nested)
       : undefined,
-    transportRequest:
-      nested.transportRequest ??
-      firstStringArgument(args, spec.transportArgs ?? GENERIC_TRANSPORT_ARGS),
+    transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
   if (isAtcRunInvocation(operation, args)) {
