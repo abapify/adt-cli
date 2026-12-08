@@ -9,8 +9,8 @@ description: Deterministic offline comparison of the default fine-grained MCP to
 > - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
 > - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
 > - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
-> - sap_read, sap_search, sap_navigate, sap_quality, and sap_activate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, and the surface does not include write, transport, or administration intents.
-> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_transport, and sap_admin are not registered or implemented. sap_quality and sap_activate appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, and activation remains a mutating write-gated slice rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
+> - sap_read, sap_search, sap_navigate, sap_quality, sap_activate, and sap_write are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, and the surface does not include transport or administration intents.
+> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_transport and sap_admin are not registered or implemented. sap_quality, sap_activate, and sap_write appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, create/delete/clone/checkin write actions remain projection-only, and activation/source writing remain mutating write-gated slices rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
 
 This report is generated deterministically. Do not edit it by hand; regenerate it with:
 
@@ -234,9 +234,9 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 ## Implemented partial facade
 
-Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: write, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Navigation is partial and read-only.
+Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: transport and administration intents remain unimplemented; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **5 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`. Its compact serialized `tools/list` result is **10,374 UTF-8 bytes** / **10,374 Unicode characters**; per-tool input schemas sum to **8,650 UTF-8 bytes** / **8,650 Unicode characters**.
+The explicit `facade` surface advertises **6 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`. Its compact serialized `tools/list` result is **12,381 UTF-8 bytes** / **12,381 Unicode characters**; per-tool input schemas sum to **10,236 UTF-8 bytes** / **10,236 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
@@ -245,8 +245,9 @@ The explicit `facade` surface advertises **5 tools**: `sap_read`, `sap_search`, 
 | `sap_navigate` | 1,988 | 1,988 |
 | `sap_quality` | 1,462 | 1,462 |
 | `sap_activate` | 1,496 | 1,496 |
+| `sap_write` | 1,586 | 1,586 |
 
-This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation slice only. Activation is mutating and write-gated. It is not evidence for any unimplemented facade tool or live SAP behavior.
+This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write slice only. Activation and source writing are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.
 
 ## Projected intent facade
 
