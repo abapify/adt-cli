@@ -10,7 +10,8 @@ import {
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { createMcpServer } from '../src/lib/server';
-import type { ConnectionParams } from '../src/lib/types';
+import { registerTools } from '../src/lib/tools/index';
+import type { ConnectionParams, ToolContext } from '../src/lib/types';
 import {
   evaluateMcpWriteSafety,
   writeSafetyInterceptionWithRuntimeContext,
@@ -22,7 +23,7 @@ import {
   type McpRequestAccess,
 } from '../src/lib/tools/scope-catalogue';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   MCP_WRITE_SAFETY_ENV,
   writeSafetyPolicyFromEnv,
@@ -124,6 +125,21 @@ function createMcpServerClient(params: ConnectionParams) {
   });
 }
 
+function directRegistrationContext(): ToolContext {
+  return {
+    getClient: () => {
+      throw new Error('direct registration test must not create a client');
+    },
+  };
+}
+
+function createDirectRegistrationServer(): McpServer {
+  return new McpServer(
+    { name: 'direct-registration-test', version: '0.0.1' },
+    { capabilities: { tools: {} } },
+  );
+}
+
 function payload(result: {
   content: Array<{ type: string; text: string }>;
 }): Record<string, unknown> {
@@ -174,6 +190,37 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(outcome.result.isError, true);
     assert.equal(outcome.clientFactoryCalls, 0);
     assert.equal(denialCode(outcome.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('validates an explicit policy during direct tool registration', () => {
+    assert.throws(
+      () =>
+        registerTools(
+          createDirectRegistrationServer(),
+          directRegistrationContext(),
+          { allowPackagePatterns: ['*'] },
+        ),
+      /Unsupported package pattern/,
+    );
+  });
+
+  it('keeps direct registration on the environment fallback without an explicit policy', () => {
+    const name = MCP_WRITE_SAFETY_ENV.allowObjectTypes;
+    const saved = process.env[name];
+    process.env[name] = 'CLAS,,INTF';
+    try {
+      assert.throws(
+        () =>
+          registerTools(
+            createDirectRegistrationServer(),
+            directRegistrationContext(),
+          ),
+        /without empty entries/,
+      );
+    } finally {
+      if (saved === undefined) delete process.env[name];
+      else process.env[name] = saved;
+    }
   });
 
   it('keeps a normal read tool reachable with the default policy', async () => {
@@ -711,6 +758,7 @@ describe('MCP write-safety enforcement', () => {
     });
     let consumes = 0;
     const server = createMcpServer({
+      writeSafetyPolicy: { readOnly: true, allowWrites: false },
       destinationRegistry: destinations,
       requestAccess: () => access,
       consumeExecutionAuthorization: async () => {
@@ -1007,6 +1055,35 @@ describe('MCP write-safety enforcement', () => {
       policy,
     );
     assert.equal(allowed?.decision, 'allow');
+  });
+
+  it('discards empty comma-separated import transport members', () => {
+    const decision = evaluateMcpWriteSafety(
+      'import_transport',
+      { transportNumber: 'DEVK900001,' },
+      { ...WRITE_OPT_IN, denyTransports: ['DEVK900002'] },
+    );
+    assert.equal(decision?.decision, 'allow');
+  });
+
+  it('continues past empty members to evaluate a denied non-empty transport', () => {
+    const decision = evaluateMcpWriteSafety(
+      'import_transport',
+      { transportNumber: ',DEVK900002' },
+      { ...WRITE_OPT_IN, denyTransports: ['DEVK900002'] },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_TRANSPORT_DENIED');
+  });
+
+  it('does not treat malformed-only comma input as a valid empty transport scope', () => {
+    const decision = evaluateMcpWriteSafety(
+      'import_transport',
+      { transportNumber: ',' },
+      { ...WRITE_OPT_IN, allowTransports: ['DEVK900001'] },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
   });
 
   it('normalizes qualified object types for runtime-resolved write operations', () => {

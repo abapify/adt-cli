@@ -130,7 +130,10 @@ import { registerSapReadTool } from './sap-read';
 import { registerSapSearchTool } from './sap-search';
 import { registerSapNavigateTool } from './sap-navigate';
 import { writeSafetyServer } from './write-safety';
-import type { WriteSafetyPolicy } from '@abapify/adt-services';
+import {
+  resolveWriteSafetyPolicy,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 import { writeSafetyPolicyFromEnv } from '../write-safety-config';
 import type { McpToolSurface } from '../tool-surface';
 
@@ -292,8 +295,12 @@ export function registerTools(
   writeSafetyPolicy?: WriteSafetyPolicy,
   toolSurface: McpToolSurface = 'full',
 ): void {
+  const effectiveWriteSafetyPolicy =
+    writeSafetyPolicy === undefined
+      ? writeSafetyPolicyFromEnv()
+      : resolveWriteSafetyPolicy(writeSafetyPolicy);
   registerToolDefinitions(
-    writeSafetyServer(server, writeSafetyPolicy ?? writeSafetyPolicyFromEnv()),
+    writeSafetyServer(server, effectiveWriteSafetyPolicy),
     ctx,
     toolSurface,
   );

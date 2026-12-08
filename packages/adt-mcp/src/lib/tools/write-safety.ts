@@ -386,16 +386,36 @@ function multiTransportInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
-  const transports = Array.isArray(args.transports)
-    ? args.transports
-    : stringArgument(args, 'transportNumber')?.split(',');
-  if (!transports || transports.length === 0) return [base];
-  return transports.map((transport) => ({
+  const invocationFor = (
+    transport: unknown,
+  ): WriteSafetyOperationInvocation => ({
     ...base,
     transportRequest:
       typeof transport === 'string' && transport.trim() !== ''
         ? transport.trim()
         : undefined,
+  });
+
+  if (Array.isArray(args.transports)) {
+    return args.transports.length === 0
+      ? [base]
+      : args.transports.map(invocationFor);
+  }
+
+  const transportNumber = stringArgument(args, 'transportNumber');
+  if (!transportNumber) return [base];
+  const members = transportNumber
+    .split(',')
+    .map((member) => member.trim())
+    .filter((member) => member.length > 0);
+  // A malformed-only comma string is still non-empty input evidence. Preserve
+  // the base invocation instead of manufacturing either missing transport
+  // context or an empty expansion that skips policy evaluation; the operation
+  // implementation remains responsible for rejecting invalid input.
+  if (members.length === 0) return [base];
+  return members.map((transport) => ({
+    ...base,
+    transportRequest: transport,
   }));
 }
 
