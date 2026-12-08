@@ -24,6 +24,12 @@ export function registerFlowIndexTrTool(
     {
       ...sessionOrConnectionShape,
       transports: z.array(z.string().trim().min(1)).min(1),
+      noteImpactPackages: z
+        .array(z.string().trim().min(1))
+        .optional()
+        .describe(
+          'Package prefixes for optional SAP Note where-used impact analysis',
+        ),
       workspaceRoot: z
         .string()
         .min(1)
@@ -46,7 +52,13 @@ export function registerFlowIndexTrTool(
             'Workspace root changed between configuration load and indexing.',
           failureCode: 'FLOW_INDEX_FAILED',
           failureMessage: 'Could not index the requested transport inventory.',
-          run: (service, input) => service.index(input),
+          run: (service, input) =>
+            service.index({
+              ...input,
+              ...(args.noteImpactPackages?.length
+                ? { noteImpactPackages: args.noteImpactPackages }
+                : {}),
+            }),
         },
       }),
   );
