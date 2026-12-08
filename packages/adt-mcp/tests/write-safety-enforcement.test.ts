@@ -569,11 +569,24 @@ describe('MCP write-safety enforcement', () => {
     }
     const unknownTransportAction = evaluateMcpWriteSafety(
       'sap_transport',
-      { action: 'release', transport: 'DEVK900001' },
+      { action: 'update', transport: 'DEVK900001' },
       { unknownOperations: 'deny' },
     );
     assert.equal(unknownTransportAction?.decision, 'deny');
     assert.equal(unknownTransportAction?.unknownOperation, true);
+
+    const releaseBinding = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'release', transport: 'DEVK900001' },
+      {},
+    );
+    assert.equal(releaseBinding?.decision, 'deny');
+    assert.equal(releaseBinding?.unknownOperation, false);
+    assert.equal(
+      releaseBinding?.matchedEntry?.id,
+      'sap.transport.request.release',
+    );
+    assert.equal(releaseBinding?.matchedBinding?.action, 'release');
 
     const strictKnownQualityAtc = evaluateMcpWriteSafety(
       'sap_quality',
@@ -780,6 +793,184 @@ describe('MCP write-safety enforcement', () => {
     );
     assert.notEqual(admitted.result.isError, true, payload(admitted.result));
     assert.equal(admitted.clientFactoryCalls, 1);
+    await mockAdt.reset();
+  });
+
+  it('evaluates release write gates and transport scopes with fine-grained release semantics', () => {
+    const facadeArgs = {
+      action: 'release',
+      transport: 'DEVK900001',
+    };
+    const fineArgs = { transport: 'DEVK900001' };
+
+    const defaultRelease = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      {},
+    );
+    assert.equal(defaultRelease?.decision, 'deny');
+    assert.equal(defaultRelease?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultRelease?.unknownOperation, false);
+    assert.equal(
+      defaultRelease?.matchedEntry?.id,
+      'sap.transport.request.release',
+    );
+    assert.equal(defaultRelease?.matchedBinding?.action, 'release');
+
+    const writeOnlyRelease = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyRelease?.decision, 'deny');
+    assert.equal(
+      writeOnlyRelease?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const mutationOptIn = {
+      ...WRITE_OPT_IN,
+      allowTransportMutation: true,
+    };
+    const admittedRelease = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      mutationOptIn,
+    );
+    assert.equal(admittedRelease?.decision, 'allow');
+    assert.equal(
+      admittedRelease?.matchedEntry?.id,
+      'sap.transport.request.release',
+    );
+
+    const positiveOutside = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...mutationOptIn, allowTransports: ['DEVK900999'] },
+    );
+    assert.equal(positiveOutside?.decision, 'deny');
+    assert.equal(
+      positiveOutside?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    const positiveExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      allowTransports: ['DEVK900001'],
+    });
+    assert.equal(positiveExact?.decision, 'allow');
+
+    const negativeExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      denyTransports: ['DEVK900001'],
+    });
+    assert.equal(negativeExact?.decision, 'deny');
+    assert.equal(negativeExact?.reasonCode, 'WRITE_SAFETY_TRANSPORT_DENIED');
+
+    for (const releaseAll of [false, true] as const) {
+      for (const scope of [
+        { allowTransports: ['DEVK900001'] },
+        { denyTransports: ['DEVK900001'] },
+      ] as const) {
+        const policy = { ...mutationOptIn, ...scope };
+        const facade = evaluateMcpWriteSafety(
+          'sap_transport',
+          { ...facadeArgs, releaseAll },
+          policy,
+        );
+        const fine = evaluateMcpWriteSafety(
+          'cts_release_transport',
+          { ...fineArgs, releaseAll },
+          policy,
+        );
+        assert.equal(facade?.decision, fine?.decision);
+        assert.equal(facade?.reasonCode, fine?.reasonCode);
+      }
+    }
+
+    const releaseAllPositiveExact = evaluateMcpWriteSafety(
+      'sap_transport',
+      { ...facadeArgs, releaseAll: true },
+      { ...mutationOptIn, allowTransports: ['DEVK900001'] },
+    );
+    assert.equal(releaseAllPositiveExact?.decision, 'deny');
+    assert.equal(
+      releaseAllPositiveExact?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_REQUIRED',
+    );
+  });
+
+  it('preserves exact facade release transport and releaseAll input as pre-dispatch evidence', () => {
+    for (const releaseAll of [false, true] as const) {
+      runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+        const interception = writeSafetyInterceptionWithRuntimeContext(
+          'sap_transport',
+          {
+            action: 'release',
+            transport: 'devk900001',
+            releaseAll,
+          },
+          {
+            readOnly: false,
+            allowWrites: true,
+            allowTransportMutation: true,
+          },
+        );
+        assert.equal(interception, undefined);
+        const context = currentWriteSafetyRuntimeContext();
+        assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+        assert.equal(context?.invocations[0]?.action, 'release');
+        assert.equal(context?.invocations[0]?.transportRequest, 'devk900001');
+        assert.deepEqual(context?.invocations[0]?.input, { releaseAll });
+        assert.equal(context?.invocations[0]?.objectType, undefined);
+        assert.equal(context?.invocations[0]?.objectName, undefined);
+        assert.equal(context?.invocations[0]?.packageName, undefined);
+      });
+    }
+  });
+
+  it('denies release before client resolution by default and admits full write plus transport-mutation opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'release',
+      transport: 'DEVK900001',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const writeOnly = await callOnce(
+      WRITE_OPT_IN,
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(writeOnly.result.isError, true);
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnly.result),
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      status: 'released',
+      transport: 'DEVK900001',
+      releaseAll: false,
+      result: { success: true },
+    });
     await mockAdt.reset();
   });
 

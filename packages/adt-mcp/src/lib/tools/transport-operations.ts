@@ -143,6 +143,22 @@ export const executeTransportObjects =
     },
   });
 
+export interface ReleaseTransportOperationInput extends LegacyConnectionArgs {
+  transport: string;
+  releaseAll?: boolean;
+}
+
+/** Execute the exact behavior shared by `cts_release_transport` and facade release. */
+export const executeTransportRelease =
+  defineTransportOperation<ReleaseTransportOperationInput>({
+    errorPrefix: 'Release transport failed',
+    execute: (client, input) =>
+      new CtsTransportLifecycleService(client).release({
+        transport: input.transport,
+        releaseAll: input.releaseAll,
+      }),
+  });
+
 export interface CreateTransportTaskOperationInput extends LegacyConnectionArgs {
   transport: string;
   owner: string;

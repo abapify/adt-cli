@@ -239,7 +239,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       inputDependent:
         'inspect_current discovers its transport through read-only selection rather than caller input; list consumes no transport selector; inspect, objects, and metadata require a direct transport number. objects may merge explicit additional transport numbers through the same read-only CTS inventory path.',
       notes:
-        'Exact mixed-action read controls for the implemented partial transport facade slice. Filtered search, create/update/release/delete, and task-management actions remain outside the inventory and unimplemented.',
+        'Exact mixed-action read controls for the implemented partial transport facade slice. Write-gated create_task, create_request_with_task, and release are inventoried separately. Filtered search, update/delete/reassign, and other task-management actions remain unimplemented.',
     },
     {
       id: 'control.read.gcts_config',

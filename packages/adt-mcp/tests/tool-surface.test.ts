@@ -202,6 +202,7 @@ describe('MCP tool surface configuration', () => {
           'metadata',
           'create_task',
           'create_request_with_task',
+          'release',
         ],
       );
     } finally {

@@ -3,10 +3,10 @@
  *
  * This slice intentionally covers read-only current-transport composition,
  * list/inspection behavior, object reads, typed metadata, exactly one
- * write-gated task-creation mutation, and exactly one write-gated composite
- * request-with-initial-task creation mutation. Update, release, delete,
- * reassignment, general filtered search, and other transport mutations remain
- * outside this facade slice.
+ * write-gated task-creation mutation, exactly one write-gated composite
+ * request-with-initial-task creation mutation, and exactly one write-gated
+ * release mutation. Update, delete, reassignment, general filtered search,
+ * and other transport mutations remain outside this facade slice.
  */
 
 import { z } from 'zod';
@@ -26,6 +26,7 @@ import {
   executeTransportList,
   executeTransportMetadata,
   executeTransportObjects,
+  executeTransportRelease,
 } from './transport-operations';
 import {
   facadeConnectionArgs,
@@ -46,6 +47,7 @@ export const SAP_TRANSPORT_ACTIONS = [
   'metadata',
   'create_task',
   'create_request_with_task',
+  'release',
 ] as const;
 
 export type SapTransportAction = (typeof SAP_TRANSPORT_ACTIONS)[number];
@@ -132,6 +134,10 @@ const TRANSPORT_ACTION_INPUT_SCHEMAS = {
       .optional(),
     owner: createTaskOwner.optional(),
   }),
+  release: z.looseObject({
+    transport: requiredTransport,
+    releaseAll: z.boolean().optional(),
+  }),
 } as const;
 
 const TRANSPORT_RAW_URI_FIELDS = [
@@ -173,6 +179,22 @@ const TRANSPORT_CREATE_REQUEST_IRRELEVANT_FIELDS = [
   'recursive',
 ] as const;
 
+const TRANSPORT_RELEASE_IRRELEVANT_FIELDS = [
+  'maxResults',
+  'objFunc',
+  'pgmid',
+  'type',
+  'alsoTransports',
+  'owner',
+  'status',
+  'trfunction',
+  'user',
+  ...TRANSPORT_CREATE_FIELDS,
+  'transportNumber',
+  'newOwner',
+  'recursive',
+] as const;
+
 const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   SapTransportAction,
   readonly string[]
@@ -185,6 +207,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'type',
     'alsoTransports',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   list: [
@@ -197,6 +220,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   inspect: [
@@ -209,6 +233,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   objects: [
@@ -217,6 +242,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   metadata: [
@@ -229,6 +255,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'status',
     'trfunction',
     ...TRANSPORT_CREATE_FIELDS,
+    'releaseAll',
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
   create_task: [
@@ -237,6 +264,10 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   ],
   create_request_with_task: [
     ...TRANSPORT_CREATE_REQUEST_IRRELEVANT_FIELDS,
+    ...TRANSPORT_RAW_URI_FIELDS,
+  ],
+  release: [
+    ...TRANSPORT_RELEASE_IRRELEVANT_FIELDS,
     ...TRANSPORT_RAW_URI_FIELDS,
   ],
 };
@@ -382,6 +413,23 @@ async function executeTransportAction(
         extra,
       );
     }
+    case 'release': {
+      const validated = validateTransportActionInput(
+        'release',
+        TRANSPORT_ACTION_INPUT_SCHEMAS.release,
+        args,
+      );
+      if (!validated.ok) return validated.result;
+      return executeTransportRelease(
+        ctx,
+        {
+          ...facadeConnectionArgs(args),
+          transport: validated.input.transport,
+          releaseAll: validated.input.releaseAll,
+        },
+        extra,
+      );
+    }
     default:
       return errorResult(
         `Unknown sap_transport action: ${String(args.action)}`,
@@ -398,7 +446,7 @@ export function registerSapTransportTool(
     action: z
       .enum(SAP_TRANSPORT_ACTIONS)
       .describe(
-        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, write-gated create_task, and write-gated create_request_with_task only.',
+        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, write-gated create_task, write-gated create_request_with_task, and write-gated release only.',
       ),
     maxResults: z
       .number()
@@ -408,7 +456,7 @@ export function registerSapTransportTool(
       .string()
       .optional()
       .describe(
-        'Transport request or task number required by inspect, objects, metadata, and create_task; rejected for inspect_current, list, and server-generated create_request_with_task',
+        'Transport request or task number required by inspect, objects, metadata, create_task, and release; rejected for inspect_current, list, and server-generated create_request_with_task',
       ),
     objFunc: z
       .string()
@@ -470,12 +518,18 @@ export function registerSapTransportTool(
       .describe(
         'Transport function filter for inspect_current only (default K/workbench). Rejected by other actions.',
       ),
+    releaseAll: z
+      .boolean()
+      .optional()
+      .describe(
+        'Optional only for release: release all modifiable tasks before the request (default false). Rejected by all other actions.',
+      ),
   };
   server.registerTool(
     'sap_transport',
     {
       description:
-        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, or create one transport request with its initial task through one explicit transport action. General search filters, update/release/delete, reassignment, and other task management are not facade actions. Task creation and composite request creation mutate SAP transport state and are write-gated.",
+        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, create one transport request with its initial task, or release one transport through one explicit transport action. General search filters, update/delete, reassignment, and other task management are not facade actions. Task creation, composite request creation, and release mutate SAP transport state and are write-gated.",
       inputSchema: z.strictObject(inputShape),
     },
     async (args, extra) =>

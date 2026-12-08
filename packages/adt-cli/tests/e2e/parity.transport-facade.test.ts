@@ -4,7 +4,8 @@
  * The facade itself is MCP-only; these cases exercise real corresponding CLI
  * CTS commands while the parity harness explicitly opts into `toolSurface:
  * 'both'` and write-safety opt-ins. Composite filtered search and transport
- * management beyond exact task creation have no implemented facade counterpart.
+ * management beyond exact task creation, composite creation, and release have
+ * no implemented facade counterpart.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -144,6 +145,36 @@ describe('CLI + MCP parity (transport facade)', () => {
     );
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
     expect(mcp.json).toEqual(cliMetadata);
+  });
+
+  it('parity: sap_transport release covers canonical CLI release JSON output', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'release',
+      'DEVK900001',
+      '--skip-check',
+      '--yes',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<Record<string, unknown>>(cli);
+    expect(cliPayload).toEqual({
+      status: 'released',
+      transport: 'DEVK900001',
+      releaseAll: false,
+      result: { success: true },
+    });
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      { action: 'release', transport: 'DEVK900001' },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
   });
 
   it('parity: sap_transport create_request_with_task covers canonical CLI create with explicit owner', async () => {
