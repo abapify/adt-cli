@@ -49,6 +49,20 @@ appear only when supplied.
 - **THEN** the output contains exactly those supplied optional fields in
   addition to status and transport
 
+### Requirement: CLI update preserves persistent lock recovery behavior
+
+Canonical CLI `adt cts tr set` SHALL configure the shared lifecycle service
+with the CLI file-backed lock store so a lock handle registered by a
+successful LOCK remains available to `adt locks cleanup` when process exit or
+UNLOCK failure prevents normal deregistration. MCP and programmatic service
+use SHALL remain free to use their own lock-store policy.
+
+#### Scenario: CLI update wires file-backed lock persistence
+
+- **WHEN** canonical CLI update constructs its shared lifecycle service
+- **THEN** it supplies the CLI file-backed lock store while keeping the shared
+  service responsible for lock orchestration and mutation behavior
+
 ### Requirement: CLI facade parity evidence is fixture-scoped
 
 CLI↔MCP update parity SHALL compare canonical `adt cts tr set <transport>

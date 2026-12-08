@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdtClient } from '@abapify/adt-client';
-import type { AdkTransportRequest, AdkTransportTask } from '@abapify/adk';
+import { AdkTransportRequest, type AdkTransportTask } from '@abapify/adk';
+import type { LockEntry, LockService, LockStore } from '@abapify/adt-locks';
 import { CtsTransportLifecycleService } from './transport-lifecycle';
 
 function transport(overrides: Partial<AdkTransportRequest> = {}) {
@@ -58,6 +59,53 @@ describe('CtsTransportLifecycleService', () => {
       description: 'Updated text',
       project: 'CTS_PROJECT',
     });
+  });
+
+  it('wires a configured lock store into the default ADK lock service', async () => {
+    const entries: LockEntry[] = [];
+    const store: LockStore = {
+      register: vi.fn((entry: LockEntry) => {
+        entries.push(entry);
+      }),
+      deregister: vi.fn(),
+      list: vi.fn(() => entries),
+      clear: vi.fn(() => {
+        entries.length = 0;
+      }),
+    };
+    const client = {
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          '<DATA><LOCK_HANDLE>HANDLE</LOCK_HANDLE><CORRNR>DEVK900001</CORRNR></DATA>',
+        ),
+    } as unknown as AdtClient;
+    let lockService: LockService | undefined;
+    const getSpy = vi
+      .spyOn(AdkTransportRequest, 'get')
+      .mockImplementation(async (_number, context) => {
+        lockService = context?.lockService;
+        return transport();
+      });
+    try {
+      const service = new CtsTransportLifecycleService(client, undefined, {
+        lockStore: store,
+      });
+
+      await service.getTransport('DEVK900001');
+      expect(lockService).toBeDefined();
+      await lockService!.lock('/sap/bc/adt/cts/transportrequests/DEVK900001');
+
+      expect(store.register).toHaveBeenCalledWith(
+        expect.objectContaining({
+          objectUri: '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          lockHandle: 'HANDLE',
+          transport: 'DEVK900001',
+        }),
+      );
+    } finally {
+      getSpy.mockRestore();
+    }
   });
 
   it('rejects missing, blank, and whitespace-padded update input before loading', async () => {

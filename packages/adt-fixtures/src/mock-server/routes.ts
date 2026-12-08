@@ -59,6 +59,14 @@ function decodeXmlAttribute(value: string): string {
     .replaceAll('&amp;', '&');
 }
 
+function extractDecodedXmlAttribute(
+  xml: string,
+  name: string,
+): string | undefined {
+  const value = extractXmlAttribute(xml, name);
+  return value === undefined ? undefined : decodeXmlAttribute(value);
+}
+
 function setXmlAttribute(attributes: string, attr: XmlAttribute): string {
   const prefix = `${attr.name}=`;
   const value = escapeXmlAttribute(attr.value);
@@ -1494,10 +1502,12 @@ function createTransportCreateResponse(
   const owner = extractXmlAttribute(requestBody, 'tm:owner') ?? 'TESTUSER';
   const values: Record<'desc' | 'type' | 'target' | 'cts_project', string> = {
     desc:
-      extractXmlAttribute(requestBody, 'tm:desc') ?? 'New transport from mock',
-    type: extractXmlAttribute(requestBody, 'tm:type') ?? 'K',
-    target: extractXmlAttribute(requestBody, 'tm:target') ?? 'LOCAL',
-    cts_project: extractXmlAttribute(requestBody, 'tm:cts_project') ?? '',
+      extractDecodedXmlAttribute(requestBody, 'tm:desc') ??
+      'New transport from mock',
+    type: extractDecodedXmlAttribute(requestBody, 'tm:type') ?? 'K',
+    target: extractDecodedXmlAttribute(requestBody, 'tm:target') ?? 'LOCAL',
+    cts_project:
+      extractDecodedXmlAttribute(requestBody, 'tm:cts_project') ?? '',
   };
 
   let response = template;
@@ -1919,28 +1929,60 @@ function replaceTransportTaskAttributeEverywhere(
   }
 }
 
+function transportMetadataTarget(
+  f: LoadedFixtures,
+  requested: string,
+): 'primary' | 'created' | 'task' | undefined {
+  if (f.transportTaskResponses.has(requested)) return 'task';
+  if (requested === extractRequestAttribute(f.transportSingle, 'number')) {
+    return 'primary';
+  }
+  if (requested === extractRequestAttribute(f.transportCreate, 'number')) {
+    return 'created';
+  }
+  return undefined;
+}
+
 function applyTransportMetadataUpdate(
   f: LoadedFixtures,
   requested: string,
   requestBody: string,
-): void {
-  const isTask = f.transportTaskResponses.has(requested);
+): boolean {
+  const target = transportMetadataTarget(f, requested);
+  if (!target) return false;
   for (const attribute of ['desc', 'target', 'cts_project'] as const) {
     const value = extractTransportUpdateAttribute(requestBody, attribute);
     if (value === undefined) continue;
-    if (isTask) {
+    if (target === 'task') {
       replaceTransportTaskAttributeEverywhere(f, {
         taskNumber: requested,
         name: attribute,
         value,
       });
-    } else {
+    } else if (target === 'primary') {
       replaceTransportRequestAttributeEverywhere(f, {
+        name: attribute,
+        value,
+      });
+    } else {
+      f.transportCreate = replaceRequestAttribute(f.transportCreate, {
         name: attribute,
         value,
       });
     }
   }
+  return true;
+}
+
+function transportMetadataResponse(
+  f: LoadedFixtures,
+  requested: string,
+): string | undefined {
+  const target = transportMetadataTarget(f, requested);
+  if (target === 'primary') return f.transportSingle;
+  if (target === 'created') return f.transportCreate;
+  if (target === 'task') return f.transportTaskResponses.get(requested);
+  return undefined;
 }
 
 function lockHandleFromUrl(url: string): string | undefined {
@@ -1982,11 +2024,13 @@ function matchCtsUpdateAndPackageRoutes(
           contentType: 'text/plain',
         };
       }
-      applyTransportMetadataUpdate(f, requested, requestBody);
+      if (!applyTransportMetadataUpdate(f, requested, requestBody)) {
+        return { status: 404, body: '', contentType: 'text/plain' };
+      }
     }
     return {
       status: 200,
-      body: f.transportTaskResponses.get(requested) ?? f.transportSingle,
+      body: transportMetadataResponse(f, requested) ?? '',
       contentType: 'application/vnd.sap.adt.transportorganizer.v1+xml',
     };
   }

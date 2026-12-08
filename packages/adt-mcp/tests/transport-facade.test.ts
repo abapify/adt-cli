@@ -98,8 +98,14 @@ function assertTransportLockUpdateUnlockOrder(transport: string): void {
     (request) =>
       request.method === 'POST' && request.url.includes('_action=UNLOCK'),
   );
+  const postLockReadIndex = requests.findIndex(
+    (request, index) =>
+      index > lockIndex && index < updateIndex && request.method === 'GET',
+  );
   assert.ok(lockIndex >= 0, JSON.stringify(requests));
   assert.ok(updateIndex > lockIndex, JSON.stringify(requests));
+  assert.ok(postLockReadIndex > lockIndex, JSON.stringify(requests));
+  assert.ok(postLockReadIndex < updateIndex, JSON.stringify(requests));
   assert.ok(unlockIndex > updateIndex, JSON.stringify(requests));
   const updateHandle = /[?&]lockHandle=([^&]+)/.exec(
     requests[updateIndex]?.url ?? '',
@@ -332,6 +338,52 @@ describe('sap_transport partial facade integration', () => {
           (result.json as { tasks: Record<string, unknown>[] }).tasks[0]!,
         ),
         ['number', 'owner'],
+      );
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
+  it('updates the created transport fixture without corrupting XML-escaped metadata', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-update-created-test');
+    try {
+      const created = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'create_request_with_task',
+        description: 'A & B transport',
+        target: 'LOCAL',
+        owner: 'JOHN.DOE',
+      });
+      assert.notEqual(created.raw.isError, true, String(created.json));
+      assert.equal(
+        (created.json as { description?: unknown }).description,
+        'A & B transport',
+      );
+
+      const updated = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'update',
+        transport: 'DEVK900099',
+        description: 'Created transport update',
+      });
+      assert.notEqual(updated.raw.isError, true, String(updated.json));
+      assert.deepEqual(updated.json, {
+        status: 'updated',
+        transport: 'DEVK900099',
+        description: 'Created transport update',
+      });
+
+      const readback = await callToolOn(writeClient, 'cts_get_transport', {
+        ...connArgs(),
+        transport: 'DEVK900099',
+      });
+      assert.notEqual(readback.raw.isError, true, String(readback.json));
+      assert.equal(
+        (readback.json as { desc?: unknown }).desc,
+        'Created transport update',
       );
     } finally {
       await writeClient.close().catch(() => undefined);

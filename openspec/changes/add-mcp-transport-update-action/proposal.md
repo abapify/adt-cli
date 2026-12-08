@@ -35,14 +35,19 @@ validation is claimed.
   contract now carries an explicit `lockHandle` query option. This is a typed
   contract/ADK path, not a low-level `client.fetch` bypass.
 - Fix the proven ADK lock-propagation gap: `@requiresLock()` acquires the
-  lock, `AdkTransportRequest.update` passes the active lock handle to the PUT,
-  and the decorator unlocks in its finally-equivalent path. Mock regression
-  evidence records lock acquisition, PUT with `lockHandle`, and unlock order.
+  lock, `AdkTransportRequest.update` refreshes metadata under that lock,
+  passes the active lock handle to the PUT, and the decorator unlocks in its
+  finally-equivalent path. Mock regression evidence records lock acquisition,
+  post-lock metadata read, PUT with `lockHandle`, and unlock order.
 - Treat the ADT PUT as replacement of mutable transport-header metadata. The
-  ADK update carries forward currently loaded `desc`, `target`, and
+  ADK update carries forward post-lock refreshed `desc`, `target`, and
   `cts_project` values for fields the caller did not change so a one-field
-  update cannot accidentally clear sibling metadata. This is a deliberate
+  update cannot accidentally clear sibling metadata or overwrite a concurrent
+  pre-lock metadata change with stale fallback values. This is a deliberate
   compatibility/correctness decision, not live SAP validation.
+- Preserve CLI lock recovery behavior by wiring canonical CLI update to the
+  file-backed lock store consumed by `adt locks cleanup`; programmatic/MCP
+  service use remains free to choose its own lock-store policy.
 - Use exactly one canonical success JSON shape across CLI JSON, fine-grained
   MCP, and facade output for equivalent input:
   `{status:'updated', transport, ...supplied update fields}`. Optional
@@ -63,8 +68,10 @@ validation is claimed.
   behavior matches fine-grained `cts_update_transport`; scoped execution fails
   closed when it cannot truthfully represent the write-class mutation.
 - Update the mock fixture server so typed metadata update requires the active
-  lock handle and mutates only resettable fixture state; reassign-shaped PUTs
-  remain distinguishable.
+  lock handle, mutates the resettable fixture store for the addressed primary,
+  created, or task transport, returns 404 for unknown transport identifiers,
+  and preserves XML entity semantics for creation/update metadata;
+  reassign-shaped PUTs remain distinguishable.
 - Update benchmark canonical/projection language truthfully: update is
   implemented and write-gated; delete and broader task management remain
   projection-only. Regenerate benchmark artifacts and owned documentation

@@ -61,8 +61,7 @@ represent both body and query.
 The ADK transport update SHALL propagate the lock handle acquired by the
 existing `@requiresLock()` decorator to the PUT request and SHALL release the
 lock through the decorator's finally-equivalent path. Mock/fixture regression
-coverage SHALL prove the order and lock-handle propagation when the harness
-can observe it.
+coverage SHALL prove lock-handle propagation when the harness can observe it.
 
 #### Scenario: Lock precedes update and unlock follows it
 
@@ -82,10 +81,22 @@ can observe it.
 - **THEN** the mock fixture server rejects it rather than treating an unlocked
   update as valid SAP evidence
 
+### Requirement: Replacement metadata is refreshed under the lock
+
+After lock acquisition and before replacement-body construction, ADK SHALL
+refresh the transport metadata so sibling values carried forward into the PUT
+are current under the lock rather than stale pre-lock reads.
+
+#### Scenario: Metadata is refreshed under the lock
+
+- **WHEN** shared update executes against the resettable mock fixture server
+- **THEN** observed requests show transport lock acquisition, then a transport
+  metadata read, then the PUT, then unlock
+
 ### Requirement: PUT metadata replacement does not clear sibling fields
 
 Because the ADT update endpoint is a PUT for mutable transport-header metadata,
-the ADK update SHALL carry forward currently loaded `desc`, `target`, and
+the ADK update SHALL carry forward post-lock refreshed `desc`, `target`, and
 `cts_project` values for fields the caller did not change. This compatibility
 decision SHALL be documented as fixture-backed design intent, not live SAP
 validation.

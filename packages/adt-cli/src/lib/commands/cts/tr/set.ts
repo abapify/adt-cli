@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { getAdtClientV2, getCliContext } from '../../../utils/adt-client-v2';
 import { createProgressReporter } from '../../../utils/progress-reporter';
 import { createCliLogger } from '../../../utils/logger-config';
+import { FileLockStore } from '@abapify/adt-locks';
 import { CtsTransportLifecycleService } from '../../../services/cts';
 
 export const ctsSetCommand = new Command('set')
@@ -53,7 +54,9 @@ export const ctsSetCommand = new Command('set')
       }
 
       const client = await getAdtClientV2();
-      const lifecycle = new CtsTransportLifecycleService(client);
+      const lifecycle = new CtsTransportLifecycleService(client, undefined, {
+        lockStore: new FileLockStore(),
+      });
 
       // Build update options
       let updateOptions: {

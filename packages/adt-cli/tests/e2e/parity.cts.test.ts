@@ -62,8 +62,14 @@ function assertTransportLockUpdateUnlockOrder(
       request.method === 'POST' && request.url.includes('_action=UNLOCK'),
   );
 
+  const postLockReadIndex = requests.findIndex(
+    (request, index) =>
+      index > lockIndex && index < updateIndex && request.method === 'GET',
+  );
   expect(lockIndex).toBeGreaterThanOrEqual(0);
   expect(updateIndex).toBeGreaterThan(lockIndex);
+  expect(postLockReadIndex).toBeGreaterThan(lockIndex);
+  expect(postLockReadIndex).toBeLessThan(updateIndex);
   expect(unlockIndex).toBeGreaterThan(updateIndex);
 
   const updateHandle = /[?&]lockHandle=([^&]+)/.exec(

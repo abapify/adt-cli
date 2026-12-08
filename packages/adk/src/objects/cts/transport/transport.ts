@@ -396,8 +396,9 @@ export class AdkTransportRequest extends AdkObject<
   @requiresLock()
   async update(changes: TransportUpdateOptions): Promise<void> {
     // PUT is a metadata replacement for the mutable transport header fields.
-    // Carry forward the loaded current values for fields the caller did not
-    // change so a one-field update cannot accidentally clear sibling metadata.
+    // Refresh after the decorator acquires the lock so sibling fields carried
+    // forward into the replacement body cannot come from a stale pre-lock read.
+    await this.load();
     await this.ctx.client.adt.cts.transportrequests.put(
       this.number,
       { lockHandle: this.lockHandle?.handle },
