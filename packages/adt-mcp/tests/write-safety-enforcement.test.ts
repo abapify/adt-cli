@@ -1449,6 +1449,30 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(decision?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
   });
 
+  it('evaluates qualified AUnit types using their runtime base type', () => {
+    const policy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowExternalSideEffects: true,
+      denyObjectTypes: ['CLAS'],
+    };
+
+    for (const [operation, args] of [
+      ['run_unit_tests', { objectType: 'CLAS/OO', objectName: 'ZCL_TARGET' }],
+      [
+        'sap_quality',
+        {
+          action: 'unit_tests',
+          objectType: 'CLAS/OO',
+          objectName: 'ZCL_TARGET',
+        },
+      ],
+    ] as const) {
+      const decision = evaluateMcpWriteSafety(operation, args, policy);
+      assert.equal(decision?.decision, 'deny', operation);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+    }
+  });
+
   it('normalizes qualified object types for runtime-resolved write operations', () => {
     const policy: WriteSafetyPolicy = {
       ...WRITE_OPT_IN,

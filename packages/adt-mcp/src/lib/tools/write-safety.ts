@@ -213,6 +213,8 @@ const RUNTIME_NORMALIZED_TYPE_OPERATIONS = new Set([
   'sap_write',
   'delete_object',
   'import_object',
+  'run_unit_tests',
+  'sap_quality',
 ]);
 
 const GENERIC_TRANSPORT_ARGS = [
