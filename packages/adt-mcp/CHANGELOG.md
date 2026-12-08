@@ -1,3 +1,13 @@
+## 0.4.133 (2026-12-08)
+
+### 🩹 Fixes
+
+- **adt-mcp:** expose noteImpactPackages on flow checkout and index tools ([#472](https://github.com/abapify/adt-cli/pull/472))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.132 (2026-12-08)
 
 ### 🚀 Features
