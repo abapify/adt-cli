@@ -330,20 +330,26 @@ function safeExecuteOperationForSurfaceAction(
     : undefined;
 }
 
+function hasSignedSafeExecuteSurface(
+  name: string,
+  scoped: McpScopedAccess,
+): SafeExecuteOperationId | undefined {
+  const policyOperation = scoped.safeExecutePolicy?.operationId;
+  return scoped.operationClass === 'safe_execute' &&
+    policyOperation &&
+    isSafeExecuteOperationId(policyOperation) &&
+    isSafeExecuteSurfaceForOperation(name, policyOperation)
+    ? policyOperation
+    : undefined;
+}
+
 function hasScopedSafeExecuteOperation(
   entry: McpToolScope,
   name: string,
   scoped: McpScopedAccess,
 ): boolean {
-  const policyOperation = scoped.safeExecutePolicy?.operationId;
-  if (
-    scoped.operationClass !== 'safe_execute' ||
-    !policyOperation ||
-    !isSafeExecuteOperationId(policyOperation) ||
-    !isSafeExecuteSurfaceForOperation(name, policyOperation)
-  ) {
-    return false;
-  }
+  const policyOperation = hasSignedSafeExecuteSurface(name, scoped);
+  if (!policyOperation) return false;
   if (!('actionClasses' in entry)) {
     return (
       entry.operationClass === 'safe_execute' &&
@@ -561,6 +567,25 @@ function isScopedAtcResourceAllowed(
   );
 }
 
+function unitTestOptionsMatchPolicy(
+  policy: Extract<SafeExecutePolicy, { operationId: 'run_unit_tests' }>,
+  normalized: NormalizedUnitTestOptions,
+): boolean {
+  if (policy.check === 'aunit') {
+    return (
+      normalized.effectiveWithCoverage === false &&
+      normalized.effectiveCoverageFormat === null &&
+      policy.effectiveWithCoverage === false &&
+      policy.effectiveCoverageFormat === null
+    );
+  }
+  return (
+    normalized.effectiveWithCoverage === true &&
+    normalized.effectiveCoverageFormat === policy.effectiveCoverageFormat &&
+    policy.effectiveWithCoverage === true
+  );
+}
+
 function isScopedUnitTestResourceAllowed(
   scoped: McpScopedAccess,
   arguments_: Record<string, unknown>,
@@ -577,14 +602,7 @@ function isScopedUnitTestResourceAllowed(
   ) {
     return false;
   }
-  return policy.check === 'aunit'
-    ? normalized.effectiveWithCoverage === false &&
-        normalized.effectiveCoverageFormat === null &&
-        policy.effectiveWithCoverage === false &&
-        policy.effectiveCoverageFormat === null
-    : normalized.effectiveWithCoverage === true &&
-        normalized.effectiveCoverageFormat === policy.effectiveCoverageFormat &&
-        policy.effectiveWithCoverage === true;
+  return unitTestOptionsMatchPolicy(policy, normalized);
 }
 
 /**
