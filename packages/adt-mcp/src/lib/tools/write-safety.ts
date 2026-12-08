@@ -430,9 +430,10 @@ function connectionUsernameEstablishesClient(
   extra: McpToolExtra,
 ): boolean {
   // In HTTP session mode most tools resolve the cached `sap_connect` client
-  // and silently ignore per-tool username/password arguments. Omit that
-  // ignored input rather than recording it as truthful connection metadata.
-  // Stateless stdio calls and the connect operation itself do consume it.
+  // and silently ignore per-tool username/password arguments. Because this
+  // admission hook runs before session resolution, conservatively record only
+  // stateless calls and the connect operation rather than mislabeling input
+  // that the cached session may ignore.
   if (typeof args.destination === 'string' && args.destination.trim() !== '') {
     return false;
   }

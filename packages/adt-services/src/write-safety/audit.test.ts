@@ -171,6 +171,28 @@ describe('write-safety audit contract and selection', () => {
     expect(empty.principal).toBeUndefined();
   });
 
+  it('omits empty or overlong audit subject strings rather than writing unbounded metadata', () => {
+    const invocation = {
+      ...mutationInvocation(),
+      objectName: 'x'.repeat(257),
+      packageName: '   ',
+      transportRequest: 't'.repeat(257),
+    };
+    const decision = evaluateWriteSafetyPolicy(invocation, writePolicy());
+
+    const event = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: CORRELATION_ID,
+    });
+
+    expect(event.objectType).toBe('CLAS');
+    expect(event.objectName).toBeUndefined();
+    expect(event.packageName).toBeUndefined();
+    expect(event.transportRequest).toBeUndefined();
+  });
+
   it('selects denies, mutation allows, and unknown/ambiguous allows but not ordinary reads', () => {
     const mutationAllow = evaluateWriteSafetyPolicy(
       mutationInvocation(),

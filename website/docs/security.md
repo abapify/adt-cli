@@ -306,7 +306,8 @@ Redaction is by construction rather than post-processing: raw invocation input
 objects, source code, passwords, tokens, authorization headers, URLs, SAP
 response payloads, and credential material are never copied into the event.
 Object, package, and transport values may appear because they are the audited
-policy subject.
+policy subject. Optional audit string fields are bounded to 256 characters;
+empty or overlong values are omitted rather than written as unbounded metadata.
 
 When the platform supports it, a newly created file uses owner-only `0600`
 permissions and the final audit path is opened without following symlinks.

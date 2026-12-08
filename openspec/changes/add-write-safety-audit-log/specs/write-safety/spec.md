@@ -47,14 +47,14 @@ Audit principal metadata SHALL identify only genuinely known identity. Trusted M
 - **WHEN** only a connection username is available and no trusted transport principal exists
 - **THEN** audit metadata either omits principal or labels the value as connection username metadata, never as a verified end-user principal
 
-### Requirement: Bounded principal field copying
+### Requirement: Bounded audit string fields
 
-Audit event construction SHALL copy only declared principal fields. Empty identity values or values longer than 256 characters SHALL be omitted rather than written as unbounded metadata.
+Audit event construction SHALL copy only declared optional string fields. Empty values or values longer than 256 characters SHALL be omitted rather than written as unbounded metadata.
 
-#### Scenario: Principal metadata is field-bounded
+#### Scenario: Audit string metadata is field-bounded
 
-- **WHEN** principal input contains undeclared fields or an identity value longer than the documented bound
-- **THEN** the audit event contains only declared bounded fields or omits invalid principal metadata
+- **WHEN** principal or audit-subject input contains undeclared, empty, or overlong values
+- **THEN** the audit event contains only declared bounded fields or omits invalid metadata
 
 ### Requirement: Disabled-by-default local JSONL sink
 

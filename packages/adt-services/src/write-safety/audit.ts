@@ -16,7 +16,7 @@ import type { WriteSafetySurface, WriteSafetyRiskClass } from './types';
 
 export const WRITE_SAFETY_AUDIT_SCHEMA_VERSION = 'write-safety-audit/v1';
 export const WRITE_SAFETY_AUDIT_LOG_ENV = 'ADT_WRITE_SAFETY_AUDIT_LOG';
-export const WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH = 256;
+export const WRITE_SAFETY_AUDIT_STRING_FIELD_MAX_LENGTH = 256;
 
 export type WriteSafetyAuditEvaluationPoint = 'surface' | 'effective-transport';
 
@@ -122,27 +122,30 @@ type MutablePartialAuditEvent = {
   -readonly [K in keyof WriteSafetyAuditEvent]?: WriteSafetyAuditEvent[K];
 };
 
-function invocationAuditFields(
-  invocation: WriteSafetyOperationInvocation,
-): MutablePartialAuditEvent {
-  const fields: MutablePartialAuditEvent = {};
-  if (invocation.action) fields.action = invocation.action;
-  if (invocation.objectType) fields.objectType = invocation.objectType;
-  if (invocation.objectName) fields.objectName = invocation.objectName;
-  if (invocation.packageName) fields.packageName = invocation.packageName;
-  if (invocation.transportRequest) {
-    fields.transportRequest = invocation.transportRequest;
-  }
-  return fields;
-}
-
-function boundedPrincipalField(value: string | undefined): string | undefined {
+function boundedAuditString(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   if (value.trim() === '') return undefined;
-  if (value.length > WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH) {
+  if (value.length > WRITE_SAFETY_AUDIT_STRING_FIELD_MAX_LENGTH) {
     return undefined;
   }
   return value;
+}
+
+function invocationAuditFields(
+  invocation: WriteSafetyOperationInvocation,
+): MutablePartialAuditEvent {
+  const action = boundedAuditString(invocation.action);
+  const objectType = boundedAuditString(invocation.objectType);
+  const objectName = boundedAuditString(invocation.objectName);
+  const packageName = boundedAuditString(invocation.packageName);
+  const transportRequest = boundedAuditString(invocation.transportRequest);
+  return {
+    ...(action ? { action } : {}),
+    ...(objectType ? { objectType } : {}),
+    ...(objectName ? { objectName } : {}),
+    ...(packageName ? { packageName } : {}),
+    ...(transportRequest ? { transportRequest } : {}),
+  };
 }
 
 function principalAuditField(
@@ -152,9 +155,9 @@ function principalAuditField(
   if (principal.kind === 'unknown') {
     return { principal: { kind: 'unknown' } };
   }
-  const id = boundedPrincipalField(principal.id);
+  const id = boundedAuditString(principal.id);
   if (principal.id !== undefined && id === undefined) return {};
-  const agentId = boundedPrincipalField(principal.agentId);
+  const agentId = boundedAuditString(principal.agentId);
   return {
     principal: {
       kind: principal.kind,

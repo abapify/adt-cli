@@ -245,8 +245,9 @@ and does not by itself activate opt-in CLI write safety. The sink records every
 deny plus mutation-relevant or unknown/ambiguous allows at the initial CLI
 surface and at the distinct effective-transport pre-dispatch evaluation. It
 does not flood ordinary successful reads. Events use a fresh UUID per command,
-include exact object/package/transport audit-subject metadata when known, and
-omit CLI principal metadata because no trusted end-user identity boundary is
+include exact object/package/transport audit-subject metadata when known
+(with optional string fields bounded to 256 characters and empty/overlong
+values omitted), and omit CLI principal metadata because no trusted end-user identity boundary is
 established in this slice. Raw input, source, credentials, tokens, headers,
 URLs, and SAP response payloads are never serialized.
 
