@@ -94,7 +94,10 @@ claimed.
   weaken effective-transport enforcement or lock cleanup; policy denial or SAP
   failure must still avoid stuck locks where the existing implementation
   already provides cleanup.
-- `edit_method` performs a current-source read before mutation. That read is
-  part of the write operation, not evidence that the facade is read-only.
+- `edit_method` performs its current-source read only after acquiring the SAP
+  object lock, so the replacement is computed from the locked revision. That
+  read is part of the write operation, not evidence that the facade is
+  read-only. Method-scoped replacement preserves CRLF-style locked sources
+  instead of rewriting the whole object to LF.
 - Facade mode remains sparse and unsuitable as a lifecycle-capable server;
   lifecycle tools stay outside this slice.

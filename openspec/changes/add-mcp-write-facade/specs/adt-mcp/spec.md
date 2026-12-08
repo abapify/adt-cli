@@ -44,9 +44,10 @@ claim unsupported behavior.
 
 - **WHEN** a caller invokes `sap_write` with action `edit_method`
 - **THEN** the behavior matches fine-grained `update_source` action
-  `editMethod`, including current-source read, class/interface boundary
-  validation, method replacement, optional lint gate, lock protocol, success
-  payload shape, and error payload shape where practical
+  `editMethod`, including lock acquisition before the current-source read,
+  class/interface boundary validation, method replacement, optional lint gate,
+  lock release and error cleanup, success payload shape, and error payload
+  shape where practical
 
 #### Scenario: Fine-grained tool remains behaviorally compatible
 

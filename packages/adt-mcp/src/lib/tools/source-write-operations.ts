@@ -40,9 +40,14 @@ interface LockedSourceWrite {
   objectName: string;
   transport?: string;
   sourceToWrite: string;
+  prepareSource?: () => Promise<PreparedSource>;
 }
 
-async function writeSourceLocked(write: LockedSourceWrite): Promise<void> {
+type LockedWriteResult = { status: 'written' } | { errorText: string };
+
+async function writeSourceLocked(
+  write: LockedSourceWrite,
+): Promise<LockedWriteResult> {
   let lockHandle: string | undefined;
   try {
     const lock = await write.lockService.lock(write.objectUri, {
@@ -51,6 +56,15 @@ async function writeSourceLocked(write: LockedSourceWrite): Promise<void> {
     });
     lockHandle = lock.handle;
     const effectiveTransport = resolveLockCorrelation(lock, write.transport);
+    const prepared = write.prepareSource
+      ? await write.prepareSource()
+      : { sourceToWrite: write.sourceToWrite };
+
+    if ('errorText' in prepared) {
+      await write.lockService.unlock(write.objectUri, { lockHandle });
+      lockHandle = undefined;
+      return prepared;
+    }
 
     const params = new URLSearchParams();
     params.set('lockHandle', lockHandle);
@@ -61,12 +75,13 @@ async function writeSourceLocked(write: LockedSourceWrite): Promise<void> {
       {
         method: 'PUT',
         headers: { 'Content-Type': 'text/plain' },
-        body: write.sourceToWrite,
+        body: prepared.sourceToWrite,
       },
     );
 
     await write.lockService.unlock(write.objectUri, { lockHandle });
     lockHandle = undefined;
+    return { status: 'written' };
   } catch (error) {
     if (lockHandle) {
       try {
@@ -107,20 +122,21 @@ async function applyMethodEdit(
     };
   }
 
+  const newline = currentSource.includes('\r\n') ? '\r\n' : '\n';
   const lines = currentSource.split(/\r?\n/);
   const methodBody = normalizeMethodBody(args.sourceCode, args.methodName);
   const methodBlock = [
     `METHOD ${args.methodName.toUpperCase()}.`,
     methodBody,
     'ENDMETHOD.',
-  ].join('\n');
+  ].join(newline);
 
   lines.splice(
     boundary.startLine - 1,
     boundary.endLine - boundary.startLine + 1,
     methodBlock,
   );
-  return { sourceToWrite: lines.join('\n') };
+  return { sourceToWrite: lines.join(newline) };
 }
 
 function lintGateError(
@@ -209,18 +225,32 @@ export async function executeSourceWrite(
   const lockService = createLockService(client);
 
   try {
-    const prepared = await prepareSourceToWrite(client, args, objectUri);
-    if ('errorText' in prepared) {
-      return sourceWriteErrorTextResult(prepared.errorText);
+    let sourceToWrite = args.sourceCode;
+    if (args.action !== 'editMethod') {
+      const prepared = await prepareSourceToWrite(client, args, objectUri);
+      if ('errorText' in prepared) {
+        return sourceWriteErrorTextResult(prepared.errorText);
+      }
+      sourceToWrite = prepared.sourceToWrite;
     }
-    await writeSourceLocked({
+
+    const writeResult = await writeSourceLocked({
       client,
       lockService,
       objectUri,
       objectName: args.objectName,
       transport: args.transport,
-      sourceToWrite: prepared.sourceToWrite,
+      sourceToWrite,
+      ...(args.action === 'editMethod'
+        ? {
+            prepareSource: async () =>
+              prepareSourceToWrite(client, args, objectUri),
+          }
+        : {}),
     });
+    if ('errorText' in writeResult) {
+      return sourceWriteErrorTextResult(writeResult.errorText);
+    }
   } catch (error) {
     return mcpErrorResult(error, 'Update source');
   }

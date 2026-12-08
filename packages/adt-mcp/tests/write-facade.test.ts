@@ -69,6 +69,43 @@ async function parity(
   assert.deepEqual(facade.json, fine.json);
 }
 
+const sourceWriteEvents: string[] = [];
+const sourcePutBodies: string[] = [];
+let forceCrlfSourceReads = false;
+
+function instrumentedAdtClient(params: ConnectionParams): AdtClient {
+  const adtClient = createAdtClient({
+    baseUrl: params.baseUrl,
+    username: params.username ?? '',
+    password: params.password ?? '',
+    client: params.client,
+  });
+  const originalFetch = adtClient.fetch.bind(adtClient);
+  adtClient.fetch = async (url, options) => {
+    const method = (options?.method ?? 'GET').toUpperCase();
+    if (url.includes('_action=LOCK')) sourceWriteEvents.push('lock');
+    if (url.includes('_action=UNLOCK')) sourceWriteEvents.push('unlock');
+    if (url.includes('/source/main') && method === 'GET') {
+      sourceWriteEvents.push('read');
+    }
+    if (url.includes('/source/main') && method === 'PUT') {
+      sourceWriteEvents.push('write');
+      sourcePutBodies.push(String(options?.body ?? ''));
+    }
+
+    const response = await originalFetch(url, options);
+    if (
+      forceCrlfSourceReads &&
+      url.includes('/source/main') &&
+      method === 'GET'
+    ) {
+      return String(response).replaceAll('\n', '\r\n');
+    }
+    return response;
+  };
+  return adtClient;
+}
+
 describe('sap_write partial facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
@@ -76,13 +113,7 @@ describe('sap_write partial facade integration', () => {
     mcpServer = createMcpServer({
       toolSurface: 'both',
       writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
-      clientFactory: (params: ConnectionParams): AdtClient =>
-        createAdtClient({
-          baseUrl: params.baseUrl,
-          username: params.username ?? '',
-          password: params.password ?? '',
-          client: params.client,
-        }),
+      clientFactory: instrumentedAdtClient,
     });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -136,6 +167,8 @@ describe('sap_write partial facade integration', () => {
         sourceCode: replacement,
       },
     );
+    sourceWriteEvents.length = 0;
+    sourcePutBodies.length = 0;
     const facade = await callTool('sap_write', {
       ...connArgs(),
       action: 'edit_method',
@@ -149,10 +182,53 @@ describe('sap_write partial facade integration', () => {
       object: 'ZCL_EXAMPLE',
       action: 'editMethod',
     });
+    assert.deepEqual(sourceWriteEvents, ['lock', 'read', 'write', 'unlock']);
+    assert.equal(sourcePutBodies.length, 1);
+    const writtenSource = sourcePutBodies[0] ?? '';
+    assert.ok(writtenSource.includes(replacement));
+    assert.ok(
+      writtenSource.includes(
+        'CLASS zcl_example DEFINITION PUBLIC FINAL CREATE PUBLIC.',
+      ),
+    );
+    assert.ok(writtenSource.includes('CLASS zcl_example IMPLEMENTATION.'));
+    assert.ok(writtenSource.includes('ENDCLASS.'));
     assert.equal(
       mockAdt.locks.get('/sap/bc/adt/oo/classes/zcl_example'),
       undefined,
       'successful facade method edit must release the SAP object lock',
+    );
+  });
+
+  it('preserves CRLF line endings in method-scoped writes', async () => {
+    sourceWriteEvents.length = 0;
+    sourcePutBodies.length = 0;
+    forceCrlfSourceReads = true;
+    try {
+      const facade = await callTool('sap_write', {
+        ...connArgs(),
+        action: 'edit_method',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        methodName: 'do_something',
+        sourceCode: "WRITE: / 'crlf changed'.",
+      });
+      assert.deepEqual(facade.json, {
+        status: 'updated',
+        object: 'ZCL_EXAMPLE',
+        action: 'editMethod',
+      });
+    } finally {
+      forceCrlfSourceReads = false;
+    }
+
+    const writtenSource = sourcePutBodies.at(-1) ?? '';
+    assert.ok(writtenSource.includes("WRITE: / 'crlf changed'."));
+    assert.ok(writtenSource.includes('\r\n'));
+    assert.equal(
+      writtenSource.split('\n').length - 1,
+      writtenSource.split('\r\n').length - 1,
+      'every line feed in the reconstructed source must be part of CRLF',
     );
   });
 
