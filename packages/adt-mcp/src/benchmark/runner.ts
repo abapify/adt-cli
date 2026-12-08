@@ -143,6 +143,7 @@ export interface McpErgonomicsBenchmarkArtifact {
       'sap_navigate',
       'sap_quality',
       'sap_activate',
+      'sap_write',
     ];
     boundary: string;
     surface: SurfaceMeasurement;
@@ -395,6 +396,7 @@ const IMPLEMENTED_FACADE_TOOLS = [
   'sap_navigate',
   'sap_quality',
   'sap_activate',
+  'sap_write',
 ] as const;
 
 function benchmarkEvidenceBoundaries(): McpErgonomicsBenchmarkArtifact['evidenceBoundaries'] {
@@ -408,9 +410,9 @@ function benchmarkEvidenceBoundaries(): McpErgonomicsBenchmarkArtifact['evidence
     serializedJson:
       'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
     implementedFacade:
-      'sap_read, sap_search, sap_navigate, sap_quality, and sap_activate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, and the surface does not include write, transport, or administration intents.',
+      'sap_read, sap_search, sap_navigate, sap_quality, sap_activate, and sap_write are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, and the surface does not include transport or administration intents.',
     projection:
-      'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_transport, and sap_admin are not registered or implemented. sap_quality and sap_activate appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, and activation remains a mutating write-gated slice rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.',
+      'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_transport and sap_admin are not registered or implemented. sap_quality, sap_activate, and sap_write appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, create/delete/clone/checkin write actions remain projection-only, and activation/source writing remain mutating write-gated slices rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.',
   };
 }
 
@@ -433,7 +435,7 @@ function implementedPartialFacadeMeasurement(
     toolSurface: 'facade',
     implementedTools: IMPLEMENTED_FACADE_TOOLS,
     boundary:
-      'Measured through the real registration path in facade mode. This is not the full projected facade: write, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Navigation is partial and read-only.',
+      'Measured through the real registration path in facade mode. This is not the full projected facade: transport and administration intents remain unimplemented; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.',
     surface,
   };
 }
@@ -664,7 +666,7 @@ function renderProjectionAndLargestSchemaLines(
         `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
     ),
     '',
-    'This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation slice only. Activation is mutating and write-gated. It is not evidence for any unimplemented facade tool or live SAP behavior.',
+    'This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write slice only. Activation and source writing are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.',
     '',
     '## Projected intent facade',
     '',

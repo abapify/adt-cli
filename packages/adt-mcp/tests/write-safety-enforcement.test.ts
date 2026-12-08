@@ -946,6 +946,87 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(unknown?.unknownOperation, true);
   });
 
+  it('uses exact object source-write inventory bindings for every sap_write action', () => {
+    for (const action of ['update_source', 'edit_method'] as const) {
+      const decision = evaluateMcpWriteSafety('sap_write', { action }, {});
+      assert.equal(decision?.decision, 'deny', `sap_write/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(decision?.matchedEntry?.id, 'sap.repository.object.write');
+      assert.equal(decision?.matchedBinding?.action, action);
+
+      const explicitWrite = evaluateMcpWriteSafety(
+        'sap_write',
+        {
+          action,
+          objectName: 'ZCL_EXAMPLE',
+          objectType: 'CLAS',
+          sourceCode: 'REPORT ztest.',
+        },
+        WRITE_OPT_IN,
+      );
+      assert.equal(explicitWrite?.decision, 'allow', `sap_write/${action}`);
+    }
+
+    const unimplemented = evaluateMcpWriteSafety(
+      'sap_write',
+      { action: 'create_object_with_source' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(unimplemented?.decision, 'deny');
+    assert.equal(unimplemented?.unknownOperation, true);
+  });
+
+  it('applies object policy evidence to facade source writes', () => {
+    const decision = evaluateMcpWriteSafety(
+      'sap_write',
+      {
+        action: 'update_source',
+        objectType: 'INTF/OO',
+        objectName: 'ZIF_TARGET',
+        sourceCode: 'INTERFACE zif_target.\nENDINTERFACE.\n',
+      },
+      { ...WRITE_OPT_IN, denyObjectTypes: ['INTF'] },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+  });
+
+  it('applies effective transport enforcement and lock cleanup to facade source writes', async () => {
+    const inputTask = 'DEVK900002';
+    const parentRequest = 'DEVK900001';
+    const args = {
+      ...connArgs(),
+      action: 'update_source',
+      objectName: 'ZCL_EXAMPLE',
+      objectType: 'CLAS',
+      sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+      transport: inputTask,
+    };
+
+    const denied = await callOnce(
+      { ...WRITE_OPT_IN, denyTransports: [parentRequest] },
+      'sap_write',
+      args,
+      'facade',
+    );
+    assert.equal(denied.result.isError, true);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_TRANSPORT_DENIED');
+
+    const allowed = await callOnce(
+      { ...WRITE_OPT_IN, allowTransports: [inputTask, parentRequest] },
+      'sap_write',
+      args,
+      'facade',
+    );
+    assert.notEqual(allowed.result.isError, true);
+    assert.equal(
+      (payload(allowed.result) as { status?: string }).status,
+      'updated',
+      'follow-up write must succeed because the denied write released its lock',
+    );
+  });
+
   it('allows explicitly enabled facade activation and expands batch object policy evidence', () => {
     const activationPolicy: WriteSafetyPolicy = {
       ...WRITE_OPT_IN,
@@ -1291,12 +1372,17 @@ describe('MCP write-safety enforcement', () => {
     };
     for (const operation of [
       'update_source',
+      'sap_write',
       'delete_object',
       'import_object',
     ] as const) {
       const decision = evaluateMcpWriteSafety(
         operation,
-        { objectType: 'INTF/OO', objectName: 'ZIF_TARGET' },
+        {
+          ...(operation === 'sap_write' ? { action: 'update_source' } : {}),
+          objectType: 'INTF/OO',
+          objectName: 'ZIF_TARGET',
+        },
         policy,
       );
       assert.equal(decision?.decision, 'deny', operation);

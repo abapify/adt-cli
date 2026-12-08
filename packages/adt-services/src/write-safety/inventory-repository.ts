@@ -105,6 +105,8 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       mutationKind: 'update',
       surfaceBindings: [
         ...mcp(['update_source', 'changeset_add']),
+        ...mcp(['sap_write'], 'update_source'),
+        ...mcp(['sap_write'], 'edit_method'),
         ...cli([...SOURCE_WRITE_CLI_COMMANDS, 'changeset add']),
         ...sdk(['ChangesetService.add']),
       ],
@@ -137,6 +139,16 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/update-source.ts',
           'registerUpdateSourceTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-write.ts',
+          'registerSapWriteTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/source-write-operations.ts',
+          'executeSourceWrite',
         ),
         ev(
           'mcp',

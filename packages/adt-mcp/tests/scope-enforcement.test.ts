@@ -642,6 +642,128 @@ test('destination mode projects sap_activate only to write authority with exact 
   }
 });
 
+test('destination mode projects sap_write only to write authority with exact actions and no raw URI fields', async () => {
+  const destinations = destinationRegistry(() => undefined);
+  const server = createMcpServer({
+    toolSurface: 'facade',
+    destinationRegistry: destinations,
+    requestAccess: () => ({
+      classes: ['read', 'write'],
+      destinationKeys: ['dev'],
+    }),
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({
+    name: 'write-scope-test',
+    version: '0.0.1',
+  });
+  await client.connect(clientTransport);
+
+  try {
+    const tools = await client.listTools();
+    const write = tools.tools.find((tool) => tool.name === 'sap_write');
+    assert.ok(write, 'write authority must list sap_write');
+    assert.deepEqual(
+      (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+      ['update_source', 'edit_method'],
+    );
+    const properties = write?.inputSchema.properties as Record<string, unknown>;
+    assert.ok(!Object.hasOwn(properties, 'objectUri'));
+    assert.ok(!Object.hasOwn(properties, 'objectUris'));
+    assert.ok(properties.destination);
+
+    const wrongDestination = await client.callTool({
+      name: 'sap_write',
+      arguments: {
+        destination: 'prod',
+        action: 'update_source',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'REPORT ztest.',
+      },
+    });
+    assert.strictEqual(wrongDestination.isError, true);
+    assert.strictEqual(
+      (wrongDestination.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
+
+    const admittedButWriteGated = await client.callTool({
+      name: 'sap_write',
+      arguments: {
+        destination: 'dev',
+        action: 'update_source',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'REPORT ztest.',
+      },
+    });
+    assert.strictEqual(admittedButWriteGated.isError, true);
+    assert.match(
+      (
+        admittedButWriteGated.content as Array<{ type: 'text'; text: string }>
+      )[0]?.text ?? '',
+      /WRITE_SAFETY_READ_ONLY_MODE/u,
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    await destinations.shutdown();
+  }
+});
+
+test('safe-execute scoped execution stays fail-closed for sap_write source-write shapes', async () => {
+  const target = new CapturingServer();
+  const access: McpRequestAccess = {
+    classes: ['write'],
+    destinationKeys: ['dev'],
+    scoped: {
+      tokenId: 'write-jti',
+      principal: 'write-user',
+      correlationId: 'scoped:execution:write',
+      scopeId: '33333333-3333-4333-8333-333333333333',
+      authorizationId: 'write-authorization',
+      authorizationToken: 'write-token',
+      executionId: '44444444-4444-4444-8444-444444444444',
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
+      toolNames: ['sap_write'],
+      operationClass: 'safe_execute',
+      maxToolCalls: 1,
+    },
+  };
+  const server = destinationModeServer(target as unknown as McpServer, {
+    requestAccess: () => access,
+  });
+  let handlerCalls = 0;
+  server.tool('sap_write', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
+
+  assert.equal(
+    isMcpToolListed(access, 'sap_write'),
+    false,
+    'facade write actions do not have truthful exact scoped write envelopes',
+  );
+  const denied = await target.handlers.get('sap_write')!(
+    {
+      destination: 'dev',
+      action: 'update_source',
+      objectName: 'ZCL_SCOPE_TEST',
+      objectType: 'CLAS',
+      sourceCode: 'CLASS zcl_scope_test DEFINITION.\nENDCLASS.\n',
+    },
+    { sessionId: 'write-scope-session' },
+  );
+  assert.equal(denied.isError, true);
+  assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
+  assert.equal(handlerCalls, 0);
+});
+
 test('mixed-action facade tools fail closed for scoped-read resource envelopes', async () => {
   const target = new CapturingServer();
   const access: McpRequestAccess = {
@@ -655,7 +777,13 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
       executionId: '22222222-2222-4222-8222-222222222222',
       systemSid: 'TST',
       resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
-      toolNames: ['sap_read', 'sap_navigate', 'sap_quality', 'sap_activate'],
+      toolNames: [
+        'sap_read',
+        'sap_navigate',
+        'sap_quality',
+        'sap_activate',
+        'sap_write',
+      ],
       operationClass: 'read',
       maxToolCalls: 5,
     },
@@ -680,16 +808,22 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
     handlerCalls++;
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
+  server.tool('sap_write', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
 
   assert.equal(isMcpToolListed(access, 'sap_read'), false);
   assert.equal(isMcpToolListed(access, 'sap_navigate'), false);
   assert.equal(isMcpToolListed(access, 'sap_quality'), false);
   assert.equal(isMcpToolListed(access, 'sap_activate'), false);
+  assert.equal(isMcpToolListed(access, 'sap_write'), false);
   for (const [name, action] of [
     ['sap_read', 'object_structure'],
     ['sap_navigate', 'definition'],
     ['sap_quality', 'syntax_check'],
     ['sap_activate', 'object'],
+    ['sap_write', 'update_source'],
   ] as const) {
     const denied = await target.handlers.get(name)!(
       {

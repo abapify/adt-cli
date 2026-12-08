@@ -271,6 +271,12 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         package: 'write',
       },
     },
+    sap_write: {
+      actionClasses: {
+        update_source: 'write',
+        edit_method: 'write',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */

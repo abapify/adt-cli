@@ -188,6 +188,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   sap_navigate: 'action',
   sap_quality: 'action',
   sap_activate: 'action',
+  sap_write: 'action',
 };
 
 /**
@@ -208,6 +209,7 @@ const RUNTIME_NORMALIZED_TYPE_OPERATIONS = new Set([
   'sap_activate',
   'clone_object',
   'update_source',
+  'sap_write',
   'delete_object',
   'import_object',
 ]);

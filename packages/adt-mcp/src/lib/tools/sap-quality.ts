@@ -17,7 +17,10 @@ import {
   type ToolExtra,
 } from './read-operations';
 import { executeLintOperation, executeSyntaxCheck } from './quality-operations';
-import type { LegacyConnectionArgs } from './session-helpers';
+import {
+  facadeConnectionArgs,
+  validateFacadeActionInput,
+} from './facade-validation';
 
 export const SAP_QUALITY_ACTIONS = ['syntax_check', 'lint'] as const;
 
@@ -37,49 +40,17 @@ const QUALITY_ACTION_INPUT_SCHEMAS = {
   }),
 } as const;
 
-function connectionArgs(args: Record<string, unknown>): LegacyConnectionArgs {
-  return {
-    ...(typeof args.destination === 'string'
-      ? { destination: args.destination }
-      : {}),
-    ...(typeof args.baseUrl === 'string' ? { baseUrl: args.baseUrl } : {}),
-    ...(typeof args.client === 'string' ? { client: args.client } : {}),
-    ...(typeof args.username === 'string' ? { username: args.username } : {}),
-    ...(typeof args.password === 'string' ? { password: args.password } : {}),
-    ...(typeof args.systemId === 'string' ? { systemId: args.systemId } : {}),
-  };
-}
-
-function validationErrorResult(
-  action: string,
-  issues: readonly z.core.$ZodIssue[],
-): TextToolResult {
-  const details = issues
-    .map((issue) => {
-      const path = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
-      return `${path}${issue.message}`;
-    })
-    .join('; ');
-  return errorResult(
-    `Invalid sap_quality input for action '${action}': ${details || 'input validation failed'}`,
-  );
-}
-
 function validateQualityActionInput<Schema extends z.ZodType>(
   action: SapQualityAction,
   schema: Schema,
   args: unknown,
-):
-  | { ok: true; input: z.output<Schema> }
-  | { ok: false; result: TextToolResult } {
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      result: validationErrorResult(action, parsed.error.issues),
-    };
-  }
-  return { ok: true, input: parsed.data };
+) {
+  return validateFacadeActionInput({
+    toolName: 'sap_quality',
+    action,
+    schema,
+    args,
+  });
 }
 
 async function executeQualityAction(
@@ -98,7 +69,7 @@ async function executeQualityAction(
       return executeSyntaxCheck(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           objectName: validated.input.objectName,
           ...(validated.input.objectType
             ? { objectType: validated.input.objectType }

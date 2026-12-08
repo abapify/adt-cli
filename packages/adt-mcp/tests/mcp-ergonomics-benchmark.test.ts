@@ -102,7 +102,14 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.deepEqual(
       [...current.implementedPartialFacade.surface.toolNames].sort(),
-      ['sap_activate', 'sap_navigate', 'sap_quality', 'sap_read', 'sap_search'],
+      [
+        'sap_activate',
+        'sap_navigate',
+        'sap_quality',
+        'sap_read',
+        'sap_search',
+        'sap_write',
+      ],
     );
     assert.deepEqual(current.implementedPartialFacade.implementedTools, [
       'sap_read',
@@ -110,6 +117,7 @@ describe('MCP ergonomics benchmark', () => {
       'sap_navigate',
       'sap_quality',
       'sap_activate',
+      'sap_write',
     ]);
     assert.equal(
       current.projectedFacade.status,
@@ -123,7 +131,7 @@ describe('MCP ergonomics benchmark', () => {
         `${projected.name} unexpectedly exists in the default production surface`,
       );
     }
-    const unimplemented = ['sap_write', 'sap_transport', 'sap_admin'];
+    const unimplemented = ['sap_transport', 'sap_admin'];
     for (const name of unimplemented) {
       assert.equal(
         current.implementedPartialFacade.surface.toolNames.includes(name),
@@ -154,6 +162,18 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.implementedPartialFacade.boundary,
       /Activation implements only object\/objects\/package, mutates SAP repository state, and requires explicit write and activation policy enablement/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /write implements only update_source\/edit_method/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /create\/delete\/clone\/checkin write actions remain projection-only/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /sap_write implements only the mutating write-gated update_source\/edit_method source-write slice/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
