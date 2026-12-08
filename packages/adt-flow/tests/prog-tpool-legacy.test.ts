@@ -1561,6 +1561,8 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     });
 
     expect(result.skipped).toEqual([]);
+    // The reconciled orphan's owned family is removed by the same atomic plan.
+    expect([...result.removed].sort()).toEqual(AFF_PROPERTIES);
     const values = await progXmlValues(
       workspace,
       'src/feature/zprog_sample.prog.xml',
@@ -1717,6 +1719,168 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     }
     const kept = JSON.parse(await readFile(descriptorPath, 'utf8'));
     expect(kept).toMatchObject({ state: 'present' });
+  });
+
+  it('keeps the orphan family inert when the recorded boundary mismatches', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // The AFF family was materialized at the head boundary; a base-boundary
+    // legacy checkout must not fold head-era text-pool content into the base
+    // .prog.xml — the family stays an inert recoverable island.
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+    });
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    // Base-boundary materialization preserves titles instead of stamping the
+    // head description, and the fold stayed inert: no TPOOL at all.
+    expect(tpoolOf(values)).toEqual([]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'present',
+      checkoutMode: 'head',
+    });
+  });
+
+  it('folds after the AFF checkout refreshes the recorded boundary', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Re-materializing the family at the base boundary refreshes the
+    // descriptor's recorded boundary, so a base-boundary legacy checkout
+    // folds the base-era text pool.
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+      mode: 'base',
+    });
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+    });
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'I', KEY: '002', ENTRY: 'Base symbol', LENGTH: '7' },
+      { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Base flag', LENGTH: '17' },
+      { ID: 'T', ENTRY: 'Base header', LENGTH: '11' },
+    ]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(readFile(join(workspace, path), 'utf8')).rejects.toThrow();
+    }
+  });
+
+  it('keeps a symlinked orphan family inert instead of failing the checkout', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // Replace the texts family file with a symlink: the fold cannot trust it,
+    // stays inert, and the checkout must still succeed.
+    const textsPath = join(
+      workspace,
+      'src/feature/zprog_sample.prog.texts.en.properties',
+    );
+    await rm(textsPath);
+    await symlink('zprog_sample.prog.selections.en.properties', textsPath);
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+    ]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({ state: 'present' });
   });
 
   it('reconciles the orphaned AFF descriptor when the whole program is deleted', async () => {

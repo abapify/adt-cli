@@ -131,6 +131,15 @@ export const objectDescriptorSchema = z
     caveats: z.array(objectOmissionSchema).optional(),
     configDigest: z.string().regex(/^[a-f0-9]{64}$/),
     formatDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    /**
+     * The checkout boundary whose materialization wrote the present
+     * descriptor. Absent on descriptors written before this field existed.
+     * Text-pool folding requires matching boundary provenance: the AFF
+     * `.properties` family holds the boundary content its checkout
+     * materialized, so folding it into a different boundary's `.prog.xml`
+     * would mislabel the text pool.
+     */
+    checkoutMode: z.enum(['base', 'head']).optional(),
   })
   .superRefine((value, ctx) => {
     const { identity } = value;

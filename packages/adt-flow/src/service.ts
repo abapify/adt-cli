@@ -1153,6 +1153,7 @@ async function buildResultFromMaterializedFiles(
       name: identity.name,
     },
     state: 'present',
+    checkoutMode: ctx.mode,
     packagePath,
     selections: [
       ...presentSelections.map(({ entry, version }) => ({
@@ -1462,10 +1463,14 @@ function orphanedProgPxIdentity(
  * `.prog.xml`, after which the orphan is tombstoned and removed without data
  * loss on mixed-mode workspaces.
  *
- * The fold engages only when the recorded family is unambiguous (one file per
- * text-pool part) and every file validates against its recorded hash; a
- * tampered, missing, symlinked, unknown, or multi-language family stays an
- * inert recoverable island instead of blocking the checkout or losing data.
+ * The fold engages only when the recorded family is unambiguous and
+ * trustworthy: one file per text-pool part, every file hash-validated against
+ * the recorded AFF ownership, and the descriptor's recorded checkout boundary
+ * matching this checkout's mode — the family holds the content its checkout
+ * materialized, so folding it across boundaries would mislabel the text pool.
+ * A tampered, missing, symlinked, unknown, multi-language, boundary-mismatched,
+ * or provenance-less (pre-existing) family stays an inert recoverable island
+ * instead of blocking the checkout or losing data.
  */
 async function orphanTextPoolFold(
   ctx: ProcessGroupContext,
@@ -1490,7 +1495,8 @@ async function orphanTextPoolFold(
   if (
     !descriptor ||
     descriptor.state === 'deleted' ||
-    descriptor.identity.canonical !== orphanIdentity.canonical
+    descriptor.identity.canonical !== orphanIdentity.canonical ||
+    descriptor.checkoutMode !== ctx.mode
   ) {
     return undefined;
   }
@@ -1504,7 +1510,14 @@ async function orphanTextPoolFold(
     const parsed = ctx.dependencies.format.parseFilename?.(basename(file.path));
     const part = parsed ? progTextPoolSourceKey(parsed.suffix) : undefined;
     if (!part || part in sources) return undefined;
-    const content = await readRegularText(ctx.root, file.path);
+    let content: string | undefined;
+    try {
+      content = await readRegularText(ctx.root, file.path);
+    } catch {
+      // A missing, symlinked, or unreadable family file cannot be trusted as
+      // the AFF text pool: keep the island instead of failing the checkout.
+      return undefined;
+    }
     if (content === undefined || sha256(content) !== file.hash) {
       return undefined;
     }
