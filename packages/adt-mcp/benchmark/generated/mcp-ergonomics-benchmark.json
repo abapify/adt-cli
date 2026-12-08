@@ -144,22 +144,22 @@
       "flow_index_tr"
     ],
     "toolsListResultJson": {
-      "utf8Bytes": 113708,
-      "characters": 113684,
+      "utf8Bytes": 114028,
+      "characters": 114004,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 28421,
+        "tokens": 28501,
         "label": "approximate_heuristic_not_exact"
       },
-      "sha256": "7ecfd670098932b13558b115669d99bc431bf9064aa9140636d9200eb223f845",
+      "sha256": "209235cf2acc80c8ea20b4ef30092a0f16f1db83677153f3f634fa654f091c80",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
-      "utf8Bytes": 91750,
-      "characters": 91736,
+      "utf8Bytes": 92070,
+      "characters": 92056,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 22934,
+        "tokens": 23014,
         "label": "approximate_heuristic_not_exact"
       },
       "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1677,11 +1677,11 @@
         "name": "flow_checkout_tr",
         "descriptionCharacters": 99,
         "inputSchema": {
-          "utf8Bytes": 1365,
-          "characters": 1365,
+          "utf8Bytes": 1525,
+          "characters": 1525,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 342,
+            "tokens": 382,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1690,11 +1690,11 @@
         "name": "flow_index_tr",
         "descriptionCharacters": 84,
         "inputSchema": {
-          "utf8Bytes": 730,
-          "characters": 730,
+          "utf8Bytes": 890,
+          "characters": 890,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 183,
+            "tokens": 223,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -3439,22 +3439,22 @@
       "reductionPercent": 93.22
     },
     "toolsListResultJsonUtf8Bytes": {
-      "current": 113708,
+      "current": 114028,
       "projected": 11945,
-      "reduction": 101763,
-      "reductionPercent": 89.5
+      "reduction": 102083,
+      "reductionPercent": 89.52
     },
     "inputSchemaUtf8Bytes": {
-      "current": 91750,
+      "current": 92070,
       "projected": 10095,
-      "reduction": 81655,
-      "reductionPercent": 89
+      "reduction": 81975,
+      "reductionPercent": 89.04
     },
     "approximateToolsListTokens": {
-      "current": 28421,
+      "current": 28501,
       "projected": 2987,
-      "reduction": 25434,
-      "reductionPercent": 89.49,
+      "reduction": 25514,
+      "reductionPercent": 89.52,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {
