@@ -994,7 +994,8 @@ describe('MCP write-safety enforcement', () => {
 
   it('lets strict unknown mode deny uninventoryed catalogued reads', () => {
     const defaultMode = evaluateMcpWriteSafety('cts_transport_objects', {}, {});
-    assert.equal(defaultMode, undefined);
+    assert.equal(defaultMode?.decision, 'allow');
+    assert.equal(defaultMode?.unknownOperation, true);
     const strict = evaluateMcpWriteSafety(
       'cts_transport_objects',
       {},

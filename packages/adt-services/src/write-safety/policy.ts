@@ -118,6 +118,12 @@ export interface WriteSafetyEvaluationOptions {
    * suppression branch no longer applies because the wire request exists.
    */
   readonly mutationMaterialized?: boolean;
+  /**
+   * Trusted surface-specific evidence that an uninventoryed operation is a
+   * read. This supplements the conservative lexical fallback; it never makes
+   * strict unknown-operation deny mode allow the operation.
+   */
+  readonly positiveReadShape?: boolean;
 }
 
 function createInventoriedContext(
@@ -253,8 +259,11 @@ function createUnknownFacts(readShaped: boolean): DecisionFacts {
 function evaluateUnknownOperation(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
+  evaluationOptions: WriteSafetyEvaluationOptions,
 ): WriteSafetyPolicyDecision {
-  const readShaped = hasPositiveReadShape(invocation);
+  const readShaped =
+    evaluationOptions.positiveReadShape === true ||
+    hasPositiveReadShape(invocation);
   const facts = createUnknownFacts(readShaped);
 
   if (policy.unknownOperations === 'deny' || !readShaped) {
@@ -293,5 +302,5 @@ export function evaluateWriteSafetyPolicy(
         match,
         evaluationOptions,
       )
-    : evaluateUnknownOperation(invocation, resolvedPolicy);
+    : evaluateUnknownOperation(invocation, resolvedPolicy, evaluationOptions);
 }

@@ -220,7 +220,9 @@ unknown-operation modes. The default `deny-unless-read-shaped` mode still
 allows an unknown command whose name is positively read-shaped without
 inspecting its handler; set the surface-specific unknown-operation control to
 `deny` when every unknown command must be denied. It is a policy decision
-layer, not SAP authorization and not an audit pipeline.
+layer, not SAP authorization. The optional local audit sink described below is
+separate evidence capture around those decisions, not a centralized audit
+pipeline.
 
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety
@@ -231,10 +233,11 @@ machinery above.
 
 The CLI also evaluates the same shared evaluator in one central Commander
 pre-action boundary, but CLI enforcement is opt-in so the interactive CLI does
-not become read-only by default. It activates only when an
-`ADT_WRITE_SAFETY_*` variable or executable CLI config `writeSafety` object is
-present. Environment values use the CLI `ADT_WRITE_SAFETY_*` namespace rather
-than the MCP names. File policy support is currently bounded to the executable
+not become read-only by default. It activates only when one of the documented
+CLI policy variables or an executable CLI config `writeSafety` object is
+present; `ADT_WRITE_SAFETY_AUDIT_LOG` is audit-only and does not activate
+policy enforcement. Policy environment values use the CLI `ADT_WRITE_SAFETY_*`
+namespace rather than the MCP names. File policy support is currently bounded to the executable
 command-plugin config formats (`adt.config.ts`, `adt.config.js`, and
 `adt.config.mjs`); separate YAML/JSON configuration surfaces are not CLI
 write-safety inputs in this implementation. A missing explicit config or an
@@ -247,11 +250,13 @@ boolean input-effect context is copied only when it is an exact parsed input.
 Loose search filters, unrecognized type hints, SAP-derived package membership,
 and URI-decoupled type metadata are omitted so scoped policies fail closed.
 Typed checkout commands pass their advertised object type as an exact selector.
-Transport scope is a pre-dispatch selector scope: it evaluates the transport
-or task supplied to the command, not a different parent correlation that SAP
-may return while locking. Denials occur before the command handler and use
-stable shared reason codes without echoing object names, package names,
-transport numbers, source content, or positional values.
+Transport scope is hierarchy-aware at the two enforcement points implemented
+today: the supplied transport/task input is evaluated before dispatch, and a
+different parent correlation returned during SAP lock handling is evaluated
+again when it appears as the effective `corrNr` on a mutation request before
+that request is sent. Denials use stable shared reason codes without echoing
+object names, package names, transport numbers, source content, or positional
+values.
 
 The CLI boundary is not a complete plugin sandbox. Dynamic plugin modules are
 still loaded before command execution and arbitrary downstream plugin behavior
@@ -262,6 +267,65 @@ operations and are not downgraded by parsing URLs, methods, or interactive
 input. Direct SDK/service calls outside the CLI and future REST writes do not
 automatically pass through this CLI boundary.
 
+### Local write-safety audit events
+
+The shared `write-safety-audit/v1` sink is **disabled by default** and writes
+one bounded JSON object per line to a local file. CLI and MCP both use
+`ADT_WRITE_SAFETY_AUDIT_LOG`; the value must be an absolute file path. MCP
+embedding options and the HTTP `--write-safety-audit-log` flag explicitly
+override that environment value when supplied. Empty, whitespace-only, or
+relative configured values fail fast. Setting the audit variable does not by
+itself activate the opt-in CLI write-policy evaluator; CLI policy still comes
+from the documented CLI write-safety policy configuration.
+
+Events contain the schema version, timestamp, per-invocation UUID correlation
+id, surface (`cli` or `mcp` today, with `sdk`/`rest` retained in the contract
+for future surfaces), operation, optional action, allow/deny decision, reason
+code/reason, policy version, evaluation point (`surface` or
+`effective-transport`), exact object/package/transport metadata when known,
+inventory entry id, effective risk classes, unknown/input-dependent/mutation
+suppression flags, and truthful principal metadata when genuinely known. MCP
+records trusted transport identity only when the existing request-identity
+hook provides it. A connection username is labeled as `connection-username`
+only when that input actually establishes the connection used by the
+invocation; ignored per-tool HTTP session credentials, undeclared fields, and
+empty or overlong identity values are omitted. Connection usernames are never
+represented as verified end-user principals. CLI principal metadata is
+currently omitted because this slice does not establish a trusted CLI end-user
+identity boundary.
+
+The sink records every deny and every allow that is mutation-relevant or
+unknown/ambiguous (non-read effective risk, unknown operation, input-dependent
+behavior, or mutation suppression). Ordinary unambiguous successful read-only
+decisions are not written by default. Initial surface decisions and distinct
+effective/pre-dispatch transport decisions share the invocation correlation id
+but are separate events. A new UUID is generated for each CLI command or MCP
+tool invocation, not once per process.
+
+Redaction is by construction rather than post-processing: raw invocation input
+objects, source code, passwords, tokens, authorization headers, URLs, SAP
+response payloads, and credential material are never copied into the event.
+Object, package, and transport values may appear because they are the audited
+policy subject. Optional audit string fields are bounded to 256 characters;
+empty or overlong values are omitted rather than written as unbounded metadata.
+
+When the platform supports it, a newly created file uses owner-only `0600`
+permissions and the final audit path is opened without following symlinks.
+FIFOs, devices, and other non-regular targets are rejected instead of blocking
+or consuming the enforcement boundary. The sink does not create missing parent
+directories. Rotation, retention, multi-process coordination, backup, and
+filesystem permissions after creation are operator responsibilities. A partial
+failed append is truncated back best-effort for the single-process local sink,
+but the implementation does not claim atomic cross-process appends, tamper
+evidence, centralized collection, SIEM export, SAP BTP Audit Log Service
+integration, or compliance-grade audit.
+
+Audit failure semantics are deliberate: failure to write a required event for
+an allowed mutation fails closed before mutation dispatch; failure to write a
+deny event never converts that deny into an allow; and ordinary unambiguous
+read-only operations remain available because they are not selected for audit.
+Audit diagnostics use stderr or bounded error payloads, never stdout.
+
 Evidence:
 
 - [shared policy contract and evaluator](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy.ts)
@@ -271,6 +335,8 @@ Evidence:
 - [CLI write-safety boundary and adapter](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.ts)
 - [CLI write-safety configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety-config.ts)
 - [CLI write-safety tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.test.ts)
+- [shared audit contract, selection, and sink tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/audit.test.ts)
+- [MCP audit wrapper tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/write-safety-audit.test.ts)
 
 ## Local secret-handling guidance
 
@@ -311,7 +377,9 @@ Evidence:
 Current repository evidence is operational rather than compliance-grade:
 
 - MCP HTTP logs session lifecycle and server errors to operator output; this
-  is not a centralized or tamper-evident audit trail.
+  is not a centralized or tamper-evident audit trail. The optional write-safety
+  JSONL sink above is local structured decision evidence only and has the same
+  non-centralized, non-tamper-evident boundary.
 - The sidecar reports bounded operation outcome metadata to its broker when
   releasing leases, and the scoped-execution API exposes deployment-owned
   authorization/outcome hooks. Persistence, retention, integrity, review, and
@@ -351,9 +419,11 @@ around them today rather than assuming undocumented controls exist.
    repository does not yet prove a Destination Service / Cloud Connector /
    XSUAA deployment that propagates end-user principals into SAP under
    enterprise acceptance criteria.
-4. **No production audit or compliance claim.** There is no completed
-   tamper-evident audit pipeline, retention model, compliance mapping, or
-   production operating evidence to cite here.
+4. **No centralized, tamper-evident, production, or compliance audit claim.**
+   A local write-safety JSONL sink exists when explicitly configured, but there
+   is no completed centralized audit pipeline, tamper-evident chaining,
+   retention model, compliance mapping, SIEM export, or production operating
+   evidence to cite here.
 5. **CLI write safety is opt-in and bounded.** Without an
    `ADT_WRITE_SAFETY_*` value or `writeSafety` object, interactive CLI behavior
    remains unchanged; an unimportable discovered config fails closed. Even

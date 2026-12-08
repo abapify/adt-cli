@@ -10,6 +10,7 @@ import { registerToolDefinitions } from './tools/index';
 import {
   writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
+  type McpWriteSafetyAuditOptions,
 } from './tools/write-safety';
 import { createSourceCapabilityRegistry } from './source-capabilities.js';
 import type { ConnectionParams, ToolContext } from './types';
@@ -25,6 +26,8 @@ import {
 import type { McpRequestAccess } from './tools/scope-catalogue.js';
 import { writeSafetyPolicyFromEnv } from './write-safety-config';
 import {
+  createJsonlWriteSafetyAuditSink,
+  resolveWriteSafetyAuditLogPath,
   resolveWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
@@ -79,6 +82,12 @@ export interface McpServerOptions {
    */
   writeSafetyPolicy?: WriteSafetyPolicy;
   /**
+   * Explicit local write-safety JSONL audit path. When omitted,
+   * ADT_WRITE_SAFETY_AUDIT_LOG is used; when neither is present audit is off.
+   * `null` is a resolved explicit-disabled value and does not re-read env.
+   */
+  writeSafetyAuditLogPath?: string | null;
+  /**
    * Explicit tool surface. Defaults to `full`; when omitted,
    * `MCP_TOOL_SURFACE` may select `facade` or `both`. Invalid values throw.
    */
@@ -116,6 +125,7 @@ type AccessControlOptions = Pick<
 
 interface GuardedToolRegistration {
   writeSafetyPolicy: WriteSafetyPolicy;
+  writeSafetyAudit: McpWriteSafetyAuditOptions;
   accessControl: AccessControlOptions;
   toolSurface: McpToolSurface;
 }
@@ -125,7 +135,8 @@ function registerGuardedTools(
   ctx: ToolContext,
   registration: GuardedToolRegistration,
 ): void {
-  const { writeSafetyPolicy, accessControl, toolSurface } = registration;
+  const { writeSafetyPolicy, writeSafetyAudit, accessControl, toolSurface } =
+    registration;
   const {
     destinationRegistry,
     requestAccess,
@@ -139,17 +150,19 @@ function registerGuardedTools(
   const registrationServer = destinationRegistry
     ? destinationModeServer(server, {
         requestAccess,
-        beforeExecution: ({ name, toolArguments }) =>
+        beforeExecution: ({ name, toolArguments, extra }) =>
           writeSafetyInterceptionWithRuntimeContext(
             name,
             toolArguments,
             writeSafetyPolicy,
+            writeSafetyAudit,
+            extra,
           ),
         consumeExecutionAuthorization,
         reportExecutionOutcome,
         executeWithDeadline,
       })
-    : writeSafetyServer(server, writeSafetyPolicy);
+    : writeSafetyServer(server, writeSafetyPolicy, writeSafetyAudit);
   registerToolDefinitions(registrationServer, ctx, toolSurface);
   if (destinationRegistry) {
     installDestinationModeToolListProjection(server, {
@@ -159,6 +172,27 @@ function registerGuardedTools(
       executeWithDeadline,
     });
   }
+}
+
+function resolveMcpWriteSafetyAudit(
+  writeSafetyAuditLogPath: string | null | undefined,
+  requestIdentity: McpServerOptions['requestIdentity'],
+): McpWriteSafetyAuditOptions {
+  if (writeSafetyAuditLogPath === null) {
+    return {
+      ...(requestIdentity ? { requestIdentity } : {}),
+    };
+  }
+  const auditPath = resolveWriteSafetyAuditLogPath({
+    ...(writeSafetyAuditLogPath !== undefined
+      ? { explicitPath: writeSafetyAuditLogPath }
+      : {}),
+    env: process.env,
+  });
+  return {
+    ...(auditPath ? { sink: createJsonlWriteSafetyAuditSink(auditPath) } : {}),
+    ...(requestIdentity ? { requestIdentity } : {}),
+  };
 }
 
 export function createMcpServer(options?: McpServerOptions): McpServer {
@@ -181,11 +215,16 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     workspaceRoots,
     flowConfig,
     writeSafetyPolicy,
+    writeSafetyAuditLogPath,
     toolSurface,
   } = options ?? {};
 
   const effectiveWriteSafetyPolicy =
     resolveServerWriteSafetyPolicy(writeSafetyPolicy);
+  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
+    writeSafetyAuditLogPath,
+    requestIdentity,
+  );
   const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
@@ -219,6 +258,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
 
   registerGuardedTools(server, ctx, {
     writeSafetyPolicy: effectiveWriteSafetyPolicy,
+    writeSafetyAudit,
     accessControl: options ?? {},
     toolSurface: effectiveToolSurface,
   });

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  WRITE_SAFETY_AUDIT_LOG_ENV,
+  WRITE_SAFETY_AUDIT_SCHEMA_VERSION,
+  WriteSafetyAuditError,
   currentWriteSafetyRuntimeContext,
   resolveWriteSafetyPolicy,
   type ResolvedWriteSafetyPolicy,
@@ -46,6 +49,14 @@ function addSourcePut(program: Command, onRun: () => void): void {
     .option('--json')
     .action(onRun);
   program.addCommand(new Command('source').addCommand(put));
+}
+
+function addSourceGet(program: Command, onRun: () => void): void {
+  const get = new Command('get')
+    .argument('<objectName>')
+    .option('--type <type>')
+    .action(onRun);
+  program.addCommand(new Command('source').addCommand(get));
 }
 
 function addAuthLogin(program: Command, onRun: () => void): void {
@@ -116,6 +127,7 @@ describe('CLI write-safety boundary', () => {
   afterEach(() => {
     stderr.mockRestore();
     stdout.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   it('leaves unconfigured CLI mutation-shaped commands unenforced', async () => {
@@ -795,5 +807,190 @@ describe('CLI write-safety invocation adapter', () => {
     expect(
       cliWriteSafetyInvocations(changesetAdd)[0]?.objectType,
     ).toBeUndefined();
+  });
+});
+
+describe('CLI write-safety audit boundary', () => {
+  let stderr: ReturnType<typeof vi.spyOn>;
+  let stdout: ReturnType<typeof vi.spyOn>;
+  let dir: string;
+
+  beforeEach(() => {
+    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    dir = mkdtempSync(join(tmpdir(), 'adt-cli-write-audit-test-'));
+  });
+
+  afterEach(() => {
+    stderr.mockRestore();
+    stdout.mockRestore();
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function auditEvents(file: string): Record<string, unknown>[] {
+    return readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  async function runSourcePut(
+    program: Command,
+    objectName = 'ZOBJECT',
+  ): Promise<void> {
+    await program.parseAsync([
+      'node',
+      'adt',
+      'source',
+      'put',
+      objectName,
+      'input.abap',
+      '--type',
+      'CLAS',
+      '--transport',
+      'DEVK900002',
+    ]);
+  }
+
+  it('audits an allowed mutation with exact bounded CLI surface metadata', async () => {
+    const file = join(dir, 'audit.jsonl');
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, file);
+    const program = createProgram(WRITE_POLICY);
+    const run = vi.fn();
+    addSourcePut(program, run);
+
+    await runSourcePut(program, 'ZSECRET_OBJECT');
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const events = auditEvents(file);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      schemaVersion: WRITE_SAFETY_AUDIT_SCHEMA_VERSION,
+      surface: 'cli',
+      operation: 'source put',
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED',
+      evaluationPoint: 'surface',
+      objectType: 'CLAS',
+      objectName: 'ZSECRET_OBJECT',
+      transportRequest: 'DEVK900002',
+      inventoryEntryId: 'sap.repository.object.write',
+      unknownOperation: false,
+    });
+    expect(events[0]?.correlationId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    );
+    expect(events[0]).not.toHaveProperty('principal');
+    expect(JSON.stringify(events[0])).not.toContain('input.abap');
+    expect(stdout).not.toHaveBeenCalled();
+  });
+
+  it('audits a deny while keeping stdout clean', async () => {
+    const file = join(dir, 'audit.jsonl');
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, file);
+    const program = createProgram(STRICT_POLICY);
+    const run = vi.fn();
+    addSourcePut(program, run);
+
+    await expect(runSourcePut(program, 'ZSECRET_OBJECT')).rejects.toSatisfy(
+      isCliWriteSafetyDenialError,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    const events = auditEvents(file);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      surface: 'cli',
+      operation: 'source put',
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_READ_ONLY_MODE',
+      evaluationPoint: 'surface',
+      objectName: 'ZSECRET_OBJECT',
+    });
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderrText(stderr)).not.toContain('ZSECRET_OBJECT');
+  });
+
+  it('does not audit an ordinary successful read or create the audit file', async () => {
+    const file = join(dir, 'audit.jsonl');
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, file);
+    const program = createProgram(STRICT_POLICY);
+    const run = vi.fn();
+    addSourceGet(program, run);
+
+    await program.parseAsync([
+      'node',
+      'adt',
+      'source',
+      'get',
+      'ZOBJECT',
+      '--type',
+      'CLAS',
+    ]);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(() => readFileSync(file, 'utf8')).toThrow();
+  });
+
+  it('fails closed before the handler when an allowed mutation cannot be audited', async () => {
+    vi.stubEnv(
+      WRITE_SAFETY_AUDIT_LOG_ENV,
+      join(dir, 'missing-parent', 'audit.jsonl'),
+    );
+    const program = createProgram(WRITE_POLICY);
+    const run = vi.fn();
+    addSourcePut(program, run);
+
+    await expect(runSourcePut(program)).rejects.toBeInstanceOf(
+      WriteSafetyAuditError,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderr).not.toHaveBeenCalled();
+  });
+
+  it('keeps a deny authoritative when its audit event cannot be written', async () => {
+    vi.stubEnv(
+      WRITE_SAFETY_AUDIT_LOG_ENV,
+      join(dir, 'missing-parent', 'audit.jsonl'),
+    );
+    const program = createProgram(STRICT_POLICY);
+    const run = vi.fn();
+    addSourcePut(program, run);
+
+    await expect(runSourcePut(program)).rejects.toSatisfy(
+      isCliWriteSafetyDenialError,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderrText(stderr)).toContain('WRITE_SAFETY_READ_ONLY_MODE');
+  });
+
+  it('uses a fresh correlation id for separate command invocations', async () => {
+    const file = join(dir, 'audit.jsonl');
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, file);
+    const firstProgram = createProgram(WRITE_POLICY);
+    const secondProgram = createProgram(WRITE_POLICY);
+    addSourcePut(firstProgram, vi.fn());
+    addSourcePut(secondProgram, vi.fn());
+
+    await runSourcePut(firstProgram);
+    await runSourcePut(secondProgram);
+
+    const events = auditEvents(file);
+    expect(events).toHaveLength(2);
+    expect(events[0]?.correlationId).not.toBe(events[1]?.correlationId);
+  });
+
+  it('fails fast for an explicitly empty audit path', () => {
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, '');
+
+    expect(() => createProgram(WRITE_POLICY)).toThrow(
+      'ADT_WRITE_SAFETY_AUDIT_LOG must not be empty',
+    );
   });
 });
