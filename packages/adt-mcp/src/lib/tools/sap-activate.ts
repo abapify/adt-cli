@@ -20,7 +20,10 @@ import {
   executeObjectActivation,
   executePackageActivation,
 } from './activation-operations';
-import type { LegacyConnectionArgs } from './session-helpers';
+import {
+  facadeConnectionArgs,
+  validateFacadeActionInput,
+} from './facade-validation';
 
 export const SAP_ACTIVATE_ACTIONS = ['object', 'objects', 'package'] as const;
 
@@ -50,62 +53,18 @@ const ACTIVATE_ACTION_IRRELEVANT_FIELDS: Record<
   package: ['objectName', 'objectType', 'objects'],
 };
 
-function connectionArgs(args: Record<string, unknown>): LegacyConnectionArgs {
-  return {
-    ...(typeof args.destination === 'string'
-      ? { destination: args.destination }
-      : {}),
-    ...(typeof args.baseUrl === 'string' ? { baseUrl: args.baseUrl } : {}),
-    ...(typeof args.client === 'string' ? { client: args.client } : {}),
-    ...(typeof args.username === 'string' ? { username: args.username } : {}),
-    ...(typeof args.password === 'string' ? { password: args.password } : {}),
-    ...(typeof args.systemId === 'string' ? { systemId: args.systemId } : {}),
-  };
-}
-
-function validationErrorResult(
-  action: string,
-  issues: readonly z.core.$ZodIssue[],
-): TextToolResult {
-  const details = issues
-    .map((issue) => {
-      const path = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
-      return `${path}${issue.message}`;
-    })
-    .join('; ');
-  return errorResult(
-    `Invalid sap_activate input for action '${action}': ${details || 'input validation failed'}`,
-  );
-}
-
 function validateActivateActionInput<Schema extends z.ZodType>(
   action: SapActivateAction,
   schema: Schema,
   args: unknown,
-):
-  | { ok: true; input: z.output<Schema> }
-  | { ok: false; result: TextToolResult } {
-  if (args && typeof args === 'object' && !Array.isArray(args)) {
-    const irrelevantFields = ACTIVATE_ACTION_IRRELEVANT_FIELDS[action].filter(
-      (field) => (args as Record<string, unknown>)[field] !== undefined,
-    );
-    if (irrelevantFields.length > 0) {
-      return {
-        ok: false,
-        result: errorResult(
-          `Invalid sap_activate input for action '${action}': action does not accept ${irrelevantFields.join(', ')}`,
-        ),
-      };
-    }
-  }
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      result: validationErrorResult(action, parsed.error.issues),
-    };
-  }
-  return { ok: true, input: parsed.data };
+) {
+  return validateFacadeActionInput({
+    toolName: 'sap_activate',
+    action,
+    schema,
+    args,
+    irrelevantFields: ACTIVATE_ACTION_IRRELEVANT_FIELDS[action],
+  });
 }
 
 async function executeActivateAction(
@@ -124,7 +83,7 @@ async function executeActivateAction(
       return executeObjectActivation(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           objectName: validated.input.objectName,
           objectType: validated.input.objectType,
         },
@@ -141,7 +100,7 @@ async function executeActivateAction(
       return executeObjectActivation(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           objects: validated.input.objects,
         },
         extra,
@@ -157,7 +116,7 @@ async function executeActivateAction(
       return executePackageActivation(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           packageName: validated.input.packageName,
         },
         extra,

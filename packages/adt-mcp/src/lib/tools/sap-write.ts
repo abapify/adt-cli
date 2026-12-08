@@ -20,7 +20,10 @@ import {
   executeSourceWrite,
   type SourceWriteOperationInput,
 } from './source-write-operations';
-import type { LegacyConnectionArgs } from './session-helpers';
+import {
+  facadeConnectionArgs,
+  validateFacadeActionInput,
+} from './facade-validation';
 
 export const SAP_WRITE_ACTIONS = ['update_source', 'edit_method'] as const;
 
@@ -56,62 +59,18 @@ const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
   edit_method: ['objectUri', 'objectUris'],
 };
 
-function connectionArgs(args: Record<string, unknown>): LegacyConnectionArgs {
-  return {
-    ...(typeof args.destination === 'string'
-      ? { destination: args.destination }
-      : {}),
-    ...(typeof args.baseUrl === 'string' ? { baseUrl: args.baseUrl } : {}),
-    ...(typeof args.client === 'string' ? { client: args.client } : {}),
-    ...(typeof args.username === 'string' ? { username: args.username } : {}),
-    ...(typeof args.password === 'string' ? { password: args.password } : {}),
-    ...(typeof args.systemId === 'string' ? { systemId: args.systemId } : {}),
-  };
-}
-
-function validationErrorResult(
-  action: string,
-  issues: readonly z.core.$ZodIssue[],
-): TextToolResult {
-  const details = issues
-    .map((issue) => {
-      const path = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
-      return `${path}${issue.message}`;
-    })
-    .join('; ');
-  return errorResult(
-    `Invalid sap_write input for action '${action}': ${details || 'input validation failed'}`,
-  );
-}
-
 function validateWriteActionInput<Schema extends z.ZodType>(
   action: SapWriteAction,
   schema: Schema,
   args: unknown,
-):
-  | { ok: true; input: z.output<Schema> }
-  | { ok: false; result: TextToolResult } {
-  if (args && typeof args === 'object' && !Array.isArray(args)) {
-    const irrelevantFields = WRITE_ACTION_IRRELEVANT_FIELDS[action].filter(
-      (field) => (args as Record<string, unknown>)[field] !== undefined,
-    );
-    if (irrelevantFields.length > 0) {
-      return {
-        ok: false,
-        result: errorResult(
-          `Invalid sap_write input for action '${action}': action does not accept ${irrelevantFields.join(', ')}`,
-        ),
-      };
-    }
-  }
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      result: validationErrorResult(action, parsed.error.issues),
-    };
-  }
-  return { ok: true, input: parsed.data };
+) {
+  return validateFacadeActionInput({
+    toolName: 'sap_write',
+    action,
+    schema,
+    args,
+    irrelevantFields: WRITE_ACTION_IRRELEVANT_FIELDS[action],
+  });
 }
 
 function writeOptions(input: {
@@ -147,7 +106,7 @@ async function executeWriteAction(
       return executeSourceWrite(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           objectName: validated.input.objectName,
           ...(validated.input.objectType
             ? { objectType: validated.input.objectType }
@@ -169,7 +128,7 @@ async function executeWriteAction(
       return executeSourceWrite(
         ctx,
         {
-          ...connectionArgs(args),
+          ...facadeConnectionArgs(args),
           objectName: validated.input.objectName,
           ...(validated.input.objectType
             ? { objectType: validated.input.objectType }
