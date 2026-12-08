@@ -1,3 +1,14 @@
+## 0.4.136 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add transport update facade action ([#471](https://github.com/abapify/adt-cli/pull/471))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.135 (2026-12-08)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
