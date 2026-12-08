@@ -137,3 +137,37 @@ test('flow_index_tr forwards noteImpactPackages to the service', async () => {
     config: ctx.flowConfig,
   });
 });
+
+test('flow_index_tr rejects wildcard and whitespace noteImpactPackages tokens', async () => {
+  const allowed = await realpath(
+    await mkdtemp(join(tmpdir(), 'adt-flow-mcp-')),
+  );
+  const target = new CapturingServer();
+  const ctx = {
+    getClient: () => ({}) as AdtClient,
+    workspaceRoots: [allowed],
+    flowConfig: { format: { id: 'abapgit' } },
+  } satisfies ToolContext;
+  registerFlowIndexTrTool(target as unknown as McpServer, ctx, {
+    getFormat: () => format,
+    createService: () => ({
+      async index() {
+        throw new Error('index must not start');
+      },
+    }),
+  });
+
+  for (const noteImpactPackages of [['Z*'], ['Z M']]) {
+    const result = await target.handler!(
+      {
+        baseUrl: 'https://example.invalid',
+        transports: ['DEVK900001'],
+        noteImpactPackages,
+        workspaceRoot: allowed,
+      },
+      {},
+    );
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? '', /no wildcards or whitespace/u);
+  }
+});

@@ -4,6 +4,7 @@ import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import {
   DEFAULT_FLOW_MCP_DEPENDENCIES,
+  noteImpactPackagesOption,
   runFlowTransportTool,
   type FlowMcpDependencies,
 } from './flow-transport-common';
@@ -55,9 +56,7 @@ export function registerFlowIndexTrTool(
           run: (service, input) =>
             service.index({
               ...input,
-              ...(args.noteImpactPackages?.length
-                ? { noteImpactPackages: args.noteImpactPackages }
-                : {}),
+              ...noteImpactPackagesOption(args),
             }),
         },
       }),
