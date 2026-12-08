@@ -116,6 +116,7 @@ function createMockTable(overrides?: {
   description?: string;
   language?: string;
   cdsSource?: string;
+  fetchText?: (path: string) => Promise<string | undefined>;
 }) {
   const name = overrides?.name ?? 'ZTEST_TABLE';
   const type = overrides?.type ?? 'TABL/DT';
@@ -133,7 +134,7 @@ function createMockTable(overrides?: {
     abapLanguageVersion: '',
     dataSync: { name, type, description, language, masterLanguage: language },
     getSource: async () => cdsSource,
-    fetchText: async () => undefined, // No ADT server in tests
+    fetchText: overrides?.fetchText ?? (async () => undefined),
   };
 }
 
@@ -690,5 +691,57 @@ describe('CDS-to-abapGit include directives', () => {
     assert.strictEqual(entries[3].POSITION, undefined);
 
     assert.strictEqual(entries.length, 4);
+  });
+});
+
+describe('serialize — numeric character references in ADT descriptions', () => {
+  const handler = getHandler('TABL');
+  // The include description is resolved via obj.fetchText('/sap/bc/adt/ddic/structures/…')
+  // and decoded by decodeXmlEntities. Numeric references outside the XML 1.0
+  // Char production (surrogates, noncharacters, anything above U+10FFFF) must
+  // stay verbatim instead of letting String.fromCodePoint throw RangeError.
+  const STRUCT_XML_WITH_BAD_REFS =
+    '<adtcore:root xmlns:adtcore="http://www.sap.com/adt/core" ' +
+    'adtcore:description="Table &#xD800; hazard &#x110000; &#0; edge &#x263A; ok"/>';
+
+  it('keeps out-of-range numeric references verbatim instead of throwing', async () => {
+    const mock = createMockTable({
+      name: 'ZTEST_REF_TABLE',
+      type: 'TABL/DT',
+      cdsSource: CDS_WITH_INCLUDES,
+      fetchText: async (path) =>
+        path.includes('/structures/') ? STRUCT_XML_WITH_BAD_REFS : undefined,
+    });
+    const files = await handler!.serialize(mock as any);
+    const xml = files[0].content;
+    // The raw reference survives decode and re-escapes on emission.
+    assert.ok(
+      xml.includes('&amp;#xD800;'),
+      `expected the surrogate reference kept verbatim, XML:\n${xml}`,
+    );
+    assert.ok(
+      xml.includes('&amp;#x110000;'),
+      `expected the above-range reference kept verbatim, XML:\n${xml}`,
+    );
+  });
+
+  it('decodes valid numeric references in ADT descriptions', async () => {
+    const mock = createMockTable({
+      name: 'ZTEST_REF_TABLE',
+      type: 'TABL/DT',
+      cdsSource: CDS_WITH_INCLUDES,
+      fetchText: async (path) =>
+        path.includes('/structures/') ? STRUCT_XML_WITH_BAD_REFS : undefined,
+    });
+    const files = await handler!.serialize(mock as any);
+    const xml = files[0].content;
+    // &#x263A; is a valid XML Char and decodes to ☺ (U+263A); the kept-verbatim
+    // references re-escape as &amp;#xD800; etc. on emission.
+    assert.ok(
+      xml.includes(
+        '<DDTEXT>Table &amp;#xD800; hazard &amp;#x110000; &amp;#0; edge ☺ ok</DDTEXT>',
+      ),
+      `expected the decoded description on the include entry, XML:\n${xml}`,
+    );
   });
 });
