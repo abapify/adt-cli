@@ -55,6 +55,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(!names.includes('sap_read'));
       assert.ok(!names.includes('sap_search'));
       assert.ok(!names.includes('sap_navigate'));
+      assert.ok(!names.includes('sap_quality'));
     } finally {
       await closePair(server, client);
     }
@@ -70,6 +71,7 @@ describe('MCP tool surface configuration', () => {
         assert.ok(names.includes('get_source'));
         assert.ok(!names.includes('sap_read'));
         assert.ok(!names.includes('sap_navigate'));
+        assert.ok(!names.includes('sap_quality'));
       } finally {
         await closePair(server, client);
       }
@@ -84,6 +86,7 @@ describe('MCP tool surface configuration', () => {
     try {
       assert.deepEqual([...names].sort(), [
         'sap_navigate',
+        'sap_quality',
         'sap_read',
         'sap_search',
       ]);
@@ -100,6 +103,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(names.includes('sap_read'));
       assert.ok(names.includes('sap_search'));
       assert.ok(names.includes('sap_navigate'));
+      assert.ok(names.includes('sap_quality'));
     } finally {
       await closePair(server, client);
     }
@@ -123,6 +127,7 @@ describe('MCP tool surface configuration', () => {
       const navigate = listed.tools.find(
         (tool) => tool.name === 'sap_navigate',
       );
+      const quality = listed.tools.find((tool) => tool.name === 'sap_quality');
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         [
@@ -147,6 +152,10 @@ describe('MCP tool surface configuration', () => {
           'impact',
           'type_hierarchy',
         ],
+      );
+      assert.deepEqual(
+        (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        ['syntax_check', 'lint'],
       );
     } finally {
       await closePair(server, client);

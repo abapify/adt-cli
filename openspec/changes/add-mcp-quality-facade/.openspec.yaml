@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement the explicitly opt-in partial read-only/local MCP quality facade slice while preserving fine-grained tools and existing safety boundaries

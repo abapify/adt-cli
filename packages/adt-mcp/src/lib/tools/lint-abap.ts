@@ -1,13 +1,8 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import {
-  lintAndFix,
-  lintSource,
-  listRules,
-  type LintOptions,
-} from '@abapify/adt-lint';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
+import { executeLintOperation } from './quality-operations';
 
 export function registerLintAbapTool(
   server: McpServer,
@@ -33,76 +28,6 @@ export function registerLintAbapTool(
         .optional()
         .describe('Optional per-rule override config passed to abaplint'),
     },
-    (args) => {
-      try {
-        const options: LintOptions = {
-          filename: args.objectName
-            ? `${args.objectName.toLowerCase()}.abap`
-            : undefined,
-          systemType: args.lintPreset,
-          ruleOverrides: args.ruleOverrides,
-        };
-
-        if (args.action === 'list_rules') {
-          return {
-            content: [
-              {
-                type: 'text' as const,
-                text: JSON.stringify({ rules: listRules(options) }, null, 2),
-              },
-            ],
-          };
-        }
-
-        if (!args.source) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text' as const,
-                text: 'source is required for lint and lint_and_fix actions',
-              },
-            ],
-          };
-        }
-
-        if (args.action === 'lint_and_fix') {
-          const result = lintAndFix(args.source, options);
-          return {
-            content: [
-              {
-                type: 'text' as const,
-                text: JSON.stringify(result, null, 2),
-              },
-            ],
-          };
-        }
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  issues: lintSource(args.source, options),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `Lint ABAP failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    (args) => executeLintOperation(args),
   );
 }

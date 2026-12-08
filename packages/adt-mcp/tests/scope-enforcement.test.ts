@@ -452,6 +452,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
     const tools = await client.listTools();
     assert.deepEqual(tools.tools.map((tool) => tool.name).sort(), [
       'sap_navigate',
+      'sap_quality',
       'sap_read',
       'sap_search',
     ]);
@@ -494,6 +495,13 @@ test('destination mode lists the exact partial facade without raw URI fields and
         'impact',
         'type_hierarchy',
       ],
+    );
+    assert.deepEqual(
+      (
+        tools.tools.find((tool) => tool.name === 'sap_quality')?.inputSchema
+          .properties?.action as { enum?: string[] }
+      ).enum,
+      ['syntax_check', 'lint'],
     );
 
     const denied = await client.callTool({
@@ -539,6 +547,20 @@ test('destination mode lists the exact partial facade without raw URI fields and
         ?.text,
       'mcp_scope_denied',
     );
+
+    const admittedQuality = await client.callTool({
+      name: 'sap_quality',
+      arguments: {
+        destination: 'dev',
+        action: 'lint',
+        source: 'REPORT zdestination_scope.',
+      },
+    });
+    assert.notStrictEqual(
+      (admittedQuality.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
   } finally {
     await client.close();
     await server.close();
@@ -559,7 +581,7 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
       executionId: '22222222-2222-4222-8222-222222222222',
       systemSid: 'TST',
       resourceKeys: ['CLAS:ZCL_SCOPE_TEST'],
-      toolNames: ['sap_read', 'sap_navigate'],
+      toolNames: ['sap_read', 'sap_navigate', 'sap_quality'],
       operationClass: 'read',
       maxToolCalls: 5,
     },
@@ -576,12 +598,18 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
     handlerCalls++;
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
+  server.tool('sap_quality', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
 
   assert.equal(isMcpToolListed(access, 'sap_read'), false);
   assert.equal(isMcpToolListed(access, 'sap_navigate'), false);
+  assert.equal(isMcpToolListed(access, 'sap_quality'), false);
   for (const [name, action] of [
     ['sap_read', 'object_structure'],
     ['sap_navigate', 'definition'],
+    ['sap_quality', 'syntax_check'],
   ] as const) {
     const denied = await target.handlers.get(name)!(
       {

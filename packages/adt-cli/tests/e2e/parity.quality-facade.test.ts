@@ -1,0 +1,78 @@
+/**
+ * CLI + MCP parity coverage for the opt-in partial quality facade surface.
+ *
+ * The facade itself is MCP-only; these cases prove that facade behavior backed
+ * by real CLI commands remains aligned while the parity harness explicitly
+ * opts into `toolSurface: 'both'`. ATC/AUnit facade parity is deliberately
+ * absent because those facade actions are unimplemented in this slice.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import {
+  startAdtHarness,
+  runCliCommand,
+  callMcpTool,
+  type AdtHarness,
+} from './index';
+
+describe('CLI + MCP parity (quality facade)', () => {
+  let harness: AdtHarness;
+
+  beforeAll(async () => {
+    harness = await startAdtHarness({ toolSurface: 'both' });
+  }, 30_000);
+
+  afterAll(async () => {
+    if (harness) await harness.stop();
+  });
+
+  it('parity: sap_quality syntax_check covers the CLI single-object check path', async () => {
+    const cli = await runCliCommand(harness, [
+      'check',
+      'ZCL_EXAMPLE',
+      '--type',
+      'CLAS',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    expect(Array.isArray(cli.json)).toBe(true);
+
+    const mcp = await callMcpTool<{
+      hasErrors: boolean;
+      hasWarnings: boolean;
+      reports: unknown[];
+    }>(harness, 'sap_quality', {
+      action: 'syntax_check',
+      objectName: 'ZCL_EXAMPLE',
+      objectType: 'CLAS',
+    });
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(typeof mcp.json.hasErrors).toBe('boolean');
+    expect(mcp.json.reports).toEqual(cli.json);
+  });
+
+  it('parity: sap_quality lint matches CLI lint JSON output', async () => {
+    const source =
+      "REPORT zquality_facade_parity.\nSTART-OF-SELECTION.\n  WRITE 'ok'.\n";
+    const cli = await runCliCommand(harness, [
+      'lint',
+      'zquality_facade_parity.abap',
+      '--source',
+      source,
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const mcp = await callMcpTool<{ issues: unknown[] }>(
+      harness,
+      'sap_quality',
+      {
+        action: 'lint',
+        source,
+        objectName: 'ZQUALITY_FACADE_PARITY',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cli.json);
+  });
+});
