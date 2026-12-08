@@ -1,10 +1,9 @@
 /**
  * Tool: sap_quality – opt-in partial quality facade.
  *
- * This slice intentionally covers SAP syntax check, local lint, the exact
- * shared AUnit unit_tests operation, and the exact shared ATC atc_run
- * operation. Fixing and rule-listing remain outside the facade because they
- * are projection-only behavior deliberately not compressed into this slice.
+ * This slice intentionally covers SAP syntax check, the local lint,
+ * lint-and-fix, and rule-listing operations, the exact shared AUnit
+ * unit_tests operation, and the exact shared ATC atc_run operation.
  */
 
 import { z } from 'zod';
@@ -29,9 +28,18 @@ export const SAP_QUALITY_ACTIONS = [
   'lint',
   'unit_tests',
   'atc_run',
+  'lint_and_fix',
+  'list_rules',
 ] as const;
 
 export type SapQualityAction = (typeof SAP_QUALITY_ACTIONS)[number];
+
+const lintSourceActionInputSchema = z.looseObject({
+  source: z.string(),
+  objectName: z.string().optional(),
+  lintPreset: z.enum(['btp', 'onpremise']).optional(),
+  ruleOverrides: z.record(z.string(), z.unknown()).optional(),
+});
 
 const QUALITY_ACTION_INPUT_SCHEMAS = {
   syntax_check: z.looseObject({
@@ -39,8 +47,9 @@ const QUALITY_ACTION_INPUT_SCHEMAS = {
     objectType: z.string().optional(),
     version: z.enum(['active', 'inactive', 'new']).optional(),
   }),
-  lint: z.looseObject({
-    source: z.string(),
+  lint: lintSourceActionInputSchema,
+  lint_and_fix: lintSourceActionInputSchema,
+  list_rules: z.looseObject({
     objectName: z.string().optional(),
     lintPreset: z.enum(['btp', 'onpremise']).optional(),
     ruleOverrides: z.record(z.string(), z.unknown()).optional(),
@@ -58,6 +67,18 @@ const QUALITY_ACTION_INPUT_SCHEMAS = {
   }),
 } as const;
 
+const QUALITY_LOCAL_LINT_IRRELEVANT_FIELDS = [
+  'objectType',
+  'version',
+  'withCoverage',
+  'coverage',
+  'coverageFormat',
+  'scope',
+  'variant',
+  'objectUri',
+  'objectUris',
+] as const;
+
 const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
   SapQualityAction,
   readonly string[]
@@ -74,17 +95,9 @@ const QUALITY_ACTION_IRRELEVANT_FIELDS: Record<
     'objectUri',
     'objectUris',
   ],
-  lint: [
-    'objectType',
-    'version',
-    'withCoverage',
-    'coverage',
-    'coverageFormat',
-    'scope',
-    'variant',
-    'objectUri',
-    'objectUris',
-  ],
+  lint: QUALITY_LOCAL_LINT_IRRELEVANT_FIELDS,
+  lint_and_fix: QUALITY_LOCAL_LINT_IRRELEVANT_FIELDS,
+  list_rules: ['source', ...QUALITY_LOCAL_LINT_IRRELEVANT_FIELDS],
   unit_tests: [
     'source',
     'version',
@@ -153,25 +166,53 @@ async function executeQualitySyntaxCheck(
   );
 }
 
-function executeQualityLint(args: QualityActionArgs): TextToolResult {
+function lintOperationOptions(input: {
+  objectName?: string;
+  lintPreset?: 'btp' | 'onpremise';
+  ruleOverrides?: Record<string, unknown>;
+}): Omit<Parameters<typeof executeLintOperation>[0], 'action' | 'source'> {
+  return {
+    ...(input.objectName ? { objectName: input.objectName } : {}),
+    ...(input.lintPreset ? { lintPreset: input.lintPreset } : {}),
+    ...(input.ruleOverrides ? { ruleOverrides: input.ruleOverrides } : {}),
+  };
+}
+
+type LocalLintQualityAction = 'lint' | 'lint_and_fix' | 'list_rules';
+
+function localLintInputSchema(action: LocalLintQualityAction) {
+  switch (action) {
+    case 'lint':
+      return QUALITY_ACTION_INPUT_SCHEMAS.lint;
+    case 'lint_and_fix':
+      return QUALITY_ACTION_INPUT_SCHEMAS.lint_and_fix;
+    case 'list_rules':
+      return QUALITY_ACTION_INPUT_SCHEMAS.list_rules;
+  }
+}
+
+function executeQualityLocalLint(
+  action: LocalLintQualityAction,
+  args: QualityActionArgs,
+): TextToolResult {
   const validated = validateQualityActionInput(
-    'lint',
-    QUALITY_ACTION_INPUT_SCHEMAS.lint,
+    action,
+    localLintInputSchema(action),
     args,
   );
   if (!validated.ok) return validated.result;
+  const options = lintOperationOptions(validated.input);
+  if (action === 'list_rules') {
+    return executeLintOperation({ action, ...options });
+  }
+  const source = validated.input.source;
+  if (typeof source !== 'string') {
+    return errorResult(`sap_quality/${action} requires source`);
+  }
   return executeLintOperation({
-    action: 'lint',
-    source: validated.input.source,
-    ...(validated.input.objectName
-      ? { objectName: validated.input.objectName }
-      : {}),
-    ...(validated.input.lintPreset
-      ? { lintPreset: validated.input.lintPreset }
-      : {}),
-    ...(validated.input.ruleOverrides
-      ? { ruleOverrides: validated.input.ruleOverrides }
-      : {}),
+    action,
+    source,
+    ...options,
   });
 }
 
@@ -235,19 +276,22 @@ async function executeQualityAction(
   args: QualityActionArgs,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  if (args.action === 'syntax_check') {
-    return executeQualitySyntaxCheck(ctx, args, extra);
+  switch (args.action) {
+    case 'syntax_check':
+      return executeQualitySyntaxCheck(ctx, args, extra);
+    case 'lint':
+      return executeQualityLocalLint('lint', args);
+    case 'unit_tests':
+      return executeQualityUnitTests(ctx, args, extra);
+    case 'atc_run':
+      return executeQualityAtcRun(ctx, args, extra);
+    case 'lint_and_fix':
+      return executeQualityLocalLint('lint_and_fix', args);
+    case 'list_rules':
+      return executeQualityLocalLint('list_rules', args);
+    default:
+      return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
   }
-  if (args.action === 'lint') {
-    return executeQualityLint(args);
-  }
-  if (args.action === 'unit_tests') {
-    return executeQualityUnitTests(ctx, args, extra);
-  }
-  if (args.action === 'atc_run') {
-    return executeQualityAtcRun(ctx, args, extra);
-  }
-  return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
 }
 
 export function registerSapQualityTool(
@@ -256,19 +300,19 @@ export function registerSapQualityTool(
 ): void {
   server.tool(
     'sap_quality',
-    'EXPERIMENTAL partial quality facade: run SAP syntax check, local ABAP lint, ABAP Unit tests, or ATC checks through one explicit quality action. Only syntax_check, lint, unit_tests, and atc_run are implemented in this slice; fixing and rule listing are not facade actions.',
+    'EXPERIMENTAL partial quality facade: run SAP syntax check, local ABAP lint, lint fixing, rule listing, ABAP Unit tests, or ATC checks through one explicit quality action.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_QUALITY_ACTIONS)
         .describe(
-          'Quality action to execute. This partial facade implements syntax_check, lint, unit_tests, and atc_run only.',
+          'Quality action to execute. This partial facade implements syntax_check, lint, unit_tests, atc_run, lint_and_fix, and list_rules.',
         ),
       objectName: z
         .string()
         .optional()
         .describe(
-          'ABAP object name for syntax_check/unit_tests; optional filename context for lint',
+          'ABAP object name for syntax_check/unit_tests; optional filename context for local lint actions',
         ),
       objectType: z
         .string()
@@ -283,7 +327,7 @@ export function registerSapQualityTool(
       source: z
         .string()
         .optional()
-        .describe('ABAP source code for the local lint action'),
+        .describe('ABAP source code for the local lint or lint_and_fix action'),
       lintPreset: z
         .enum(['btp', 'onpremise'])
         .optional()

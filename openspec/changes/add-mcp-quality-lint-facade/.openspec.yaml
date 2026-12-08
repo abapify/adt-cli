@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Complete the implemented local lint helper action set in the opt-in MCP quality facade while preserving validation ordering, read classification, write-safety boundaries, and projection evidence

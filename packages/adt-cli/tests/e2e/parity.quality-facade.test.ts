@@ -77,4 +77,49 @@ describe('CLI + MCP parity (quality facade)', () => {
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
     expect(mcp.json).toEqual(cli.json);
   });
+
+  it('parity: sap_quality lint_and_fix matches CLI lint fix JSON output', async () => {
+    const source =
+      "REPORT zquality_facade_fix.\nSTART-OF-SELECTION.\n  WRITE 'ok'.\n";
+    const cli = await runCliCommand(harness, [
+      'lint',
+      'zquality_facade_fix.abap',
+      '--source',
+      source,
+      '--fix',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const mcp = await callMcpTool<{ source: string; remaining: unknown[] }>(
+      harness,
+      'sap_quality',
+      {
+        action: 'lint_and_fix',
+        source,
+        objectName: 'ZQUALITY_FACADE_FIX',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cli.json);
+  });
+
+  it('parity: sap_quality list_rules matches CLI lint rule-list JSON output', async () => {
+    const cli = await runCliCommand(harness, [
+      'lint',
+      '--list-rules',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const mcp = await callMcpTool<{ rules: unknown[] }>(
+      harness,
+      'sap_quality',
+      {
+        action: 'list_rules',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cli.json);
+  });
 });

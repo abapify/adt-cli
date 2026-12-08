@@ -269,6 +269,8 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         lint: 'read',
         unit_tests: 'safe_execute',
         atc_run: 'safe_execute',
+        lint_and_fix: 'read',
+        list_rules: 'read',
       },
     },
     sap_activate: {

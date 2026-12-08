@@ -667,9 +667,14 @@ describe('Scoped safe-execute catalogue and dispatch', () => {
     );
   });
 
-  it('keeps scoped facade syntax_check and lint fail-closed', () => {
+  it('keeps scoped facade read actions fail-closed', () => {
     const access = safeFacadeAunitAccess();
-    for (const action of ['syntax_check', 'lint'] as const) {
+    for (const action of [
+      'syntax_check',
+      'lint',
+      'lint_and_fix',
+      'list_rules',
+    ] as const) {
       const args = { ...exactFacadeAunitArgs, action };
       assert.strictEqual(isMcpToolAllowed(access, 'sap_quality', args), false);
       assert.strictEqual(
@@ -857,9 +862,14 @@ describe('Scoped safe-execute catalogue and dispatch', () => {
     );
   });
 
-  it('keeps scoped facade syntax_check and lint fail-closed for an ATC grant', () => {
+  it('keeps scoped facade read actions fail-closed for an ATC grant', () => {
     const access = safeFacadeAtcAccess();
-    for (const action of ['syntax_check', 'lint'] as const) {
+    for (const action of [
+      'syntax_check',
+      'lint',
+      'lint_and_fix',
+      'list_rules',
+    ] as const) {
       const args = { ...exactFacadeAtcArgs, action };
       assert.strictEqual(isMcpToolAllowed(access, 'sap_quality', args), false);
       assert.strictEqual(
