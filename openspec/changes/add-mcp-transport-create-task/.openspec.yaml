@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement the first deliberately write-gated sap_transport create_task facade action while preserving all other transport mutation projections and safety boundaries

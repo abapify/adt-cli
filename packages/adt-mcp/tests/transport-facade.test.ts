@@ -6,6 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
 import { createMcpServer } from '../src/lib/server';
+import { WRITE_ENABLED_TEST_POLICY } from './write-policy';
 import type { ConnectionParams } from '../src/lib/types';
 
 let mockAdt: MockAdtServer;
@@ -46,6 +47,29 @@ async function callTool(
   return callToolOn(client, name, args);
 }
 
+async function connectWriteEnabledClient(
+  toolSurface: 'facade' | 'both',
+  name: string,
+): Promise<{ server: ReturnType<typeof createMcpServer>; client: Client }> {
+  const server = createMcpServer({
+    toolSurface,
+    writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+    clientFactory: (params: ConnectionParams): AdtClient =>
+      createAdtClient({
+        baseUrl: params.baseUrl,
+        username: params.username ?? '',
+        password: params.password ?? '',
+        client: params.client,
+      }),
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const client = new Client({ name, version: '1' });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  return { server, client };
+}
+
 async function parity(
   fineTool: string,
   fineArgs: Record<string, unknown>,
@@ -60,7 +84,7 @@ async function parity(
   assert.deepEqual(facade.json, fine.json);
 }
 
-describe('sap_transport partial read-only facade integration', () => {
+describe('sap_transport partial facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;
@@ -205,12 +229,77 @@ describe('sap_transport partial read-only facade integration', () => {
     );
   });
 
+  it('dispatches create_task through the shared lifecycle result shape', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-create-task-test');
+    try {
+      const facade = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      });
+      assert.notEqual(facade.raw.isError, true, String(facade.json));
+      assert.deepEqual(facade.json, {
+        status: 'created',
+        transport: 'DEVK900001',
+        task: 'DEVK900004',
+        owner: 'NEWOWNER',
+      });
+      assert.deepEqual(Object.keys(facade.json as Record<string, unknown>), [
+        'status',
+        'transport',
+        'task',
+        'owner',
+      ]);
+
+      await mockAdt.reset();
+      const fine = await callToolOn(writeClient, 'cts_create_task', {
+        ...connArgs(),
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      });
+      assert.notEqual(fine.raw.isError, true, String(fine.json));
+      assert.deepEqual(facade.json, fine.json);
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
+  it('accepts a dotted SAP owner for create_task', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('facade', 'transport-dotted-owner-test');
+    try {
+      const result = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'JOHN.DOE',
+      });
+      assert.notEqual(result.raw.isError, true, String(result.json));
+      assert.equal((result.json as { owner?: string }).owner, 'JOHN.DOE');
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('exposes exactly the implemented action enum in tools/list', async () => {
     const tools = await client.listTools();
     const transport = tools.tools.find((tool) => tool.name === 'sap_transport');
     assert.deepEqual(
       (transport?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['inspect_current', 'list', 'inspect', 'objects', 'metadata'],
+      [
+        'inspect_current',
+        'list',
+        'inspect',
+        'objects',
+        'metadata',
+        'create_task',
+      ],
     );
   });
 
@@ -237,6 +326,9 @@ describe('sap_transport partial read-only facade integration', () => {
 
 async function callFacadeWithoutClientResolution(
   args: Record<string, unknown>,
+  writeSafetyPolicy: Parameters<
+    typeof createMcpServer
+  >[0]['writeSafetyPolicy'] = {},
 ): Promise<{
   result: { json: unknown; raw: { isError?: boolean; content: unknown } };
   clientFactoryCalls: number;
@@ -244,7 +336,7 @@ async function callFacadeWithoutClientResolution(
   let clientFactoryCalls = 0;
   const server = createMcpServer({
     toolSurface: 'facade',
-    writeSafetyPolicy: {},
+    writeSafetyPolicy,
     clientFactory: () => {
       clientFactoryCalls++;
       throw new Error('client resolution must not happen');
@@ -398,6 +490,119 @@ describe('sap_transport validation ordering', () => {
         });
       assert.equal(result.raw.isError, true);
       assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects missing or malformed create_task transport and owner before client resolution', async () => {
+    const malformedCases: Record<string, unknown>[] = [
+      { action: 'create_task', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: '', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: '   ', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: ' DEVK900001', owner: 'NEWOWNER' },
+      {
+        action: 'create_task',
+        transport: '../systeminformation',
+        owner: 'NEWOWNER',
+      },
+      { action: 'create_task', transport: 'DEVK900001?x=1', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: 'DEVK900001#x', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: '%2e%2e%2f', owner: 'NEWOWNER' },
+      { action: 'create_task', transport: 'DEVK900001' },
+      { action: 'create_task', transport: 'DEVK900001', owner: '' },
+      { action: 'create_task', transport: 'DEVK900001', owner: '   ' },
+      { action: 'create_task', transport: 'DEVK900001', owner: '*' },
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER,OTHER',
+      },
+      { action: 'create_task', transport: 'DEVK900001', owner: ' NEWOWNER' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'NEW OWNER' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'NEWOWNER ' },
+      { action: 'create_task', transport: 'DEVK900001', owner: '../USER' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'USER?x=1' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'USER#x' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'USER%2F' },
+      { action: 'create_task', transport: 'DEVK900001', owner: '.USER' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'USER.' },
+      { action: 'create_task', transport: 'DEVK900001', owner: 'USER..NAME' },
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'A'.repeat(65),
+      },
+    ];
+    for (const args of malformedCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant union fields for create_task before execution', async () => {
+    const irrelevantCases: Record<string, unknown>[] = [
+      { maxResults: 1 },
+      { objFunc: 'D' },
+      { pgmid: 'R3TR' },
+      { type: 'CLAS' },
+      { alsoTransports: ['DEVK900002'] },
+      { status: 'D' },
+      { trfunction: 'K' },
+    ];
+    for (const irrelevant of irrelevantCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'create_task',
+            transport: 'DEVK900001',
+            owner: 'NEWOWNER',
+            ...irrelevant,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(irrelevant));
+      assert.match(resultText(result), /action does not accept/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects mutation-shaped, raw URI, and unknown non-union fields for create_task before execution', async () => {
+    const nonUnionCases: Record<string, unknown>[] = [
+      { user: 'DEVELOPER' },
+      { description: 'transport description' },
+      { target: 'TST' },
+      { project: 'PROJ' },
+      { transportNumber: 'DEVK900001' },
+      { newOwner: 'OTHER' },
+      { releaseAll: true },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const irrelevant of nonUnionCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'create_task',
+            transport: 'DEVK900001',
+            owner: 'NEWOWNER',
+            ...irrelevant,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(irrelevant));
+      assert.match(
+        resultText(result),
+        /Input validation error|Unrecognized key/u,
+      );
       assert.equal(clientFactoryCalls, 0);
     }
   });

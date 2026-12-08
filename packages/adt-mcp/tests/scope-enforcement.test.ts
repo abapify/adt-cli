@@ -35,6 +35,12 @@ class CapturingServer {
     assert.strictEqual(typeof handler, 'function');
     this.handlers.set(name, handler as ToolHandler);
   }
+
+  registerTool(name: string, _config: unknown, handler: ToolHandler): void {
+    assert.strictEqual(typeof name, 'string');
+    assert.strictEqual(typeof handler, 'function');
+    this.handlers.set(name, handler);
+  }
 }
 
 function destinationRegistry(onLease: () => void, onContext = () => undefined) {
@@ -61,7 +67,7 @@ function destinationRegistry(onLease: () => void, onContext = () => undefined) {
   });
 }
 
-test('transport facade implemented actions are read-classed', () => {
+test('transport facade action classes separate reads from task creation', () => {
   for (const action of [
     'inspect_current',
     'list',
@@ -74,6 +80,10 @@ test('transport facade implemented actions are read-classed', () => {
       'read',
     );
   }
+  assert.strictEqual(
+    operationClassForMcpTool('sap_transport', { action: 'create_task' }),
+    'write',
+  );
   assert.strictEqual(
     operationClassForMcpTool('sap_transport', { action: 'release' }),
     'write',
@@ -99,6 +109,31 @@ test('a read-scoped caller can dispatch a permitted read tool', async () => {
   assert.notStrictEqual(result.isError, true);
   assert.strictEqual(result.content[0]?.text, 'permitted');
   assert.strictEqual(calls, 1);
+});
+
+test('transport create_task is denied to ordinary read authority before dispatch', async () => {
+  const target = new CapturingServer();
+  const server = destinationModeServer(target as unknown as McpServer, {
+    requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
+  });
+  let calls = 0;
+  server.tool('sap_transport', {}, async () => {
+    calls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
+
+  const denied = await target.handlers.get('sap_transport')!(
+    {
+      destination: 'dev',
+      action: 'create_task',
+      transport: 'DEVK900001',
+      owner: 'NEWOWNER',
+    },
+    { sessionId: 'session-1' },
+  );
+  assert.strictEqual(denied.isError, true);
+  assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  assert.strictEqual(calls, 0);
 });
 
 test('ATC analysis is denied to ordinary read authority', async () => {
@@ -720,6 +755,19 @@ test('destination mode projects sap_activate only to write authority with exact 
       (activate?.inputSchema.properties?.action as { enum?: string[] })?.enum,
       ['object', 'objects', 'package'],
     );
+    const transport = tools.tools.find((tool) => tool.name === 'sap_transport');
+    assert.deepEqual(
+      (transport?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+      [
+        'inspect_current',
+        'list',
+        'inspect',
+        'objects',
+        'metadata',
+        'create_task',
+      ],
+    );
+
     const properties = activate?.inputSchema.properties as Record<
       string,
       unknown

@@ -1,10 +1,11 @@
 /**
- * Tool: sap_transport – opt-in partial read-only transport facade.
+ * Tool: sap_transport – opt-in partial transport facade.
  *
  * This slice intentionally covers read-only current-transport composition,
- * list/inspection behavior, object reads, and typed metadata. Transport
- * mutation, task management, and general filtered search remain outside this
- * facade slice.
+ * list/inspection behavior, object reads, typed metadata, and exactly one
+ * write-gated task-creation mutation. Composite transport creation, update,
+ * release, delete, reassignment, general filtered search, and other transport
+ * mutations remain outside this facade slice.
  */
 
 import { z } from 'zod';
@@ -17,6 +18,7 @@ import {
   type ToolExtra,
 } from './read-operations';
 import {
+  executeTransportCreateTask,
   executeTransportInspect,
   executeTransportInspectCurrent,
   executeTransportList,
@@ -40,6 +42,7 @@ export const SAP_TRANSPORT_ACTIONS = [
   'inspect',
   'objects',
   'metadata',
+  'create_task',
 ] as const;
 
 export type SapTransportAction = (typeof SAP_TRANSPORT_ACTIONS)[number];
@@ -57,6 +60,14 @@ const inspectCurrentOwner = z
     CTS_INSPECT_CURRENT_OWNER_PATTERN,
     'must be a SAP user name or explicit wildcard',
   )
+  .refine(
+    isValidCtsInspectCurrentOwnerToken,
+    'must use single dots only between owner name segments',
+  );
+
+const createTaskOwner = z
+  .string()
+  .regex(CTS_INSPECT_CURRENT_OWNER_PATTERN, 'must be a SAP user name')
   .refine(
     isValidCtsInspectCurrentOwnerToken,
     'must use single dots only between owner name segments',
@@ -96,7 +107,35 @@ const TRANSPORT_ACTION_INPUT_SCHEMAS = {
   metadata: z.looseObject({
     transport: requiredTransport,
   }),
+  create_task: z.looseObject({
+    transport: requiredTransport,
+    owner: createTaskOwner,
+  }),
 } as const;
+
+const TRANSPORT_RAW_URI_FIELDS = [
+  'objectUri',
+  'objectUris',
+  'transportUri',
+] as const;
+
+const TRANSPORT_CREATE_TASK_IRRELEVANT_FIELDS = [
+  'maxResults',
+  'objFunc',
+  'pgmid',
+  'type',
+  'alsoTransports',
+  'status',
+  'trfunction',
+  'user',
+  'description',
+  'target',
+  'project',
+  'transportNumber',
+  'newOwner',
+  'releaseAll',
+  'recursive',
+] as const;
 
 const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
   SapTransportAction,
@@ -109,6 +148,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'pgmid',
     'type',
     'alsoTransports',
+    ...TRANSPORT_RAW_URI_FIELDS,
   ],
   list: [
     'transport',
@@ -119,6 +159,7 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'owner',
     'status',
     'trfunction',
+    ...TRANSPORT_RAW_URI_FIELDS,
   ],
   inspect: [
     'maxResults',
@@ -129,8 +170,15 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'owner',
     'status',
     'trfunction',
+    ...TRANSPORT_RAW_URI_FIELDS,
   ],
-  objects: ['maxResults', 'owner', 'status', 'trfunction'],
+  objects: [
+    'maxResults',
+    'owner',
+    'status',
+    'trfunction',
+    ...TRANSPORT_RAW_URI_FIELDS,
+  ],
   metadata: [
     'maxResults',
     'objFunc',
@@ -140,6 +188,11 @@ const TRANSPORT_ACTION_IRRELEVANT_FIELDS: Record<
     'owner',
     'status',
     'trfunction',
+    ...TRANSPORT_RAW_URI_FIELDS,
+  ],
+  create_task: [
+    ...TRANSPORT_CREATE_TASK_IRRELEVANT_FIELDS,
+    ...TRANSPORT_RAW_URI_FIELDS,
   ],
 };
 
@@ -250,6 +303,23 @@ async function executeTransportAction(
         extra,
       );
     }
+    case 'create_task': {
+      const validated = validateTransportActionInput(
+        'create_task',
+        TRANSPORT_ACTION_INPUT_SCHEMAS.create_task,
+        args,
+      );
+      if (!validated.ok) return validated.result;
+      return executeTransportCreateTask(
+        ctx,
+        {
+          ...facadeConnectionArgs(args),
+          transport: validated.input.transport,
+          owner: validated.input.owner,
+        },
+        extra,
+      );
+    }
     default:
       return errorResult(
         `Unknown sap_transport action: ${String(args.action)}`,
@@ -261,71 +331,72 @@ export function registerSapTransportTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
+  const inputShape = {
+    ...sessionOrConnectionShape,
+    action: z
+      .enum(SAP_TRANSPORT_ACTIONS)
+      .describe(
+        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, and write-gated create_task only.',
+      ),
+    maxResults: z
+      .number()
+      .optional()
+      .describe('Maximum number of list results (default: 50)'),
+    transport: z
+      .string()
+      .optional()
+      .describe(
+        'Transport request or task number required by inspect, objects, metadata, and create_task; rejected for inspect_current and list',
+      ),
+    objFunc: z
+      .string()
+      .optional()
+      .describe(
+        "Object function filter for objects (comma-separated). 'D' = deletions only, '*' = any non-empty.",
+      ),
+    pgmid: z
+      .string()
+      .optional()
+      .describe(
+        "Program ID filter for objects (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any non-empty value; omit the filter to include objects with no program ID.",
+      ),
+    type: z
+      .string()
+      .optional()
+      .describe(
+        "Object type filter for objects (comma-separated, e.g. 'CLAS,TABL'). '*' = any non-empty value; omit the filter to include objects with no type.",
+      ),
+    alsoTransports: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Additional transport numbers for objects merging (deduplicated by pgmid/type/name)',
+      ),
+    owner: z
+      .string()
+      .optional()
+      .describe(
+        'Transport owner filter for inspect_current or required SAP task owner for create_task; inspect_current omission means the typed current SAP user and explicit * means any owner there. Rejected by other actions.',
+      ),
+    status: z
+      .string()
+      .optional()
+      .describe(
+        'Transport status filter for inspect_current only (default D/modifiable). Rejected by other actions.',
+      ),
+    trfunction: z
+      .string()
+      .optional()
+      .describe(
+        'Transport function filter for inspect_current only (default K/workbench). Rejected by other actions.',
+      ),
+  };
+  server.registerTool(
     'sap_transport',
-    "EXPERIMENTAL partial read-only transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, or read typed transport metadata through one explicit transport action. General search filters, create/update/release/delete, and task management are not facade actions.",
     {
-      ...sessionOrConnectionShape,
-      action: z
-        .enum(SAP_TRANSPORT_ACTIONS)
-        .describe(
-          'Transport action to execute. This partial read-only facade implements inspect_current, list, inspect, objects, and metadata only.',
-        ),
-      maxResults: z
-        .number()
-        .optional()
-        .describe('Maximum number of list results (default: 50)'),
-      transport: z
-        .string()
-        .optional()
-        .describe(
-          'Transport request or task number required by inspect, objects, and metadata; rejected for inspect_current and list',
-        ),
-      objFunc: z
-        .string()
-        .optional()
-        .describe(
-          "Object function filter for objects (comma-separated). 'D' = deletions only, '*' = any non-empty.",
-        ),
-      pgmid: z
-        .string()
-        .optional()
-        .describe(
-          "Program ID filter for objects (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any non-empty value; omit the filter to include objects with no program ID.",
-        ),
-      type: z
-        .string()
-        .optional()
-        .describe(
-          "Object type filter for objects (comma-separated, e.g. 'CLAS,TABL'). '*' = any non-empty value; omit the filter to include objects with no type.",
-        ),
-      alsoTransports: z
-        .array(z.string())
-        .optional()
-        .describe(
-          'Additional transport numbers for objects merging (deduplicated by pgmid/type/name)',
-        ),
-      owner: z
-        .string()
-        .optional()
-        .describe(
-          'Transport owner filter for inspect_current only; omitted means the typed current SAP user, explicit * means any owner. Rejected by other actions.',
-        ),
-      status: z
-        .string()
-        .optional()
-        .describe(
-          'Transport status filter for inspect_current only (default D/modifiable). Rejected by other actions.',
-        ),
-      trfunction: z
-        .string()
-        .optional()
-        .describe(
-          'Transport function filter for inspect_current only (default K/workbench). Rejected by other actions.',
-        ),
-      objectUri: z.never().optional(),
-      objectUris: z.never().optional(),
-      transportUri: z.never().optional(),
+      description:
+        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, or create and verify one transport task through one explicit transport action. General search filters, create/update/release/delete, reassignment, composite request-with-task creation, and other task management are not facade actions. Task creation mutates SAP transport state and is write-gated.",
+      inputSchema: z.strictObject(inputShape),
     },
     async (args, extra) =>
       executeTransportAction(

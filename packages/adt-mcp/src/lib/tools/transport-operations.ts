@@ -1,5 +1,5 @@
 /**
- * Shared CTS transport read operation implementations.
+ * Shared CTS transport operation implementations.
  *
  * Fine-grained tools and the opt-in facade are thin adapters over these
  * functions so both surfaces preserve one behavior implementation.
@@ -8,6 +8,7 @@
 import type { TransportObjectSelector } from '@abapify/adk';
 import type { AdtClient } from '@abapify/adt-client';
 import {
+  CtsTransportLifecycleService,
   CtsTransportMetadataService,
   inspectCurrentCtsTransport,
   readCtsTransportObjects,
@@ -22,18 +23,18 @@ import {
   type ToolExtra,
 } from './read-operations';
 
-type TransportRead<Input extends LegacyConnectionArgs> = (
+type TransportOperation<Input extends LegacyConnectionArgs> = (
   client: AdtClient,
   args: Input,
 ) => Promise<unknown>;
 
-interface TransportReadOperationDefinition<Input extends LegacyConnectionArgs> {
+interface TransportOperationDefinition<Input extends LegacyConnectionArgs> {
   errorPrefix: string;
-  read: TransportRead<Input>;
+  execute: TransportOperation<Input>;
 }
 
-function defineTransportReadOperation<Input extends LegacyConnectionArgs>(
-  definition: TransportReadOperationDefinition<Input>,
+function defineTransportOperation<Input extends LegacyConnectionArgs>(
+  definition: TransportOperationDefinition<Input>,
 ) {
   return async (
     ctx: ToolContext,
@@ -42,7 +43,7 @@ function defineTransportReadOperation<Input extends LegacyConnectionArgs>(
   ): Promise<TextToolResult> => {
     try {
       const { client } = await resolveClient(ctx, args, extra);
-      return successResult(await definition.read(client, args));
+      return successResult(await definition.execute(client, args));
     } catch (error) {
       return errorResult(
         `${definition.errorPrefix}: ${error instanceof Error ? error.message : String(error)}`,
@@ -57,9 +58,9 @@ export interface ListTransportsOperationInput extends LegacyConnectionArgs {
 
 /** Execute the exact behavior shared by `cts_list_transports` and facade list. */
 export const executeTransportList =
-  defineTransportReadOperation<ListTransportsOperationInput>({
+  defineTransportOperation<ListTransportsOperationInput>({
     errorPrefix: 'List transports failed',
-    read: async (client, input) => {
+    execute: async (client, input) => {
       const transports = await client.services.transports.list();
       const maxResults = input.maxResults ?? 50;
       const display = transports.slice(0, maxResults);
@@ -72,9 +73,9 @@ export interface InspectCurrentTransportOperationInput
 
 /** Execute the shared current-transport composite used by the facade. */
 export const executeTransportInspectCurrent =
-  defineTransportReadOperation<InspectCurrentTransportOperationInput>({
+  defineTransportOperation<InspectCurrentTransportOperationInput>({
     errorPrefix: 'Inspect current transport failed',
-    read: (client, input) =>
+    execute: (client, input) =>
       inspectCurrentCtsTransport(client, {
         owner: input.owner,
         trfunction: input.trfunction,
@@ -88,9 +89,9 @@ export interface InspectTransportOperationInput extends LegacyConnectionArgs {
 
 /** Execute the exact behavior shared by `cts_get_transport` and facade inspect. */
 export const executeTransportInspect =
-  defineTransportReadOperation<InspectTransportOperationInput>({
+  defineTransportOperation<InspectTransportOperationInput>({
     errorPrefix: 'Get transport failed',
-    read: (client, input) => client.services.transports.get(input.transport),
+    execute: (client, input) => client.services.transports.get(input.transport),
   });
 
 export interface TransportObjectsOperationInput extends LegacyConnectionArgs {
@@ -129,9 +130,9 @@ function transportObjectSelector(
 
 /** Execute the exact behavior shared by `cts_transport_objects` and facade objects. */
 export const executeTransportObjects =
-  defineTransportReadOperation<TransportObjectsOperationInput>({
+  defineTransportOperation<TransportObjectsOperationInput>({
     errorPrefix: 'cts_transport_objects failed',
-    read: (client, input) => {
+    execute: (client, input) => {
       const allTransportNumbers = [
         input.transport,
         ...(input.alsoTransports ?? []),
@@ -141,14 +142,30 @@ export const executeTransportObjects =
     },
   });
 
+export interface CreateTransportTaskOperationInput extends LegacyConnectionArgs {
+  transport: string;
+  owner: string;
+}
+
+/** Execute the exact behavior shared by `cts_create_task` and facade create_task. */
+export const executeTransportCreateTask =
+  defineTransportOperation<CreateTransportTaskOperationInput>({
+    errorPrefix: 'Create transport task failed',
+    execute: (client, input) =>
+      new CtsTransportLifecycleService(client).createTask({
+        transport: input.transport,
+        owner: input.owner,
+      }),
+  });
+
 export interface TransportMetadataOperationInput extends LegacyConnectionArgs {
   transport: string;
 }
 
 /** Execute the exact behavior shared by `cts_transport_metadata` and facade metadata. */
 export const executeTransportMetadata =
-  defineTransportReadOperation<TransportMetadataOperationInput>({
+  defineTransportOperation<TransportMetadataOperationInput>({
     errorPrefix: 'Transport metadata failed',
-    read: (client, input) =>
+    execute: (client, input) =>
       new CtsTransportMetadataService(client).get(input.transport),
   });

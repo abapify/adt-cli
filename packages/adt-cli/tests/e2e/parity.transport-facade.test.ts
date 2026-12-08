@@ -1,10 +1,10 @@
 /**
- * CLI + MCP parity coverage for the opt-in partial read-only transport facade.
+ * CLI + MCP parity coverage for the opt-in partial transport facade.
  *
  * The facade itself is MCP-only; these cases exercise real corresponding CLI
- * CTS inspection commands while the parity harness explicitly opts into
- * `toolSurface: 'both'`. Composite inspection, filtered search, and mutating
- * transport-management actions have no implemented facade counterpart here.
+ * CTS commands while the parity harness explicitly opts into `toolSurface:
+ * 'both'` and write-safety opt-ins. Composite filtered search and transport
+ * management beyond exact task creation have no implemented facade counterpart.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -144,5 +144,39 @@ describe('CLI + MCP parity (transport facade)', () => {
     );
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
     expect(mcp.json).toEqual(cliMetadata);
+  });
+
+  it('parity: sap_transport create_task covers the CLI task create path', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'task',
+      'create',
+      'DEVK900001',
+      'NEWOWNER',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<Record<string, unknown>>(cli);
+    expect(cliPayload).toEqual({
+      status: 'created',
+      transport: 'DEVK900001',
+      task: 'DEVK900004',
+      owner: 'NEWOWNER',
+    });
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
   });
 });

@@ -549,7 +549,7 @@ function multiTransportInvocations(
   }));
 }
 
-function transportReadInvocations(
+function transportFacadeInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
@@ -580,7 +580,7 @@ function writeSafetyInvocations(
     return atcObjectTypeInvocations(base);
   }
   if (operation === 'sap_transport') {
-    return transportReadInvocations(args, base);
+    return transportFacadeInvocations(args, base);
   }
   if (
     operation === 'activate_object' ||
@@ -922,7 +922,8 @@ function wrapHandler(
 
 /**
  * Server view that applies write safety exactly once to every tool registered
- * through `server.tool`, independent of stdio/HTTP and destination wrapping.
+ * through `server.tool` or `server.registerTool`, independent of stdio/HTTP
+ * and destination wrapping.
  */
 export function writeSafetyServer(
   server: McpServer,
@@ -931,18 +932,32 @@ export function writeSafetyServer(
 ): McpServer {
   return new Proxy(server, {
     get(target, property, receiver) {
-      if (property !== 'tool') return Reflect.get(target, property, receiver);
-      return (...args: unknown[]): RegisteredTool => {
-        const { name, handler } = normalizeToolArgs(args);
-        const wrapped = [...args];
-        wrapped[wrapped.length - 1] = wrapHandler(
-          name,
-          handler as ToolHandler,
-          policy,
-          auditOptions,
-        );
-        return Reflect.apply(target.tool, target, wrapped) as RegisteredTool;
-      };
+      if (property === 'tool') {
+        return (...args: unknown[]): RegisteredTool => {
+          const { name, handler } = normalizeToolArgs(args);
+          const wrapped = [...args];
+          wrapped[wrapped.length - 1] = wrapHandler(
+            name,
+            handler as ToolHandler,
+            policy,
+            auditOptions,
+          );
+          return Reflect.apply(target.tool, target, wrapped) as RegisteredTool;
+        };
+      }
+      if (property === 'registerTool') {
+        return (
+          name: string,
+          config: Record<string, unknown>,
+          handler: ToolHandler,
+        ): RegisteredTool =>
+          target.registerTool(
+            name,
+            config as never,
+            wrapHandler(name, handler, policy, auditOptions) as never,
+          );
+      }
+      return Reflect.get(target, property, receiver);
     },
   }) as McpServer;
 }

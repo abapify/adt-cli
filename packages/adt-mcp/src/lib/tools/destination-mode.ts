@@ -464,6 +464,9 @@ function registerDestinationTool(context: {
   wrappedHandler: Handler;
   useRegisterTool: boolean;
   annotations: RegisteredTool['annotations'] | undefined;
+  title: string | undefined;
+  outputSchema: unknown;
+  meta: Record<string, unknown> | undefined;
 }): RegisteredTool {
   const {
     target,
@@ -474,14 +477,25 @@ function registerDestinationTool(context: {
     wrappedHandler,
     useRegisterTool,
     annotations,
+    title,
+    outputSchema,
+    meta,
   } = context;
   if (useRegisterTool) {
+    if (!strictInputSchema) {
+      throw new Error(`MCP tool ${name} must declare a strict input schema`);
+    }
     return target.registerTool(
       name,
       {
+        ...(title !== undefined ? { title } : {}),
         ...(description !== undefined ? { description } : {}),
-        inputSchema: strictInputSchema!,
+        inputSchema: strictInputSchema,
+        ...(outputSchema !== undefined
+          ? { outputSchema: outputSchema as never }
+          : {}),
         ...(annotations ? { annotations } : {}),
+        ...(meta ? { _meta: meta } : {}),
       },
       wrappedHandler as never,
     );
@@ -525,6 +539,86 @@ function toolListEntryForAccess(
   };
 }
 
+function zodInputShape(inputSchema: unknown): unknown {
+  if (!inputSchema || typeof inputSchema !== 'object') return inputSchema;
+  const schema = inputSchema as {
+    shape?: unknown;
+    _zod?: { def?: { shape?: unknown } };
+  };
+  if (schema.shape && typeof schema.shape === 'object') return schema.shape;
+  const zodShape = schema._zod?.def?.shape;
+  return zodShape && typeof zodShape === 'object' ? zodShape : inputSchema;
+}
+
+function registerDestinationModeTool(context: {
+  target: McpServer;
+  inventory: Map<string, DestinationToolListEntry>;
+  counters: Map<string, DispatchCounter>;
+  options: DestinationModeOptions;
+  name: string;
+  description: string | undefined;
+  inputSchema: unknown;
+  annotations: RegisteredTool['annotations'] | undefined;
+  title: string | undefined;
+  outputSchema: unknown;
+  meta: Record<string, unknown> | undefined;
+  forceRegisterTool: boolean;
+  handler: unknown;
+}): RegisteredTool {
+  const {
+    target,
+    inventory,
+    counters,
+    options,
+    name,
+    description,
+    inputSchema,
+    annotations,
+    title,
+    outputSchema,
+    meta,
+    forceRegisterTool,
+    handler,
+  } = context;
+  assertMcpToolIsClassified(name);
+  if (typeof handler !== 'function') {
+    throw new TypeError(`MCP tool ${name} must declare a handler`);
+  }
+  const rawInputShape = zodInputShape(inputSchema);
+  const transform = transformToolInput(name, rawInputShape, target);
+  const transformedInputSchema = transform.transformedInputSchema;
+  const strictInputSchema =
+    transform.strictInputSchema ??
+    (forceRegisterTool
+      ? strictCanonicalDestinationSchema(name, rawInputShape)
+      : undefined);
+  const useRegisterTool = transform.useRegisterTool || forceRegisterTool;
+  const wrappedHandler = wrapToolHandler(
+    handler as Handler,
+    name,
+    options,
+    counters,
+  );
+  const registeredTool = registerDestinationTool({
+    target,
+    name,
+    description,
+    transformedInputSchema,
+    strictInputSchema,
+    wrappedHandler,
+    useRegisterTool,
+    annotations,
+    title,
+    outputSchema,
+    meta,
+  });
+  if (!registeredTool) return registeredTool;
+  const entry = toolListEntry(name, registeredTool);
+  actionSchemaProjection(name, entry.inputSchema);
+  inventory.set(name, entry);
+  return registeredTool;
+}
+
 /**
  * View of an MCP server that rewrites every registered ADT tool schema to the
  * safe destination contract. All current registered tools are SAP-facing;
@@ -540,38 +634,57 @@ export function destinationModeServer(
   destinationToolInventories.set(server, inventory);
   return new Proxy(server, {
     get(target, property, receiver) {
-      if (property !== 'tool') return Reflect.get(target, property, receiver);
-      return (...args: unknown[]) => {
-        const { name, description, inputSchema, annotations, handler } =
-          normalizeToolArgs(args);
-        assertMcpToolIsClassified(name);
-        if (typeof handler !== 'function') {
-          throw new TypeError(`MCP tool ${name} must declare a handler`);
-        }
-        const { transformedInputSchema, strictInputSchema, useRegisterTool } =
-          transformToolInput(name, inputSchema, target);
-        const wrappedHandler = wrapToolHandler(
-          handler as Handler,
-          name,
-          options,
-          counters,
-        );
-        const registeredTool = registerDestinationTool({
-          target,
-          name,
-          description,
-          transformedInputSchema,
-          strictInputSchema,
-          wrappedHandler,
-          useRegisterTool,
-          annotations,
-        });
-        if (!registeredTool) return registeredTool;
-        const entry = toolListEntry(name, registeredTool);
-        actionSchemaProjection(name, entry.inputSchema);
-        inventory.set(name, entry);
-        return registeredTool;
-      };
+      if (property === 'tool') {
+        return (...args: unknown[]) => {
+          const { name, description, inputSchema, annotations, handler } =
+            normalizeToolArgs(args);
+          return registerDestinationModeTool({
+            target,
+            inventory,
+            counters,
+            options,
+            name,
+            description,
+            inputSchema,
+            annotations,
+            title: undefined,
+            outputSchema: undefined,
+            meta: undefined,
+            forceRegisterTool: false,
+            handler,
+          });
+        };
+      }
+      if (property === 'registerTool') {
+        return (
+          name: string,
+          config: {
+            title?: string;
+            description?: string;
+            inputSchema?: unknown;
+            outputSchema?: unknown;
+            annotations?: RegisteredTool['annotations'];
+            _meta?: Record<string, unknown>;
+          },
+          handler: unknown,
+        ) =>
+          registerDestinationModeTool({
+            target,
+            inventory,
+            counters,
+            options,
+            name,
+            description: config.description,
+            inputSchema: config.inputSchema,
+            annotations: config.annotations,
+            title: config.title,
+            outputSchema: config.outputSchema,
+            meta: config._meta,
+            forceRegisterTool: true,
+            handler,
+          });
+      }
+      return Reflect.get(target, property, receiver);
     },
   }) as McpServer;
 }
