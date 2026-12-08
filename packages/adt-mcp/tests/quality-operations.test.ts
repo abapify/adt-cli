@@ -10,7 +10,10 @@ interface PostedCheckrunBody {
   };
 }
 
-function syntaxFixtureClient(posted: PostedCheckrunBody[]): AdtClient {
+function syntaxFixtureClient(
+  posted: PostedCheckrunBody[],
+  response: unknown = { checkRunReports: { checkReport: [] } },
+): AdtClient {
   // Structural test double for exactly the contract endpoint used by the
   // operation. No HTTP or SAP I/O occurs in this unit test.
   const client = {
@@ -19,7 +22,7 @@ function syntaxFixtureClient(posted: PostedCheckrunBody[]): AdtClient {
         checkObjects: {
           post: async (body: PostedCheckrunBody) => {
             posted.push(body);
-            return { checkRunReports: { checkReport: [] } };
+            return response;
           },
         },
       },
@@ -80,5 +83,33 @@ describe('quality operations', () => {
         version,
       );
     }
+  });
+
+  it('summarizes single-object check messages from type or category severity', async () => {
+    const response = {
+      checkRunReports: {
+        checkReport: [
+          { checkMessageList: { checkMessage: { type: 'W' } } },
+          { checkMessageList: { checkMessage: { category: 'A' } } },
+        ],
+      },
+    };
+    const result = await executeSyntaxCheck(
+      contextFor(syntaxFixtureClient([], response)),
+      {
+        baseUrl: 'http://fixture.invalid',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+      {},
+    );
+
+    assert.notEqual(result.isError, true);
+    const payload = JSON.parse(result.content[0]?.text ?? '{}') as {
+      hasErrors?: boolean;
+      hasWarnings?: boolean;
+    };
+    assert.equal(payload.hasErrors, true);
+    assert.equal(payload.hasWarnings, true);
   });
 });

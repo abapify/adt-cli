@@ -32,6 +32,13 @@ Defined in [`packages/adt-mcp/src/lib/tools/sap-quality.ts`](https://github.com/
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 
+## Action-specific required inputs
+
+The generated table describes the union schema for all facade actions. Action-specific validation is stricter:
+
+- `syntax_check` requires `objectName`; `objectType` is optional acceleration and `version` defaults to `active`.
+- `lint` requires `source` and runs locally without client resolution or SAP I/O.
+
 ## Output
 
 The tool returns a single text content item whose body is JSON (`content[0].text`). On error, the response has `isError: true` and a human-readable message.
