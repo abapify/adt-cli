@@ -288,6 +288,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
     },
     sap_transport: {
       actionClasses: {
+        inspect_current: 'read',
         list: 'read',
         inspect: 'read',
         objects: 'read',

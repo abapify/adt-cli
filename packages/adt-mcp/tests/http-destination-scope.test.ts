@@ -412,7 +412,7 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
         transport.inputSchema.properties?.action as
           { enum?: unknown[] } | undefined
       )?.enum,
-      ['list', 'inspect', 'objects', 'metadata'],
+      ['inspect_current', 'list', 'inspect', 'objects', 'metadata'],
     );
     assert.equal(transport.inputSchema.properties?.objectUri, undefined);
     assert.equal(transport.inputSchema.properties?.objectUris, undefined);

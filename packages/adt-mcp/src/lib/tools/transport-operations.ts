@@ -5,10 +5,14 @@
  * functions so both surfaces preserve one behavior implementation.
  */
 
-import { initializeAdk, resolveTransportObjects } from '@abapify/adk';
 import type { TransportObjectSelector } from '@abapify/adk';
-import { FileLockStore } from '@abapify/adt-locks';
-import { CtsTransportMetadataService } from '@abapify/adt-services';
+import type { AdtClient } from '@abapify/adt-client';
+import {
+  CtsTransportMetadataService,
+  inspectCurrentCtsTransport,
+  readCtsTransportObjects,
+  type CtsInspectCurrentInput,
+} from '@abapify/adt-services';
 import type { ToolContext } from '../types';
 import { resolveClient, type LegacyConnectionArgs } from './session-helpers';
 import {
@@ -18,50 +22,76 @@ import {
   type ToolExtra,
 } from './read-operations';
 
+type TransportRead<Input extends LegacyConnectionArgs> = (
+  client: AdtClient,
+  args: Input,
+) => Promise<unknown>;
+
+interface TransportReadOperationDefinition<Input extends LegacyConnectionArgs> {
+  errorPrefix: string;
+  read: TransportRead<Input>;
+}
+
+function defineTransportReadOperation<Input extends LegacyConnectionArgs>(
+  definition: TransportReadOperationDefinition<Input>,
+) {
+  return async (
+    ctx: ToolContext,
+    args: Input,
+    extra: ToolExtra,
+  ): Promise<TextToolResult> => {
+    try {
+      const { client } = await resolveClient(ctx, args, extra);
+      return successResult(await definition.read(client, args));
+    } catch (error) {
+      return errorResult(
+        `${definition.errorPrefix}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+}
+
 export interface ListTransportsOperationInput extends LegacyConnectionArgs {
   maxResults?: number;
 }
 
 /** Execute the exact behavior shared by `cts_list_transports` and facade list. */
-export async function executeTransportList(
-  ctx: ToolContext,
-  args: ListTransportsOperationInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const transports = await client.services.transports.list();
-    const maxResults = args.maxResults ?? 50;
-    const display = transports.slice(0, maxResults);
+export const executeTransportList =
+  defineTransportReadOperation<ListTransportsOperationInput>({
+    errorPrefix: 'List transports failed',
+    read: async (client, input) => {
+      const transports = await client.services.transports.list();
+      const maxResults = input.maxResults ?? 50;
+      const display = transports.slice(0, maxResults);
+      return { count: transports.length, transports: display };
+    },
+  });
 
-    return successResult({ count: transports.length, transports: display });
-  } catch (error) {
-    return errorResult(
-      `List transports failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
+export interface InspectCurrentTransportOperationInput
+  extends LegacyConnectionArgs, CtsInspectCurrentInput {}
+
+/** Execute the shared current-transport composite used by the facade. */
+export const executeTransportInspectCurrent =
+  defineTransportReadOperation<InspectCurrentTransportOperationInput>({
+    errorPrefix: 'Inspect current transport failed',
+    read: (client, input) =>
+      inspectCurrentCtsTransport(client, {
+        owner: input.owner,
+        trfunction: input.trfunction,
+        status: input.status,
+      }),
+  });
 
 export interface InspectTransportOperationInput extends LegacyConnectionArgs {
   transport: string;
 }
 
 /** Execute the exact behavior shared by `cts_get_transport` and facade inspect. */
-export async function executeTransportInspect(
-  ctx: ToolContext,
-  args: InspectTransportOperationInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const transport = await client.services.transports.get(args.transport);
-    return successResult(transport);
-  } catch (error) {
-    return errorResult(
-      `Get transport failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
+export const executeTransportInspect =
+  defineTransportReadOperation<InspectTransportOperationInput>({
+    errorPrefix: 'Get transport failed',
+    read: (client, input) => client.services.transports.get(input.transport),
+  });
 
 export interface TransportObjectsOperationInput extends LegacyConnectionArgs {
   transport: string;
@@ -98,66 +128,27 @@ function transportObjectSelector(
 }
 
 /** Execute the exact behavior shared by `cts_transport_objects` and facade objects. */
-export async function executeTransportObjects(
-  ctx: ToolContext,
-  args: TransportObjectsOperationInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    initializeAdk(client, { lockStore: new FileLockStore() });
-
-    const allTransportNumbers = [
-      args.transport,
-      ...(args.alsoTransports ?? []),
-    ];
-    const selector = transportObjectSelector(args);
-    const { objects, sourceTransportMap } = await resolveTransportObjects(
-      allTransportNumbers,
-      selector,
-    );
-
-    return successResult({
-      transports: allTransportNumbers,
-      filter: {
-        obj_func: selector.objFunc ?? '*',
-        pgmid: selector.pgmid ?? '*',
-        type: selector.type ?? '*',
-      },
-      objects: objects.map((object) => ({
-        pgmid: object.pgmid,
-        type: object.type,
-        name: object.name,
-        obj_func: object.objFunc,
-        source_transport: sourceTransportMap.get(object.key) ?? args.transport,
-      })),
-    });
-  } catch (error) {
-    return errorResult(
-      `cts_transport_objects failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
+export const executeTransportObjects =
+  defineTransportReadOperation<TransportObjectsOperationInput>({
+    errorPrefix: 'cts_transport_objects failed',
+    read: (client, input) => {
+      const allTransportNumbers = [
+        input.transport,
+        ...(input.alsoTransports ?? []),
+      ];
+      const selector = transportObjectSelector(input);
+      return readCtsTransportObjects(client, allTransportNumbers, selector);
+    },
+  });
 
 export interface TransportMetadataOperationInput extends LegacyConnectionArgs {
   transport: string;
 }
 
 /** Execute the exact behavior shared by `cts_transport_metadata` and facade metadata. */
-export async function executeTransportMetadata(
-  ctx: ToolContext,
-  args: TransportMetadataOperationInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const metadata = await new CtsTransportMetadataService(client).get(
-      args.transport,
-    );
-    return successResult(metadata);
-  } catch (error) {
-    return errorResult(
-      `Transport metadata failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
+export const executeTransportMetadata =
+  defineTransportReadOperation<TransportMetadataOperationInput>({
+    errorPrefix: 'Transport metadata failed',
+    read: (client, input) =>
+      new CtsTransportMetadataService(client).get(input.transport),
+  });

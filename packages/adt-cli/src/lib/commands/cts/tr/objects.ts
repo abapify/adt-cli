@@ -12,12 +12,11 @@
 import { Command } from 'commander';
 import { getAdtClientV2 } from '../../../utils/adt-client-v2';
 import { parseFilterOption } from '../../../utils/command-helpers';
-import { resolveTransportObjects } from '@abapify/adk';
 import type { TransportObjectSelector } from '@abapify/adk';
-
-type ResolvedTransportObjects = Awaited<
-  ReturnType<typeof resolveTransportObjects>
->;
+import {
+  readCtsTransportObjects,
+  type CtsTransportObjectsPayload,
+} from '@abapify/adt-services';
 
 /** Merge the primary transport with --also-transport numbers. */
 function collectTransportNumbers(
@@ -53,46 +52,19 @@ function buildSelector(options: {
 }
 
 /** Print the object listing as JSON. */
-function printObjectsJson(
-  allTransportNumbers: string[],
-  selector: TransportObjectSelector,
-  objects: ResolvedTransportObjects['objects'],
-  sourceTransportMap: ResolvedTransportObjects['sourceTransportMap'],
-  fallbackTransport: string,
-): void {
-  const output = {
-    transports: allTransportNumbers,
-    filter: {
-      obj_func: selector.objFunc ?? '*',
-      pgmid: selector.pgmid ?? '*',
-      type: selector.type ?? '*',
-    },
-    objects: objects.map((obj) => ({
-      pgmid: obj.pgmid,
-      type: obj.type,
-      name: obj.name,
-      obj_func: obj.objFunc,
-      source_transport: sourceTransportMap.get(obj.key) ?? fallbackTransport,
-    })),
-  };
-  console.log(JSON.stringify(output, null, 2));
+function printObjectsJson(payload: CtsTransportObjectsPayload): void {
+  console.log(JSON.stringify(payload, null, 2));
 }
 
 /** Print the object listing as a human-readable list. */
-function printObjectsText(
-  allTransportNumbers: string[],
-  objects: ResolvedTransportObjects['objects'],
-  sourceTransportMap: ResolvedTransportObjects['sourceTransportMap'],
-): void {
+function printObjectsText(payload: CtsTransportObjectsPayload): void {
   console.log(
-    `📦 Objects in ${allTransportNumbers.join(', ')} (${objects.length} found):`,
+    `📦 Objects in ${payload.transports.join(', ')} (${payload.objects.length} found):`,
   );
-  for (const obj of objects) {
-    const funcLabel = obj.objFunc ? ` [obj_func=${obj.objFunc}]` : '';
+  for (const obj of payload.objects) {
+    const funcLabel = obj.obj_func ? ` [obj_func=${obj.obj_func}]` : '';
     const srcLabel =
-      allTransportNumbers.length > 1
-        ? ` (${sourceTransportMap.get(obj.key)})`
-        : '';
+      payload.transports.length > 1 ? ` (${obj.source_transport})` : '';
     console.log(
       `  ${obj.pgmid}/${obj.type} ${obj.name}${funcLabel}${srcLabel}`,
     );
@@ -121,7 +93,7 @@ export const ctsObjectsCommand = new Command('objects')
   .option('--json', 'Output as JSON')
   .action(async (transport: string, options) => {
     try {
-      await getAdtClientV2();
+      const client = await getAdtClientV2();
 
       const allTransportNumbers = collectTransportNumbers(
         transport,
@@ -130,23 +102,16 @@ export const ctsObjectsCommand = new Command('objects')
 
       // Build selector from CLI flags using the parseFilter helper
       const selector = buildSelector(options);
-
-      // Load and optionally merge transports
-      const { objects, sourceTransportMap } = await resolveTransportObjects(
+      const payload = await readCtsTransportObjects(
+        client,
         allTransportNumbers,
         selector,
       );
 
       if (options.json) {
-        printObjectsJson(
-          allTransportNumbers,
-          selector,
-          objects,
-          sourceTransportMap,
-          transport,
-        );
+        printObjectsJson(payload);
       } else {
-        printObjectsText(allTransportNumbers, objects, sourceTransportMap);
+        printObjectsText(payload);
       }
     } catch (error) {
       console.error(

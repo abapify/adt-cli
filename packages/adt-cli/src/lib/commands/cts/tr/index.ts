@@ -4,6 +4,7 @@
  * Subcommands for transport request operations:
  * - adt cts tr list                    - List transports
  * - adt cts tr get <TR>               - Get transport details
+ * - adt cts tr inspect-current         - Inspect current matching transport
  * - adt cts tr objects <TR>           - List/filter transport objects
  * - adt cts tr create                  - Create new transport
  * - adt cts tr set <TR>               - Update transport (non-interactive)
@@ -16,6 +17,7 @@
 import { Command } from 'commander';
 import { ctsListCommand } from './list';
 import { ctsGetCommand } from './get';
+import { ctsInspectCurrentCommand } from './inspect-current';
 import { ctsObjectsCommand } from './objects';
 import { ctsCreateCommand } from './create';
 import { ctsSetCommand } from './set';
@@ -31,6 +33,7 @@ export function createTrCommand(): Command {
 
   trCmd.addCommand(ctsListCommand);
   trCmd.addCommand(ctsGetCommand);
+  trCmd.addCommand(ctsInspectCurrentCommand);
   trCmd.addCommand(ctsObjectsCommand);
   trCmd.addCommand(ctsCreateCommand);
   trCmd.addCommand(ctsSetCommand);

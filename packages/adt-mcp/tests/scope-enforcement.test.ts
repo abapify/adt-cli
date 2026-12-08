@@ -61,6 +61,25 @@ function destinationRegistry(onLease: () => void, onContext = () => undefined) {
   });
 }
 
+test('transport facade implemented actions are read-classed', () => {
+  for (const action of [
+    'inspect_current',
+    'list',
+    'inspect',
+    'objects',
+    'metadata',
+  ]) {
+    assert.strictEqual(
+      operationClassForMcpTool('sap_transport', { action }),
+      'read',
+    );
+  }
+  assert.strictEqual(
+    operationClassForMcpTool('sap_transport', { action: 'release' }),
+    'write',
+  );
+});
+
 test('a read-scoped caller can dispatch a permitted read tool', async () => {
   const target = new CapturingServer();
   const server = destinationModeServer(target as unknown as McpServer, {
@@ -563,7 +582,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
         tools.tools.find((tool) => tool.name === 'sap_transport')?.inputSchema
           .properties?.action as { enum?: string[] }
       ).enum,
-      ['list', 'inspect', 'objects', 'metadata'],
+      ['inspect_current', 'list', 'inspect', 'objects', 'metadata'],
     );
 
     const denied = await client.callTool({
@@ -659,7 +678,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
       name: 'sap_transport',
       arguments: {
         destination: 'dev',
-        action: 'list',
+        action: 'inspect_current',
       },
     });
     assert.notStrictEqual(

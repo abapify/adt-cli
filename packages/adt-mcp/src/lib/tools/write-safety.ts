@@ -553,7 +553,7 @@ function transportReadInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
-  if (args.action === 'list') {
+  if (args.action === 'list' || args.action === 'inspect_current') {
     return [{ ...base, transportRequest: undefined }];
   }
   if (args.action !== 'objects') return [base];
