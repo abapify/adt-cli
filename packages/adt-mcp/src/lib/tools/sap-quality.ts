@@ -99,86 +99,114 @@ function validateQualityActionInput<Schema extends z.ZodType>(
   });
 }
 
-async function executeQualityAction(
+type QualityActionArgs = Record<string, unknown> & {
+  action: SapQualityAction;
+};
+
+type QualityActionHandler = (
   ctx: ToolContext,
-  args: Record<string, unknown> & { action: SapQualityAction },
+  args: QualityActionArgs,
+  extra: ToolExtra,
+) => Promise<TextToolResult> | TextToolResult;
+
+async function executeQualitySyntaxCheck(
+  ctx: ToolContext,
+  args: QualityActionArgs,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  switch (args.action) {
-    case 'syntax_check': {
-      const validated = validateQualityActionInput(
-        'syntax_check',
-        QUALITY_ACTION_INPUT_SCHEMAS.syntax_check,
-        args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeSyntaxCheck(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          objectName: validated.input.objectName,
-          ...(validated.input.objectType
-            ? { objectType: validated.input.objectType }
-            : {}),
-          ...(validated.input.version
-            ? { version: validated.input.version }
-            : {}),
-        },
-        extra,
-      );
-    }
-    case 'lint': {
-      const validated = validateQualityActionInput(
-        'lint',
-        QUALITY_ACTION_INPUT_SCHEMAS.lint,
-        args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeLintOperation({
-        action: 'lint',
-        source: validated.input.source,
-        ...(validated.input.objectName
-          ? { objectName: validated.input.objectName }
-          : {}),
-        ...(validated.input.lintPreset
-          ? { lintPreset: validated.input.lintPreset }
-          : {}),
-        ...(validated.input.ruleOverrides
-          ? { ruleOverrides: validated.input.ruleOverrides }
-          : {}),
-      });
-    }
-    case 'unit_tests': {
-      const validated = validateQualityActionInput(
-        'unit_tests',
-        QUALITY_ACTION_INPUT_SCHEMAS.unit_tests,
-        args,
-      );
-      if (!validated.ok) return validated.result;
-      return executeUnitTestsOperation(
-        ctx,
-        {
-          ...facadeConnectionArgs(args),
-          objectName: validated.input.objectName,
-          ...(validated.input.objectType
-            ? { objectType: validated.input.objectType }
-            : {}),
-          ...(validated.input.withCoverage !== undefined
-            ? { withCoverage: validated.input.withCoverage }
-            : {}),
-          ...(validated.input.coverage !== undefined
-            ? { coverage: validated.input.coverage }
-            : {}),
-          ...(validated.input.coverageFormat
-            ? { coverageFormat: validated.input.coverageFormat }
-            : {}),
-        },
-        extra,
-      );
-    }
-    default:
-      return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
+  const validated = validateQualityActionInput(
+    'syntax_check',
+    QUALITY_ACTION_INPUT_SCHEMAS.syntax_check,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  return executeSyntaxCheck(
+    ctx,
+    {
+      ...facadeConnectionArgs(args),
+      objectName: validated.input.objectName,
+      ...(validated.input.objectType
+        ? { objectType: validated.input.objectType }
+        : {}),
+      ...(validated.input.version ? { version: validated.input.version } : {}),
+    },
+    extra,
+  );
+}
+
+function executeQualityLint(args: QualityActionArgs): TextToolResult {
+  const validated = validateQualityActionInput(
+    'lint',
+    QUALITY_ACTION_INPUT_SCHEMAS.lint,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  return executeLintOperation({
+    action: 'lint',
+    source: validated.input.source,
+    ...(validated.input.objectName
+      ? { objectName: validated.input.objectName }
+      : {}),
+    ...(validated.input.lintPreset
+      ? { lintPreset: validated.input.lintPreset }
+      : {}),
+    ...(validated.input.ruleOverrides
+      ? { ruleOverrides: validated.input.ruleOverrides }
+      : {}),
+  });
+}
+
+async function executeQualityUnitTests(
+  ctx: ToolContext,
+  args: QualityActionArgs,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const validated = validateQualityActionInput(
+    'unit_tests',
+    QUALITY_ACTION_INPUT_SCHEMAS.unit_tests,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  return executeUnitTestsOperation(
+    ctx,
+    {
+      ...facadeConnectionArgs(args),
+      objectName: validated.input.objectName,
+      ...(validated.input.objectType
+        ? { objectType: validated.input.objectType }
+        : {}),
+      ...(validated.input.withCoverage !== undefined
+        ? { withCoverage: validated.input.withCoverage }
+        : {}),
+      ...(validated.input.coverage !== undefined
+        ? { coverage: validated.input.coverage }
+        : {}),
+      ...(validated.input.coverageFormat
+        ? { coverageFormat: validated.input.coverageFormat }
+        : {}),
+    },
+    extra,
+  );
+}
+
+const QUALITY_ACTION_HANDLERS: Partial<
+  Record<SapQualityAction, QualityActionHandler>
+> = {
+  syntax_check: executeQualitySyntaxCheck,
+  lint: (_ctx, args) => executeQualityLint(args),
+  unit_tests: executeQualityUnitTests,
+};
+
+async function executeQualityAction(
+  ctx: ToolContext,
+  args: QualityActionArgs,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const handler = QUALITY_ACTION_HANDLERS[args.action];
+  if (!handler) {
+    return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
   }
+  return handler(ctx, args, extra);
 }
 
 export function registerSapQualityTool(
@@ -231,7 +259,7 @@ export function registerSapQualityTool(
         .boolean()
         .optional()
         .describe(
-          'Alias for withCoverage. If true, unit_tests returns coverage report XML alongside the results.',
+          'Alias for withCoverage. If true, unit_tests requests coverage report XML; when SAP returns no measurement link, coverage.xml is empty and the result includes a warning instead of report XML.',
         ),
       coverageFormat: z
         .enum(['jacoco', 'sonar-generic'])

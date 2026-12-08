@@ -236,14 +236,14 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements only the read-only list/inspect/objects/metadata inspection slice, while inspect_current and create/update/release/delete/task actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements syntax_check, local lint, and safe-execute unit_tests, while ATC quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **15,424 UTF-8 bytes** / **15,424 Unicode characters**; per-tool input schemas sum to **12,780 UTF-8 bytes** / **12,780 Unicode characters**.
+The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **15,520 UTF-8 bytes** / **15,520 Unicode characters**; per-tool input schemas sum to **12,876 UTF-8 bytes** / **12,876 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
 | `sap_read` | 2,131 | 2,131 |
 | `sap_search` | 1,573 | 1,573 |
 | `sap_navigate` | 1,988 | 1,988 |
-| `sap_quality` | 1,892 | 1,892 |
+| `sap_quality` | 1,988 | 1,988 |
 | `sap_activate` | 1,496 | 1,496 |
 | `sap_write` | 1,586 | 1,586 |
 | `sap_transport` | 2,114 | 2,114 |
