@@ -129,6 +129,7 @@ import { registerFlowIndexTrTool } from './flow-index-tr';
 import { registerSapReadTool } from './sap-read';
 import { registerSapSearchTool } from './sap-search';
 import { registerSapNavigateTool } from './sap-navigate';
+import { registerSapQualityTool } from './sap-quality';
 import { writeSafetyServer } from './write-safety';
 import {
   resolveWriteSafetyPolicy,
@@ -280,6 +281,7 @@ export function registerToolDefinitions(
     registerSapReadTool(server, ctx);
     registerSapSearchTool(server, ctx);
     registerSapNavigateTool(server, ctx);
+    registerSapQualityTool(server, ctx);
   }
 }
 

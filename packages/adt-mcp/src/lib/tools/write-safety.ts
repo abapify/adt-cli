@@ -186,6 +186,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   sap_read: 'action',
   sap_search: 'action',
   sap_navigate: 'action',
+  sap_quality: 'action',
 };
 
 /**

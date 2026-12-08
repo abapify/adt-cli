@@ -137,7 +137,12 @@ export interface McpErgonomicsBenchmarkArtifact {
   implementedPartialFacade: {
     status: 'implemented_partial_experimental';
     toolSurface: 'facade';
-    implementedTools: readonly ['sap_read', 'sap_search', 'sap_navigate'];
+    implementedTools: readonly [
+      'sap_read',
+      'sap_search',
+      'sap_navigate',
+      'sap_quality',
+    ];
     boundary: string;
     surface: SurfaceMeasurement;
   };
@@ -413,9 +418,9 @@ export function buildArtifact(
       serializedJson:
         'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
       implementedFacade:
-        'sap_read, sap_search, and sap_navigate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; it does not include write, activation, quality, transport, or administration intents.',
+        'sap_read, sap_search, sap_navigate, and sap_quality are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, and the surface does not include write, activation, transport, or administration intents.',
       projection:
-        'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_quality, sap_transport, and sap_admin are not registered or implemented; sap_navigate appears in the projection as target end-state modeling even though a partial read-only implementation now exists. Projection byte counts are exact only for the projection descriptors in this artifact.',
+        'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_transport, and sap_admin are not registered or implemented. sap_quality appears in the projection as target end-state modeling even though only its syntax_check and lint slice is implemented; the complete quality facade, especially ATC/AUnit, remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.',
     },
     methodology: {
       surfaceMeasurement:
@@ -429,9 +434,14 @@ export function buildArtifact(
     implementedPartialFacade: {
       status: 'implemented_partial_experimental',
       toolSurface: 'facade',
-      implementedTools: ['sap_read', 'sap_search', 'sap_navigate'],
+      implementedTools: [
+        'sap_read',
+        'sap_search',
+        'sap_navigate',
+        'sap_quality',
+      ],
       boundary:
-        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, quality, transport, and administration intents remain unimplemented. Navigation is partial and read-only.',
+        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Navigation is partial and read-only.',
       surface: implementedFacadeSurface,
     },
     canonicalTasks: {
@@ -528,7 +538,7 @@ function renderIntroAndHeadlineLines(
   return [
     '---',
     'title: MCP ergonomics benchmark',
-    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial read/search/navigation facade, and a projection of the complete intent-based facade.',
+    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial facade, and a projection of the complete intent-based facade.',
     '---',
     '',
     '# MCP ergonomics benchmark',
@@ -615,7 +625,7 @@ function renderProjectionAndLargestSchemaLines(
     .map((name) => `\`${name}\``)
     .join(', ');
   return [
-    '## Implemented partial read/search/navigation facade',
+    '## Implemented partial facade',
     '',
     `Status: \`${artifact.implementedPartialFacade.status}\`. ${artifact.implementedPartialFacade.boundary}`,
     '',
@@ -628,7 +638,7 @@ function renderProjectionAndLargestSchemaLines(
         `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
     ),
     '',
-    'This measurement is real production registration evidence for the implemented read/search/navigation slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.',
+    'This measurement is real production registration evidence for the implemented read/search/navigation/quality slice only. It is not evidence for any unimplemented facade tool or live SAP behavior.',
     '',
     '## Projected intent facade',
     '',
@@ -644,7 +654,7 @@ function renderProjectionAndLargestSchemaLines(
       return `| \`${tool.name}\` | ${escapeMarkdownCell(actions)} | ${formatNumber(measurement?.inputSchema.utf8Bytes ?? 0)} |`;
     }),
     '',
-    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate remains in this projection as end-state modeling even though its partial read-only slice is implemented.',
+    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate and sap_quality remain in this projection as end-state modeling even though partial slices are implemented.',
     '',
     '## Largest current input schemas',
     '',

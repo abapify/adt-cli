@@ -258,6 +258,12 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         type_hierarchy: 'read',
       },
     },
+    sap_quality: {
+      actionClasses: {
+        syntax_check: 'read',
+        lint: 'read',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */

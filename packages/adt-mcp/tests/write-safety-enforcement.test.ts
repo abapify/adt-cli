@@ -467,6 +467,21 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.unknownOperation, false);
     }
 
+    const qualityActions = ['syntax_check', 'lint'] as const;
+    for (const action of qualityActions) {
+      const decision = evaluateMcpWriteSafety('sap_quality', { action }, {});
+      assert.equal(decision?.decision, 'allow', `sap_quality/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+    }
+    const strictUnknownQuality = evaluateMcpWriteSafety(
+      'sap_quality',
+      { action: 'atc_run' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(strictUnknownQuality?.decision, 'deny');
+    assert.equal(strictUnknownQuality?.unknownOperation, true);
+
     const missingNavigateAction = evaluateMcpWriteSafety(
       'sap_navigate',
       {},
@@ -501,6 +516,21 @@ describe('MCP write-safety enforcement', () => {
     assert.notEqual(navigate.result.isError, true);
     assert.equal(navigate.clientFactoryCalls, 1);
     assert.equal(payload(navigate.result).objectName, 'ZCL_EXAMPLE');
+
+    const quality = await callOnce(
+      {},
+      'sap_quality',
+      {
+        ...connArgs(),
+        action: 'syntax_check',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+      'facade',
+    );
+    assert.notEqual(quality.result.isError, true);
+    assert.equal(quality.clientFactoryCalls, 1);
+    assert.equal(typeof payload(quality.result).hasErrors, 'boolean');
   });
 
   it('applies checkin input-dependent decisions through MCP dispatch', async () => {

@@ -6,7 +6,7 @@ description: How to read and rerun the deterministic MCP surface benchmark.
 
 # MCP Ergonomics Benchmark
 
-The repository ships a deterministic, offline benchmark for the current default fine-grained MCP tool surface, the implemented explicit-opt-in partial read/search/navigation facade, and a clearly labelled projection of the remaining full intent-based facade shape.
+The repository ships a deterministic, offline benchmark for the current default fine-grained MCP tool surface, the implemented explicit-opt-in partial facade, and a clearly labelled projection of the remaining full intent-based facade shape.
 
 Generated artifacts:
 
@@ -24,12 +24,12 @@ The runner uses the real `createMcpServer()` registration path, connects through
 - an approximate token estimate using the explicit `ceil(unicode_characters / 4)` heuristic;
 - minimum scripted `tools/call` round trips for canonical agent tasks;
 - canonical task coverage by the current advertised surface;
-- a real-registration measurement of the implemented partial `sap_read`/`sap_search`/`sap_navigate` facade in explicit `facade` mode;
+- a real-registration measurement of the implemented partial `sap_read`/`sap_search`/`sap_navigate`/`sap_quality` facade in explicit `facade` mode;
 - a projection-only comparison for the full proposed `sap_read`, `sap_search`, `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, `sap_navigate`, and `sap_admin` shape.
 
 ## Evidence boundaries
 
-The benchmark does **not** contact or validate a live SAP system. Canonical round trips are curated correct scripted sequences, not real LLM agent success rates. Tool-selection error rate is **not measured** and is not inferred from static schema metrics. The implemented `sap_read`/`sap_search`/`sap_navigate` measurement is real registration evidence for that partial experimental slice only. The complete multi-tool intent facade remains projection data as a whole; `sap_write`, `sap_activate`, `sap_quality`, `sap_transport`, and `sap_admin` are not registered or implemented as production MCP behavior. `sap_navigate` remains in the projection as target end-state modeling even though its partial read-only slice is implemented.
+The benchmark does **not** contact or validate a live SAP system. Canonical round trips are curated correct scripted sequences, not real LLM agent success rates. Tool-selection error rate is **not measured** and is not inferred from static schema metrics. The implemented `sap_read`/`sap_search`/`sap_navigate`/`sap_quality` measurement is real registration evidence for that partial experimental slice only; quality covers only `syntax_check` and local `lint`. The complete multi-tool intent facade remains projection data as a whole; `sap_write`, `sap_activate`, `sap_transport`, and `sap_admin` are not registered or implemented as production MCP behavior. `sap_navigate` and `sap_quality` remain in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only.
 
 ## Rerun the benchmark
 

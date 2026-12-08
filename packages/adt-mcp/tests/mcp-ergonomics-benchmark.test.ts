@@ -102,12 +102,13 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.deepEqual(
       [...current.implementedPartialFacade.surface.toolNames].sort(),
-      ['sap_navigate', 'sap_read', 'sap_search'],
+      ['sap_navigate', 'sap_quality', 'sap_read', 'sap_search'],
     );
     assert.deepEqual(current.implementedPartialFacade.implementedTools, [
       'sap_read',
       'sap_search',
       'sap_navigate',
+      'sap_quality',
     ]);
     assert.equal(
       current.projectedFacade.status,
@@ -124,7 +125,6 @@ describe('MCP ergonomics benchmark', () => {
     const unimplemented = [
       'sap_write',
       'sap_activate',
-      'sap_quality',
       'sap_transport',
       'sap_admin',
     ];
@@ -142,6 +142,14 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.evidenceBoundaries.projection,
       /projection data only/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /complete quality facade, especially ATC\/AUnit, remains projection-only/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /quality implements only syntax_check and lint/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,

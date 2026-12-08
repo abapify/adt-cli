@@ -74,6 +74,40 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         'Exact mixed-action read controls for the implemented partial facade slice; unimplemented facade tools and actions remain outside the inventory.',
     },
     {
+      id: 'control.read.mcp_quality_facade',
+      title: 'Run syntax checks and local lint through the partial MCP facade',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['sap_quality'], 'syntax_check'),
+        ...mcp(['sap_quality'], 'lint'),
+      ],
+      objectRelevance: 'direct-input',
+      packageRelevance: 'none',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-quality.ts',
+          'registerSapQualityTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/quality-operations.ts',
+          'executeSyntaxCheck',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/quality-operations.ts',
+          'executeLintOperation',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Exact mixed-action read controls for the implemented partial quality facade slice. lint is local-only and neither action mutates SAP repository state; ATC and AUnit remain safe-execute operations outside this facade slice.',
+    },
+    {
       id: 'control.read.mcp_navigate_facade',
       title: 'Navigate SAP objects through the partial MCP facade',
       riskClass: 'read',

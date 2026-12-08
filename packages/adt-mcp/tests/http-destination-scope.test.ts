@@ -349,7 +349,7 @@ test('HTTP destination mode rejects a session used by another authenticated prin
   }
 });
 
-test('HTTP destination mode projects and admits read-only sap_navigate actions exactly', async () => {
+test('HTTP destination mode projects and admits read-only facade actions exactly', async () => {
   const { registry: destinations, stats } = testDestinationRegistry();
   const server = await startTestServer({
     toolSurface: 'facade',
@@ -369,7 +369,12 @@ test('HTTP destination mode projects and admits read-only sap_navigate actions e
   try {
     const tools = await client.listTools();
     const names = tools.tools.map((tool) => tool.name).sort();
-    assert.deepStrictEqual(names, ['sap_navigate', 'sap_read', 'sap_search']);
+    assert.deepStrictEqual(names, [
+      'sap_navigate',
+      'sap_quality',
+      'sap_read',
+      'sap_search',
+    ]);
     const navigate = tools.tools.find((tool) => tool.name === 'sap_navigate');
     assert.ok(navigate);
     const actionSchema = navigate.inputSchema.properties?.action as
@@ -387,6 +392,18 @@ test('HTTP destination mode projects and admits read-only sap_navigate actions e
     assert.deepEqual(navigate.inputSchema.properties?.baseUrl, { not: {} });
     assert.notEqual(navigate.inputSchema.properties?.destination, undefined);
 
+    const quality = tools.tools.find((tool) => tool.name === 'sap_quality');
+    assert.ok(quality);
+    assert.deepStrictEqual(
+      (
+        quality.inputSchema.properties?.action as
+          { enum?: unknown[] } | undefined
+      )?.enum,
+      ['syntax_check', 'lint'],
+    );
+    assert.equal(quality.inputSchema.properties?.objectUri, undefined);
+    assert.equal(quality.inputSchema.properties?.objectUris, undefined);
+
     const result = await client.callTool({
       name: 'sap_navigate',
       arguments: {
@@ -398,6 +415,21 @@ test('HTTP destination mode projects and admits read-only sap_navigate actions e
     });
     assert.notStrictEqual(
       (result.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+    assert.strictEqual(stats.leases, 1);
+    assert.strictEqual(stats.contexts, 1);
+
+    const lint = await client.callTool({
+      name: 'sap_quality',
+      arguments: {
+        destination: 'dev',
+        action: 'lint',
+        source: 'REPORT zhttp_destination_lint.',
+      },
+    });
+    assert.notStrictEqual(
+      (lint.content as Array<{ type: 'text'; text: string }>)[0]?.text,
       'mcp_scope_denied',
     );
     assert.strictEqual(stats.leases, 1);
