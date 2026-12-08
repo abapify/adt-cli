@@ -1,3 +1,7 @@
+## 0.4.119 (2026-12-08)
+
+This was a version bump only for adt-plugin-gcts-cli to align it with other projects, there were no code changes.
+
 ## 0.4.118 (2026-12-08)
 
 This was a version bump only for adt-plugin-gcts-cli to align it with other projects, there were no code changes.
