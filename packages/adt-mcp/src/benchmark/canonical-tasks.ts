@@ -408,7 +408,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; mutating transport actions remain projection-only.',
+      'The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; write-gated create_task is implemented, while other mutating transport actions remain projection-only.',
   },
   {
     id: 'create-transport-and-task',

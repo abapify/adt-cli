@@ -130,6 +130,15 @@ test('delegated read envelope permits review checks but denies mutation', () => 
   assert.strictEqual(
     isMcpToolAllowed(access, 'sap_transport', {
       destination: 'dev',
+      action: 'create_task',
+      transport: 'DEVK900001',
+      owner: 'NEWOWNER',
+    }),
+    false,
+  );
+  assert.strictEqual(
+    isMcpToolAllowed(access, 'sap_transport', {
+      destination: 'dev',
       action: 'release',
       transport: 'DEVK900001',
     }),

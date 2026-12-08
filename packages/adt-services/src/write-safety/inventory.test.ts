@@ -229,7 +229,7 @@ describe('write-safety mutation inventory', () => {
     expect(externalEntries).toEqual([]);
   });
 
-  it('binds every implemented transport facade action to exact read inventory', () => {
+  it('binds every implemented transport facade read action to exact read inventory', () => {
     for (const action of [
       'inspect_current',
       'list',
@@ -251,6 +251,35 @@ describe('write-safety mutation inventory', () => {
     expect(findWriteSafetyBinding('cli', 'cts tr inspect-current')?.id).toBe(
       'control.read.mcp_transport_facade',
     );
+  });
+
+  it('binds facade create_task and fine-grained surfaces to one task mutation identity', () => {
+    const facade = findWriteSafetyBinding(
+      'mcp',
+      'sap_transport',
+      'create_task',
+    );
+    expect(facade?.id).toBe('sap.transport.task.create');
+    expect(facade?.riskClass).toBe('transport_mutation');
+    expect(facade?.mutationKind).toBe('transport_task_create');
+    expect(facade?.transportRelevance).toBe('required-input');
+    expect(facade?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'sap_transport',
+      action: 'create_task',
+    });
+
+    const fineGrained = findWriteSafetyBinding('mcp', 'cts_create_task');
+    const cli = findWriteSafetyBinding('cli', 'cts tr task create');
+    expect(fineGrained?.id).toBe(facade?.id);
+    expect(cli?.id).toBe(facade?.id);
+
+    const taskEntries = WRITE_SAFETY_MUTATION_INVENTORY.entries.filter(
+      (entry) => entry.mutationKind === 'transport_task_create',
+    );
+    expect(taskEntries.map((entry) => entry.id)).toEqual([
+      'sap.transport.task.create',
+    ]);
   });
 
   it('does not treat actionless bindings as matching a requested action', () => {

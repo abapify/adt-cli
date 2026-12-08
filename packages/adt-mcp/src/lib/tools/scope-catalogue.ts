@@ -293,6 +293,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         inspect: 'read',
         objects: 'read',
         metadata: 'read',
+        create_task: 'write',
       },
     },
   };

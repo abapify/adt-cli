@@ -37,6 +37,7 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_task_create',
       surfaceBindings: [
         ...mcp(['cts_create_task']),
+        ...mcp(['sap_transport'], 'create_task'),
         ...cli(['cts tr task create']),
         ...sdk(['CtsTransportLifecycleService.createTask']),
       ],
@@ -49,6 +50,16 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'mcp',
           'packages/adt-mcp/src/lib/tools/cts-create-task.ts',
           'registerCtsCreateTaskTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportCreateTask',
         ),
         ev(
           'adt-services',

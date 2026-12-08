@@ -18,6 +18,11 @@ class CapturingServer {
     assert.strictEqual(typeof name, 'string');
     this.names.push(name);
   }
+
+  registerTool(name: string): void {
+    assert.strictEqual(typeof name, 'string');
+    this.names.push(name);
+  }
 }
 
 function captureRegisteredToolNames(): readonly string[] {

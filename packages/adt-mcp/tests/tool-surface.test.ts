@@ -194,7 +194,14 @@ describe('MCP tool surface configuration', () => {
       assert.deepEqual(
         (transport?.inputSchema.properties?.action as { enum?: string[] })
           ?.enum,
-        ['inspect_current', 'list', 'inspect', 'objects', 'metadata'],
+        [
+          'inspect_current',
+          'list',
+          'inspect',
+          'objects',
+          'metadata',
+          'create_task',
+        ],
       );
     } finally {
       await closePair(server, client);

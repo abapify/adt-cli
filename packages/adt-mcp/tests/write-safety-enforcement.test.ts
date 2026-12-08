@@ -602,6 +602,75 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(missingNavigateAction?.unknownOperation, true);
   });
 
+  it('evaluates create_task write gates and transport scopes', () => {
+    const defaultCreateTask = evaluateMcpWriteSafety(
+      'sap_transport',
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      },
+      {},
+    );
+    assert.equal(defaultCreateTask?.decision, 'deny');
+    assert.equal(defaultCreateTask?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultCreateTask?.unknownOperation, false);
+    assert.equal(
+      defaultCreateTask?.matchedEntry?.id,
+      'sap.transport.task.create',
+    );
+    assert.equal(defaultCreateTask?.matchedBinding?.action, 'create_task');
+
+    const writeOnlyCreateTask = evaluateMcpWriteSafety(
+      'sap_transport',
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyCreateTask?.decision, 'deny');
+    assert.equal(
+      writeOnlyCreateTask?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admittedCreateTask = evaluateMcpWriteSafety(
+      'sap_transport',
+      {
+        action: 'create_task',
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+      },
+      { ...WRITE_OPT_IN, allowTransportMutation: true },
+    );
+    assert.equal(admittedCreateTask?.decision, 'allow');
+    assert.equal(
+      admittedCreateTask?.matchedEntry?.id,
+      'sap.transport.task.create',
+    );
+
+    const scopedOutCreateTask = evaluateMcpWriteSafety(
+      'sap_transport',
+      {
+        action: 'create_task',
+        transport: 'DEVK900003',
+        owner: 'NEWOWNER',
+      },
+      {
+        ...WRITE_OPT_IN,
+        allowTransportMutation: true,
+        allowTransports: ['DEVK900001'],
+      },
+    );
+    assert.equal(scopedOutCreateTask?.decision, 'deny');
+    assert.equal(
+      scopedOutCreateTask?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+  });
+
   it('carries exact sap_quality unit_tests action evidence in invocation construction', () => {
     const invocation = mcpWriteSafetyInvocation('sap_quality', {
       action: 'unit_tests',
@@ -685,6 +754,32 @@ describe('MCP write-safety enforcement', () => {
     });
   });
 
+  it('preserves exact caller-supplied create_task transport as pre-dispatch evidence', () => {
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+      const interception = writeSafetyInterceptionWithRuntimeContext(
+        'sap_transport',
+        {
+          action: 'create_task',
+          transport: 'devk900001',
+          owner: 'NEWOWNER',
+        },
+        {
+          readOnly: false,
+          allowWrites: true,
+          allowTransportMutation: true,
+        },
+      );
+      assert.equal(interception, undefined);
+      const context = currentWriteSafetyRuntimeContext();
+      assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+      assert.equal(context?.invocations[0]?.action, 'create_task');
+      assert.equal(context?.invocations[0]?.transportRequest, 'devk900001');
+      assert.equal(context?.invocations[0]?.objectType, undefined);
+      assert.equal(context?.invocations[0]?.objectName, undefined);
+      assert.equal(context?.invocations[0]?.packageName, undefined);
+    });
+  });
+
   it('admits facade reads through production registration without write opt-in', async () => {
     const { result, clientFactoryCalls } = await callOnce(
       {},
@@ -735,6 +830,39 @@ describe('MCP write-safety enforcement', () => {
     assert.notEqual(transport.result.isError, true);
     assert.equal(transport.clientFactoryCalls, 1);
     assert.equal(typeof payload(transport.result).count, 'number');
+  });
+
+  it('denies create_task before client resolution by default and admits explicit write opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'create_task',
+      transport: 'DEVK900001',
+      owner: 'NEWOWNER',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      status: 'created',
+      transport: 'DEVK900001',
+      task: 'DEVK900004',
+      owner: 'NEWOWNER',
+    });
+    await mockAdt.reset();
   });
 
   it('applies checkin input-dependent decisions through MCP dispatch', async () => {
