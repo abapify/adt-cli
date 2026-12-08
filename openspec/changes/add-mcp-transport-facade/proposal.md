@@ -25,7 +25,10 @@ CTS tools, and not evidence of live SAP/BTP behavior.
   - `inspect` matches `cts_get_transport`.
   - `objects` matches `cts_transport_objects`, including comma-separated
     selector parsing, transport merging, `source_transport` mapping, filter
-    echo shape, and output shape.
+    echo shape, and output shape. Comma- or whitespace-only selectors are
+    treated as absent on both surfaces; this deliberate edge-case correction
+    makes the fine-grained tool return unfiltered objects with the
+    corresponding wildcard filter echo instead of an empty active filter.
   - `metadata` matches typed `cts_transport_metadata` behavior.
 - Validate exact zod action enums and action-specific input requirements before
   client resolution or SAP I/O. Reject empty strings, raw object/transport URI

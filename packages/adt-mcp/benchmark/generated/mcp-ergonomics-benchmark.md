@@ -29,14 +29,14 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,572 | 11,438 | 102,134 | 89.93% |
-| Input-schema UTF-8 bytes | 91,614 | 9,784 | 81,830 | 89.32% |
-| Approximate tools/list tokens (heuristic) | 28,387 | 2,860 | 25,527 | 89.92% |
+| Compact tools/list result UTF-8 bytes | 113,708 | 11,438 | 102,270 | 89.94% |
+| Input-schema UTF-8 bytes | 91,750 | 9,784 | 81,966 | 89.34% |
+| Approximate tools/list tokens (heuristic) | 28,421 | 2,860 | 25,561 | 89.94% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
-The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,572 UTF-8 bytes** / **113,548 Unicode characters**; per-tool input schemas sum to **91,614 UTF-8 bytes** / **91,600 Unicode characters**.
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,708 UTF-8 bytes** / **113,684 Unicode characters**; per-tool input schemas sum to **91,750 UTF-8 bytes** / **91,736 Unicode characters**.
 
-Current compact `tools/list` SHA-256 digest: `847472fb0be2d818c0ae655d55e9ea01e1a122caed889410bcf16d437f067e74`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Current compact `tools/list` SHA-256 digest: `7ecfd670098932b13558b115669d99bc431bf9064aa9140636d9200eb223f845`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -236,7 +236,7 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements only the read-only list/inspect/objects/metadata inspection slice, while inspect_current and create/update/release/delete/task actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **14,834 UTF-8 bytes** / **14,834 Unicode characters**; per-tool input schemas sum to **12,214 UTF-8 bytes** / **12,214 Unicode characters**.
+The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **14,970 UTF-8 bytes** / **14,970 Unicode characters**; per-tool input schemas sum to **12,350 UTF-8 bytes** / **12,350 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
@@ -246,7 +246,7 @@ The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, 
 | `sap_quality` | 1,462 | 1,462 |
 | `sap_activate` | 1,496 | 1,496 |
 | `sap_write` | 1,586 | 1,586 |
-| `sap_transport` | 1,978 | 1,978 |
+| `sap_transport` | 2,114 | 2,114 |
 
 This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write/transport-inspection slice only. Transport inspection is read-only and partial; activation and source writing are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.
 
@@ -278,8 +278,8 @@ Projection cost is exact only for these benchmark descriptors. It is not the cos
 | `update_source` | 1,424 | 1,424 |
 | `checkin` | 1,417 | 1,413 |
 | `flow_checkout_tr` | 1,365 | 1,365 |
+| `cts_transport_objects` | 1,247 | 1,247 |
 | `clone_object` | 1,125 | 1,125 |
-| `cts_transport_objects` | 1,111 | 1,111 |
 | `create_object` | 1,092 | 1,092 |
 
 ## Methodology

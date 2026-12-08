@@ -37,7 +37,10 @@ tools.
 Transport logic moves to a shared operation module analogous to the existing
 facade operation modules. Fine-grained handlers become thin adapters; facade
 handlers dispatch to the same functions. For valid inputs, output shape and
-error text of the fine-grained tools remain unchanged.
+error text of the fine-grained tools remain unchanged. A comma- or
+whitespace-only object selector such as `type: ', '` is treated as absent on
+both surfaces; the fine-grained tool then returns unfiltered objects with the
+corresponding wildcard filter echo instead of an empty active filter.
 
 ### Validation and public schema
 

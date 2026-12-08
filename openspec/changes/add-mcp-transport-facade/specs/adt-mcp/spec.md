@@ -79,6 +79,14 @@ or claim unsupported behavior.
   merging, first-win deduplication, source_transport mapping, filter echo
   shape, success payload shape, and error payload shape where practical
 
+#### Scenario: Comma-only object selectors are absent filters
+
+- **WHEN** a caller supplies an objFunc, pgmid, or type selector containing
+  only commas or whitespace
+- **THEN** both facade and fine-grained object inspection treat that selector
+  as absent, return unfiltered objects, and echo the corresponding wildcard
+  filter rather than an empty active filter
+
 #### Scenario: Metadata preserves fine-grained behavior
 
 - **WHEN** a caller invokes `sap_transport` with action `metadata`

@@ -238,13 +238,13 @@ export function registerSapTransportTool(
         .string()
         .optional()
         .describe(
-          "Program ID filter for objects (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any.",
+          "Program ID filter for objects (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any non-empty value; omit the filter to include objects with no program ID.",
         ),
       type: z
         .string()
         .optional()
         .describe(
-          "Object type filter for objects (comma-separated, e.g. 'CLAS,TABL'). '*' = any.",
+          "Object type filter for objects (comma-separated, e.g. 'CLAS,TABL'). '*' = any non-empty value; omit the filter to include objects with no type.",
         ),
       alsoTransports: z
         .array(z.string())

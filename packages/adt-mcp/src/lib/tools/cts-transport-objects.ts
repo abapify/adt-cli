@@ -36,13 +36,13 @@ export function registerCtsTransportObjectsTool(
         .string()
         .optional()
         .describe(
-          "Filter by program ID (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any.",
+          "Filter by program ID (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any non-empty value; omit the filter to include objects with no program ID.",
         ),
       type: z
         .string()
         .optional()
         .describe(
-          "Filter by object type (comma-separated, e.g. 'CLAS,TABL'). '*' = any.",
+          "Filter by object type (comma-separated, e.g. 'CLAS,TABL'). '*' = any non-empty value; omit the filter to include objects with no type.",
         ),
       alsoTransports: z
         .array(z.string())

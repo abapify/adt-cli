@@ -144,22 +144,22 @@
       "flow_index_tr"
     ],
     "toolsListResultJson": {
-      "utf8Bytes": 113572,
-      "characters": 113548,
+      "utf8Bytes": 113708,
+      "characters": 113684,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 28387,
+        "tokens": 28421,
         "label": "approximate_heuristic_not_exact"
       },
-      "sha256": "847472fb0be2d818c0ae655d55e9ea01e1a122caed889410bcf16d437f067e74",
+      "sha256": "7ecfd670098932b13558b115669d99bc431bf9064aa9140636d9200eb223f845",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
-      "utf8Bytes": 91614,
-      "characters": 91600,
+      "utf8Bytes": 91750,
+      "characters": 91736,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 22900,
+        "tokens": 22934,
         "label": "approximate_heuristic_not_exact"
       },
       "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1027,11 +1027,11 @@
         "name": "cts_transport_objects",
         "descriptionCharacters": 112,
         "inputSchema": {
-          "utf8Bytes": 1111,
-          "characters": 1111,
+          "utf8Bytes": 1247,
+          "characters": 1247,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 278,
+            "tokens": 312,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1726,22 +1726,22 @@
         "sap_transport"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 14834,
-        "characters": 14834,
+        "utf8Bytes": 14970,
+        "characters": 14970,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 3709,
+          "tokens": 3743,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "e0f3fd79d71a6ebe272ff4cfcefcde73e622861144e726a46721126f421be8b2",
+        "sha256": "65636d1f3d9816b6dd01c4ac690fdd5942caf5e06707db08ba7e7d4ec606d42b",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 12214,
-        "characters": 12214,
+        "utf8Bytes": 12350,
+        "characters": 12350,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 3054,
+          "tokens": 3088,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1829,11 +1829,11 @@
           "name": "sap_transport",
           "descriptionCharacters": 378,
           "inputSchema": {
-            "utf8Bytes": 1978,
-            "characters": 1978,
+            "utf8Bytes": 2114,
+            "characters": 2114,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 495,
+              "tokens": 529,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -3423,22 +3423,22 @@
       "reductionPercent": 93.22
     },
     "toolsListResultJsonUtf8Bytes": {
-      "current": 113572,
+      "current": 113708,
       "projected": 11438,
-      "reduction": 102134,
-      "reductionPercent": 89.93
+      "reduction": 102270,
+      "reductionPercent": 89.94
     },
     "inputSchemaUtf8Bytes": {
-      "current": 91614,
+      "current": 91750,
       "projected": 9784,
-      "reduction": 81830,
-      "reductionPercent": 89.32
+      "reduction": 81966,
+      "reductionPercent": 89.34
     },
     "approximateToolsListTokens": {
-      "current": 28387,
+      "current": 28421,
       "projected": 2860,
-      "reduction": 25527,
-      "reductionPercent": 89.92,
+      "reduction": 25561,
+      "reductionPercent": 89.94,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {
