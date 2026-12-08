@@ -244,8 +244,8 @@ function resolveBoundedRetryOptions(
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 } {
   const maxAttempts = retry?.maxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS;
-  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
-    throw new RangeError('retry.maxAttempts must be a positive integer.');
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+    throw new RangeError('retry.maxAttempts must be a positive safe integer.');
   }
   const delayMs = retry?.delayMs ?? DEFAULT_RETRY_DELAY_MS;
   if (!Number.isInteger(delayMs) || delayMs < 0) {
@@ -839,10 +839,18 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       sessionManager.processResponse(response, url.pathname);
 
       if (!response.ok) {
-        const snippet = await readErrorBodySnippet(
-          response,
-          Math.min(maxBytes, ERROR_BODY_SNIPPET_BYTES),
-        );
+        // Error bodies are best-effort diagnostics: a body read failure
+        // must not bypass the received status's retry policy (a terminal
+        // 404 stays terminal even when its body read fails).
+        let snippet = '';
+        try {
+          snippet = await readErrorBodySnippet(
+            response,
+            Math.min(maxBytes, ERROR_BODY_SNIPPET_BYTES),
+          );
+        } catch {
+          snippet = '';
+        }
         // An abort that lands before the HTTP error is thrown wins:
         // cancellation must surface as cancellation, never as an SAP
         // HTTP failure.

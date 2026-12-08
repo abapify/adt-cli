@@ -1105,17 +1105,18 @@ async function loadObjectSources(
       );
     }),
   );
-  const failures = outcomes.flatMap((outcome) =>
-    outcome.status === 'rejected' ? [outcome.reason] : [],
+  const rejections = outcomes.filter(
+    (outcome): outcome is PromiseRejectedResult =>
+      outcome.status === 'rejected',
   );
   // Concurrent reads reject independently: a recoverable source-read
   // failure must never mask a fail-closed one (cancellation, protocol,
   // invalid argument), so the fail-closed classification wins.
-  const failClosedFailure = failures.find(
-    (failure) => !isSourceRetrievalFailure(failure),
+  const failClosedRejection = rejections.find(
+    (rejection) => !isSourceRetrievalFailure(rejection.reason),
   );
-  if (failClosedFailure !== undefined) throw failClosedFailure;
-  if (failures.length > 0) throw failures[0];
+  if (failClosedRejection !== undefined) throw failClosedRejection.reason;
+  if (rejections.length > 0) throw rejections[0].reason;
   return { sources, reusedIndexedSource };
 }
 

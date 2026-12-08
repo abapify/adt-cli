@@ -448,12 +448,55 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
+          // An integer above the safe range can never be reached by the
+          // attempt counter, so the exhaustion check would never fire.
+          retry: { maxAttempts: 2 ** 53 + 2 },
+        },
+        1024,
+      ),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      adapter().readTextBounded(
+        {
+          url: '/sap/bc/adt/oo/classes/zcl_example/source',
           retry: { delayMs: -1 },
         },
         1024,
       ),
     ).rejects.toBeInstanceOf(RangeError);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps a terminal HTTP status terminal when its error body read fails', async () => {
+    // A 404 whose body stream dies with a transient-looking socket error
+    // must surface the 404: the body is diagnostics, never a retry signal.
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(
+                  Object.assign(new Error('fetch failed'), {
+                    code: 'ECONNRESET',
+                  }),
+                );
+              },
+            }),
+            { status: 404, headers: { 'content-type': 'text/plain' } },
+          ),
+      )
+      .mockResolvedValueOnce(okResponse('source after retry'));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(
+      adapter().readTextBounded(
+        { url: '/sap/bc/adt/oo/classes/zcl_example/source' },
+        1024,
+      ),
+    ).rejects.toMatchObject({ name: 'AdtError', status: 404 });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('aborts the default backoff sleep when the execution signal aborts', async () => {
