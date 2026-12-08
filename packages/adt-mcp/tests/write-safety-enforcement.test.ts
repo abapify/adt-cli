@@ -567,6 +567,42 @@ describe('MCP write-safety enforcement', () => {
       );
       assert.equal(decision?.matchedBinding?.action, action);
     }
+    const unknownTransportAction = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'release', transport: 'DEVK900001' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(unknownTransportAction?.decision, 'deny');
+    assert.equal(unknownTransportAction?.unknownOperation, true);
+
+    const strictKnownQualityAtc = evaluateMcpWriteSafety(
+      'sap_quality',
+      {
+        action: 'atc_run',
+        scope: {
+          kind: 'objects',
+          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
+        },
+      },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(strictKnownQualityAtc?.decision, 'deny');
+    assert.equal(strictKnownQualityAtc?.unknownOperation, false);
+    assert.equal(
+      strictKnownQualityAtc?.matchedEntry?.id,
+      'sap.execution.atc_run',
+    );
+
+    const missingNavigateAction = evaluateMcpWriteSafety(
+      'sap_navigate',
+      {},
+      {},
+    );
+    assert.equal(missingNavigateAction?.decision, 'deny');
+    assert.equal(missingNavigateAction?.unknownOperation, true);
+  });
+
+  it('evaluates create_task write gates and transport scopes', () => {
     const defaultCreateTask = evaluateMcpWriteSafety(
       'sap_transport',
       {
@@ -633,40 +669,6 @@ describe('MCP write-safety enforcement', () => {
       scopedOutCreateTask?.reasonCode,
       'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
     );
-
-    const unknownTransportAction = evaluateMcpWriteSafety(
-      'sap_transport',
-      { action: 'release', transport: 'DEVK900001' },
-      { unknownOperations: 'deny' },
-    );
-    assert.equal(unknownTransportAction?.decision, 'deny');
-    assert.equal(unknownTransportAction?.unknownOperation, true);
-
-    const strictKnownQualityAtc = evaluateMcpWriteSafety(
-      'sap_quality',
-      {
-        action: 'atc_run',
-        scope: {
-          kind: 'objects',
-          objects: [{ objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' }],
-        },
-      },
-      { unknownOperations: 'deny' },
-    );
-    assert.equal(strictKnownQualityAtc?.decision, 'deny');
-    assert.equal(strictKnownQualityAtc?.unknownOperation, false);
-    assert.equal(
-      strictKnownQualityAtc?.matchedEntry?.id,
-      'sap.execution.atc_run',
-    );
-
-    const missingNavigateAction = evaluateMcpWriteSafety(
-      'sap_navigate',
-      {},
-      {},
-    );
-    assert.equal(missingNavigateAction?.decision, 'deny');
-    assert.equal(missingNavigateAction?.unknownOperation, true);
   });
 
   it('carries exact sap_quality unit_tests action evidence in invocation construction', () => {

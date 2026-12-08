@@ -488,14 +488,12 @@ function registerDestinationTool(context: {
     return target.registerTool(
       name,
       {
-        ...(title !== undefined ? { title } : {}),
-        ...(description !== undefined ? { description } : {}),
+        title,
+        description,
         inputSchema: strictInputSchema,
-        ...(outputSchema !== undefined
-          ? { outputSchema: outputSchema as never }
-          : {}),
-        ...(annotations ? { annotations } : {}),
-        ...(meta ? { _meta: meta } : {}),
+        outputSchema: outputSchema as never,
+        annotations,
+        _meta: meta,
       },
       wrappedHandler as never,
     );
@@ -541,13 +539,10 @@ function toolListEntryForAccess(
 
 function zodInputShape(inputSchema: unknown): unknown {
   if (!inputSchema || typeof inputSchema !== 'object') return inputSchema;
-  const schema = inputSchema as {
-    shape?: unknown;
-    _zod?: { def?: { shape?: unknown } };
-  };
-  if (schema.shape && typeof schema.shape === 'object') return schema.shape;
-  const zodShape = schema._zod?.def?.shape;
-  return zodShape && typeof zodShape === 'object' ? zodShape : inputSchema;
+  const schema = inputSchema as { shape?: unknown };
+  return schema.shape && typeof schema.shape === 'object'
+    ? schema.shape
+    : inputSchema;
 }
 
 function registerDestinationModeTool(context: {
