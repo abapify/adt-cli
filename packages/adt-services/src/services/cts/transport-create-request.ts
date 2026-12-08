@@ -32,12 +32,10 @@ export interface CtsTransportCreateRequestOperations {
     input: TransportCreateOptions,
     client: AdtClient,
   ): Promise<AdkTransportRequest>;
-  reload(transport: string, client: AdtClient): Promise<AdkTransportRequest>;
 }
 
 const DEFAULT_OPERATIONS: CtsTransportCreateRequestOperations = {
   create: (input, client) => AdkTransportRequest.create(input, { client }),
-  reload: (transport, client) => AdkTransportRequest.get(transport, { client }),
 };
 
 function normalizeOptional(
@@ -66,6 +64,9 @@ function creationInput(
   if (!input.description.trim()) {
     throw new Error('Transport description must not be blank');
   }
+  if (input.type !== undefined && input.type !== 'K' && input.type !== 'W') {
+    throw new Error('Transport type must be K or W');
+  }
   const target = normalizeOptional(input.target, 'target');
   const project = normalizeOptional(input.project, 'project');
   const owner = normalizedOwner(input.owner);
@@ -82,7 +83,9 @@ function verifyInitialTask(
   model: AdkTransportRequest,
   explicitOwner: string | undefined,
 ): void {
-  const modifiableTasks = model.tasks.filter((task) => task.status === 'D');
+  const modifiableTasks = model.tasks.filter(
+    (task) => task.reportedStatus === 'D',
+  );
   if (modifiableTasks.length === 0) {
     throw new Error(
       `Transport creation verification failed for ${model.number}: no initial modifiable task`,
@@ -117,8 +120,7 @@ export class CtsTransportCreateRequestService {
     input: CreateTransportRequestWithTaskInput,
   ): Promise<CreateTransportRequestWithTaskResult> {
     const createInput = creationInput(input);
-    const created = await this.operations.create(createInput, this.client);
-    const model = await this.operations.reload(created.number, this.client);
+    const model = await this.operations.create(createInput, this.client);
     verifyInitialTask(model, createInput.owner);
 
     return {

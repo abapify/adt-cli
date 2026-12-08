@@ -13,7 +13,7 @@ function transportModel(
     target: string;
     owner: string;
     statusText: string;
-    tasks: Array<{ number: string; owner: string; status: string }>;
+    tasks: Array<{ number: string; owner: string; reportedStatus?: string }>;
   }> = {},
 ): AdkTransportRequest {
   return {
@@ -23,7 +23,7 @@ function transportModel(
     target: 'LOCAL',
     owner: 'JOHN.DOE',
     statusText: 'Modifiable',
-    tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE', status: 'D' }],
+    tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE', reportedStatus: 'D' }],
     ...overrides,
   } as unknown as AdkTransportRequest;
 }
@@ -33,9 +33,6 @@ function serviceWithModel(model: AdkTransportRequest) {
   const service = new CtsTransportCreateRequestService(client, {
     async create(input) {
       seen.push(input);
-      return transportModel({ number: model.number });
-    },
-    async reload() {
       return model;
     },
   });
@@ -43,7 +40,7 @@ function serviceWithModel(model: AdkTransportRequest) {
 }
 
 describe('CtsTransportCreateRequestService', () => {
-  it('reloads the created transport and returns only the canonical CLI shape', async () => {
+  it('uses the ADK-created transport model and returns only the canonical CLI shape', async () => {
     const model = transportModel();
     const { service, seen } = serviceWithModel(model);
 
@@ -75,10 +72,12 @@ describe('CtsTransportCreateRequestService', () => {
     ]);
   });
 
-  it('rejects when reload proves no initial modifiable task exists', async () => {
+  it('rejects when the created model has no initial modifiable task', async () => {
     const { service } = serviceWithModel(
       transportModel({
-        tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE', status: 'R' }],
+        tasks: [
+          { number: 'DEVK900100', owner: 'JOHN.DOE', reportedStatus: 'R' },
+        ],
       }),
     );
 
@@ -90,7 +89,7 @@ describe('CtsTransportCreateRequestService', () => {
   it('rejects when the initial modifiable task owner does not match an explicit owner', async () => {
     const { service } = serviceWithModel(
       transportModel({
-        tasks: [{ number: 'DEVK900100', owner: 'OTHER', status: 'D' }],
+        tasks: [{ number: 'DEVK900100', owner: 'OTHER', reportedStatus: 'D' }],
       }),
     );
 
@@ -122,6 +121,34 @@ describe('CtsTransportCreateRequestService', () => {
       await expect(service.createRequestWithTask(input)).rejects.toThrow(
         /must not be blank/u,
       );
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it('rejects absent or empty reported task status instead of trusting ADK fallback', async () => {
+    for (const reportedStatus of [undefined, '']) {
+      const { service } = serviceWithModel(
+        transportModel({
+          tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE', reportedStatus }],
+        }),
+      );
+
+      await expect(
+        service.createRequestWithTask({ description: 'Composite transport' }),
+      ).rejects.toThrow(/no initial modifiable task/u);
+    }
+  });
+
+  it('rejects transport types outside the advertised K/W composite action', async () => {
+    const { service, seen } = serviceWithModel(transportModel());
+
+    for (const type of ['T', 'C'] as const) {
+      await expect(
+        service.createRequestWithTask({
+          description: 'Composite transport',
+          type,
+        }),
+      ).rejects.toThrow(/Transport type must be K or W/u);
     }
     expect(seen).toEqual([]);
   });

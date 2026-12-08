@@ -44,7 +44,9 @@ const TYPE_NAMES: Record<string, string> = {
 function explicitOwnerOptions(
   existingOptions: Partial<TransportCreateInput>,
 ): Partial<TransportCreateInput> {
-  return existingOptions.owner ? { owner: existingOptions.owner } : {};
+  return existingOptions.owner !== undefined
+    ? { owner: existingOptions.owner }
+    : {};
 }
 
 /**

@@ -250,6 +250,10 @@ export class AdkTransportRequest extends AdkObject<
   get status(): string {
     return this.itemData.status || 'D';
   }
+  /** Exact status reported by SAP, without ADK's modifiable fallback. */
+  get reportedStatus(): string | undefined {
+    return this.itemData.status;
+  }
   get statusText(): string {
     return this.itemData.status_text || STATUS_TEXT[this.status] || this.status;
   }

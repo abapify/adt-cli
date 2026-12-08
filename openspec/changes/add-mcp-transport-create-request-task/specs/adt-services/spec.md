@@ -20,32 +20,33 @@ control, interactive prompts, or console output.
 - **THEN** it contains no commander dependency, process exit, interactive
   prompt, or user-facing console output
 
-### Requirement: Created model is reloaded and verified
+### Requirement: Created model is verified without an extra reload
 
-The shared service SHALL reload or inspect the created transport model after
-creation and verify that at least one initial modifiable task exists. When an
-owner is explicitly supplied, it SHALL verify that an initial modifiable task
-is owned by that SAP user. Verification failure SHALL surface as an error
-rather than returning unverified success.
+The shared service SHALL inspect the reloaded model returned by
+`AdkTransportRequest.create` rather than issue another post-mutation GET. It
+SHALL verify an initial task with exact SAP-reported status `D`; ADK's absent
+status fallback SHALL NOT satisfy verification. Explicit owner verification
+failure SHALL surface as an error rather than unverified success.
 
 #### Scenario: Initial task verified
 
-- **GIVEN** creation succeeds and the reloaded request contains a modifiable
-  initial task
+- **GIVEN** creation succeeds and the returned request contains a modifiable
+  initial task with exact SAP-reported status `D`
 - **WHEN** the service returns
 - **THEN** the result includes that task in the canonical task list
 
 #### Scenario: Explicit owner verified
 
 - **GIVEN** explicit owner `JOHN.DOE`
-- **WHEN** the reloaded request has no modifiable initial task owned by
+- **WHEN** the returned request has no modifiable initial task owned by
   `JOHN.DOE`
 - **THEN** the service rejects verification and does not return a success
   payload
 
 #### Scenario: Missing initial task rejected
 
-- **WHEN** the reloaded created request has no modifiable task
+- **WHEN** the returned created request has no task whose exact SAP-reported
+  status is `D`
 - **THEN** the service rejects creation verification
 
 ### Requirement: Shared service rejects unsafe blank or malformed creation input
@@ -71,6 +72,23 @@ shared SAP owner-token predicate before ADK invocation.
 #### Scenario: Blank target or project rejected
 
 - **WHEN** target or project is explicitly supplied as whitespace-only input
+- **THEN** the service rejects before ADK creation
+
+#### Scenario: Transport-of-copies or copy type rejected
+
+- **WHEN** type is explicitly supplied as `T` or `C`
+- **THEN** the service rejects before ADK creation because this composite
+  action advertises only workbench `K` or customizing `W` creation
+
+### Requirement: Composite creation accepts only K or W types
+
+When `type` is explicitly supplied, the shared service SHALL accept only `K`
+or `W` for this advertised composite action even though the broader ADK
+transport type union also contains `T` and `C`.
+
+#### Scenario: Transport-of-copies or copy type rejected
+
+- **WHEN** type is explicitly supplied as `T` or `C`
 - **THEN** the service rejects before ADK creation
 
 ### Requirement: Canonical CLI-compatible result shape

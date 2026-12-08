@@ -2,7 +2,7 @@
 
 ## 1. Shared composite service and canonical CLI
 
-- [x] 1.1 Add a transport-agnostic `createRequestWithTask` service in `@abapify/adt-services` that delegates to `AdkTransportRequest.create`, rejects blank/malformed mutating input before delegation, reloads/inspects the created model, verifies an initial modifiable task, verifies explicit owner when present, and returns exactly the existing CLI JSON shape.
+- [x] 1.1 Add a transport-agnostic `createRequestWithTask` service in `@abapify/adt-services` that delegates to `AdkTransportRequest.create`, rejects blank/malformed mutating input before delegation, inspects the reloaded model returned by ADK creation without an extra post-mutation GET, verifies an initial task whose exact SAP-reported status is D, verifies explicit owner when present, and returns exactly the existing CLI JSON shape.
 - [x] 1.2 Refactor `adt cts tr create` to use the shared service without changing interactive behavior, stream separation, or JSON shape.
 - [x] 1.3 Add optional CLI `--owner` solely for deterministic parity; omitted owner preserves ADK current-user behavior.
 - [x] 1.4 Keep fine-grained MCP `cts_create_transport` unchanged and document its non-composite boundary.

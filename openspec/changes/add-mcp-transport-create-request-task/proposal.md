@@ -20,9 +20,9 @@ registration tests; no live SAP/BTP validation is claimed.
   `inspect_current`, `list`, `inspect`, `objects`, `metadata`, `create_task`,
   `create_request_with_task` in that order.
 - Add a shared `createRequestWithTask` transport composite service in
-  `@abapify/adt-services` that delegates to `AdkTransportRequest.create`,
-  reloads/inspects the created model, and verifies that an initial modifiable
-  task exists. When owner is explicit, it verifies that task owner.
+  `@abapify/adt-services` that delegates to `AdkTransportRequest.create`, inspects the reloaded
+  model returned by ADK without an extra post-mutation GET, and verifies that
+  an initial task with exact SAP-reported modifiable status `D` exists. When owner is explicit, it verifies that task owner.
 - Refactor canonical CLI `adt cts tr create` to use that shared service while
   preserving its JSON shape and user-facing stream behavior. Add optional
   explicit `--owner` for deterministic CLI↔MCP parity; omitted owner preserves
@@ -88,10 +88,12 @@ facade.
 `@abapify/adt-services` owns the composite behavior in a transport-agnostic
 service: no commander, process control, interactive prompts, or console use.
 It delegates creation to `AdkTransportRequest.create` rather than copying
-schema, contract, XML, or ADK logic. After creation it reloads/inspects the
-created model, verifies at least one modifiable (`status D`) task, and when an
-owner was explicitly supplied verifies that a modifiable initial task belongs
-to that owner. It returns exactly the pre-existing CLI JSON shape. CLI output
+schema, contract, XML, or ADK logic. Because ADK creation already returns a
+reloaded model, the service inspects that returned model without an extra
+post-mutation GET. It verifies at least one initial task whose exact
+SAP-reported status is `D`—rather than trusting ADK's compatibility fallback
+for absent status—and when an owner was explicitly supplied verifies that a
+modifiable initial task belongs to that owner. It returns exactly the pre-existing CLI JSON shape. CLI output
 continues to use the same field order and values; `status` remains the
 existing human-readable `statusText` value, and `type` remains the existing
 CLI/ADK model value for compatibility even though creation input `type` uses
