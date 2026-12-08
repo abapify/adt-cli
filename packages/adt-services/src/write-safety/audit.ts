@@ -137,11 +137,9 @@ function invocationAuditFields(
 }
 
 function boundedPrincipalField(value: string | undefined): string | undefined {
-  if (
-    value === undefined ||
-    value.trim() === '' ||
-    value.length > WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH
-  ) {
+  if (value === undefined) return undefined;
+  if (value.trim() === '') return undefined;
+  if (value.length > WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH) {
     return undefined;
   }
   return value;
