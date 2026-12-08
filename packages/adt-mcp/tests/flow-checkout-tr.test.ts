@@ -160,6 +160,93 @@ test('flow_checkout_tr forwards partial and indexOnInexact options', async () =>
   });
 });
 
+test('flow_checkout_tr forwards noteImpactPackages to the service', async () => {
+  const allowed = await realpath(
+    await mkdtemp(join(tmpdir(), 'adt-flow-mcp-')),
+  );
+  const target = new CapturingServer();
+  let checkoutInput: unknown;
+  const ctx = {
+    getClient: () => ({}) as AdtClient,
+    workspaceRoots: [allowed],
+    flowConfig: { format: { id: 'abapgit' } },
+  } satisfies ToolContext;
+  registerFlowCheckoutTrTool(target as unknown as McpServer, ctx, {
+    getFormat: () => format,
+    createService: () => ({
+      async checkout(input) {
+        checkoutInput = input;
+        return {
+          mode: 'head',
+          requestedTransports: ['DEVK900001'],
+          scopeTransports: ['DEVK900001'],
+          changed: [],
+          moved: [],
+          removed: [],
+          unchanged: [],
+          descriptors: [],
+          skipped: [],
+          sapCalls: { manifest: 1, metadata: 0, source: 0 },
+          fastPath: 'none',
+        };
+      },
+    }),
+  });
+
+  const result = await target.handler!(
+    {
+      baseUrl: 'https://example.invalid',
+      transports: ['DEVK900001'],
+      noteImpactPackages: ['ZMYPKG', '/MYNS/'],
+      workspaceRoot: allowed,
+    },
+    {},
+  );
+
+  assert.notStrictEqual(result.isError, true);
+  assert.deepEqual(checkoutInput, {
+    root: allowed,
+    transports: ['DEVK900001'],
+    mode: 'head',
+    noteImpactPackages: ['ZMYPKG', '/MYNS/'],
+    config: ctx.flowConfig,
+  });
+});
+
+test('flow_checkout_tr rejects wildcard and whitespace noteImpactPackages tokens', async () => {
+  const allowed = await realpath(
+    await mkdtemp(join(tmpdir(), 'adt-flow-mcp-')),
+  );
+  const target = new CapturingServer();
+  const ctx = {
+    getClient: () => ({}) as AdtClient,
+    workspaceRoots: [allowed],
+    flowConfig: { format: { id: 'abapgit' } },
+  } satisfies ToolContext;
+  registerFlowCheckoutTrTool(target as unknown as McpServer, ctx, {
+    getFormat: () => format,
+    createService: () => ({
+      async checkout() {
+        throw new Error('checkout must not start');
+      },
+    }),
+  });
+
+  for (const noteImpactPackages of [['Z*'], ['Z M']]) {
+    const result = await target.handler!(
+      {
+        baseUrl: 'https://example.invalid',
+        transports: ['DEVK900001'],
+        noteImpactPackages,
+        workspaceRoot: allowed,
+      },
+      {},
+    );
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? '', /no wildcards or whitespace/u);
+  }
+});
+
 test('flow_checkout_tr embeds versioned reports and verifies inventory', async () => {
   const allowed = await realpath(
     await mkdtemp(join(tmpdir(), 'adt-flow-mcp-')),

@@ -89,4 +89,38 @@ describe('parity: flow checkout reports', () => {
     expect(mcp.json.indexedOnly).toBe(true);
     expect(mcp.json.report).toEqual(cliReport);
   }, 30_000);
+
+  it('resolves the same impact report through CLI --note-impact-packages and MCP noteImpactPackages', async () => {
+    const cli = await runCliCommand(harness, [
+      'flow',
+      'checkout',
+      'tr',
+      'DEVK900001',
+      '--index-on-inexact',
+      '--note-impact-packages',
+      'ZMYPKG',
+      '--report',
+      'impact-report.json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const cliReport = JSON.parse(
+      readFileSync(join(cliRoot, 'impact-report.json'), 'utf8'),
+    ) as unknown;
+
+    const mcp = await callMcpTool<{
+      indexedOnly?: boolean;
+      report?: unknown;
+    }>(harness, 'flow_checkout_tr', {
+      transports: ['DEVK900001'],
+      workspaceRoot: mcpRoot,
+      indexOnInexact: true,
+      noteImpactPackages: ['ZMYPKG'],
+      report: true,
+    });
+
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json.indexedOnly).toBe(true);
+    expect(mcp.json.report).toEqual(cliReport);
+  }, 30_000);
 });

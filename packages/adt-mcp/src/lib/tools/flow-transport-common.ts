@@ -72,6 +72,35 @@ function safeFlowErrorDetails(
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
+/**
+ * Validated `noteImpactPackages` option fields, empty when the option is
+ * absent.
+ */
+type NoteImpactPackagesOption = {
+  noteImpactPackages: readonly string[];
+};
+
+/**
+ * Validate the `noteImpactPackages` option the same way the CLI's
+ * `--note-impact-packages` flag does: wildcards never match the prefix-based
+ * filter and whitespace never appears in package names, so both spellings are
+ * caller mistakes — fail closed with `invalid_input` before any SAP
+ * interaction instead of silently analyzing nothing.
+ */
+export function noteImpactPackagesOption(args: {
+  noteImpactPackages?: readonly string[];
+}): Partial<NoteImpactPackagesOption> {
+  const values = args.noteImpactPackages;
+  if (!values || values.length === 0) return {};
+  if (values.some((item) => /\s/.test(item) || item.includes('*'))) {
+    throw new AdtFlowError(
+      'invalid_input',
+      'noteImpactPackages requires plain package prefixes (no wildcards or whitespace).',
+    );
+  }
+  return { noteImpactPackages: values };
+}
+
 interface FlowTransportToolRequest {
   ctx: ToolContext;
   dependencies: FlowMcpDependencies;

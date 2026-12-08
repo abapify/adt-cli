@@ -12,6 +12,7 @@ import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import {
   DEFAULT_FLOW_MCP_DEPENDENCIES,
+  noteImpactPackagesOption,
   runFlowTransportTool,
   type FlowMcpDependencies,
 } from './flow-transport-common';
@@ -55,6 +56,12 @@ export function registerFlowCheckoutTrTool(
         .describe(
           'Persist source-free inventory when an exact source boundary is unavailable',
         ),
+      noteImpactPackages: z
+        .array(z.string().trim().min(1))
+        .optional()
+        .describe(
+          'Package prefixes for optional SAP Note where-used impact analysis',
+        ),
       verifyInventory: z
         .boolean()
         .optional()
@@ -96,6 +103,7 @@ export function registerFlowCheckoutTrTool(
               mode: args.base ? 'base' : 'head',
               ...(args.partial === true ? { partial: true } : {}),
               ...(args.indexOnInexact === true ? { indexOnInexact: true } : {}),
+              ...noteImpactPackagesOption(args),
               ...(args.verifyInventory === true || args.report === true
                 ? { verifyInventory: true }
                 : {}),

@@ -29,14 +29,14 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,708 | 11,945 | 101,763 | 89.5% |
-| Input-schema UTF-8 bytes | 91,750 | 10,095 | 81,655 | 89% |
-| Approximate tools/list tokens (heuristic) | 28,421 | 2,987 | 25,434 | 89.49% |
+| Compact tools/list result UTF-8 bytes | 114,028 | 11,945 | 102,083 | 89.52% |
+| Input-schema UTF-8 bytes | 92,070 | 10,095 | 81,975 | 89.04% |
+| Approximate tools/list tokens (heuristic) | 28,501 | 2,987 | 25,514 | 89.52% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
-The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,708 UTF-8 bytes** / **113,684 Unicode characters**; per-tool input schemas sum to **91,750 UTF-8 bytes** / **91,736 Unicode characters**.
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **114,028 UTF-8 bytes** / **114,004 Unicode characters**; per-tool input schemas sum to **92,070 UTF-8 bytes** / **92,056 Unicode characters**.
 
-Current compact `tools/list` SHA-256 digest: `7ecfd670098932b13558b115669d99bc431bf9064aa9140636d9200eb223f845`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Current compact `tools/list` SHA-256 digest: `209235cf2acc80c8ea20b4ef30092a0f16f1db83677153f3f634fa654f091c80`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -273,11 +273,11 @@ Projection cost is exact only for these benchmark descriptors. It is not the cos
 | --- | ---: | ---: |
 | `get_source` | 1,655 | 1,655 |
 | `atc_run` | 1,550 | 1,550 |
+| `flow_checkout_tr` | 1,525 | 1,525 |
 | `import_transport` | 1,460 | 1,460 |
 | `cts_transport_source_manifest` | 1,434 | 1,434 |
 | `update_source` | 1,424 | 1,424 |
 | `checkin` | 1,417 | 1,413 |
-| `flow_checkout_tr` | 1,365 | 1,365 |
 | `cts_transport_objects` | 1,247 | 1,247 |
 | `clone_object` | 1,125 | 1,125 |
 | `create_object` | 1,092 | 1,092 |
