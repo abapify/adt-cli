@@ -145,6 +145,14 @@ test('ATC analysis is denied to ordinary read authority', async () => {
     operationClassForMcpTool('sap_quality', { action: 'lint' }),
     'read',
   );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'lint_and_fix' }),
+    'read',
+  );
+  assert.strictEqual(
+    operationClassForMcpTool('sap_quality', { action: 'list_rules' }),
+    'read',
+  );
 });
 
 test('a read-scoped caller cannot dispatch a permitted read tool on an unauthorised destination', async () => {
@@ -548,7 +556,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
         tools.tools.find((tool) => tool.name === 'sap_quality')?.inputSchema
           .properties?.action as { enum?: string[] }
       ).enum,
-      ['syntax_check', 'lint'],
+      ['syntax_check', 'lint', 'lint_and_fix', 'list_rules'],
     );
     assert.deepEqual(
       (

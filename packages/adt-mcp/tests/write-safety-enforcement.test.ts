@@ -468,7 +468,12 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.unknownOperation, false);
     }
 
-    const qualityActions = ['syntax_check', 'lint'] as const;
+    const qualityActions = [
+      'syntax_check',
+      'lint',
+      'lint_and_fix',
+      'list_rules',
+    ] as const;
     for (const action of qualityActions) {
       const decision = evaluateMcpWriteSafety('sap_quality', { action }, {});
       assert.equal(decision?.decision, 'allow', `sap_quality/${action}`);

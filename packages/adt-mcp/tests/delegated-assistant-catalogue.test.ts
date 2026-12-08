@@ -93,6 +93,16 @@ test('delegated read envelope permits review checks but denies mutation', () => 
     }),
     true,
   );
+  for (const action of ['lint_and_fix', 'list_rules'] as const) {
+    assert.strictEqual(
+      isMcpToolAllowed(access, 'sap_quality', {
+        destination: 'dev',
+        action,
+      }),
+      true,
+      `sap_quality/${action} must remain read-classified`,
+    );
+  }
   assert.strictEqual(
     isMcpToolAllowed(access, 'sap_quality', {
       destination: 'dev',

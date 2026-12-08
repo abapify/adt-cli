@@ -121,6 +121,51 @@ describe('sap_quality partial facade integration', () => {
     );
   });
 
+  it('dispatches lint_and_fix with output parity to lint_abap lint_and_fix action', async () => {
+    const source = "REPORT zquality_fix_demo.\nWRITE: 'ok'.";
+    const canonical = {
+      source,
+      objectName: 'ZQUALITY_FIX_DEMO',
+      lintPreset: 'onpremise',
+      ruleOverrides: {},
+    };
+    const fine = await callTool('lint_abap', {
+      action: 'lint_and_fix',
+      ...canonical,
+    });
+    const facade = await callTool('sap_quality', {
+      action: 'lint_and_fix',
+      ...canonical,
+    });
+    assert.equal(facade.raw.isError, fine.raw.isError);
+    assert.deepEqual(facade.json, fine.json);
+    const payload = facade.json as { source?: string; remaining?: unknown[] };
+    assert.equal(typeof payload.source, 'string');
+    assert.ok(Array.isArray(payload.remaining));
+  });
+
+  it('dispatches list_rules with output parity to lint_abap list_rules action', async () => {
+    const canonical = {
+      objectName: 'ZQUALITY_RULES_DEMO',
+      lintPreset: 'btp',
+      ruleOverrides: {},
+    };
+    const fine = await callTool('lint_abap', {
+      action: 'list_rules',
+      ...canonical,
+    });
+    const facade = await callTool('sap_quality', {
+      action: 'list_rules',
+      ...canonical,
+    });
+    assert.equal(facade.raw.isError, fine.raw.isError);
+    assert.deepEqual(facade.json, fine.json);
+    const payload = facade.json as { rules?: Array<{ key?: string }> };
+    assert.ok(Array.isArray(payload.rules));
+    assert.ok(payload.rules.length > 0);
+    assert.equal(typeof payload.rules[0]?.key, 'string');
+  });
+
   it('dispatches unit_tests with output parity to run_unit_tests without coverage', async () => {
     const args = {
       objectName: 'ZCL_EXAMPLE',
@@ -230,21 +275,20 @@ describe('sap_quality partial facade integration', () => {
     assert.equal(lintResult.raw.isError, true);
   });
 
-  it('does not expose unimplemented quality actions in the public enum', async () => {
+  it('exposes exactly the implemented quality actions in the public enum', async () => {
     const tools = await client.listTools();
     const quality = tools.tools.find((tool) => tool.name === 'sap_quality');
     assert.deepEqual(
       (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['syntax_check', 'lint', 'unit_tests', 'atc_run'],
+      [
+        'syntax_check',
+        'lint',
+        'unit_tests',
+        'atc_run',
+        'lint_and_fix',
+        'list_rules',
+      ],
     );
-    for (const forbidden of ['lint_and_fix', 'list_rules']) {
-      assert.ok(
-        !(
-          quality?.inputSchema.properties?.action as { enum?: string[] }
-        )?.enum?.includes(forbidden),
-        `${forbidden} must not be advertised as a facade action`,
-      );
-    }
   });
 });
 
@@ -314,6 +358,16 @@ describe('sap_quality validation ordering and local-only lint', () => {
     assert.equal(clientFactoryCalls, 0);
   });
 
+  it('rejects missing lint_and_fix source before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'lint_and_fix',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /source/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
   it('executes lint locally without client resolution or SAP I/O', async () => {
     const { result, clientFactoryCalls } =
       await callFacadeWithoutClientResolution({
@@ -325,6 +379,34 @@ describe('sap_quality validation ordering and local-only lint', () => {
     assert.ok(
       Array.isArray((result.json as { issues?: unknown[] }).issues),
       'local lint must return an issues array',
+    );
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('executes lint_and_fix locally without client resolution or SAP I/O', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'lint_and_fix',
+        source: 'REPORT zlocal_fix.',
+        objectName: 'ZLOCAL_FIX',
+      });
+    assert.notEqual(result.raw.isError, true);
+    const payload = result.json as { source?: string; remaining?: unknown[] };
+    assert.equal(typeof payload.source, 'string');
+    assert.ok(Array.isArray(payload.remaining));
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('executes list_rules locally without source, client resolution, or SAP I/O', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'list_rules',
+        objectName: 'ZLOCAL_RULES',
+      });
+    assert.notEqual(result.raw.isError, true);
+    assert.ok(
+      Array.isArray((result.json as { rules?: unknown[] }).rules),
+      'local rule listing must return a rules array',
     );
     assert.equal(clientFactoryCalls, 0);
   });
@@ -358,7 +440,7 @@ describe('sap_quality validation ordering and local-only lint', () => {
   it('rejects unknown quality actions before client resolution', async () => {
     const { result, clientFactoryCalls } =
       await callFacadeWithoutClientResolution({
-        action: 'list_rules',
+        action: 'not_a_quality_action',
         objectName: 'ZCL_EXAMPLE',
       });
     assert.equal(result.raw.isError, true);
@@ -421,6 +503,66 @@ describe('sap_quality validation ordering and local-only lint', () => {
     assert.match(String(result.json), /coverage/u);
     assert.match(String(result.json), /variant/u);
     assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects syntax ATC AUnit and raw URI fields for lint_and_fix before execution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'lint_and_fix',
+        source: 'REPORT zdemo.',
+        objectType: 'CLAS',
+        version: 'active',
+        coverage: true,
+        scope: { kind: 'package', packageName: 'ZPACKAGE' },
+        variant: 'TEST_VARIANT',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /objectType/u);
+    assert.match(String(result.json), /version/u);
+    assert.match(String(result.json), /coverage/u);
+    assert.match(String(result.json), /scope/u);
+    assert.match(String(result.json), /variant/u);
+    assert.equal(clientFactoryCalls, 0);
+
+    const rawUri = await callFacadeWithoutClientResolution({
+      action: 'lint_and_fix',
+      source: 'REPORT zdemo.',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_example',
+    });
+    assert.equal(rawUri.result.raw.isError, true);
+    assert.equal(rawUri.clientFactoryCalls, 0);
+  });
+
+  it('rejects source and other irrelevant union fields for list_rules before execution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'list_rules',
+        source: 'REPORT zwrong.',
+        objectType: 'CLAS',
+        version: 'active',
+        withCoverage: true,
+        coverageFormat: 'jacoco',
+        scope: { kind: 'package', packageName: 'ZPACKAGE' },
+        variant: 'TEST_VARIANT',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /source/u);
+    assert.match(String(result.json), /objectType/u);
+    assert.match(String(result.json), /version/u);
+    assert.match(String(result.json), /withCoverage/u);
+    assert.match(String(result.json), /coverageFormat/u);
+    assert.match(String(result.json), /scope/u);
+    assert.match(String(result.json), /variant/u);
+    assert.equal(clientFactoryCalls, 0);
+
+    const rawUris = await callFacadeWithoutClientResolution({
+      action: 'list_rules',
+      objectUris: ['/sap/bc/adt/oo/classes/zcl_example'],
+    });
+    assert.equal(rawUris.result.raw.isError, true);
+    assert.equal(rawUris.clientFactoryCalls, 0);
   });
 
   it('rejects irrelevant unit_tests union fields before client resolution', async () => {

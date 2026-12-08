@@ -174,7 +174,14 @@ describe('MCP tool surface configuration', () => {
       );
       assert.deepEqual(
         (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-        ['syntax_check', 'lint', 'unit_tests', 'atc_run'],
+        [
+          'syntax_check',
+          'lint',
+          'unit_tests',
+          'atc_run',
+          'lint_and_fix',
+          'list_rules',
+        ],
       );
       assert.deepEqual(
         (activate?.inputSchema.properties?.action as { enum?: string[] })?.enum,

@@ -152,7 +152,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /quality lint_and_fix and list_rules remain projection-only/i,
+      /quality lint_and_fix and list_rules are implemented local lint helper actions/i,
+    );
+    assert.doesNotMatch(
+      current.evidenceBoundaries.projection,
+      /lint_and_fix and list_rules remain projection-only/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -160,9 +164,9 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /quality implements syntax_check, local lint, safe-execute unit_tests, and safe-execute atc_run/i,
+      /quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run/i,
     );
-    assert.match(
+    assert.doesNotMatch(
       current.implementedPartialFacade.boundary,
       /lint_and_fix and list_rules remain projection-only/i,
     );
@@ -200,7 +204,7 @@ describe('MCP ergonomics benchmark', () => {
     );
   });
 
-  it('models deferred quality fixing and rule-listing actions only in the projection', () => {
+  it('models the complete quality action set in the end-state projection', () => {
     const quality = PROJECTED_FACADE_TOOLS.find(
       (tool) => tool.name === 'sap_quality',
     );

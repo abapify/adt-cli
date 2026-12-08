@@ -400,7 +400,7 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
         quality.inputSchema.properties?.action as
           { enum?: unknown[] } | undefined
       )?.enum,
-      ['syntax_check', 'lint'],
+      ['syntax_check', 'lint', 'lint_and_fix', 'list_rules'],
     );
     assert.equal(quality.inputSchema.properties?.objectUri, undefined);
     assert.equal(quality.inputSchema.properties?.objectUris, undefined);

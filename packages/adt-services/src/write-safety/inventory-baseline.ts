@@ -75,12 +75,15 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
     },
     {
       id: 'control.read.mcp_quality_facade',
-      title: 'Run syntax checks and local lint through the partial MCP facade',
+      title:
+        'Run syntax checks and local lint helpers through the partial MCP facade',
       riskClass: 'read',
       mutationKind: 'none',
       surfaceBindings: [
         ...mcp(['sap_quality'], 'syntax_check'),
         ...mcp(['sap_quality'], 'lint'),
+        ...mcp(['sap_quality'], 'lint_and_fix'),
+        ...mcp(['sap_quality'], 'list_rules'),
       ],
       objectRelevance: 'direct-input',
       packageRelevance: 'none',
@@ -105,7 +108,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Exact mixed-action read controls for the implemented partial quality facade slice. lint is local-only and neither read action mutates SAP repository state; AUnit unit_tests and ATC atc_run are separately inventoried as safe external execution.',
+        'Exact mixed-action read controls for the implemented partial quality facade slice. lint, lint_and_fix, and list_rules are local-only and none of the read actions mutates SAP repository state; AUnit unit_tests and ATC atc_run are separately inventoried as safe external execution.',
     },
     {
       id: 'control.read.mcp_navigate_facade',

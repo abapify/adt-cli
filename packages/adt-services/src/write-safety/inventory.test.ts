@@ -201,6 +201,34 @@ describe('write-safety mutation inventory', () => {
     });
   });
 
+  it('binds facade lint helpers only to exact local read inventory', () => {
+    for (const action of ['lint_and_fix', 'list_rules'] as const) {
+      const entry = findWriteSafetyBinding('mcp', 'sap_quality', action);
+      expect(entry?.id).toBe('control.read.mcp_quality_facade');
+      expect(entry?.riskClass).toBe('read');
+      expect(entry?.mutationKind).toBe('none');
+      expect(entry?.sideEffects).toEqual([]);
+      expect(entry?.surfaceBindings).toContainEqual({
+        surface: 'mcp',
+        operation: 'sap_quality',
+        action,
+      });
+    }
+
+    const externalEntries = WRITE_SAFETY_MUTATION_INVENTORY.entries.filter(
+      (entry) =>
+        entry.riskClass !== 'read' &&
+        entry.surfaceBindings.some(
+          (binding) =>
+            binding.surface === 'mcp' &&
+            binding.operation === 'sap_quality' &&
+            (binding.action === 'lint_and_fix' ||
+              binding.action === 'list_rules'),
+        ),
+    );
+    expect(externalEntries).toEqual([]);
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,
