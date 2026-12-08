@@ -235,21 +235,70 @@ function safeErrorCodeSuffix(
   return code ? `code=${code}` : undefined;
 }
 
+/** Maximum cause-chain depth walked for safe diagnostics. */
+const SAFE_ERROR_CAUSE_DEPTH = 4;
+
+/** The `code` field of an error-shaped value, or undefined. */
+function errorCodeOf(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null) return undefined;
+  return (error as { code?: unknown }).code;
+}
+
+/**
+ * Whether the failure is an immutable-source size cap: either the typed
+ * service error or its adapter-level twin. Such failures are never retried
+ * and are reported as a size diagnostic rather than a generic read failure.
+ */
+function isSourceTooLargeError(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return (
+    code === 'SOURCE_VERSION_TOO_LARGE' || code === 'ADT_RESPONSE_TOO_LARGE'
+  );
+}
+
+/**
+ * Failures that must never become a partial omission: execution
+ * cancellation (the adapter surfaces aborts as `AbortError`), unsafe-URI
+ * protocol checks (`SourceHistoryProtocolError`), and invalid-argument
+ * bugs (`RangeError`). These rethrow unchanged so they always fail closed.
+ */
+function isFailClosedSourceReadError(error: unknown): boolean {
+  if (error instanceof RangeError) return true;
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === 'AbortError' || error.name === 'SourceHistoryProtocolError'
+  );
+}
+
 /**
  * Summarize safe, credential-free diagnostic metadata from a thrown SAP
  * error: an integer HTTP status with a short status text, the ADT exception
- * type, and a string error code. Full URLs, hostnames, headers, tokens and
- * raw bodies are never included, so the summary is safe to embed in
- * user-facing error messages. Returns undefined when nothing safe is found.
+ * type, and a string error code. The walk follows `error.cause` (bounded
+ * depth, cycle-safe) so transport codes nested under a Node/Undici
+ * `TypeError: fetch failed` are captured too. Full URLs, hostnames, headers,
+ * tokens and raw bodies are never included, so the summary is safe to embed
+ * in user-facing error messages. Returns undefined when nothing safe is
+ * found.
  */
 export function summarizeSafeSapError(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
-  const record = error as Record<string, unknown>;
-  const parts = [
-    safeHttpStatusPrefix(record),
-    safeExceptionTypeSuffix(record),
-    safeErrorCodeSuffix(record),
-  ].filter((part) => part !== undefined);
+  const parts: string[] = [];
+  const visited = new Set<object>();
+  let current: unknown = error;
+  for (let depth = 0; depth < SAFE_ERROR_CAUSE_DEPTH; depth++) {
+    if (typeof current !== 'object' || current === null) break;
+    if (visited.has(current as object)) break;
+    visited.add(current as object);
+    const record = current as Record<string, unknown>;
+    for (const part of [
+      safeHttpStatusPrefix(record),
+      safeExceptionTypeSuffix(record),
+      safeErrorCodeSuffix(record),
+    ]) {
+      if (part !== undefined && !parts.includes(part)) parts.push(part);
+    }
+    current = record['cause'];
+  }
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
@@ -591,17 +640,35 @@ export function createAdtFlowDependencies(
         );
       }
     },
-    async readSource(version: SourceVersionRef, maxBytes: number) {
+    async readSource(
+      version: SourceVersionRef,
+      maxBytes: number,
+      context?: { object?: string; component?: string },
+    ) {
       try {
         return await client.services.sourceHistory.readVersionSourceBounded(
           version.sourceUri,
           maxBytes,
           version.contentType,
         );
-      } catch {
+      } catch (error) {
+        // Cancellation, unsafe-URI protocol failures, and invalid-argument
+        // bugs fail closed: never converted into a partial omission.
+        if (isFailClosedSourceReadError(error)) throw error;
+        const summary = summarizeSafeSapError(error);
         throw new AdtFlowError(
           'sap_operation_failed',
-          'SAP ADT immutable source retrieval failed.',
+          summary
+            ? `SAP ADT immutable source retrieval failed (${summary}).`
+            : 'SAP ADT immutable source retrieval failed.',
+          {
+            diagnostic: isSourceTooLargeError(error)
+              ? 'SOURCE_VERSION_TOO_LARGE'
+              : 'SOURCE_VERSION_READ_FAILED',
+            versionId: version.id,
+            ...(context?.object ? { object: context.object } : {}),
+            ...(context?.component ? { component: context.component } : {}),
+          },
         );
       }
     },

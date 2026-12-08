@@ -68,13 +68,26 @@ export interface NoteImpactObjectRef {
   uri?: string;
 }
 
+/**
+ * Identifies which object and component an immutable source read belongs
+ * to, so a failed read can carry safe structured diagnostics.
+ */
+export interface SourceReadContext {
+  object?: string;
+  component?: string;
+}
+
 export interface FlowCheckoutDependencies {
   format: FormatPlugin;
   buildManifest(
     transports: string[],
     options: { objectTypes?: string[]; concurrency: number },
   ): Promise<TransportSourceManifest>;
-  readSource(version: SourceVersionRef, maxBytes: number): Promise<string>;
+  readSource(
+    version: SourceVersionRef,
+    maxBytes: number,
+    context?: SourceReadContext,
+  ): Promise<string>;
   loadObject(object: FlowObjectIdentity): Promise<FlowObjectModel>;
   /** Resolve the ADT URI for a touched object; undefined means unresolved. */
   resolveNoteObjectUri?: (
@@ -129,6 +142,8 @@ export interface FlowSkippedObject {
   component: string;
   diagnostic: string;
   sourceTransport?: string;
+  /** Pipeline stage whose failure produced this omission (when applicable). */
+  stage?: 'source';
 }
 
 export interface FlowCheckoutResult {
