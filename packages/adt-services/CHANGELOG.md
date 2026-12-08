@@ -1,3 +1,14 @@
+## 0.4.127 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** complete quality facade lint actions ([#465](https://github.com/abapify/adt-cli/pull/465))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.126 (2026-12-08)
 
 ### 🚀 Features
