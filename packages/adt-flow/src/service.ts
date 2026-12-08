@@ -23,6 +23,7 @@ import { preserveUnselectedClassComponents } from './class-component-preservatio
 import {
   isProgTextPoolFilename,
   parseOwnedProgTextPoolFilename,
+  progTextPoolSourceKey,
 } from './prog-text-pool';
 import {
   createTombstoneDescriptor,
@@ -691,6 +692,41 @@ async function hasOrphanedProgPxDescriptor(
   return hasLiveOrphanForPrograms(root, superseded);
 }
 
+/**
+ * Whether any program this exact-head checkout materializes still carries a
+ * live orphaned AFF `R3TR/PROG/PX` descriptor with a text-pool `.properties`
+ * family: the full checkout must run so the family folds into the legacy
+ * `.prog.xml` replacement instead of staying an unreferenced island.
+ */
+async function hasFoldableTextPoolOrphan(
+  root: string,
+  ownedPaths: readonly string[],
+  format: FormatPlugin,
+): Promise<boolean> {
+  if (!format.parseFilename) return false;
+  const programs = new Set<string>();
+  for (const path of ownedPaths) {
+    const parsed = format.parseFilename(basename(path));
+    if (parsed?.type.toUpperCase() === 'PROG') {
+      programs.add(parsed.name.toUpperCase());
+    }
+  }
+  for (const name of programs) {
+    const descriptor = await readDescriptor(
+      root,
+      progPxDescriptorPath(name),
+      objectDescriptorSchema,
+    );
+    if (!descriptor || descriptor.state === 'deleted') continue;
+    const foldable = descriptor.ownedFiles.some((file) => {
+      const parsed = format.parseFilename?.(basename(file.path));
+      return parsed !== undefined && isProgTextPoolFilename(parsed);
+    });
+    if (foldable) return true;
+  }
+  return false;
+}
+
 function buildObjectFileIndex(
   files: string[],
   format: FormatPlugin,
@@ -849,6 +885,12 @@ interface GroupResult {
   caveats?: FlowSkippedObject[];
   /** Materialization failed with a deterministic format limitation. */
   formatUnsupported?: boolean;
+  /**
+   * The materialization folded a hash-validated orphaned AFF text-pool
+   * family into the legacy sources, so its `.prog.xml` replacement carries
+   * the `<TPOOL>` evidence and the orphan can be reconciled.
+   */
+  injectedOrphanTextPool?: boolean;
 }
 
 function emptyGroupResult(): GroupResult {
@@ -1024,6 +1066,8 @@ interface MaterializedInput {
   sources: Record<string, string>;
   presentSelections: GroupSelections['presentSelections'];
   reusedIndexedSource: boolean;
+  /** The materialization folded an orphaned AFF text-pool family. */
+  injectedOrphanTextPool?: boolean;
 }
 
 /** Several owner-resolved rows can collapse onto one materialized object;
@@ -1063,6 +1107,7 @@ interface MaterializedResultInput {
   packagePath: string[];
   presentSelections: GroupSelections['presentSelections'];
   reusedIndexedSource: boolean;
+  injectedOrphanTextPool?: boolean;
 }
 
 async function buildResultFromMaterializedFiles(
@@ -1134,6 +1179,7 @@ async function buildResultFromMaterializedFiles(
     ownedPaths: pending.ownedPaths,
     reusedIndexedComponent: reusedIndexedSource,
     hasPresentObject: true,
+    ...(input.injectedOrphanTextPool ? { injectedOrphanTextPool: true } : {}),
   };
 }
 
@@ -1274,6 +1320,7 @@ async function buildMaterializedResult(
       packagePath: model.packagePath,
       presentSelections: input.presentSelections,
       reusedIndexedSource: input.reusedIndexedSource,
+      ...(input.injectedOrphanTextPool ? { injectedOrphanTextPool: true } : {}),
     },
     materialized.files,
   );
@@ -1405,6 +1452,68 @@ function orphanedProgPxIdentity(
 }
 
 /**
+ * Fold a live orphaned AFF `R3TR/PROG/PX` text-pool family into the legacy
+ * materialization sources. When a legacy checkout materializes only the main
+ * program row (no `LIMU/REPT` evidence), the fresh `.prog.xml` would carry no
+ * `<TPOOL>`; the orphaned `.prog.*.properties` family is then the only local
+ * copy of the text pool. Reading it — hash-validated against the recorded AFF
+ * ownership — and injecting it as `symbols`/`selections`/`headings` sources
+ * lets the format plugin write the `<TPOOL>` into the replacement
+ * `.prog.xml`, after which the orphan is tombstoned and removed without data
+ * loss on mixed-mode workspaces.
+ *
+ * The fold engages only when the recorded family is unambiguous (one file per
+ * text-pool part) and every file validates against its recorded hash; a
+ * tampered, missing, symlinked, unknown, or multi-language family stays an
+ * inert recoverable island instead of blocking the checkout or losing data.
+ */
+async function orphanTextPoolFold(
+  ctx: ProcessGroupContext,
+): Promise<Record<string, string> | undefined> {
+  const identity = ctx.group.identity;
+  if (
+    !isLegacyAbapGitFormat(ctx.config) ||
+    identity.type.toUpperCase() !== 'PROG' ||
+    identity.adtType !== undefined ||
+    ctx.group.entries.some((entry) =>
+      PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
+    )
+  ) {
+    return undefined;
+  }
+  const orphanIdentity = orphanedProgPxIdentity(identity);
+  const descriptor = await readDescriptor(
+    ctx.root,
+    objectDescriptorPath(orphanIdentity),
+    objectDescriptorSchema,
+  );
+  if (
+    !descriptor ||
+    descriptor.state === 'deleted' ||
+    descriptor.identity.canonical !== orphanIdentity.canonical
+  ) {
+    return undefined;
+  }
+  const ownedFiles = filterOwnedFiles(
+    descriptor.ownedFiles,
+    orphanIdentity,
+    ctx.dependencies.format,
+  );
+  const sources: Record<string, string> = {};
+  for (const file of ownedFiles) {
+    const parsed = ctx.dependencies.format.parseFilename?.(basename(file.path));
+    const part = parsed ? progTextPoolSourceKey(parsed.suffix) : undefined;
+    if (!part || part in sources) return undefined;
+    const content = await readRegularText(ctx.root, file.path);
+    if (content === undefined || sha256(content) !== file.hash) {
+      return undefined;
+    }
+    sources[part] = content;
+  }
+  return Object.keys(sources).length > 0 ? sources : undefined;
+}
+
+/**
  * Recorded ownership must still match the working tree before reconciliation
  * removes anything. Each owned file is read through `readRegularText` —
  * refusing symlinked leaves and symlinked parent segments — and re-hashed:
@@ -1449,6 +1558,7 @@ function supersedesOrphanedProgPx(
 ): boolean {
   return (
     result.hasPresentObject !== true ||
+    result.injectedOrphanTextPool === true ||
     ctx.group.entries.some((entry) =>
       PROG_TEXT_POOL_COMPONENTS.has(entry.component.id),
     )
@@ -1718,10 +1828,15 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
     return handleEmptyGroup(ctx, descriptorPath, hasDeletions);
   }
 
+  // A foldable orphaned AFF text-pool family forces re-materialization: the
+  // indexed reuse would replay the TPOOL-less legacy `.prog.xml` verbatim and
+  // keep the island instead of folding it into the replacement.
+  const orphanFold = await orphanTextPoolFold(ctx);
   const canReuseIndexed =
     exactIndexedSelection &&
     pending.previous !== undefined &&
-    !hasPendingTextPoolCategoryRemoval(ctx);
+    !hasPendingTextPoolCategoryRemoval(ctx) &&
+    orphanFold === undefined;
 
   if (canReuseIndexed && !ctx.hasApplicationComponentFilter) {
     return reuseGroupIfExact(ctx, identity, descriptorPath);
@@ -1750,9 +1865,13 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
 
   return buildMaterializedResult(ctx, {
     model,
-    sources: withAbsentTextPoolSources(ctx, sources),
+    sources: withAbsentTextPoolSources(ctx, {
+      ...sources,
+      ...(orphanFold ?? {}),
+    }),
     presentSelections,
     reusedIndexedSource,
+    injectedOrphanTextPool: orphanFold !== undefined,
   });
 }
 
@@ -2004,11 +2123,19 @@ async function tryExactHeadFastPath(
   if (!fast) return undefined;
   // The exact-head fast path must not hide an orphaned AFF PROG/PX
   // descriptor this checkout supersedes: the full checkout reconciles it.
-  if (
-    isLegacyAbapGitFormat(ctx.config) &&
-    (await hasOrphanedProgPxDescriptor(ctx.root, fast.descriptorPaths))
-  ) {
-    return undefined;
+  if (isLegacyAbapGitFormat(ctx.config)) {
+    if (await hasOrphanedProgPxDescriptor(ctx.root, fast.descriptorPaths)) {
+      return undefined;
+    }
+    if (
+      await hasFoldableTextPoolOrphan(
+        ctx.root,
+        fast.ownedPaths,
+        ctx.dependencies.format,
+      )
+    ) {
+      return undefined;
+    }
   }
   return {
     mode: ctx.mode,

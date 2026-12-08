@@ -28,3 +28,20 @@ export function parseOwnedProgTextPoolFilename(
     ? parsed
     : undefined;
 }
+
+/**
+ * Flow checkout source component id for a text-pool filename suffix such as
+ * `texts.en`: the AFF `texts` segment stores the program's text symbols, so
+ * it folds into the `symbols` source component. `undefined` when the suffix
+ * is not a text-pool family.
+ */
+export function progTextPoolSourceKey(
+  suffix: string | undefined,
+): 'symbols' | 'selections' | 'headings' | undefined {
+  const match = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix ?? '');
+  if (!match) return undefined;
+  const segment = match[1].toLowerCase();
+  return segment === 'texts'
+    ? 'symbols'
+    : (segment as 'selections' | 'headings');
+}
