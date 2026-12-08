@@ -14,6 +14,7 @@ function transport(overrides: Partial<AdkTransportRequest> = {}) {
     targetDescription: 'Production',
     tasks: [],
     objects: [],
+    update: vi.fn().mockResolvedValue(undefined),
     release: vi.fn().mockResolvedValue({ success: true }),
     releaseAll: vi.fn().mockResolvedValue({ success: true }),
     reassign: vi.fn().mockResolvedValue(undefined),
@@ -32,6 +33,57 @@ function transport(overrides: Partial<AdkTransportRequest> = {}) {
 }
 
 describe('CtsTransportLifecycleService', () => {
+  it('updates through ADK once and returns only supplied update fields', async () => {
+    const model = transport();
+    const getTransport = vi.fn().mockResolvedValue(model);
+    const service = new CtsTransportLifecycleService({} as AdtClient, {
+      getTransport,
+    });
+
+    await expect(
+      service.update({
+        transport: ' devk900001 ',
+        description: 'Updated text',
+        project: 'CTS_PROJECT',
+      }),
+    ).resolves.toEqual({
+      status: 'updated',
+      transport: 'DEVK900001',
+      description: 'Updated text',
+      project: 'CTS_PROJECT',
+    });
+    expect(getTransport).toHaveBeenCalledWith('DEVK900001', expect.anything());
+    expect(model.update).toHaveBeenCalledTimes(1);
+    expect(model.update).toHaveBeenCalledWith({
+      description: 'Updated text',
+      project: 'CTS_PROJECT',
+    });
+  });
+
+  it('rejects missing, blank, and whitespace-padded update input before loading', async () => {
+    const getTransport = vi.fn();
+    const service = new CtsTransportLifecycleService({} as AdtClient, {
+      getTransport,
+    });
+
+    await expect(service.update({ transport: 'DEVK900001' })).rejects.toThrow(
+      'At least one of description, target, or project',
+    );
+    await expect(
+      service.update({ transport: 'DEVK900001', description: '   ' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: 'DEVK900001', target: ' QAS' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: 'DEVK900001', project: 'PRJ ' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: ' ', description: 'Updated text' }),
+    ).rejects.toThrow('Transport identifier is required');
+    expect(getTransport).not.toHaveBeenCalled();
+  });
+
   it('surfaces release failures from ADK', async () => {
     const model = transport({
       release: vi.fn().mockResolvedValue({

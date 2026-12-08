@@ -316,6 +316,14 @@ function writeSafetyInputFlags(
   ) {
     input.targetUser = args.targetUser;
   }
+  if (
+    operation === 'cts_update_transport' ||
+    (operation === 'sap_transport' && args.action === 'update')
+  ) {
+    for (const key of ['description', 'target', 'project'] as const) {
+      if (typeof args[key] === 'string') input[key] = args[key];
+    }
+  }
   return input;
 }
 

@@ -84,6 +84,33 @@ async function parity(
   assert.deepEqual(facade.json, fine.json);
 }
 
+function assertTransportLockUpdateUnlockOrder(transport: string): void {
+  const objectPath = `/sap/bc/adt/cts/transportrequests/${transport}`;
+  const requests = mockAdt.requests.filter((request) =>
+    request.url.includes(objectPath),
+  );
+  const lockIndex = requests.findIndex(
+    (request) =>
+      request.method === 'POST' && request.url.includes('_action=LOCK'),
+  );
+  const updateIndex = requests.findIndex((request) => request.method === 'PUT');
+  const unlockIndex = requests.findIndex(
+    (request) =>
+      request.method === 'POST' && request.url.includes('_action=UNLOCK'),
+  );
+  assert.ok(lockIndex >= 0, JSON.stringify(requests));
+  assert.ok(updateIndex > lockIndex, JSON.stringify(requests));
+  assert.ok(unlockIndex > updateIndex, JSON.stringify(requests));
+  const updateHandle = /[?&]lockHandle=([^&]+)/.exec(
+    requests[updateIndex]?.url ?? '',
+  )?.[1];
+  const unlockHandle = /[?&]lockHandle=([^&]+)/.exec(
+    requests[unlockIndex]?.url ?? '',
+  )?.[1];
+  assert.ok(updateHandle);
+  assert.equal(updateHandle, unlockHandle);
+}
+
 describe('sap_transport partial facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
@@ -391,6 +418,88 @@ describe('sap_transport partial facade integration', () => {
     }
   });
 
+  it('dispatches update through the shared lifecycle result shape', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-update-test');
+    try {
+      const cases = [
+        {
+          input: { description: 'Facade updated description' },
+          expected: {
+            status: 'updated',
+            transport: 'DEVK900001',
+            description: 'Facade updated description',
+          },
+        },
+        {
+          input: { target: 'QAS' },
+          expected: {
+            status: 'updated',
+            transport: 'DEVK900001',
+            target: 'QAS',
+          },
+        },
+        {
+          input: {
+            description: 'Project update',
+            target: 'PRD',
+            project: 'CTS_PROJECT',
+          },
+          expected: {
+            status: 'updated',
+            transport: 'DEVK900001',
+            description: 'Project update',
+            target: 'PRD',
+            project: 'CTS_PROJECT',
+          },
+        },
+      ] as const;
+
+      for (const testCase of cases) {
+        await mockAdt.reset();
+        const facade = await callToolOn(writeClient, 'sap_transport', {
+          ...connArgs(),
+          action: 'update',
+          transport: 'DEVK900001',
+          ...testCase.input,
+        });
+        assert.notEqual(facade.raw.isError, true, String(facade.json));
+        assert.deepEqual(facade.json, testCase.expected);
+        assert.deepEqual(
+          Object.keys(facade.json as Record<string, unknown>),
+          Object.keys(testCase.expected),
+        );
+        assertTransportLockUpdateUnlockOrder('DEVK900001');
+      }
+
+      await mockAdt.reset();
+      const input = {
+        description: 'Shared update',
+        target: 'QAS',
+        project: 'CTS_PROJECT',
+      };
+      const facade = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'update',
+        transport: 'DEVK900001',
+        ...input,
+      });
+      await mockAdt.reset();
+      const fine = await callToolOn(writeClient, 'cts_update_transport', {
+        ...connArgs(),
+        transportNumber: 'DEVK900001',
+        ...input,
+      });
+      assert.notEqual(facade.raw.isError, true, String(facade.json));
+      assert.notEqual(fine.raw.isError, true, String(fine.json));
+      assert.deepEqual(facade.json, fine.json);
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('passes explicit recursive false and true through the shared reassign semantics', async () => {
     const { server: writeServer, client: writeClient } =
       await connectWriteEnabledClient(
@@ -527,6 +636,7 @@ describe('sap_transport partial facade integration', () => {
         'create_request_with_task',
         'release',
         'reassign',
+        'update',
       ],
     );
   });
@@ -662,6 +772,23 @@ describe('sap_transport validation ordering', () => {
       },
       { action: 'reassign', transport: 'DEVK900001?x=1', newOwner: 'NEWOWNER' },
       { action: 'reassign', transport: 'DEVK900001#x', newOwner: 'NEWOWNER' },
+      { action: 'update', description: 'Updated' },
+      { action: 'update', transport: '', description: 'Updated' },
+      { action: 'update', transport: '   ', description: 'Updated' },
+      { action: 'update', transport: ' DEVK900001 ', description: 'Updated' },
+      { action: 'update', transport: '..', description: 'Updated' },
+      {
+        action: 'update',
+        transport: '../systeminformation',
+        description: 'Updated',
+      },
+      {
+        action: 'update',
+        transport: 'DEVK900001/../systeminformation',
+        description: 'Updated',
+      },
+      { action: 'update', transport: 'DEVK900001?x=1', description: 'Updated' },
+      { action: 'update', transport: 'DEVK900001#x', description: 'Updated' },
     ]) {
       const { result, clientFactoryCalls } =
         await callFacadeWithoutClientResolution(
@@ -1047,6 +1174,108 @@ describe('sap_transport validation ordering', () => {
         /Invalid sap_transport input|Input validation error|Unrecognized key|action does not accept/u,
       );
       assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects missing, blank, padded, and non-string update fields before client resolution', async () => {
+    const malformedCases: Record<string, unknown>[] = [
+      { action: 'update', transport: 'DEVK900001' },
+      { action: 'update', transport: 'DEVK900001', description: '' },
+      { action: 'update', transport: 'DEVK900001', description: '   ' },
+      { action: 'update', transport: 'DEVK900001', description: ' padded' },
+      { action: 'update', transport: 'DEVK900001', description: 'padded ' },
+      { action: 'update', transport: 'DEVK900001', target: '' },
+      { action: 'update', transport: 'DEVK900001', target: ' QAS' },
+      { action: 'update', transport: 'DEVK900001', project: '   ' },
+      { action: 'update', transport: 'DEVK900001', project: 'PROJ ' },
+      { action: 'update', transport: 'DEVK900001', description: 42 },
+      { action: 'update', transport: 'DEVK900001', target: null },
+      { action: 'update', transport: 'DEVK900001', project: {} },
+    ];
+    for (const args of malformedCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(args));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant, mutation-shaped, raw URI, and unknown fields for update before execution', async () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { maxResults: 1 },
+      { objFunc: 'D' },
+      { pgmid: 'R3TR' },
+      { type: 'K' },
+      { alsoTransports: ['DEVK900002'] },
+      { owner: 'DEVELOPER' },
+      { status: 'D' },
+      { trfunction: 'K' },
+      { user: 'DEVELOPER' },
+      { transportNumber: 'DEVK900001' },
+      { newOwner: 'OTHER' },
+      { releaseAll: true },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const invalid of invalidCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'update',
+            transport: 'DEVK900001',
+            description: 'Updated description',
+            ...invalid,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(invalid));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error|Unrecognized key|action does not accept/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects update-only fields on non-update actions before execution', async () => {
+    const actionInputs: Record<string, Record<string, unknown>> = {
+      inspect_current: {},
+      list: {},
+      inspect: { transport: 'DEVK900001' },
+      objects: { transport: 'DEVK900001' },
+      metadata: { transport: 'DEVK900001' },
+      create_task: { transport: 'DEVK900001', owner: 'NEWOWNER' },
+      release: { transport: 'DEVK900001' },
+      reassign: { transport: 'DEVK900001', newOwner: 'NEWOWNER' },
+    };
+    for (const [action, base] of Object.entries(actionInputs)) {
+      for (const updateField of [
+        { description: 'Updated' },
+        { target: 'QAS' },
+        { project: 'CTS_PROJECT' },
+      ]) {
+        const { result, clientFactoryCalls } =
+          await callFacadeWithoutClientResolution(
+            { action, ...base, ...updateField },
+            WRITE_ENABLED_TEST_POLICY,
+          );
+        assert.equal(
+          result.raw.isError,
+          true,
+          `${action} must reject ${JSON.stringify(updateField)}`,
+        );
+        assert.equal(clientFactoryCalls, 0);
+      }
     }
   });
 

@@ -12,8 +12,8 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "implementedFacade": "sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, and reassign, and the surface does not include administration intents or broader transport management.",
-    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is not registered or implemented. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while create/delete/clone/checkin write actions remain projection-only, activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, and reassign are implemented while update/delete or other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, and update, and the surface does not include administration intents or broader transport management.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is not registered or implemented. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while create/delete/clone/checkin write actions remain projection-only, activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, and update are implemented while delete or other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
     "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
@@ -1713,7 +1713,7 @@
       "sap_write",
       "sap_transport"
     ],
-    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, and reassign, while update/delete or other task-management actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, and update, while delete or other task-management actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
     "surface": {
       "toolCount": 7,
       "toolNames": [
@@ -1726,22 +1726,22 @@
         "sap_transport"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 18236,
-        "characters": 18236,
+        "utf8Bytes": 18347,
+        "characters": 18347,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 4559,
+          "tokens": 4587,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "893b1e13b263acbea46a41e400de189e4be2520b57c96fa9b68ef9b892f95d20",
+        "sha256": "bda54c3bc6494b24da320a77d72b3935ddbfb6efee4e18f66e62429a8ed544d1",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 15460,
-        "characters": 15460,
+        "utf8Bytes": 15543,
+        "characters": 15543,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 3865,
+          "tokens": 3886,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1827,13 +1827,13 @@
         },
         {
           "name": "sap_transport",
-          "descriptionCharacters": 596,
+          "descriptionCharacters": 624,
           "inputSchema": {
-            "utf8Bytes": 3511,
-            "characters": 3511,
+            "utf8Bytes": 3594,
+            "characters": 3594,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 878,
+              "tokens": 899,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -2300,7 +2300,7 @@
         ],
         "projectedRoundTrips": 1,
         "roundTripDelta": 2,
-        "projectionRationale": "The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; write-gated create_task, composite create_request_with_task, release, and reassign are implemented, while update/delete and other mutating transport actions remain projection-only."
+        "projectionRationale": "The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; write-gated create_task, composite create_request_with_task, release, reassign, and update are implemented, while delete and other mutating transport actions remain projection-only."
       },
       {
         "id": "create-transport-and-task",
@@ -2354,7 +2354,7 @@
         ],
         "projectedRoundTrips": 1,
         "roundTripDelta": 1,
-        "projectionRationale": "The composite behavior is implemented in the opt-in partial facade through ADK's typed initial nested task path. Projection retains it as part of the complete end-state transport intent; release and reassign are implemented in the partial production facade, while update/delete remain projection-only."
+        "projectionRationale": "The composite behavior is implemented in the opt-in partial facade through ADK's typed initial nested task path. Projection retains it as part of the complete end-state transport intent; release, reassign, and update are implemented in the partial production facade, while delete remains projection-only."
       },
       {
         "id": "create-object-with-source",
@@ -2661,7 +2661,7 @@
           "tokens": 2987,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "54ef5bf2611e0079639f64624e4c76d93ed3ec35e9cc071d1d9cdaf86022503a",
+        "sha256": "c30433c08f2141b31deeecaf619553a259732e6519ca116d393e90a58fd7d2ad",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
@@ -3199,7 +3199,7 @@
       },
       {
         "name": "sap_transport",
-        "description": "End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release and reassign are implemented in the partial production facade; update, delete, and broader task management remain projection-only.",
+        "description": "End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release, reassign, and update are implemented in the partial production facade; delete and broader task management remain projection-only.",
         "inputSchema": {
           "type": "object",
           "properties": {

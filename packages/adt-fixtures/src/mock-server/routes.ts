@@ -43,8 +43,25 @@ interface TaskResponsesInput {
   parentResponse: string;
 }
 
+function escapeXmlAttribute(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function decodeXmlAttribute(value: string): string {
+  return value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&amp;', '&');
+}
+
 function setXmlAttribute(attributes: string, attr: XmlAttribute): string {
   const prefix = `${attr.name}=`;
+  const value = escapeXmlAttribute(attr.value);
   const start = attributes.indexOf(prefix);
   if (start !== -1) {
     const quoteStart = start + prefix.length;
@@ -54,13 +71,13 @@ function setXmlAttribute(attributes: string, attr: XmlAttribute): string {
       if (valueEnd !== -1) {
         return (
           attributes.slice(0, start) +
-          `${attr.name}="${attr.value}"` +
+          `${attr.name}="${value}"` +
           attributes.slice(valueEnd + 1)
         );
       }
     }
   }
-  return `${attributes} ${attr.name}="${attr.value}"`;
+  return `${attributes} ${attr.name}="${value}"`;
 }
 
 function extractXmlAttribute(xml: string, name: string): string | undefined {
@@ -107,7 +124,7 @@ function extractTargetUser(requestBody: string): string | undefined {
 
 function extractRequestAttribute(
   xml: string,
-  attribute: 'number' | 'status',
+  attribute: 'number' | 'status' | 'desc' | 'target' | 'cts_project',
 ): string | undefined {
   const request = /<tm:request\b([^>]*)>/.exec(xml)?.[1];
   return request ? extractXmlAttribute(request, `tm:${attribute}`) : undefined;
@@ -736,7 +753,7 @@ export function matchRoute(
     matchCtsReleaseRoutes(m, pathname, f) ??
     matchCtsTaskRoutes(m, url, pathname, requestBody, f) ??
     matchCtsReadRoutes(m, url, pathname, f) ??
-    matchCtsUpdateAndPackageRoutes(m, url, pathname, requestBody, f) ??
+    matchCtsUpdateAndPackageRoutes(m, url, pathname, requestBody, f, locks) ??
     matchStrustRoutes(m, pathname, f) ??
     matchUsersAndSessionRoutes(m, url, pathname, f) ??
     matchAtcRoutes(m, url, pathname, f) ??
@@ -1864,6 +1881,78 @@ function applyTransportOwnerUpdate(
   return { status: 404, body: '', contentType: 'text/plain' };
 }
 
+function extractTransportUpdateAttribute(
+  requestBody: string,
+  attribute: 'desc' | 'target' | 'cts_project',
+): string | undefined {
+  const request = /<tm:request\b([^>]*)>/.exec(requestBody)?.[1];
+  const value = request
+    ? extractXmlAttribute(request, `tm:${attribute}`)
+    : undefined;
+  return value === undefined ? undefined : decodeXmlAttribute(value);
+}
+
+function replaceTransportRequestAttributeEverywhere(
+  f: LoadedFixtures,
+  attr: XmlAttribute,
+): void {
+  f.transportSingle = replaceRequestAttribute(f.transportSingle, attr);
+  for (const [taskNumber, response] of [...f.transportTaskResponses]) {
+    f.transportTaskResponses.set(
+      taskNumber,
+      replaceRequestAttribute(response, attr),
+    );
+  }
+}
+
+function replaceTransportTaskAttributeEverywhere(
+  f: LoadedFixtures,
+  attr: TaskAttribute,
+): void {
+  f.transportSingle = replaceTaskAttribute(f.transportSingle, attr);
+  const response = f.transportTaskResponses.get(attr.taskNumber);
+  if (response) {
+    f.transportTaskResponses.set(
+      attr.taskNumber,
+      replaceTaskAttribute(response, attr),
+    );
+  }
+}
+
+function applyTransportMetadataUpdate(
+  f: LoadedFixtures,
+  requested: string,
+  requestBody: string,
+): void {
+  const isTask = f.transportTaskResponses.has(requested);
+  for (const attribute of ['desc', 'target', 'cts_project'] as const) {
+    const value = extractTransportUpdateAttribute(requestBody, attribute);
+    if (value === undefined) continue;
+    if (isTask) {
+      replaceTransportTaskAttributeEverywhere(f, {
+        taskNumber: requested,
+        name: attribute,
+        value,
+      });
+    } else {
+      replaceTransportRequestAttributeEverywhere(f, {
+        name: attribute,
+        value,
+      });
+    }
+  }
+}
+
+function lockHandleFromUrl(url: string): string | undefined {
+  const encoded = /[?&]lockHandle=([^&]+)/.exec(url)?.[1];
+  if (!encoded) return undefined;
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return undefined;
+  }
+}
+
 /** CTS update (PUT) + package metadata routes. */
 function matchCtsUpdateAndPackageRoutes(
   m: string,
@@ -1871,6 +1960,7 @@ function matchCtsUpdateAndPackageRoutes(
   pathname: string,
   requestBody: string,
   f: LoadedFixtures,
+  locks: LockRegistry,
 ): RouteResult | undefined {
   // CTS update (PUT on a transport request)
   if (
@@ -1882,6 +1972,17 @@ function matchCtsUpdateAndPackageRoutes(
     if (targetUser) {
       const failure = applyTransportOwnerUpdate(f, requested, targetUser);
       if (failure) return failure;
+    } else if (requestBody.includes('<tm:request')) {
+      const activeLock = locks.get(pathname);
+      const lockHandle = lockHandleFromUrl(url);
+      if (!activeLock || lockHandle !== activeLock.handle) {
+        return {
+          status: 400,
+          body: 'Transport update requires the active lock handle',
+          contentType: 'text/plain',
+        };
+      }
+      applyTransportMetadataUpdate(f, requested, requestBody);
     }
     return {
       status: 200,

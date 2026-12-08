@@ -1,5 +1,6 @@
 import { AdkTransportRequest, type ReleaseResult } from '@abapify/adk';
 import type { AdtClient } from '@abapify/adt-client';
+import { createLockService } from '@abapify/adt-locks';
 
 function normalizeTransportIdentifier(
   transport: string,
@@ -21,7 +22,10 @@ export interface CtsTransportLifecycleOperations {
 
 const DEFAULT_OPERATIONS: CtsTransportLifecycleOperations = {
   getTransport: (transport, client) =>
-    AdkTransportRequest.get(transport, { client }),
+    AdkTransportRequest.get(transport, {
+      client,
+      lockService: createLockService(client),
+    }),
 };
 
 export interface CtsTransportSummary {
@@ -62,6 +66,21 @@ export interface ReassignTransportResult {
   recursive: boolean;
 }
 
+export interface UpdateTransportInput {
+  transport: string;
+  description?: string;
+  target?: string;
+  project?: string;
+}
+
+export interface UpdateTransportResult {
+  status: 'updated';
+  transport: string;
+  description?: string;
+  target?: string;
+  project?: string;
+}
+
 export interface CreateTaskInput {
   transport: string;
   owner: string;
@@ -96,6 +115,38 @@ export class CtsTransportLifecycleService {
       targetDescription: model.targetDescription,
       taskCount: model.tasks.length,
       objectCount: model.objects.length,
+    };
+  }
+
+  async update(input: UpdateTransportInput): Promise<UpdateTransportResult> {
+    const transport = normalizeTransportIdentifier(input.transport);
+    const supplied = {
+      ...(input.description !== undefined
+        ? { description: input.description }
+        : {}),
+      ...(input.target !== undefined ? { target: input.target } : {}),
+      ...(input.project !== undefined ? { project: input.project } : {}),
+    };
+    if (Object.keys(supplied).length === 0) {
+      throw new Error(
+        'At least one of description, target, or project must be provided',
+      );
+    }
+    for (const [field, value] of Object.entries(supplied)) {
+      if (value.trim().length === 0 || value.trim() !== value) {
+        throw new Error(
+          `Transport update ${field} must not be blank or whitespace-padded`,
+        );
+      }
+    }
+
+    const model = await this.operations.getTransport(transport, this.client);
+    await model.update(supplied);
+
+    return {
+      status: 'updated',
+      transport: model.number,
+      ...supplied,
     };
   }
 

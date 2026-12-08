@@ -14,6 +14,8 @@ export {
   type ReassignTransportResult,
   type ReleaseTransportInput,
   type ReleaseTransportResult,
+  type UpdateTransportInput,
+  type UpdateTransportResult,
 } from './transport-lifecycle';
 export {
   CtsTransportMetadataService,

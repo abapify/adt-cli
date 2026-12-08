@@ -117,7 +117,8 @@ export type WriteSafetySideEffect = (typeof WRITE_SAFETY_SIDE_EFFECTS)[number];
 export type WriteSafetyConfidence = 'source-backed' | 'partially-inferred';
 
 export interface WriteSafetyEvidence {
-  readonly surface: 'cli' | 'mcp' | 'adt-services' | 'adk' | 'plugin';
+  readonly surface:
+    'cli' | 'mcp' | 'adt-services' | 'adt-contracts' | 'adk' | 'plugin';
   /** Repository-relative source file. */
   readonly file: string;
   /** Exported or otherwise stable source symbol expected in that file. */

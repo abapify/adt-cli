@@ -33,13 +33,17 @@ _In destination mode every call additionally requires a `destination` key and re
 
 The tool returns a single text content item whose body is a JSON-serialised object (`content[0].text`). On error, the response has `isError: true` and a human-readable message.
 
+The canonical result shape is sparse: `status` is always `"updated"`, `transport` is the updated transport number, and `description`, `target`, and `project` appear only when supplied by the caller.
+
 ```json
 {
-  "content": [{ "type": "text", "text": "<JSON.stringify(result, null, 2)>" }]
+  "status": "updated",
+  "transport": "TRLK900123",
+  "description": "Updated description",
+  "target": "QAS",
+  "project": "CTS_PROJECT"
 }
 ```
-
-See the source for the exact shape of `result`.
 
 ## Example invocation
 
@@ -51,14 +55,15 @@ See the source for the exact shape of `result`.
     "username": "DEVELOPER",
     "password": "***",
     "client": "100",
-    "transportNumber": "<transportNumber>"
+    "transportNumber": "TRLK900123",
+    "description": "Updated description"
   }
 }
 ```
 
 ## Underlying contract
 
-_No direct contract call detected (see source)._
+This tool is a thin adapter over `CtsTransportLifecycleService.update`. The shared service uses the ADK transport model and the typed `transportrequests` PUT contract, including the active ADT lock handle and schema-built update XML; it does not construct manual XML in the MCP adapter or service layer.
 
 ## See also
 

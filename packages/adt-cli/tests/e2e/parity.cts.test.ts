@@ -11,6 +11,9 @@
  * context so lock-dependent CLI paths are covered alongside MCP paths.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, beforeAll, beforeEach, afterAll, expect } from 'vitest';
 import {
   startAdtHarness,
@@ -39,6 +42,44 @@ function extractJson<T = unknown>(cli: CliRunResult): T | undefined {
     }
   }
   return undefined;
+}
+
+function assertTransportLockUpdateUnlockOrder(
+  harness: AdtHarness,
+  transport: string,
+) {
+  const objectPath = `/sap/bc/adt/cts/transportrequests/${transport}`;
+  const requests = harness.mock.requests.filter((request) =>
+    request.url.includes(objectPath),
+  );
+  const lockIndex = requests.findIndex(
+    (request) =>
+      request.method === 'POST' && request.url.includes('_action=LOCK'),
+  );
+  const updateIndex = requests.findIndex((request) => request.method === 'PUT');
+  const unlockIndex = requests.findIndex(
+    (request) =>
+      request.method === 'POST' && request.url.includes('_action=UNLOCK'),
+  );
+
+  expect(lockIndex).toBeGreaterThanOrEqual(0);
+  expect(updateIndex).toBeGreaterThan(lockIndex);
+  expect(unlockIndex).toBeGreaterThan(updateIndex);
+
+  const updateHandle = /[?&]lockHandle=([^&]+)/.exec(
+    requests[updateIndex]?.url ?? '',
+  )?.[1];
+  const unlockHandle = /[?&]lockHandle=([^&]+)/.exec(
+    requests[unlockIndex]?.url ?? '',
+  )?.[1];
+  expect(updateHandle).toBeDefined();
+  expect(updateHandle).toBe(unlockHandle);
+
+  const updateRequest = requests[updateIndex];
+  if (!updateRequest) {
+    throw new Error(`No transport update PUT recorded for ${transport}`);
+  }
+  return updateRequest;
 }
 
 describe('parity: cts', () => {
@@ -491,10 +532,53 @@ describe('parity: cts', () => {
       '--json',
     ]);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    expect(extractJson(cli)).toMatchObject({
+    expect(extractJson(cli)).toEqual({
       status: 'updated',
       transport: 'DEVK900001',
+      description: 'Updated text',
     });
+    const updateRequest = assertTransportLockUpdateUnlockOrder(
+      harness,
+      'DEVK900001',
+    );
+    // PUT is replacement-shaped for mutable header metadata: an omitted
+    // target is carried forward from the loaded fixture rather than cleared.
+    expect(updateRequest.body).toContain('tm:target="PRD"');
+  });
+
+  it('update transport: CLI `--from-json` preserves the desc alias and project input', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-cts-update-'));
+    try {
+      const payloadPath = join(directory, 'update.json');
+      writeFileSync(
+        payloadPath,
+        JSON.stringify({
+          desc: 'JSON alias update',
+          target: 'QAS',
+          project: 'CTS_PROJECT',
+        }),
+      );
+      const cli = await runCliCommand(harness, [
+        'cts',
+        'tr',
+        'set',
+        'DEVK900001',
+        '--from-json',
+        payloadPath,
+        '--json',
+      ]);
+      expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+      expect(extractJson(cli)).toEqual({
+        status: 'updated',
+        transport: 'DEVK900001',
+        description: 'JSON alias update',
+        target: 'QAS',
+        project: 'CTS_PROJECT',
+      });
+      assertTransportLockUpdateUnlockOrder(harness, 'DEVK900001');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('update transport (MCP only): `cts_update_transport`', async () => {
@@ -502,14 +586,23 @@ describe('parity: cts', () => {
       status: string;
       transport: string;
       description?: string;
+      target?: string;
+      project?: string;
     }>(harness, 'cts_update_transport', {
       transportNumber: 'DEVK900001',
       description: 'Updated text',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
     });
     expect(mcp.isError).toBe(false);
-    expect(mcp.json.status).toBe('updated');
-    expect(mcp.json.transport).toBe('DEVK900001');
-    expect(mcp.json.description).toBe('Updated text');
+    expect(mcp.json).toEqual({
+      status: 'updated',
+      transport: 'DEVK900001',
+      description: 'Updated text',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    });
+    assertTransportLockUpdateUnlockOrder(harness, 'DEVK900001');
   });
 
   // ──────────────────────────────────────────────────────────────────────────
