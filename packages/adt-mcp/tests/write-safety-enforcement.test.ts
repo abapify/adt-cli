@@ -474,6 +474,35 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
       assert.equal(decision?.unknownOperation, false);
     }
+    const transportActions = [
+      'list',
+      'inspect',
+      'objects',
+      'metadata',
+    ] as const;
+    for (const action of transportActions) {
+      const decision = evaluateMcpWriteSafety(
+        'sap_transport',
+        { action, transport: 'DEVK900001' },
+        {},
+      );
+      assert.equal(decision?.decision, 'allow', `sap_transport/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(
+        decision?.matchedEntry?.id,
+        'control.read.mcp_transport_facade',
+      );
+      assert.equal(decision?.matchedBinding?.action, action);
+    }
+    const unknownTransportAction = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'release', transport: 'DEVK900001' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(unknownTransportAction?.decision, 'deny');
+    assert.equal(unknownTransportAction?.unknownOperation, true);
+
     const strictUnknownQuality = evaluateMcpWriteSafety(
       'sap_quality',
       { action: 'atc_run' },
@@ -531,6 +560,16 @@ describe('MCP write-safety enforcement', () => {
     assert.notEqual(quality.result.isError, true);
     assert.equal(quality.clientFactoryCalls, 1);
     assert.equal(typeof payload(quality.result).hasErrors, 'boolean');
+
+    const transport = await callOnce(
+      {},
+      'sap_transport',
+      { ...connArgs(), action: 'list' },
+      'facade',
+    );
+    assert.notEqual(transport.result.isError, true);
+    assert.equal(transport.clientFactoryCalls, 1);
+    assert.equal(typeof payload(transport.result).count, 'number');
   });
 
   it('applies checkin input-dependent decisions through MCP dispatch', async () => {

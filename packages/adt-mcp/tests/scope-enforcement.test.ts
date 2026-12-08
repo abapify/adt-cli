@@ -455,11 +455,15 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'sap_quality',
       'sap_read',
       'sap_search',
+      'sap_transport',
     ]);
     for (const tool of tools.tools) {
       const properties = tool.inputSchema.properties as Record<string, unknown>;
       assert.ok(!Object.hasOwn(properties, 'objectUri'));
       assert.ok(!Object.hasOwn(properties, 'objectUris'));
+      if (tool.name === 'sap_transport') {
+        assert.ok(!Object.hasOwn(properties, 'transportUri'));
+      }
       assert.ok(properties.destination);
     }
     assert.deepEqual(
@@ -502,6 +506,13 @@ test('destination mode lists the exact partial facade without raw URI fields and
           .properties?.action as { enum?: string[] }
       ).enum,
       ['syntax_check', 'lint'],
+    );
+    assert.deepEqual(
+      (
+        tools.tools.find((tool) => tool.name === 'sap_transport')?.inputSchema
+          .properties?.action as { enum?: string[] }
+      ).enum,
+      ['list', 'inspect', 'objects', 'metadata'],
     );
 
     const denied = await client.callTool({
@@ -558,6 +569,19 @@ test('destination mode lists the exact partial facade without raw URI fields and
     });
     assert.notStrictEqual(
       (admittedQuality.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
+
+    const admittedTransport = await client.callTool({
+      name: 'sap_transport',
+      arguments: {
+        destination: 'dev',
+        action: 'list',
+      },
+    });
+    assert.notStrictEqual(
+      (admittedTransport.content as Array<{ type: 'text'; text: string }>)[0]
         ?.text,
       'mcp_scope_denied',
     );
@@ -783,6 +807,7 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
         'sap_quality',
         'sap_activate',
         'sap_write',
+        'sap_transport',
       ],
       operationClass: 'read',
       maxToolCalls: 5,
@@ -812,18 +837,24 @@ test('mixed-action facade tools fail closed for scoped-read resource envelopes',
     handlerCalls++;
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
+  server.tool('sap_transport', {}, async () => {
+    handlerCalls++;
+    return { content: [{ type: 'text' as const, text: 'unexpected' }] };
+  });
 
   assert.equal(isMcpToolListed(access, 'sap_read'), false);
   assert.equal(isMcpToolListed(access, 'sap_navigate'), false);
   assert.equal(isMcpToolListed(access, 'sap_quality'), false);
   assert.equal(isMcpToolListed(access, 'sap_activate'), false);
   assert.equal(isMcpToolListed(access, 'sap_write'), false);
+  assert.equal(isMcpToolListed(access, 'sap_transport'), false);
   for (const [name, action] of [
     ['sap_read', 'object_structure'],
     ['sap_navigate', 'definition'],
     ['sap_quality', 'syntax_check'],
     ['sap_activate', 'object'],
     ['sap_write', 'update_source'],
+    ['sap_transport', 'inspect'],
   ] as const) {
     const denied = await target.handlers.get(name)!(
       {

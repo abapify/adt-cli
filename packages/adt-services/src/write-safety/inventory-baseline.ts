@@ -174,6 +174,54 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       confidence: 'source-backed',
     },
     {
+      id: 'control.read.mcp_transport_facade',
+      title: 'Inspect SAP transports through the partial MCP facade',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['sap_transport'], 'list'),
+        ...mcp(['sap_transport'], 'inspect'),
+        ...mcp(['sap_transport'], 'objects'),
+        ...mcp(['sap_transport'], 'metadata'),
+      ],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'optional-input',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportList',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportInspect',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportObjects',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportMetadata',
+        ),
+      ],
+      confidence: 'source-backed',
+      inputDependent:
+        'list consumes no transport selector; inspect, objects, and metadata require a direct transport number. objects may merge explicit additional transport numbers through the same read-only CTS inventory path.',
+      notes:
+        'Exact mixed-action read controls for the implemented partial transport facade slice. inspect_current, filtered search, create/update/release/delete, and task-management actions remain outside the inventory and unimplemented.',
+    },
+    {
       id: 'control.read.gcts_config',
       title: 'Read gCTS repository configuration (mixed-action baseline)',
       riskClass: 'read',

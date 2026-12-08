@@ -58,6 +58,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(!names.includes('sap_quality'));
       assert.ok(!names.includes('sap_activate'));
       assert.ok(!names.includes('sap_write'));
+      assert.ok(!names.includes('sap_transport'));
     } finally {
       await closePair(server, client);
     }
@@ -76,6 +77,7 @@ describe('MCP tool surface configuration', () => {
         assert.ok(!names.includes('sap_quality'));
         assert.ok(!names.includes('sap_activate'));
         assert.ok(!names.includes('sap_write'));
+        assert.ok(!names.includes('sap_transport'));
       } finally {
         await closePair(server, client);
       }
@@ -94,6 +96,7 @@ describe('MCP tool surface configuration', () => {
         'sap_quality',
         'sap_read',
         'sap_search',
+        'sap_transport',
         'sap_write',
       ]);
     } finally {
@@ -112,6 +115,7 @@ describe('MCP tool surface configuration', () => {
       assert.ok(names.includes('sap_quality'));
       assert.ok(names.includes('sap_activate'));
       assert.ok(names.includes('sap_write'));
+      assert.ok(names.includes('sap_transport'));
     } finally {
       await closePair(server, client);
     }
@@ -140,6 +144,9 @@ describe('MCP tool surface configuration', () => {
         (tool) => tool.name === 'sap_activate',
       );
       const write = listed.tools.find((tool) => tool.name === 'sap_write');
+      const transport = listed.tools.find(
+        (tool) => tool.name === 'sap_transport',
+      );
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         [
@@ -176,6 +183,11 @@ describe('MCP tool surface configuration', () => {
       assert.deepEqual(
         (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
         ['update_source', 'edit_method'],
+      );
+      assert.deepEqual(
+        (transport?.inputSchema.properties?.action as { enum?: string[] })
+          ?.enum,
+        ['list', 'inspect', 'objects', 'metadata'],
       );
     } finally {
       await closePair(server, client);

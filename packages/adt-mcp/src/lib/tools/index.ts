@@ -132,6 +132,7 @@ import { registerSapNavigateTool } from './sap-navigate';
 import { registerSapQualityTool } from './sap-quality';
 import { registerSapActivateTool } from './sap-activate';
 import { registerSapWriteTool } from './sap-write';
+import { registerSapTransportTool } from './sap-transport';
 import { writeSafetyServer } from './write-safety';
 import {
   resolveWriteSafetyPolicy,
@@ -286,6 +287,7 @@ export function registerToolDefinitions(
     registerSapQualityTool(server, ctx);
     registerSapActivateTool(server, ctx);
     registerSapWriteTool(server, ctx);
+    registerSapTransportTool(server, ctx);
   }
 }
 

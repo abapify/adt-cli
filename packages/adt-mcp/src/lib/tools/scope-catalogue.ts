@@ -277,6 +277,14 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         edit_method: 'write',
       },
     },
+    sap_transport: {
+      actionClasses: {
+        list: 'read',
+        inspect: 'read',
+        objects: 'read',
+        metadata: 'read',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */
