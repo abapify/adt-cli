@@ -388,15 +388,74 @@ function compareSurfaces(
   };
 }
 
+const IMPLEMENTED_FACADE_TOOLS = [
+  'sap_read',
+  'sap_search',
+  'sap_navigate',
+  'sap_quality',
+] as const;
+
+function benchmarkEvidenceBoundaries(): McpErgonomicsBenchmarkArtifact['evidenceBoundaries'] {
+  return {
+    noLiveSapValidation:
+      'No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.',
+    scriptedRoundTrips:
+      'Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.',
+    toolSelectionErrorRate:
+      'Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.',
+    serializedJson:
+      'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
+    implementedFacade:
+      'sap_read, sap_search, sap_navigate, and sap_quality are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, and the surface does not include write, activation, transport, or administration intents.',
+    projection:
+      'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_transport, and sap_admin are not registered or implemented. sap_quality appears in the projection as target end-state modeling even though only its syntax_check and lint slice is implemented; the complete quality facade, especially ATC/AUnit, remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.',
+  };
+}
+
+function benchmarkMethodology(): McpErgonomicsBenchmarkArtifact['methodology'] {
+  return {
+    surfaceMeasurement:
+      'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
+    roundTripBaseline:
+      'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
+    tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
+    facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
+  };
+}
+
+function implementedPartialFacadeMeasurement(
+  surface: SurfaceMeasurement,
+): McpErgonomicsBenchmarkArtifact['implementedPartialFacade'] {
+  return {
+    status: 'implemented_partial_experimental',
+    toolSurface: 'facade',
+    implementedTools: IMPLEMENTED_FACADE_TOOLS,
+    boundary:
+      'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Navigation is partial and read-only.',
+    surface,
+  };
+}
+
+function canonicalTaskSummary(
+  tasks: readonly CanonicalTaskBenchmark[],
+): McpErgonomicsBenchmarkArtifact['canonicalTasks'] {
+  const coveredTaskCount = tasks.filter(
+    (task) => task.currentCoverage.covered,
+  ).length;
+  return {
+    taskCount: tasks.length,
+    coveredTaskCount,
+    coveragePercent: round2((coveredTaskCount / tasks.length) * 100),
+    tasks,
+  };
+}
+
 export function buildArtifact(
   currentSurface: SurfaceMeasurement,
   implementedFacadeSurface: SurfaceMeasurement,
 ): McpErgonomicsBenchmarkArtifact {
   const projectedSurface = measureProjectedFacadeSurface();
   const tasks = benchmarkCanonicalTasks(currentSurface.toolNames);
-  const coveredTaskCount = tasks.filter(
-    (task) => task.currentCoverage.covered,
-  ).length;
 
   return {
     schemaVersion: 'mcp-ergonomics-benchmark/v3',
@@ -408,48 +467,13 @@ export function buildArtifact(
       checkCommand: 'bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache',
       source: 'packages/adt-mcp/src/benchmark/run.ts',
     },
-    evidenceBoundaries: {
-      noLiveSapValidation:
-        'No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.',
-      scriptedRoundTrips:
-        'Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.',
-      toolSelectionErrorRate:
-        'Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.',
-      serializedJson:
-        'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
-      implementedFacade:
-        'sap_read, sap_search, sap_navigate, and sap_quality are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, and the surface does not include write, activation, transport, or administration intents.',
-      projection:
-        'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_transport, and sap_admin are not registered or implemented. sap_quality appears in the projection as target end-state modeling even though only its syntax_check and lint slice is implemented; the complete quality facade, especially ATC/AUnit, remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.',
-    },
-    methodology: {
-      surfaceMeasurement:
-        'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
-      roundTripBaseline:
-        'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
-      tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
-      facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
-    },
+    evidenceBoundaries: benchmarkEvidenceBoundaries(),
+    methodology: benchmarkMethodology(),
     currentSurface,
-    implementedPartialFacade: {
-      status: 'implemented_partial_experimental',
-      toolSurface: 'facade',
-      implementedTools: [
-        'sap_read',
-        'sap_search',
-        'sap_navigate',
-        'sap_quality',
-      ],
-      boundary:
-        'Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Navigation is partial and read-only.',
-      surface: implementedFacadeSurface,
-    },
-    canonicalTasks: {
-      taskCount: tasks.length,
-      coveredTaskCount,
-      coveragePercent: round2((coveredTaskCount / tasks.length) * 100),
-      tasks,
-    },
+    implementedPartialFacade: implementedPartialFacadeMeasurement(
+      implementedFacadeSurface,
+    ),
+    canonicalTasks: canonicalTaskSummary(tasks),
     projectedFacade: {
       status: 'projection_only_as_complete_facade',
       adminToolAliasNote: PROJECTED_FACADE_ADMIN_ALIAS_NOTE,
