@@ -137,14 +137,15 @@ selected action.
 
 ### Requirement: Transport selector evidence remains exact
 
-Transport selector validation SHALL reject empty or whitespace-containing
-values rather than silently trimming or canonicalizing them, so dispatch input
-cannot diverge from policy evidence.
+Transport selector validation SHALL reject empty or path-unsafe values rather
+than silently trimming, encoding, or canonicalizing them, so dispatch input
+cannot diverge from policy evidence or escape the transport endpoint path.
 
-#### Scenario: Transport whitespace fails before client resolution
+#### Scenario: Path-unsafe transport input fails before client resolution
 
 - **WHEN** a caller supplies a transport or additional transport containing
-  leading, trailing, or embedded whitespace
+  whitespace, path separators, dot traversal, percent encoding, query, or
+  fragment characters
 - **THEN** validation rejects the call before `resolveClient` or SAP I/O
 
 ### Requirement: Transport facade authorization uses existing enforcement machinery

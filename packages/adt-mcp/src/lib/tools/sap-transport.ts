@@ -38,7 +38,10 @@ export type SapTransportAction = (typeof SAP_TRANSPORT_ACTIONS)[number];
 
 const requiredTransport = z
   .string()
-  .regex(/^\S+$/u, 'must be a non-empty transport number without whitespace');
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u,
+    'must be a path-safe transport number',
+  );
 
 const TRANSPORT_ACTION_INPUT_SCHEMAS = {
   list: z.looseObject({

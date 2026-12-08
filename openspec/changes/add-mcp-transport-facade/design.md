@@ -46,8 +46,9 @@ actions. Broad optional fields exist only because one public MCP schema covers
 all actions; dispatch applies action-specific zod validation before
 `resolveClient` or SAP I/O. `transport` is required and non-empty for
 `inspect`, `objects`, and `metadata`, and rejected as irrelevant for `list`.
-Transport selectors containing whitespace are rejected rather than silently
-trimmed so the dispatched input cannot diverge from policy evidence. `owner`,
+Transport selectors containing whitespace or URI/path-significant characters
+are rejected rather than silently trimmed or encoded so the dispatched input
+cannot diverge from policy evidence or escape the transport endpoint path. `owner`,
 `status`, and `trfunction` are visible only to make their rejection explicit
 in this slice. Raw object and transport URI escape hatches are explicitly
 rejected. Irrelevant broad fields fail closed rather than being silently

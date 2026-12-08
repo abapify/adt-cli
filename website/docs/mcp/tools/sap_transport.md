@@ -44,7 +44,7 @@ The generated table describes the union schema for all facade actions. Action-sp
 - `objects` requires a non-empty `transport`, accepts `objFunc`/`pgmid`/`type`/`alsoTransports`, and matches `cts_transport_objects` including selector parsing, merged transports, `source_transport` mapping, and filter echo.
 - `metadata` requires a non-empty `transport` and matches `cts_transport_metadata`.
 
-`transport` is rejected for `list`. `owner`, `status`, and `trfunction` are projection-only filter fields and are rejected by every implemented action in this slice. Union fields irrelevant to the selected action, empty required transport strings, transport selectors containing whitespace, raw `objectUri`/`objectUris`, and `transportUri` escape hatches are also rejected before dispatch. Transport selectors are not silently trimmed because dispatch input must match policy evidence.
+`transport` is rejected for `list`. `owner`, `status`, and `trfunction` are projection-only filter fields and are rejected by every implemented action in this slice. Union fields irrelevant to the selected action, empty required transport strings, path-unsafe transport selectors, raw `objectUri`/`objectUris`, and `transportUri` escape hatches are also rejected before dispatch. Transport selectors are not silently trimmed or encoded because dispatch input must match policy evidence and remain confined to the transport endpoint path.
 
 ## Read-only safety and scope boundary
 

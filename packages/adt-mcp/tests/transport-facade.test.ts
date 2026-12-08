@@ -242,6 +242,12 @@ describe('sap_transport validation ordering', () => {
       { action: 'metadata' },
       { action: 'metadata', transport: '' },
       { action: 'metadata', transport: ' DEVK900001' },
+      { action: 'inspect', transport: '..' },
+      { action: 'inspect', transport: '../systeminformation' },
+      { action: 'inspect', transport: '%2e%2e%2fsysteminformation' },
+      { action: 'objects', transport: 'DEVK900001/../systeminformation' },
+      { action: 'metadata', transport: 'DEVK900001?x=1' },
+      { action: 'metadata', transport: 'DEVK900001#x' },
     ]) {
       const { result, clientFactoryCalls } =
         await callFacadeWithoutClientResolution(args);
@@ -251,16 +257,18 @@ describe('sap_transport validation ordering', () => {
     }
   });
 
-  it('rejects whitespace in merged transport numbers before client resolution', async () => {
-    const { result, clientFactoryCalls } =
-      await callFacadeWithoutClientResolution({
-        action: 'objects',
-        transport: 'DEVK900001',
-        alsoTransports: [' DEVK900002 '],
-      });
-    assert.equal(result.raw.isError, true);
-    assert.match(resultText(result), /Invalid sap_transport input/u);
-    assert.equal(clientFactoryCalls, 0);
+  it('rejects unsafe merged transport numbers before client resolution', async () => {
+    for (const alsoTransports of [[' DEVK900002 '], ['../systeminformation']]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'objects',
+          transport: 'DEVK900001',
+          alsoTransports,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
   });
 
   it('rejects transport and search filters for list before client resolution', async () => {
