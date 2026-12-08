@@ -1533,7 +1533,7 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     });
   });
 
-  it('keeps the AFF text-pool family on a REPS-only legacy checkout', async () => {
+  it('folds the orphaned AFF text-pool family into a REPS-only legacy checkout', async () => {
     const workspace = await root();
     let current = manifest(
       [
@@ -1550,8 +1550,9 @@ describe('legacy abapgit PROG text-pool checkout', () => {
       config: affConfig,
     });
 
-    // REPS-only legacy checkout: no REPT evidence is loaded, so the fresh
-    // .prog.xml carries no TPOOL and the AFF family must stay recoverable.
+    // REPS-only legacy checkout: no REPT evidence is loaded from SAP, but the
+    // hash-validated orphaned AFF family folds into the `.prog.xml` TPOOL and
+    // is then reconciled away — no data loss on mixed-mode workspaces.
     current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
     const result = await service.checkout({
       root: workspace,
@@ -1560,7 +1561,80 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     });
 
     expect(result.skipped).toEqual([]);
-    expect(result.removed).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'H', KEY: '001', ENTRY: 'One', LENGTH: '3' },
+      { ID: 'I', KEY: '001', ENTRY: 'Symbol text', LENGTH: '9' },
+      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+      { ID: 'S', KEY: 'P_FLAG', ENTRY: 'Maintained flag', LENGTH: '23' },
+      { ID: 'T', ENTRY: 'Sample header', LENGTH: '13' },
+    ]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(readFile(join(workspace, path), 'utf8')).rejects.toThrow();
+    }
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({
+      state: 'deleted',
+      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+    });
+
+    // The reconciled tombstone no longer blocks the exact-head fast path:
+    // the repeat replays the folded .prog.xml without re-touching SAP.
+    const repeat = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+    expect(repeat.fastPath).toBe('exact-head');
+    expect(repeat.changed).toEqual([]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(readFile(join(workspace, path), 'utf8')).rejects.toThrow();
+    }
+  });
+
+  it('keeps a tampered orphaned AFF family inert instead of folding unverified content', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // A caller edit invalidates the recorded hash: the family can no longer
+    // be trusted as the AFF text pool, so it stays an inert recoverable
+    // island instead of being folded and deleted.
+    await writeFile(
+      join(workspace, 'src/feature/zprog_sample.prog.texts.en.properties'),
+      '001=Tampered by hand\r\n',
+    );
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+    });
+
+    expect(result.skipped).toEqual([]);
     const values = await progXmlValues(
       workspace,
       'src/feature/zprog_sample.prog.xml',
@@ -1582,25 +1656,67 @@ describe('legacy abapgit PROG text-pool checkout', () => {
         'utf8',
       ),
     );
-    expect(descriptor).toMatchObject({
-      state: 'present',
-      identity: { canonical: 'R3TR/PROG/PX/ZPROG_SAMPLE' },
+    expect(descriptor).toMatchObject({ state: 'present' });
+  });
+
+  it('keeps a multi-language orphaned AFF family inert instead of picking one', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
     });
 
-    // The retained island must not disable descriptor-only reuse: the
-    // REPS-only repeat does not supersede the live orphan.
-    const repeat = await service.checkout({
+    // A second language of the same text-pool part makes the family
+    // ambiguous: the legacy TPOOL can carry only one language, so picking
+    // one would destroy the other on reconciliation — stay inert instead.
+    const extraContent = '@MaxLength:5\r\n001=Deutsches Symbol';
+    const extraPath = 'src/feature/zprog_sample.prog.texts.de.properties';
+    await writeFile(join(workspace, extraPath), extraContent);
+    const descriptorPath = join(
+      workspace,
+      '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+    );
+    const descriptor = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    descriptor.ownedFiles.push({
+      path: extraPath,
+      hash: sha256(extraContent),
+      role: 'source',
+      sourceComponent: 'symbols',
+    });
+    await writeFile(descriptorPath, JSON.stringify(descriptor, null, 2));
+
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
       root: workspace,
       transports: [TRANSPORT],
       config: legacyConfig,
     });
-    expect(repeat.fastPath).toBe('exact-head');
-    expect(repeat.changed).toEqual([]);
-    for (const path of AFF_PROPERTIES) {
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([
+      { ID: 'R', ENTRY: 'Sample program', LENGTH: '14' },
+    ]);
+    for (const path of [...AFF_PROPERTIES, extraPath]) {
       await expect(
         readFile(join(workspace, path), 'utf8'),
       ).resolves.toBeDefined();
     }
+    const kept = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(kept).toMatchObject({ state: 'present' });
   });
 
   it('reconciles the orphaned AFF descriptor when the whole program is deleted', async () => {
