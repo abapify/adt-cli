@@ -103,12 +103,6 @@ type QualityActionArgs = Record<string, unknown> & {
   action: SapQualityAction;
 };
 
-type QualityActionHandler = (
-  ctx: ToolContext,
-  args: QualityActionArgs,
-  extra: ToolExtra,
-) => Promise<TextToolResult> | TextToolResult;
-
 async function executeQualitySyntaxCheck(
   ctx: ToolContext,
   args: QualityActionArgs,
@@ -189,24 +183,21 @@ async function executeQualityUnitTests(
   );
 }
 
-const QUALITY_ACTION_HANDLERS: Partial<
-  Record<SapQualityAction, QualityActionHandler>
-> = {
-  syntax_check: executeQualitySyntaxCheck,
-  lint: (_ctx, args) => executeQualityLint(args),
-  unit_tests: executeQualityUnitTests,
-};
-
 async function executeQualityAction(
   ctx: ToolContext,
   args: QualityActionArgs,
   extra: ToolExtra,
 ): Promise<TextToolResult> {
-  const handler = QUALITY_ACTION_HANDLERS[args.action];
-  if (!handler) {
-    return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
+  if (args.action === 'syntax_check') {
+    return executeQualitySyntaxCheck(ctx, args, extra);
   }
-  return handler(ctx, args, extra);
+  if (args.action === 'lint') {
+    return executeQualityLint(args);
+  }
+  if (args.action === 'unit_tests') {
+    return executeQualityUnitTests(ctx, args, extra);
+  }
+  return errorResult(`Unknown sap_quality action: ${String(args.action)}`);
 }
 
 export function registerSapQualityTool(
