@@ -71,6 +71,7 @@ const rawUriFieldsByTool = new Map<string, readonly string[]>([
   ['sap_search', ['objectUri', 'objectUris']],
   ['sap_navigate', ['objectUri', 'objectUris']],
   ['sap_quality', ['objectUri', 'objectUris']],
+  ['sap_activate', ['objectUri', 'objectUris']],
 ]);
 
 function strictCanonicalDestinationSchema(name: string, raw: unknown) {

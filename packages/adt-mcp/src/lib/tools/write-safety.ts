@@ -187,6 +187,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   sap_search: 'action',
   sap_navigate: 'action',
   sap_quality: 'action',
+  sap_activate: 'action',
 };
 
 /**
@@ -425,7 +426,10 @@ function writeSafetyInvocations(
   args: ToolArguments,
 ): readonly WriteSafetyOperationInvocation[] {
   const base = mcpWriteSafetyInvocation(operation, args);
-  if (operation === 'activate_object') {
+  if (
+    operation === 'activate_object' ||
+    (operation === 'sap_activate' && args.action === 'objects')
+  ) {
     return batchActivationInvocations(args, base);
   }
   if (RUNTIME_NORMALIZED_TYPE_OPERATIONS.has(operation)) {

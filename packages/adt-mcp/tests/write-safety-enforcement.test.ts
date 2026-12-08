@@ -916,6 +916,104 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(allowed?.decision, 'allow');
   });
 
+  it('uses exact activation inventory bindings for every sap_activate action', () => {
+    for (const action of ['object', 'objects', 'package'] as const) {
+      const decision = evaluateMcpWriteSafety('sap_activate', { action }, {});
+      assert.equal(decision?.decision, 'deny', `sap_activate/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(decision?.matchedEntry?.id, 'sap.activation.object');
+      assert.equal(decision?.matchedBinding?.action, action);
+
+      const writeOnly = evaluateMcpWriteSafety(
+        'sap_activate',
+        { action },
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeOnly?.decision, 'deny', `sap_activate/${action}`);
+      assert.equal(
+        writeOnly?.reasonCode,
+        'WRITE_SAFETY_ACTIVATION_NOT_ENABLED',
+      );
+    }
+
+    const unknown = evaluateMcpWriteSafety(
+      'sap_activate',
+      { action: 'transport' },
+      { unknownOperations: 'deny' },
+    );
+    assert.equal(unknown?.decision, 'deny');
+    assert.equal(unknown?.unknownOperation, true);
+  });
+
+  it('allows explicitly enabled facade activation and expands batch object policy evidence', () => {
+    const activationPolicy: WriteSafetyPolicy = {
+      ...WRITE_OPT_IN,
+      allowActivation: true,
+    };
+    const single = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'object',
+        objectType: 'CLAS',
+        objectName: 'ZCL_EXAMPLE',
+      },
+      activationPolicy,
+    );
+    assert.equal(single?.decision, 'allow');
+
+    const packageActivation = evaluateMcpWriteSafety(
+      'sap_activate',
+      { action: 'package', packageName: 'ZPACKAGE' },
+      activationPolicy,
+    );
+    assert.equal(packageActivation?.decision, 'allow');
+
+    const deniedBatch = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'objects',
+        objects: [
+          { objectType: 'CLAS', objectName: 'ZCL_ALLOWED' },
+          { objectType: 'INTF', objectName: 'ZIF_DENIED' },
+        ],
+      },
+      { ...activationPolicy, allowObjectTypes: ['CLAS'] },
+    );
+    assert.equal(deniedBatch?.decision, 'deny');
+    assert.equal(
+      deniedBatch?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED',
+    );
+
+    const allowedBatch = evaluateMcpWriteSafety(
+      'sap_activate',
+      {
+        action: 'objects',
+        objects: [
+          { objectType: 'CLAS', objectName: 'ZCL_ALLOWED' },
+          { objectType: 'CLAS', objectName: 'ZCL_ALSO_ALLOWED' },
+        ],
+      },
+      { ...activationPolicy, allowObjectTypes: ['CLAS'] },
+    );
+    assert.equal(allowedBatch?.decision, 'allow');
+  });
+
+  it('keeps facade package activation fail-closed for unknowable object-type restrictions', () => {
+    const decision = evaluateMcpWriteSafety(
+      'sap_activate',
+      { action: 'package', packageName: 'ZROOT' },
+      {
+        ...WRITE_OPT_IN,
+        allowActivation: true,
+        denyObjectTypes: ['CLAS'],
+      },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_REQUIRED');
+  });
+
   it('evaluates clone source types using the runtime-normalized base type', () => {
     const decision = evaluateMcpWriteSafety(
       'clone_object',

@@ -102,6 +102,11 @@ describe('write-safety mutation inventory', () => {
     expect(findWriteSafetyOperations('cli', 'class activate')[0]?.id).toBe(
       'sap.activation.object',
     );
+    for (const action of ['object', 'objects', 'package'] as const) {
+      expect(findWriteSafetyBinding('mcp', 'sap_activate', action)?.id).toBe(
+        'sap.activation.object',
+      );
+    }
   });
 
   it('classifies transport lifecycle examples and separates destructive delete', () => {

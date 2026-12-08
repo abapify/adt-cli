@@ -264,6 +264,13 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         lint: 'read',
       },
     },
+    sap_activate: {
+      actionClasses: {
+        object: 'write',
+        objects: 'write',
+        package: 'write',
+      },
+    },
   };
 
 /** Unknown or ambiguous operations fail closed as `write`. */

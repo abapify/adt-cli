@@ -12,8 +12,8 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "implementedFacade": "sap_read, sap_search, sap_navigate, and sap_quality are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, and the surface does not include write, activation, transport, or administration intents.",
-    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_activate, sap_transport, and sap_admin are not registered or implemented. sap_quality appears in the projection as target end-state modeling even though only its syntax_check and lint slice is implemented; the complete quality facade, especially ATC/AUnit, remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_read, sap_search, sap_navigate, sap_quality, and sap_activate are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, and the surface does not include write, transport, or administration intents.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_write, sap_transport, and sap_admin are not registered or implemented. sap_quality and sap_activate appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, and activation remains a mutating write-gated slice rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
     "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
@@ -1708,34 +1708,36 @@
       "sap_read",
       "sap_search",
       "sap_navigate",
-      "sap_quality"
+      "sap_quality",
+      "sap_activate"
     ],
-    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: write, activation, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Navigation is partial and read-only.",
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: write, transport, and administration intents remain unimplemented; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Navigation is partial and read-only.",
     "surface": {
-      "toolCount": 4,
+      "toolCount": 5,
       "toolNames": [
         "sap_read",
         "sap_search",
         "sap_navigate",
-        "sap_quality"
+        "sap_quality",
+        "sap_activate"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 8448,
-        "characters": 8448,
+        "utf8Bytes": 10361,
+        "characters": 10361,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 2112,
+          "tokens": 2591,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "c99d05144776d669fb55e424009b8927b9e47964e3f64b9133df43c9ece72009",
+        "sha256": "b206aa0c898ccfff598c24ca454721e28ad58175d9d87e34d9df07becd21c85b",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 7154,
-        "characters": 7154,
+        "utf8Bytes": 8637,
+        "characters": 8637,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 1789,
+          "tokens": 2160,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1789,6 +1791,19 @@
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
               "tokens": 366,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        },
+        {
+          "name": "sap_activate",
+          "descriptionCharacters": 334,
+          "inputSchema": {
+            "utf8Bytes": 1483,
+            "characters": 1483,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 371,
               "label": "approximate_heuristic_not_exact"
             }
           }
