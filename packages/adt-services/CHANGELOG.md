@@ -1,3 +1,14 @@
+## 0.4.121 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add partial quality facade ([#459](https://github.com/abapify/adt-cli/pull/459))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.120 (2026-12-08)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
