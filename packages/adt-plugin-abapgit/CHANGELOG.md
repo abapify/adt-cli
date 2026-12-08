@@ -1,3 +1,7 @@
+## 0.4.122 (2026-12-08)
+
+This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
+
 ## 0.4.121 (2026-12-08)
 
 This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.

@@ -1,3 +1,14 @@
+## 0.4.122 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add partial activation facade ([#460](https://github.com/abapify/adt-cli/pull/460))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.121 (2026-12-08)
 
 ### 🚀 Features
