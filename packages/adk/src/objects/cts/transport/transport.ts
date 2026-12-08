@@ -263,6 +263,9 @@ export class AdkTransportRequest extends AdkObject<
   get targetDescription(): string {
     return this.itemData.target_desc || '';
   }
+  get project(): string {
+    return this.itemData.cts_project || '';
+  }
   get uri(): string {
     return this.itemData.uri || this.objectUri;
   }
@@ -392,16 +395,36 @@ export class AdkTransportRequest extends AdkObject<
 
   @requiresLock()
   async update(changes: TransportUpdateOptions): Promise<void> {
-    await this.ctx.client.adt.cts.transportrequests.put(this.number, {
-      desc: changes.description ?? this.description,
-      target: changes.target ?? this.target,
-    } as Parameters<typeof this.ctx.client.adt.cts.transportrequests.put>[1]);
+    // PUT is a metadata replacement for the mutable transport header fields.
+    // Refresh after the decorator acquires the lock so sibling fields carried
+    // forward into the replacement body cannot come from a stale pre-lock read.
+    await this.load();
+    await this.ctx.client.adt.cts.transportrequests.put(
+      this.number,
+      { lockHandle: this.lockHandle?.handle },
+      {
+        root: {
+          request: {
+            desc: changes.description ?? this.description,
+            ...((changes.target ?? this.target)
+              ? { target: changes.target ?? this.target }
+              : {}),
+            ...((changes.project ?? this.project)
+              ? { cts_project: changes.project ?? this.project }
+              : {}),
+          },
+        },
+      },
+    );
 
     if (changes.description !== undefined) {
       (this.itemData as { desc?: string }).desc = changes.description;
     }
     if (changes.target !== undefined) {
       (this.itemData as { target?: string }).target = changes.target;
+    }
+    if (changes.project !== undefined) {
+      (this.itemData as { cts_project?: string }).cts_project = changes.project;
     }
   }
 

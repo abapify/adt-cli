@@ -297,6 +297,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         create_request_with_task: 'write',
         release: 'write',
         reassign: 'write',
+        update: 'write',
       },
     },
   };

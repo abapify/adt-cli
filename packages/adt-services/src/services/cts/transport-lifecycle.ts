@@ -1,5 +1,6 @@
 import { AdkTransportRequest, type ReleaseResult } from '@abapify/adk';
 import type { AdtClient } from '@abapify/adt-client';
+import { createLockService, type LockStore } from '@abapify/adt-locks';
 
 function normalizeTransportIdentifier(
   transport: string,
@@ -19,10 +20,22 @@ export interface CtsTransportLifecycleOperations {
   ): Promise<AdkTransportRequest>;
 }
 
-const DEFAULT_OPERATIONS: CtsTransportLifecycleOperations = {
-  getTransport: (transport, client) =>
-    AdkTransportRequest.get(transport, { client }),
-};
+function createDefaultOperations(
+  lockStore?: LockStore,
+): CtsTransportLifecycleOperations {
+  return {
+    getTransport: (transport, client) =>
+      AdkTransportRequest.get(transport, {
+        client,
+        lockService: createLockService(client, { store: lockStore }),
+      }),
+  };
+}
+
+export interface CtsTransportLifecycleServiceOptions {
+  /** Optional persistent lock store for ADT lock handles. */
+  lockStore?: LockStore;
+}
 
 export interface CtsTransportSummary {
   transport: string;
@@ -62,6 +75,49 @@ export interface ReassignTransportResult {
   recursive: boolean;
 }
 
+export interface UpdateTransportInput {
+  transport: string;
+  description?: string;
+  target?: string;
+  project?: string;
+}
+
+export interface UpdateTransportResult {
+  status: 'updated';
+  transport: string;
+  description?: string;
+  target?: string;
+  project?: string;
+}
+
+const UPDATE_FIELDS = ['description', 'target', 'project'] as const;
+type UpdateField = (typeof UPDATE_FIELDS)[number];
+type SuppliedTransportUpdate = Partial<Record<UpdateField, string>>;
+
+function validatedUpdateFields(
+  input: UpdateTransportInput,
+): SuppliedTransportUpdate {
+  const entries = UPDATE_FIELDS.map(
+    (field) => [field, input[field]] as const,
+  ).filter(
+    (entry): entry is readonly [UpdateField, string] => entry[1] !== undefined,
+  );
+  if (entries.length === 0) {
+    throw new Error(
+      'At least one of description, target, or project must be provided',
+    );
+  }
+  const invalid = entries.find(
+    ([, value]) => value.trim().length === 0 || value.trim() !== value,
+  );
+  if (invalid) {
+    throw new Error(
+      `Transport update ${invalid[0]} must not be blank or whitespace-padded`,
+    );
+  }
+  return Object.fromEntries(entries);
+}
+
 export interface CreateTaskInput {
   transport: string;
   owner: string;
@@ -75,10 +131,15 @@ export interface CreateTaskResult {
 }
 
 export class CtsTransportLifecycleService {
+  private readonly operations: CtsTransportLifecycleOperations;
+
   constructor(
     private readonly client: AdtClient,
-    private readonly operations: CtsTransportLifecycleOperations = DEFAULT_OPERATIONS,
-  ) {}
+    operations?: CtsTransportLifecycleOperations,
+    options?: CtsTransportLifecycleServiceOptions,
+  ) {
+    this.operations = operations ?? createDefaultOperations(options?.lockStore);
+  }
 
   async getTransport(transport: string): Promise<CtsTransportSummary> {
     const normalizedTransport = normalizeTransportIdentifier(transport);
@@ -96,6 +157,20 @@ export class CtsTransportLifecycleService {
       targetDescription: model.targetDescription,
       taskCount: model.tasks.length,
       objectCount: model.objects.length,
+    };
+  }
+
+  async update(input: UpdateTransportInput): Promise<UpdateTransportResult> {
+    const transport = normalizeTransportIdentifier(input.transport);
+    const supplied = validatedUpdateFields(input);
+
+    const model = await this.operations.getTransport(transport, this.client);
+    await model.update(supplied);
+
+    return {
+      status: 'updated',
+      transport: model.number,
+      ...supplied,
     };
   }
 

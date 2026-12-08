@@ -7,6 +7,7 @@
  * Usage:
  *   adt cts tr set TRLK900123 --description "New description"
  *   adt cts tr set TRLK900123 --target "QAS"
+ *   adt cts tr set TRLK900123 --project "CTS_PROJECT"
  *   adt cts tr set TRLK900123 --from-json payload.json
  */
 
@@ -15,13 +16,15 @@ import { readFileSync } from 'node:fs';
 import { getAdtClientV2, getCliContext } from '../../../utils/adt-client-v2';
 import { createProgressReporter } from '../../../utils/progress-reporter';
 import { createCliLogger } from '../../../utils/logger-config';
-import { AdkTransportRequest } from '@abapify/adk';
+import { FileLockStore } from '@abapify/adt-locks';
+import { CtsTransportLifecycleService } from '../../../services/cts';
 
 export const ctsSetCommand = new Command('set')
   .description('Update transport request (non-interactive, for scripting)')
   .argument('<transport>', 'Transport number (e.g., TRLK900123)')
   .option('-d, --description <desc>', 'New transport description')
   .option('--target <target>', 'New target system')
+  .option('--project <project>', 'CTS project name')
   .option('--from-json <file>', 'Load full payload from JSON file')
   .option('--json', 'Output result as JSON')
   .action(async function (this: Command, transport: string, options) {
@@ -37,16 +40,30 @@ export const ctsSetCommand = new Command('set')
 
     try {
       // Validate: at least one update option required
-      if (!options.description && !options.target && !options.fromJson) {
+      if (
+        !options.description &&
+        !options.target &&
+        !options.project &&
+        !options.fromJson
+      ) {
         console.error('❌ At least one update option is required');
-        console.error('💡 Use --description, --target, or --from-json');
+        console.error(
+          '💡 Use --description, --target, --project, or --from-json',
+        );
         process.exit(1);
       }
 
-      await getAdtClientV2();
+      const client = await getAdtClientV2();
+      const lifecycle = new CtsTransportLifecycleService(client, undefined, {
+        lockStore: new FileLockStore(),
+      });
 
       // Build update options
-      let updateOptions: { description?: string; target?: string };
+      let updateOptions: {
+        description?: string;
+        target?: string;
+        project?: string;
+      };
 
       if (options.fromJson) {
         // Load from JSON file
@@ -57,6 +74,7 @@ export const ctsSetCommand = new Command('set')
           updateOptions = {
             description: json.description ?? json.desc,
             target: json.target,
+            project: json.project,
           };
         } catch (err) {
           console.error(
@@ -68,34 +86,22 @@ export const ctsSetCommand = new Command('set')
         updateOptions = {
           description: options.description,
           target: options.target,
+          project: options.project,
         };
       }
 
-      // Get transport via ADK
-      progress.step(`🔍 Getting transport ${transport}...`);
-      // getAdtClientV2() initializes the complete global ADK context,
-      // including the lock service required by update().
-      const tr = await AdkTransportRequest.get(transport);
-      progress.done();
-
-      // Update using ADK (handles lock/unlock automatically)
+      // The shared service owns normalization, ADK mutation, and lock/unlock.
       progress.step(`🔄 Updating transport ${transport}...`);
-      await tr.update(updateOptions);
+      const result = await lifecycle.update({
+        transport,
+        ...updateOptions,
+      });
       progress.done();
 
       if (options.json) {
-        console.log(
-          JSON.stringify(
-            {
-              transport,
-              status: 'updated',
-            },
-            null,
-            2,
-          ),
-        );
+        console.log(JSON.stringify(result, null, 2));
       } else {
-        console.log(`✅ Transport ${transport} updated successfully`);
+        console.log(`✅ Transport ${result.transport} updated successfully`);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

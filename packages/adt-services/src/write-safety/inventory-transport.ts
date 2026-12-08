@@ -106,7 +106,9 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_update',
       surfaceBindings: [
         ...mcp(['cts_update_transport']),
+        ...mcp(['sap_transport'], 'update'),
         ...cli(['cts tr set']),
+        ...sdk(['CtsTransportLifecycleService.update']),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -119,9 +121,37 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'registerCtsUpdateTransportTool',
         ),
         ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportUpdate',
+        ),
+        ev(
           'cli',
           'packages/adt-cli/src/lib/commands/cts/tr/set.ts',
           'ctsSetCommand',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-lifecycle.ts',
+          'update',
+          'Single shared mutation implementation used by CLI, fine-grained MCP, and facade update.',
+        ),
+        ev(
+          'adk',
+          'packages/adk/src/objects/cts/transport/transport.ts',
+          'update',
+          'The ADK update decorator acquires and releases the lock; the typed PUT carries the active lockHandle query.',
+        ),
+        ev(
+          'adt-contracts',
+          'packages/adt-contracts/src/adt/cts/transportrequests/index.ts',
+          'put',
+          'Typed contract declares the lockHandle query and schema-built update body.',
         ),
       ],
       confidence: 'source-backed',

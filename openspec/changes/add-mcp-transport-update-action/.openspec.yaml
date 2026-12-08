@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement exactly the write-gated sap_transport update facade action by extracting one typed shared transport-update implementation for canonical CLI, fine-grained MCP, and facade use while preserving delete and all other transport mutation projection boundaries

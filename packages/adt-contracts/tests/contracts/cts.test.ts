@@ -6,7 +6,7 @@
  * verify the structure is correct.
  */
 
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fixtures } from '@abapify/adt-fixtures';
 import {
   transportmanagmentSingle,
@@ -20,7 +20,10 @@ import {
   type ContractOperation,
 } from './base';
 import { transports, TransportFunction } from '../../src/adt/cts/transports';
-import { transportrequests } from '../../src/adt/cts/transportrequests';
+import {
+  transportrequests,
+  transportUpdateBodySchema,
+} from '../../src/adt/cts/transportrequests';
 
 class TransportsScenario extends ContractScenario {
   readonly name = 'CTS Transports';
@@ -108,15 +111,17 @@ class TransportRequestsScenario extends ContractScenario {
     },
     {
       name: 'update transport',
-      contract: () => transportrequests.put('DEVK900001'),
+      contract: () =>
+        transportrequests.put('DEVK900001', { lockHandle: 'LOCK_HANDLE' }),
       method: 'PUT',
       path: '/sap/bc/adt/cts/transportrequests/DEVK900001',
+      query: { lockHandle: 'LOCK_HANDLE' },
       headers: {
         Accept: 'application/vnd.sap.adt.transportorganizer.v1+xml',
         'Content-Type': 'application/xml',
       },
-      body: { schema: transportmanagment },
-      response: { status: 200, schema: transportmanagment },
+      body: { schema: transportUpdateBodySchema },
+      response: { status: 200, schema: transportmanagmentSingle },
     },
     {
       name: 'release transport (POST action)',
@@ -142,6 +147,32 @@ class TransportRequestsScenario extends ContractScenario {
 
 // Run scenarios
 describe('CTS (Change and Transport System) Contract Scenarios', () => {
+  it('declares non-default update options so speci treats the third runtime argument as the body', () => {
+    // speci derives the body position from Function.length. A default-valued
+    // second parameter would incorrectly make the options object the body.
+    expect(transportrequests.put).toHaveLength(2);
+  });
+
+  it('serializes the typed transport update body without manual XML', () => {
+    if (!transportUpdateBodySchema.build) {
+      throw new Error('transportUpdateBodySchema must serialize update bodies');
+    }
+    const xml = transportUpdateBodySchema.build({
+      root: {
+        request: {
+          desc: 'Updated description',
+          target: 'QAS',
+          cts_project: 'CTS_PROJECT',
+        },
+      },
+    });
+    expect(xml).toContain('<tm:root');
+    expect(xml).toContain('<tm:request');
+    expect(xml).toContain('tm:desc="Updated description"');
+    expect(xml).toContain('tm:target="QAS"');
+    expect(xml).toContain('tm:cts_project="CTS_PROJECT"');
+  });
+
   describe('CTS Transports', () => {
     const scenario = new TransportsScenario();
     for (const op of scenario.operations) {

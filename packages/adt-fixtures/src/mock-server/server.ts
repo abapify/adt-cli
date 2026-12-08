@@ -24,6 +24,12 @@ import { applyCsrfHeaders, createCsrfState, type CsrfOptions } from './csrf';
 
 export type MockAdtServerOptions = CsrfOptions;
 
+export interface MockAdtRequest {
+  method: string;
+  url: string;
+  body: string;
+}
+
 export interface MockAdtServer {
   start(): Promise<{ port: number }>;
   stop(): Promise<void>;
@@ -33,6 +39,8 @@ export interface MockAdtServer {
   setTaskCreationMode(mode: 'create' | 'noop'): void;
   /** Access the lock registry (for test assertions). */
   readonly locks: LockRegistry;
+  /** Chronological request log for fixture-scoped regression assertions. */
+  readonly requests: MockAdtRequest[];
 }
 
 export function createMockAdtServer(
@@ -41,10 +49,12 @@ export function createMockAdtServer(
   let server: Server | undefined;
   let fixtures: Awaited<ReturnType<typeof loadRouteFixtures>> | undefined;
   const locks = new LockRegistry();
+  const requests: MockAdtRequest[] = [];
   const csrf = createCsrfState({ strictSession: options.strictSession });
 
   return {
     locks,
+    requests,
     async start() {
       fixtures = await loadRouteFixtures();
 
@@ -68,6 +78,7 @@ export function createMockAdtServer(
             requestBody += chunk;
           });
           req.on('end', () => {
+            requests.push({ method, url, body: requestBody });
             if (!fixtures) {
               res.writeHead(503, {
                 'Content-Type': 'text/plain',
@@ -118,6 +129,7 @@ export function createMockAdtServer(
     async reset() {
       fixtures = await loadRouteFixtures();
       locks.clear();
+      requests.length = 0;
     },
 
     setTaskCreationMode(mode) {

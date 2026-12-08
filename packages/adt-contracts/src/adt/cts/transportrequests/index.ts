@@ -14,8 +14,17 @@ import { valuehelp } from './valuehelp';
 import { reference } from './reference';
 import { searchconfiguration } from './searchconfiguration';
 import { useraction } from './useraction';
+import { transportUpdateBodySchema } from './transport-update-schema';
 
 export { useraction, changeOwnerBodySchema } from './useraction';
+export { transportUpdateBodySchema } from './transport-update-schema';
+export type { TransportUpdateBody } from './transport-update-schema';
+
+/** Query options for the transport metadata update endpoint. */
+export interface TransportUpdateOptions {
+  /** Lock handle acquired through the ADT lock protocol. */
+  lockHandle?: string;
+}
 export type {
   UseractionContract,
   ReassignOptions,
@@ -72,11 +81,14 @@ export const transportrequests = {
       },
     }),
 
-  /** PUT /{trkorr} - Update transport */
-  put: (trkorr: string) =>
+  /** PUT /{trkorr} - Update transport metadata below an active ADT lock */
+  put: (trkorr: string, options: TransportUpdateOptions) =>
     http.put(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
-      body: transportmanagment,
-      responses: { 200: transportmanagment },
+      query: options.lockHandle
+        ? { lockHandle: options.lockHandle }
+        : undefined,
+      body: transportUpdateBodySchema,
+      responses: { 200: transportmanagmentSingle },
       headers: {
         Accept: 'application/vnd.sap.adt.transportorganizer.v1+xml',
         'Content-Type': 'application/xml',

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdtClient } from '@abapify/adt-client';
-import type { AdkTransportRequest, AdkTransportTask } from '@abapify/adk';
+import { AdkTransportRequest, type AdkTransportTask } from '@abapify/adk';
+import type { LockEntry, LockService, LockStore } from '@abapify/adt-locks';
 import { CtsTransportLifecycleService } from './transport-lifecycle';
 
 function transport(overrides: Partial<AdkTransportRequest> = {}) {
@@ -14,6 +15,7 @@ function transport(overrides: Partial<AdkTransportRequest> = {}) {
     targetDescription: 'Production',
     tasks: [],
     objects: [],
+    update: vi.fn().mockResolvedValue(undefined),
     release: vi.fn().mockResolvedValue({ success: true }),
     releaseAll: vi.fn().mockResolvedValue({ success: true }),
     reassign: vi.fn().mockResolvedValue(undefined),
@@ -32,6 +34,104 @@ function transport(overrides: Partial<AdkTransportRequest> = {}) {
 }
 
 describe('CtsTransportLifecycleService', () => {
+  it('updates through ADK once and returns only supplied update fields', async () => {
+    const model = transport();
+    const getTransport = vi.fn().mockResolvedValue(model);
+    const service = new CtsTransportLifecycleService({} as AdtClient, {
+      getTransport,
+    });
+
+    await expect(
+      service.update({
+        transport: ' devk900001 ',
+        description: 'Updated text',
+        project: 'CTS_PROJECT',
+      }),
+    ).resolves.toEqual({
+      status: 'updated',
+      transport: 'DEVK900001',
+      description: 'Updated text',
+      project: 'CTS_PROJECT',
+    });
+    expect(getTransport).toHaveBeenCalledWith('DEVK900001', expect.anything());
+    expect(model.update).toHaveBeenCalledTimes(1);
+    expect(model.update).toHaveBeenCalledWith({
+      description: 'Updated text',
+      project: 'CTS_PROJECT',
+    });
+  });
+
+  it('wires a configured lock store into the default ADK lock service', async () => {
+    const entries: LockEntry[] = [];
+    const store: LockStore = {
+      register: vi.fn((entry: LockEntry) => {
+        entries.push(entry);
+      }),
+      deregister: vi.fn(),
+      list: vi.fn(() => entries),
+      clear: vi.fn(() => {
+        entries.length = 0;
+      }),
+    };
+    const client = {
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          '<DATA><LOCK_HANDLE>HANDLE</LOCK_HANDLE><CORRNR>DEVK900001</CORRNR></DATA>',
+        ),
+    } as unknown as AdtClient;
+    let lockService: LockService | undefined;
+    const getSpy = vi
+      .spyOn(AdkTransportRequest, 'get')
+      .mockImplementation(async (_number, context) => {
+        lockService = context?.lockService;
+        return transport();
+      });
+    try {
+      const service = new CtsTransportLifecycleService(client, undefined, {
+        lockStore: store,
+      });
+
+      await service.getTransport('DEVK900001');
+      expect(lockService).toBeDefined();
+      await lockService!.lock('/sap/bc/adt/cts/transportrequests/DEVK900001');
+
+      expect(store.register).toHaveBeenCalledWith(
+        expect.objectContaining({
+          objectUri: '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          lockHandle: 'HANDLE',
+          transport: 'DEVK900001',
+        }),
+      );
+    } finally {
+      getSpy.mockRestore();
+    }
+  });
+
+  it('rejects missing, blank, and whitespace-padded update input before loading', async () => {
+    const getTransport = vi.fn();
+    const service = new CtsTransportLifecycleService({} as AdtClient, {
+      getTransport,
+    });
+
+    await expect(service.update({ transport: 'DEVK900001' })).rejects.toThrow(
+      'At least one of description, target, or project',
+    );
+    await expect(
+      service.update({ transport: 'DEVK900001', description: '   ' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: 'DEVK900001', target: ' QAS' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: 'DEVK900001', project: 'PRJ ' }),
+    ).rejects.toThrow('must not be blank or whitespace-padded');
+    await expect(
+      service.update({ transport: ' ', description: 'Updated text' }),
+    ).rejects.toThrow('Transport identifier is required');
+    expect(getTransport).not.toHaveBeenCalled();
+  });
+
   it('surfaces release failures from ADK', async () => {
     const model = transport({
       release: vi.fn().mockResolvedValue({

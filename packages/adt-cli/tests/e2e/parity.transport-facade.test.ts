@@ -177,6 +177,44 @@ describe('CLI + MCP parity (transport facade)', () => {
     await harness.mock.reset();
   });
 
+  it('parity: sap_transport update covers canonical CLI update JSON output', async () => {
+    await harness.mock.reset();
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'set',
+      'DEVK900001',
+      '--description',
+      'Parity updated transport',
+      '--target',
+      'QAS',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<Record<string, unknown>>(cli);
+    expect(cliPayload).toEqual({
+      status: 'updated',
+      transport: 'DEVK900001',
+      description: 'Parity updated transport',
+      target: 'QAS',
+    });
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      {
+        action: 'update',
+        transport: 'DEVK900001',
+        description: 'Parity updated transport',
+        target: 'QAS',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
+  });
+
   it('parity: sap_transport reassign covers canonical CLI reassign JSON output', async () => {
     const cli = await runCliCommand(harness, [
       'cts',

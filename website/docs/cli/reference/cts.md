@@ -254,6 +254,7 @@ adt cts tr set [options] <transport>
 | -------------------------- | -------------------------------- | ------- |
 | `-d, --description <desc>` | New transport description        |         |
 | `--target <target>`        | New target system                |         |
+| `--project <project>`      | CTS project name                 |         |
 | `--from-json <file>`       | Load full payload from JSON file |         |
 | `--json`                   | Output result as JSON            |         |
 

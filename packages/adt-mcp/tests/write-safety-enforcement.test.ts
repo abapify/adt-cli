@@ -598,7 +598,7 @@ describe('MCP write-safety enforcement', () => {
 
     const unknownTransportAction = evaluateMcpWriteSafety(
       'sap_transport',
-      { action: 'update', transport: 'DEVK900001' },
+      { action: 'delete', transport: 'DEVK900001' },
       { unknownOperations: 'deny' },
     );
     assert.equal(unknownTransportAction?.decision, 'deny');
@@ -1174,6 +1174,201 @@ describe('MCP write-safety enforcement', () => {
       previousOwner: 'DEVELOPER',
       newOwner: 'NEWOWNER',
       recursive: false,
+    });
+    await mockAdt.reset();
+  });
+
+  it('evaluates update write gates and transport scopes with fine-grained update semantics', () => {
+    const facadeArgs = {
+      action: 'update',
+      transport: 'DEVK900001',
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    };
+    const fineArgs = {
+      transportNumber: 'DEVK900001',
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    };
+
+    const defaultUpdate = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      {},
+    );
+    assert.equal(defaultUpdate?.decision, 'deny');
+    assert.equal(defaultUpdate?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultUpdate?.unknownOperation, false);
+    assert.equal(
+      defaultUpdate?.matchedEntry?.id,
+      'sap.transport.request.update',
+    );
+    assert.equal(defaultUpdate?.matchedBinding?.action, 'update');
+
+    const writeOnlyUpdate = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyUpdate?.decision, 'deny');
+    assert.equal(
+      writeOnlyUpdate?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const mutationOptIn = {
+      ...WRITE_OPT_IN,
+      allowTransportMutation: true,
+    };
+    const admittedUpdate = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      mutationOptIn,
+    );
+    assert.equal(admittedUpdate?.decision, 'allow');
+    assert.equal(
+      admittedUpdate?.matchedEntry?.id,
+      'sap.transport.request.update',
+    );
+
+    const positiveOutside = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...mutationOptIn, allowTransports: ['DEVK900999'] },
+    );
+    assert.equal(positiveOutside?.decision, 'deny');
+    assert.equal(
+      positiveOutside?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    const positiveExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      allowTransports: ['DEVK900001'],
+    });
+    assert.equal(positiveExact?.decision, 'allow');
+
+    const negativeExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...mutationOptIn,
+      denyTransports: ['DEVK900001'],
+    });
+    assert.equal(negativeExact?.decision, 'deny');
+    assert.equal(negativeExact?.reasonCode, 'WRITE_SAFETY_TRANSPORT_DENIED');
+
+    for (const scope of [
+      { allowTransports: ['DEVK900001'] },
+      { denyTransports: ['DEVK900001'] },
+    ] as const) {
+      const policy = { ...mutationOptIn, ...scope };
+      const facade = evaluateMcpWriteSafety(
+        'sap_transport',
+        facadeArgs,
+        policy,
+      );
+      const fine = evaluateMcpWriteSafety(
+        'cts_update_transport',
+        fineArgs,
+        policy,
+      );
+      assert.equal(facade?.decision, fine?.decision);
+      assert.equal(facade?.reasonCode, fine?.reasonCode);
+      assert.equal(facade?.matchedEntry?.id, fine?.matchedEntry?.id);
+    }
+  });
+
+  it('preserves exact facade and fine-grained update input as pre-dispatch evidence', () => {
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+      const interception = writeSafetyInterceptionWithRuntimeContext(
+        'sap_transport',
+        {
+          action: 'update',
+          transport: 'devk900001',
+          description: 'Updated description',
+          target: 'QAS',
+          project: 'CTS_PROJECT',
+        },
+        {
+          readOnly: false,
+          allowWrites: true,
+          allowTransportMutation: true,
+        },
+      );
+      assert.equal(interception, undefined);
+      const context = currentWriteSafetyRuntimeContext();
+      assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+      assert.equal(context?.invocations[0]?.action, 'update');
+      assert.equal(context?.invocations[0]?.transportRequest, 'devk900001');
+      assert.deepEqual(context?.invocations[0]?.input, {
+        description: 'Updated description',
+        target: 'QAS',
+        project: 'CTS_PROJECT',
+      });
+      assert.equal(context?.invocations[0]?.objectType, undefined);
+      assert.equal(context?.invocations[0]?.objectName, undefined);
+      assert.equal(context?.invocations[0]?.packageName, undefined);
+    });
+
+    const invocation = mcpWriteSafetyInvocation('cts_update_transport', {
+      transportNumber: 'DEVK900001',
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    });
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+    assert.deepEqual(invocation.input, {
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    });
+  });
+
+  it('denies update before client resolution by default and admits full write plus transport-mutation opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'update',
+      transport: 'DEVK900001',
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const writeOnly = await callOnce(
+      WRITE_OPT_IN,
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(writeOnly.result.isError, true);
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnly.result),
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      status: 'updated',
+      transport: 'DEVK900001',
+      description: 'Updated description',
+      target: 'QAS',
+      project: 'CTS_PROJECT',
     });
     await mockAdt.reset();
   });

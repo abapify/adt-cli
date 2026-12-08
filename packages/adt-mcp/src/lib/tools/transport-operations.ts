@@ -159,6 +159,28 @@ export const executeTransportRelease =
       }),
   });
 
+export interface UpdateTransportOperationInput extends LegacyConnectionArgs {
+  transport: string;
+  description?: string;
+  target?: string;
+  project?: string;
+}
+
+/** Execute the exact behavior shared by `cts_update_transport` and facade update. */
+export const executeTransportUpdate =
+  defineTransportOperation<UpdateTransportOperationInput>({
+    errorPrefix: 'Update transport failed',
+    execute: (client, input) =>
+      new CtsTransportLifecycleService(client).update({
+        transport: input.transport,
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.target !== undefined ? { target: input.target } : {}),
+        ...(input.project !== undefined ? { project: input.project } : {}),
+      }),
+  });
+
 export interface ReassignTransportOperationInput extends LegacyConnectionArgs {
   transport: string;
   newOwner: string;

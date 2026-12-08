@@ -736,6 +736,21 @@ test('destination mode lists the exact partial facade without raw URI fields and
         ?.text,
       'mcp_scope_denied',
     );
+
+    const deniedUpdate = await client.callTool({
+      name: 'sap_transport',
+      arguments: {
+        destination: 'dev',
+        action: 'update',
+        transport: 'DEVK900001',
+        description: 'Updated description',
+      },
+    });
+    assert.strictEqual(deniedUpdate.isError, true);
+    assert.strictEqual(
+      (deniedUpdate.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
   } finally {
     await client.close();
     await server.close();
@@ -783,6 +798,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'create_request_with_task',
         'release',
         'reassign',
+        'update',
       ],
     );
 
@@ -989,13 +1005,14 @@ test('safe-execute scoped execution stays fail-closed for sap_transport write mu
     false,
     'transport write mutations do not have truthful exact scoped write envelopes',
   );
-  for (const action of ['release', 'reassign'] as const) {
+  for (const action of ['release', 'reassign', 'update'] as const) {
     const denied = await target.handlers.get('sap_transport')!(
       {
         destination: 'dev',
         action,
         transport: 'DEVK900001',
         newOwner: 'NEWOWNER',
+        description: 'Updated description',
       },
       { sessionId: 'transport-write-scope-session' },
     );
