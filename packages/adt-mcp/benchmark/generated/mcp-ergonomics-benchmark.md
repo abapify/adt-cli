@@ -9,8 +9,8 @@ description: Deterministic offline comparison of the default fine-grained MCP to
 > - No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.
 > - Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.
 > - Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.
-> - sap_read, sap_search, sap_navigate, sap_quality, sap_activate, and sap_write are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, and the surface does not include transport or administration intents.
-> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_transport and sap_admin are not registered or implemented. sap_quality, sap_activate, and sap_write appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, create/delete/clone/checkin write actions remain projection-only, and activation/source writing remain mutating write-gated slices rather than default behavior. Projection byte counts are exact only for the projection descriptors in this artifact.
+> - sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_quality implements only syntax_check and lint, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated update_source/edit_method source-write slice, sap_transport implements only the read-only list/inspect/objects/metadata transport-inspection slice, and the surface does not include administration intents or transport management.
+> - The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is not registered or implemented. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; the complete quality facade, especially ATC/AUnit, remains projection-only, create/delete/clone/checkin write actions remain projection-only, activation/source writing remain mutating write-gated slices rather than default behavior, and inspect_current plus every create/update/release/delete/task transport action remains projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.
 
 This report is generated deterministically. Do not edit it by hand; regenerate it with:
 
@@ -29,14 +29,14 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 118 | 8 | 110 | 93.22% |
-| Compact tools/list result UTF-8 bytes | 113,572 | 11,438 | 102,134 | 89.93% |
-| Input-schema UTF-8 bytes | 91,614 | 9,784 | 81,830 | 89.32% |
-| Approximate tools/list tokens (heuristic) | 28,387 | 2,860 | 25,527 | 89.92% |
+| Compact tools/list result UTF-8 bytes | 113,708 | 11,438 | 102,270 | 89.94% |
+| Input-schema UTF-8 bytes | 91,750 | 9,784 | 81,966 | 89.34% |
+| Approximate tools/list tokens (heuristic) | 28,421 | 2,860 | 25,561 | 89.94% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
-The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,572 UTF-8 bytes** / **113,548 Unicode characters**; per-tool input schemas sum to **91,614 UTF-8 bytes** / **91,600 Unicode characters**.
+The current surface advertises **118 tools**. Its compact serialized `tools/list` result is **113,708 UTF-8 bytes** / **113,684 Unicode characters**; per-tool input schemas sum to **91,750 UTF-8 bytes** / **91,736 Unicode characters**.
 
-Current compact `tools/list` SHA-256 digest: `847472fb0be2d818c0ae655d55e9ea01e1a122caed889410bcf16d437f067e74`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Current compact `tools/list` SHA-256 digest: `7ecfd670098932b13558b115669d99bc431bf9064aa9140636d9200eb223f845`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -234,9 +234,9 @@ Canonical coverage: **14/14 tasks fully covered** by tools advertised in the cur
 
 ## Implemented partial facade
 
-Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: transport and administration intents remain unimplemented; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
+Status: `implemented_partial_experimental`. Measured through the real registration path in facade mode. This is not the full projected facade: administration intents remain unimplemented; transport implements only the read-only list/inspect/objects/metadata inspection slice, while inspect_current and create/update/release/delete/task actions remain projection-only; write implements only update_source/edit_method, while create/delete/clone/checkin write actions remain projection-only; quality implements only syntax_check and lint, while ATC/AUnit quality actions remain projection-only. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.
 
-The explicit `facade` surface advertises **6 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`. Its compact serialized `tools/list` result is **12,381 UTF-8 bytes** / **12,381 Unicode characters**; per-tool input schemas sum to **10,236 UTF-8 bytes** / **10,236 Unicode characters**.
+The explicit `facade` surface advertises **7 tools**: `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **14,970 UTF-8 bytes** / **14,970 Unicode characters**; per-tool input schemas sum to **12,350 UTF-8 bytes** / **12,350 Unicode characters**.
 
 | Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
@@ -246,8 +246,9 @@ The explicit `facade` surface advertises **6 tools**: `sap_read`, `sap_search`, 
 | `sap_quality` | 1,462 | 1,462 |
 | `sap_activate` | 1,496 | 1,496 |
 | `sap_write` | 1,586 | 1,586 |
+| `sap_transport` | 2,114 | 2,114 |
 
-This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write slice only. Activation and source writing are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.
+This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write/transport-inspection slice only. Transport inspection is read-only and partial; activation and source writing are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.
 
 ## Projected intent facade
 
@@ -264,7 +265,7 @@ Status: `projection_only_as_complete_facade`. The product plan names this final 
 | `sap_navigate` | definition, references, callers, callees, impact, type_hierarchy | 1,264 |
 | `sap_admin` | connect, disconnect, system_info, discovery, gcts, rfc, flp, certificates | 846 |
 
-Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate, sap_quality, and sap_activate remain in this projection as end-state modeling even though partial slices are implemented.
+Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate, sap_quality, sap_activate, and sap_transport remain in this projection as end-state modeling even though partial slices are implemented.
 
 ## Largest current input schemas
 
@@ -277,8 +278,8 @@ Projection cost is exact only for these benchmark descriptors. It is not the cos
 | `update_source` | 1,424 | 1,424 |
 | `checkin` | 1,417 | 1,413 |
 | `flow_checkout_tr` | 1,365 | 1,365 |
+| `cts_transport_objects` | 1,247 | 1,247 |
 | `clone_object` | 1,125 | 1,125 |
-| `cts_transport_objects` | 1,111 | 1,111 |
 | `create_object` | 1,092 | 1,092 |
 
 ## Methodology

@@ -1,0 +1,349 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
+import { createAdtClient, type AdtClient } from '@abapify/adt-client';
+import { createMcpServer } from '../src/lib/server';
+import type { ConnectionParams } from '../src/lib/types';
+
+let mockAdt: MockAdtServer;
+let port: number;
+let client: Client;
+let mcpServer: ReturnType<typeof createMcpServer>;
+const password = randomBytes(16).toString('hex');
+
+function connArgs(): Record<string, string> {
+  return {
+    baseUrl: `http://localhost:${port}`,
+    username: 'DEVELOPER',
+    password,
+    client: '100',
+  };
+}
+
+async function callToolOn(
+  mcpClient: Client,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ json: unknown; raw: { isError?: boolean; content: unknown } }> {
+  const result = await mcpClient.callTool({ name, arguments: args });
+  const text = (
+    result.content as Array<{ type: string; text: string }> | undefined
+  )?.[0]?.text;
+  try {
+    return { json: JSON.parse(text ?? ''), raw: result };
+  } catch {
+    return { json: text, raw: result };
+  }
+}
+
+async function callTool(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ json: unknown; raw: { isError?: boolean; content: unknown } }> {
+  return callToolOn(client, name, args);
+}
+
+async function parity(
+  fineTool: string,
+  fineArgs: Record<string, unknown>,
+  facadeArgs: Record<string, unknown>,
+): Promise<void> {
+  const fine = await callTool(fineTool, { ...connArgs(), ...fineArgs });
+  const facade = await callTool('sap_transport', {
+    ...connArgs(),
+    ...facadeArgs,
+  });
+  assert.equal(facade.raw.isError, fine.raw.isError);
+  assert.deepEqual(facade.json, fine.json);
+}
+
+describe('sap_transport partial read-only facade integration', () => {
+  beforeAll(async () => {
+    mockAdt = createMockAdtServer();
+    port = (await mockAdt.start()).port;
+    mcpServer = createMcpServer({
+      toolSurface: 'both',
+      writeSafetyPolicy: {},
+      clientFactory: (params: ConnectionParams): AdtClient =>
+        createAdtClient({
+          baseUrl: params.baseUrl,
+          username: params.username ?? '',
+          password: params.password ?? '',
+          client: params.client,
+        }),
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await mcpServer.connect(serverTransport);
+    client = new Client({ name: 'transport-facade-test', version: '1' });
+    await client.connect(clientTransport);
+  });
+
+  afterAll(async () => {
+    await client.close().catch(() => undefined);
+    await mcpServer.close().catch(() => undefined);
+    await mockAdt.stop();
+  });
+
+  it('dispatches list with output parity to cts_list_transports', async () => {
+    await parity('cts_list_transports', {}, { action: 'list' });
+    await parity(
+      'cts_list_transports',
+      { maxResults: 1 },
+      { action: 'list', maxResults: 1 },
+    );
+  });
+
+  it('dispatches inspect with output parity to cts_get_transport', async () => {
+    await parity(
+      'cts_get_transport',
+      { transport: 'DEVK900001' },
+      { action: 'inspect', transport: 'DEVK900001' },
+    );
+  });
+
+  it('dispatches objects with output parity to cts_transport_objects', async () => {
+    await parity(
+      'cts_transport_objects',
+      { transport: 'DEVK900001' },
+      { action: 'objects', transport: 'DEVK900001' },
+    );
+    await parity(
+      'cts_transport_objects',
+      {
+        transport: 'DEVK900001',
+        objFunc: 'D,K',
+        pgmid: 'R3TR,LIMU',
+        type: 'clas,tabl',
+        alsoTransports: ['DEVK900001'],
+      },
+      {
+        action: 'objects',
+        transport: 'DEVK900001',
+        objFunc: 'D,K',
+        pgmid: 'R3TR,LIMU',
+        type: 'clas,tabl',
+        alsoTransports: ['DEVK900001'],
+      },
+    );
+  });
+
+  it('treats comma-only object selectors as no filter', async () => {
+    for (const field of ['objFunc', 'pgmid', 'type'] as const) {
+      const result = await callTool('sap_transport', {
+        ...connArgs(),
+        action: 'objects',
+        transport: 'DEVK900001',
+        [field]: ', ',
+      });
+      assert.notEqual(result.raw.isError, true);
+      const payload = result.json as {
+        filter: Record<string, unknown>;
+      };
+      assert.equal(
+        payload.filter[field === 'objFunc' ? 'obj_func' : field],
+        '*',
+      );
+    }
+  });
+
+  it('dispatches metadata with output parity to cts_transport_metadata', async () => {
+    await parity(
+      'cts_transport_metadata',
+      { transport: 'DEVK900001' },
+      { action: 'metadata', transport: 'DEVK900001' },
+    );
+    await parity(
+      'cts_transport_metadata',
+      { transport: 'DEVK900002' },
+      { action: 'metadata', transport: 'DEVK900002' },
+    );
+  });
+
+  it('exposes exactly the implemented action enum in tools/list', async () => {
+    const tools = await client.listTools();
+    const transport = tools.tools.find((tool) => tool.name === 'sap_transport');
+    assert.deepEqual(
+      (transport?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+      ['list', 'inspect', 'objects', 'metadata'],
+    );
+  });
+
+  it('runs valid read actions under the default read-only write-safety posture', async () => {
+    for (const args of [
+      { action: 'list' },
+      { action: 'inspect', transport: 'DEVK900001' },
+      { action: 'objects', transport: 'DEVK900001' },
+      { action: 'metadata', transport: 'DEVK900001' },
+    ]) {
+      const result = await callTool('sap_transport', {
+        ...connArgs(),
+        ...args,
+      });
+      assert.notEqual(
+        result.raw.isError,
+        true,
+        `${String(args.action)} should not be write-safety denied`,
+      );
+    }
+  });
+});
+
+async function callFacadeWithoutClientResolution(
+  args: Record<string, unknown>,
+): Promise<{
+  result: { json: unknown; raw: { isError?: boolean; content: unknown } };
+  clientFactoryCalls: number;
+}> {
+  let clientFactoryCalls = 0;
+  const server = createMcpServer({
+    toolSurface: 'facade',
+    writeSafetyPolicy: {},
+    clientFactory: () => {
+      clientFactoryCalls++;
+      throw new Error('client resolution must not happen');
+    },
+  });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const offlineClient = new Client({
+    name: 'transport-validation-test',
+    version: '1',
+  });
+  await server.connect(serverTransport);
+  await offlineClient.connect(clientTransport);
+  try {
+    const result = await callToolOn(offlineClient, 'sap_transport', {
+      baseUrl: 'http://offline.invalid',
+      ...args,
+    });
+    return { result, clientFactoryCalls };
+  } finally {
+    await offlineClient.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
+  }
+}
+
+function resultText(result: {
+  json: unknown;
+  raw: { isError?: boolean; content: unknown };
+}): string {
+  if (typeof result.json === 'string') return result.json;
+  return JSON.stringify(result.json);
+}
+
+describe('sap_transport validation ordering', () => {
+  it('rejects an unknown action before client resolution', async () => {
+    let outcome: Awaited<ReturnType<typeof callFacadeWithoutClientResolution>>;
+    try {
+      outcome = await callFacadeWithoutClientResolution({
+        action: 'inspect_current',
+      });
+      assert.equal(outcome.result.raw.isError, true);
+    } catch (error) {
+      assert.match(String(error), /invalid|enum|action/iu);
+      return;
+    }
+    assert.equal(outcome.clientFactoryCalls, 0);
+  });
+
+  it('rejects missing or empty transport before client resolution', async () => {
+    for (const args of [
+      { action: 'inspect' },
+      { action: 'inspect', transport: '' },
+      { action: 'inspect', transport: ' DEVK900001 ' },
+      { action: 'objects' },
+      { action: 'objects', transport: '   ' },
+      { action: 'objects', transport: 'DEVK 900001' },
+      { action: 'metadata' },
+      { action: 'metadata', transport: '' },
+      { action: 'metadata', transport: ' DEVK900001' },
+      { action: 'inspect', transport: '..' },
+      { action: 'inspect', transport: '../systeminformation' },
+      { action: 'inspect', transport: '%2e%2e%2fsysteminformation' },
+      { action: 'objects', transport: 'DEVK900001/../systeminformation' },
+      { action: 'metadata', transport: 'DEVK900001?x=1' },
+      { action: 'metadata', transport: 'DEVK900001#x' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects unsafe merged transport numbers before client resolution', async () => {
+    for (const alsoTransports of [[' DEVK900002 '], ['../systeminformation']]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'objects',
+          transport: 'DEVK900001',
+          alsoTransports,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects transport and search filters for list before client resolution', async () => {
+    for (const irrelevant of [
+      { transport: 'DEVK900001' },
+      { owner: 'DEVELOPER' },
+      { status: 'D' },
+      { trfunction: 'K' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'list',
+          ...irrelevant,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /action does not accept/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant union fields for every action before dispatch', async () => {
+    const cases: Record<string, unknown>[] = [
+      { action: 'inspect', maxResults: 1, transport: 'DEVK900001' },
+      { action: 'inspect', objFunc: 'D', transport: 'DEVK900001' },
+      { action: 'objects', maxResults: 1, transport: 'DEVK900001' },
+      { action: 'objects', owner: 'DEVELOPER', transport: 'DEVK900001' },
+      { action: 'metadata', type: 'CLAS', transport: 'DEVK900001' },
+      {
+        action: 'metadata',
+        alsoTransports: ['DEVK900001'],
+        transport: 'DEVK900001',
+      },
+    ];
+    for (const args of cases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /action does not accept/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects raw object and transport URI escape hatches before client resolution', async () => {
+    for (const escapeHatch of [
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'inspect',
+          transport: 'DEVK900001',
+          ...escapeHatch,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+});

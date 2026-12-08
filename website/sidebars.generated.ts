@@ -173,6 +173,7 @@ export const mcpToolDocs = [
   'mcp/tools/sap_quality',
   'mcp/tools/sap_read',
   'mcp/tools/sap_search',
+  'mcp/tools/sap_transport',
   'mcp/tools/sap_write',
   'mcp/tools/search_objects',
   'mcp/tools/stat_package',

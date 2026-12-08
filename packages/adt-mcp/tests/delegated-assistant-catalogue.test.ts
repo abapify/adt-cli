@@ -26,6 +26,7 @@ test('delegated read envelope projects the complete server-owned read catalogue'
     'sap_read',
     'sap_search',
     'sap_quality',
+    'sap_transport',
   ]) {
     assert.ok(listed.includes(readTool), `missing read tool ${readTool}`);
   }
@@ -96,6 +97,22 @@ test('delegated read envelope permits review checks but denies mutation', () => 
     isMcpToolAllowed(access, 'sap_quality', {
       destination: 'dev',
       action: 'atc_run',
+    }),
+    false,
+  );
+  assert.strictEqual(
+    isMcpToolAllowed(access, 'sap_transport', {
+      destination: 'dev',
+      action: 'inspect',
+      transport: 'DEVK900001',
+    }),
+    true,
+  );
+  assert.strictEqual(
+    isMcpToolAllowed(access, 'sap_transport', {
+      destination: 'dev',
+      action: 'release',
+      transport: 'DEVK900001',
     }),
     false,
   );

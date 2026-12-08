@@ -374,6 +374,7 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
       'sap_quality',
       'sap_read',
       'sap_search',
+      'sap_transport',
     ]);
     const navigate = tools.tools.find((tool) => tool.name === 'sap_navigate');
     assert.ok(navigate);
@@ -403,6 +404,19 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
     );
     assert.equal(quality.inputSchema.properties?.objectUri, undefined);
     assert.equal(quality.inputSchema.properties?.objectUris, undefined);
+
+    const transport = tools.tools.find((tool) => tool.name === 'sap_transport');
+    assert.ok(transport);
+    assert.deepStrictEqual(
+      (
+        transport.inputSchema.properties?.action as
+          { enum?: unknown[] } | undefined
+      )?.enum,
+      ['list', 'inspect', 'objects', 'metadata'],
+    );
+    assert.equal(transport.inputSchema.properties?.objectUri, undefined);
+    assert.equal(transport.inputSchema.properties?.objectUris, undefined);
+    assert.equal(transport.inputSchema.properties?.transportUri, undefined);
 
     const result = await client.callTool({
       name: 'sap_navigate',

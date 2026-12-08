@@ -189,6 +189,7 @@ const INVENTORY_ACTION_ARGS: Readonly<Record<string, string>> = {
   sap_quality: 'action',
   sap_activate: 'action',
   sap_write: 'action',
+  sap_transport: 'action',
 };
 
 /**
@@ -456,11 +457,36 @@ function multiTransportInvocations(
   }));
 }
 
+function transportReadInvocations(
+  args: ToolArguments,
+  base: WriteSafetyOperationInvocation,
+): readonly WriteSafetyOperationInvocation[] {
+  if (args.action === 'list') {
+    return [{ ...base, transportRequest: undefined }];
+  }
+  if (args.action !== 'objects') return [base];
+  const transports = [base.transportRequest];
+  if (Array.isArray(args.alsoTransports)) {
+    for (const transport of args.alsoTransports) {
+      if (typeof transport === 'string' && transport.trim() !== '') {
+        transports.push(transport.trim());
+      }
+    }
+  }
+  return [...new Set(transports)].map((transport) => ({
+    ...base,
+    transportRequest: transport,
+  }));
+}
+
 function writeSafetyInvocations(
   operation: string,
   args: ToolArguments,
 ): readonly WriteSafetyOperationInvocation[] {
   const base = mcpWriteSafetyInvocation(operation, args);
+  if (operation === 'sap_transport') {
+    return transportReadInvocations(args, base);
+  }
   if (
     operation === 'activate_object' ||
     (operation === 'sap_activate' && args.action === 'objects')

@@ -108,6 +108,7 @@ describe('MCP ergonomics benchmark', () => {
         'sap_quality',
         'sap_read',
         'sap_search',
+        'sap_transport',
         'sap_write',
       ],
     );
@@ -118,6 +119,7 @@ describe('MCP ergonomics benchmark', () => {
       'sap_quality',
       'sap_activate',
       'sap_write',
+      'sap_transport',
     ]);
     assert.equal(
       current.projectedFacade.status,
@@ -131,14 +133,11 @@ describe('MCP ergonomics benchmark', () => {
         `${projected.name} unexpectedly exists in the default production surface`,
       );
     }
-    const unimplemented = ['sap_transport', 'sap_admin'];
-    for (const name of unimplemented) {
-      assert.equal(
-        current.implementedPartialFacade.surface.toolNames.includes(name),
-        false,
-        `${name} must remain unimplemented`,
-      );
-    }
+    assert.equal(
+      current.implementedPartialFacade.surface.toolNames.includes('sap_admin'),
+      false,
+      'sap_admin must remain unimplemented',
+    );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
       /partial and experimental/i,
@@ -166,6 +165,14 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.implementedPartialFacade.boundary,
       /write implements only update_source\/edit_method/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /transport implements only the read-only list\/inspect\/objects\/metadata inspection slice/i,
+    );
+    assert.match(
+      current.implementedPartialFacade.boundary,
+      /inspect_current and create\/update\/release\/delete\/task actions remain projection-only/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,
