@@ -14,6 +14,7 @@ import { registerTools } from '../src/lib/tools/index';
 import type { ConnectionParams, ToolContext } from '../src/lib/types';
 import {
   evaluateMcpWriteSafety,
+  mcpWriteSafetyInvocation,
   writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
 } from '../src/lib/tools/write-safety';
@@ -474,6 +475,37 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
       assert.equal(decision?.unknownOperation, false);
     }
+    const defaultFacadeAunit = evaluateMcpWriteSafety(
+      'sap_quality',
+      {
+        action: 'unit_tests',
+        objectType: 'CLAS',
+        objectName: 'ZCL_EXAMPLE',
+      },
+      {},
+    );
+    assert.equal(defaultFacadeAunit?.decision, 'deny');
+    assert.equal(
+      defaultFacadeAunit?.matchedEntry?.id,
+      'sap.execution.unit_tests',
+    );
+    assert.equal(defaultFacadeAunit?.matchedBinding?.action, 'unit_tests');
+
+    const writeOnlyFacadeAunit = evaluateMcpWriteSafety(
+      'sap_quality',
+      {
+        action: 'unit_tests',
+        objectType: 'CLAS',
+        objectName: 'ZCL_EXAMPLE',
+      },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyFacadeAunit?.decision, 'deny');
+    assert.equal(
+      writeOnlyFacadeAunit?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+
     const transportActions = [
       'list',
       'inspect',
@@ -518,6 +550,20 @@ describe('MCP write-safety enforcement', () => {
     );
     assert.equal(missingNavigateAction?.decision, 'deny');
     assert.equal(missingNavigateAction?.unknownOperation, true);
+  });
+
+  it('carries exact sap_quality unit_tests action evidence in invocation construction', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_quality', {
+      action: 'unit_tests',
+      objectType: 'CLAS',
+      objectName: 'ZCL_EXAMPLE',
+      coverage: true,
+      coverageFormat: 'sonar-generic',
+    });
+    assert.equal(invocation.operation, 'sap_quality');
+    assert.equal(invocation.action, 'unit_tests');
+    assert.equal(invocation.objectType, 'CLAS');
+    assert.equal(invocation.objectName, 'ZCL_EXAMPLE');
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {

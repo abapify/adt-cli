@@ -39,6 +39,10 @@ import {
   loadMultiSystemConfig,
   type MultiSystemConfig,
 } from './multi-system.js';
+import {
+  isSafeExecuteOperationId,
+  isSafeExecuteSurfaceForOperation,
+} from '../safe-execute-operations';
 import { createAuthMiddleware, type AuthMode, type UserHint } from './auth.js';
 import {
   isMcpInvocationDispatchPolicySupported,
@@ -356,7 +360,11 @@ function snapshotSafeExecuteScope(
     !safeExecutePolicy ||
     resourceKeys.length === 0 ||
     toolNames.length !== 1 ||
-    toolNames[0] !== safeExecutePolicy.operationId ||
+    !isSafeExecuteOperationId(safeExecutePolicy.operationId) ||
+    !isSafeExecuteSurfaceForOperation(
+      toolNames[0] ?? '',
+      safeExecutePolicy.operationId,
+    ) ||
     typeof access.authorizationId !== 'string' ||
     !UUID_REGEX.test(access.authorizationId) ||
     typeof access.authorizationToken !== 'string' ||

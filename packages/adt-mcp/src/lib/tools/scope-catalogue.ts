@@ -7,6 +7,11 @@
  */
 
 import type { SafeExecutePolicy } from '../http/invocation.js';
+import {
+  isSafeExecuteOperationId,
+  isSafeExecuteSurfaceForOperation,
+  type SafeExecuteOperationId,
+} from '../safe-execute-operations';
 
 export type McpOperationClass = 'server' | 'read' | 'safe_execute' | 'write';
 
@@ -262,6 +267,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
       actionClasses: {
         syntax_check: 'read',
         lint: 'read',
+        unit_tests: 'safe_execute',
       },
     },
     sap_activate: {
@@ -312,6 +318,43 @@ export function actionClassesForMcpTool(
 ): Readonly<Record<string, McpOperationClass>> | undefined {
   const entry = MCP_TOOL_SCOPE_CATALOGUE[name];
   return entry && 'actionClasses' in entry ? entry.actionClasses : undefined;
+}
+
+function safeExecuteOperationForSurfaceAction(
+  name: string,
+  action?: unknown,
+): SafeExecuteOperationId | undefined {
+  if (isSafeExecuteOperationId(name)) return name;
+  return name === 'sap_quality' && action === 'unit_tests'
+    ? 'run_unit_tests'
+    : undefined;
+}
+
+function hasScopedSafeExecuteOperation(
+  entry: McpToolScope,
+  name: string,
+  scoped: McpScopedAccess,
+): boolean {
+  const policyOperation = scoped.safeExecutePolicy?.operationId;
+  if (
+    scoped.operationClass !== 'safe_execute' ||
+    !policyOperation ||
+    !isSafeExecuteOperationId(policyOperation) ||
+    !isSafeExecuteSurfaceForOperation(name, policyOperation)
+  ) {
+    return false;
+  }
+  if (!('actionClasses' in entry)) {
+    return (
+      entry.operationClass === 'safe_execute' &&
+      safeExecuteOperationForSurfaceAction(name) === policyOperation
+    );
+  }
+  return Object.entries(entry.actionClasses).some(
+    ([action, operationClass]) =>
+      operationClass === 'safe_execute' &&
+      safeExecuteOperationForSurfaceAction(name, action) === policyOperation,
+  );
 }
 
 /** Registration fails when a newly added tool lacks an explicit catalogue row. */
@@ -565,6 +608,13 @@ export function isMcpToolResourceAllowed(
     if (name === 'run_unit_tests') {
       return isScopedUnitTestResourceAllowed(scoped, arguments_);
     }
+    if (name === 'sap_quality') {
+      return (
+        arguments_.action === 'unit_tests' &&
+        scoped.safeExecutePolicy?.operationId === 'run_unit_tests' &&
+        isScopedUnitTestResourceAllowed(scoped, arguments_)
+      );
+    }
     return false;
   }
   const frozenSource = access?.frozenSource;
@@ -651,7 +701,8 @@ function isScopedToolListed(
       (name === 'atc_run' || name === 'run_unit_tests') &&
       scoped.operationClass === 'safe_execute' &&
       classes.includes('safe_execute')
-    )
+    ) &&
+    !hasScopedSafeExecuteOperation(entry, name, scoped)
   ) {
     return false;
   }

@@ -121,6 +121,69 @@ describe('sap_quality partial facade integration', () => {
     );
   });
 
+  it('dispatches unit_tests with output parity to run_unit_tests without coverage', async () => {
+    const args = {
+      objectName: 'ZCL_EXAMPLE',
+      objectType: 'CLAS',
+    };
+    const fine = await callTool('run_unit_tests', { ...connArgs(), ...args });
+    const facade = await callTool('sap_quality', {
+      ...connArgs(),
+      ...args,
+      action: 'unit_tests',
+    });
+    assert.equal(facade.raw.isError, fine.raw.isError);
+    assert.deepEqual(facade.json, fine.json);
+    const payload = facade.json as { totalTests?: number; passCount?: number };
+    assert.equal(typeof payload.totalTests, 'number');
+    assert.equal(typeof payload.passCount, 'number');
+  });
+
+  for (const coverageFormat of ['jacoco', 'sonar-generic'] as const) {
+    it(`dispatches unit_tests coverage with ${coverageFormat} parity`, async () => {
+      const args = {
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        coverage: true,
+        coverageFormat,
+      };
+      const fine = await callTool('run_unit_tests', {
+        ...connArgs(),
+        ...args,
+      });
+      const facade = await callTool('sap_quality', {
+        ...connArgs(),
+        ...args,
+        action: 'unit_tests',
+      });
+      assert.equal(facade.raw.isError, fine.raw.isError);
+      assert.deepEqual(facade.json, fine.json);
+      const payload = facade.json as {
+        coverage?: { format?: string; xml?: string; warning?: string };
+      };
+      assert.equal(payload.coverage?.format, coverageFormat);
+      assert.equal(typeof payload.coverage?.xml, 'string');
+    });
+  }
+
+  it('defaults facade coverageFormat to jacoco like fine-grained run_unit_tests', async () => {
+    const args = {
+      objectName: 'ZCL_EXAMPLE',
+      objectType: 'CLAS',
+      coverage: true,
+    };
+    const fine = await callTool('run_unit_tests', { ...connArgs(), ...args });
+    const facade = await callTool('sap_quality', {
+      ...connArgs(),
+      ...args,
+      action: 'unit_tests',
+    });
+    assert.equal(facade.raw.isError, fine.raw.isError);
+    assert.deepEqual(facade.json, fine.json);
+    const payload = facade.json as { coverage?: { format?: string } };
+    assert.equal(payload.coverage?.format, 'jacoco');
+  });
+
   it('rejects raw object URI escape hatches', async () => {
     const syntaxResult = await callTool('sap_quality', {
       ...connArgs(),
@@ -143,14 +206,9 @@ describe('sap_quality partial facade integration', () => {
     const quality = tools.tools.find((tool) => tool.name === 'sap_quality');
     assert.deepEqual(
       (quality?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['syntax_check', 'lint'],
+      ['syntax_check', 'lint', 'unit_tests'],
     );
-    for (const forbidden of [
-      'atc_run',
-      'unit_tests',
-      'lint_and_fix',
-      'list_rules',
-    ]) {
+    for (const forbidden of ['atc_run', 'lint_and_fix', 'list_rules']) {
       assert.ok(
         !(
           quality?.inputSchema.properties?.action as { enum?: string[] }
@@ -185,11 +243,21 @@ async function callFacadeWithoutClientResolution(
   await server.connect(serverTransport);
   await offlineClient.connect(clientTransport);
   try {
-    const result = await callToolOn(offlineClient, 'sap_quality', {
-      baseUrl: 'http://offline.invalid',
-      ...args,
-    });
-    return { result, clientFactoryCalls };
+    try {
+      const result = await callToolOn(offlineClient, 'sap_quality', {
+        baseUrl: 'http://offline.invalid',
+        ...args,
+      });
+      return { result, clientFactoryCalls };
+    } catch (error) {
+      return {
+        result: {
+          json: error instanceof Error ? error.message : String(error),
+          raw: { isError: true as const, content: [] },
+        },
+        clientFactoryCalls,
+      };
+    }
   } finally {
     await offlineClient.close().catch(() => undefined);
     await server.close().catch(() => undefined);
@@ -229,6 +297,109 @@ describe('sap_quality validation ordering and local-only lint', () => {
       Array.isArray((result.json as { issues?: unknown[] }).issues),
       'local lint must return an issues array',
     );
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects missing or empty unit_tests objectName before client resolution', async () => {
+    for (const objectName of [undefined, '']) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'unit_tests',
+          ...(objectName === undefined ? {} : { objectName }),
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(String(result.json), /objectName/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects unit_tests coverage disagreement before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'unit_tests',
+        objectName: 'ZCL_EXAMPLE',
+        coverage: true,
+        withCoverage: false,
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /coverage options disagree/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects unknown quality actions before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'atc_run',
+        objectName: 'ZCL_EXAMPLE',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(
+      String(result.json),
+      /Input validation error|Invalid option|Invalid enum/u,
+    );
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects unit_tests raw URI escape hatches before client resolution', async () => {
+    for (const escapeHatch of [
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'unit_tests',
+          objectName: 'ZCL_EXAMPLE',
+          ...escapeHatch,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects coverage union fields for syntax_check before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'syntax_check',
+        objectName: 'ZCL_EXAMPLE',
+        withCoverage: true,
+        coverageFormat: 'jacoco',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /withCoverage/u);
+    assert.match(String(result.json), /coverageFormat/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects syntax and coverage union fields for lint before execution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'lint',
+        source: 'REPORT zdemo.',
+        objectType: 'CLAS',
+        version: 'active',
+        coverage: true,
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /objectType/u);
+    assert.match(String(result.json), /version/u);
+    assert.match(String(result.json), /coverage/u);
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects irrelevant unit_tests union fields before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'unit_tests',
+        objectName: 'ZCL_EXAMPLE',
+        source: 'REPORT zwrong.',
+        version: 'active',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.match(String(result.json), /does not accept/u);
+    assert.match(String(result.json), /source/u);
+    assert.match(String(result.json), /version/u);
     assert.equal(clientFactoryCalls, 0);
   });
 });

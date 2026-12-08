@@ -128,6 +128,81 @@ describe('Scoped ADT invocation policy', () => {
     });
   }
 
+  it('parses a facade sap_quality surface only for the shared run_unit_tests operation identity', () => {
+    const safeClaims = claims({
+      classes: ['server', 'safe_execute'],
+      constraint: {
+        kind: 'adt-execution-v1',
+        scopeId,
+        executionId,
+        systemSid: 'TST',
+        resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+        toolNames: ['sap_quality'],
+        safeExecutePolicy: aunitPolicy,
+        authorizationId,
+        authorizationToken,
+      },
+      limits: { maxToolCalls: 1 },
+    });
+
+    assert.deepStrictEqual(parseScopedAdtInvocationPolicy(safeClaims), {
+      scopeId,
+      executionId,
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+      toolNames: ['sap_quality'],
+      operationClass: 'safe_execute',
+      safeExecutePolicy: aunitPolicy,
+      authorizationId,
+      authorizationToken,
+      maxToolCalls: 1,
+    });
+
+    const atcFacadeClaims = claims({
+      classes: ['server', 'safe_execute'],
+      constraint: {
+        ...safeClaims.constraint,
+        safeExecutePolicy: atcPolicy,
+      },
+    });
+    assert.strictEqual(
+      parseScopedAdtInvocationPolicy(atcFacadeClaims),
+      undefined,
+    );
+
+    const coverageFacadeClaims = claims({
+      classes: ['server', 'safe_execute'],
+      constraint: {
+        ...safeClaims.constraint,
+        safeExecutePolicy: coveragePolicy,
+      },
+    });
+    assert.deepStrictEqual(
+      parseScopedAdtInvocationPolicy(coverageFacadeClaims)?.safeExecutePolicy,
+      coveragePolicy,
+    );
+  });
+
+  it('rejects facade sap_quality when the signed envelope uses the ATC operation identity', () => {
+    const constraint = {
+      kind: 'adt-execution-v1',
+      scopeId,
+      executionId,
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+      toolNames: ['sap_quality'],
+      safeExecutePolicy: atcPolicy,
+      authorizationId,
+      authorizationToken,
+    };
+    assert.strictEqual(
+      parseScopedAdtInvocationPolicy(
+        claims({ classes: ['server', 'safe_execute'], constraint }),
+      ),
+      undefined,
+    );
+  });
+
   it('does not reinterpret other agent policies as scoped execution', () => {
     for (const agentId of [
       'system-assistant',

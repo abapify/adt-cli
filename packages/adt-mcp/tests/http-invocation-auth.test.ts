@@ -33,7 +33,7 @@ async function signInvocation(
     tokenId?: string;
     classes?: string[];
     destinationKeys?: string[];
-    agentId?: 'ai-review' | 'system-assistant';
+    agentId?: 'ai-review' | 'system-assistant' | 'adt-execution';
     constraint?: Record<string, unknown>;
     limits?: Record<string, unknown>;
   } = {},
@@ -71,6 +71,7 @@ async function signInvocation(
 async function startInvocationServer(
   publicKey: CryptoKey,
   destinationServer: HttpServerOptions['destinationServer'],
+  overrides: Partial<HttpServerOptions> = {},
 ): Promise<RunningHttpServer> {
   return startTestServer({
     authMode: 'invocation',
@@ -81,6 +82,7 @@ async function startInvocationServer(
       audience,
     }),
     destinationServer,
+    ...overrides,
   });
 }
 
@@ -182,6 +184,102 @@ test('ADT invocation auth fails closed for an AI Review policy the sidecar canno
       arguments: { destination: 'dev' },
     });
     assertScopeDenied(denied);
+    assert.strictEqual(stats.leases, 0);
+    assert.strictEqual(stats.contexts, 0);
+  } finally {
+    await transport.close();
+    await server.close();
+    await destinationRegistry.shutdown();
+  }
+});
+
+test('ADT execution snapshots facade sap_quality scope and projects only unit_tests', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('ES256');
+  const { registry: destinationRegistry, stats } = testDestinationRegistry();
+  let consumes = 0;
+  const server = await startInvocationServer(
+    publicKey,
+    {
+      destinationRegistry,
+      requestIdentity: () => ({ principal: 'untrusted-callback-principal' }),
+      requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
+      consumeExecutionAuthorization: async () => {
+        consumes++;
+        return true;
+      },
+      executeWithDeadline: async ({ operation }) => await operation(),
+      reportExecutionOutcome: async () => true,
+    },
+    { toolSurface: 'facade' },
+  );
+  const credential = await signInvocation(privateKey, {
+    agentId: 'adt-execution',
+    classes: ['server', 'safe_execute'],
+    constraint: {
+      kind: 'adt-execution-v1',
+      scopeId: '11111111-1111-4111-8111-111111111111',
+      executionId: '22222222-2222-4222-8222-222222222222',
+      systemSid: 'TST',
+      resourceKeys: ['CLAS:ZCL_RELEASE_GATE'],
+      toolNames: ['sap_quality'],
+      safeExecutePolicy: {
+        operationId: 'run_unit_tests',
+        check: 'aunit',
+        effectiveWithCoverage: false,
+        effectiveCoverageFormat: null,
+        maxDurationMs: 30_000,
+        maxResultBytes: 1_024,
+        maxFindings: 10,
+        maxObjects: 1,
+        maxTestClasses: 10,
+        maxTestMethods: 100,
+      },
+      authorizationId: '33333333-3333-4333-8333-333333333333',
+      authorizationToken: 'header.payload.signature',
+    },
+    limits: { maxToolCalls: 1 },
+  });
+  const transport = createTlsTransport(server.url, {
+    requestInit: { headers: { Authorization: `Bearer ${credential}` } },
+  });
+  const client = new Client({
+    name: 'execution-facade-policy-test',
+    version: '0.0.1',
+  });
+
+  try {
+    await client.connect(transport);
+    const tools = await client.listTools();
+    assert.deepStrictEqual(
+      tools.tools.map((tool) => tool.name),
+      ['sap_quality'],
+    );
+    const actionSchema = tools.tools[0]?.inputSchema.properties?.action as
+      { enum?: string[] } | undefined;
+    assert.deepStrictEqual(actionSchema?.enum, ['unit_tests']);
+
+    for (const args of [
+      {
+        destination: 'dev',
+        action: 'syntax_check',
+        objectType: 'CLAS',
+        objectName: 'ZCL_RELEASE_GATE',
+      },
+      {
+        destination: 'dev',
+        action: 'unit_tests',
+        objectType: 'CLAS',
+        objectName: 'ZCL_OTHER',
+        withCoverage: false,
+      },
+    ]) {
+      const denied = await client.callTool({
+        name: 'sap_quality',
+        arguments: args,
+      });
+      assertScopeDenied(denied);
+    }
+    assert.strictEqual(consumes, 0);
     assert.strictEqual(stats.leases, 0);
     assert.strictEqual(stats.contexts, 0);
   } finally {
