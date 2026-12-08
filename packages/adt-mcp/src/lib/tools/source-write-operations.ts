@@ -33,39 +33,44 @@ export interface SourceWriteOperationInput extends LegacyConnectionArgs {
   transport?: string;
 }
 
-async function writeSourceLocked(
-  client: AdtClient,
-  lockService: LockService,
-  objectUri: string,
-  objectName: string,
-  transport: string | undefined,
-  sourceToWrite: string,
-): Promise<void> {
+interface LockedSourceWrite {
+  client: AdtClient;
+  lockService: LockService;
+  objectUri: string;
+  objectName: string;
+  transport?: string;
+  sourceToWrite: string;
+}
+
+async function writeSourceLocked(write: LockedSourceWrite): Promise<void> {
   let lockHandle: string | undefined;
   try {
-    const lock = await lockService.lock(objectUri, {
-      transport,
-      objectName,
+    const lock = await write.lockService.lock(write.objectUri, {
+      transport: write.transport,
+      objectName: write.objectName,
     });
     lockHandle = lock.handle;
-    const effectiveTransport = resolveLockCorrelation(lock, transport);
+    const effectiveTransport = resolveLockCorrelation(lock, write.transport);
 
     const params = new URLSearchParams();
     params.set('lockHandle', lockHandle);
     if (effectiveTransport) params.set('corrNr', effectiveTransport);
 
-    await client.fetch(`${objectUri}/source/main?${params.toString()}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'text/plain' },
-      body: sourceToWrite,
-    });
+    await write.client.fetch(
+      `${write.objectUri}/source/main?${params.toString()}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'text/plain' },
+        body: write.sourceToWrite,
+      },
+    );
 
-    await lockService.unlock(objectUri, { lockHandle });
+    await write.lockService.unlock(write.objectUri, { lockHandle });
     lockHandle = undefined;
   } catch (error) {
     if (lockHandle) {
       try {
-        await lockService.unlock(objectUri, { lockHandle });
+        await write.lockService.unlock(write.objectUri, { lockHandle });
       } catch {
         // ignore unlock errors in error path
       }
@@ -145,20 +150,17 @@ async function prepareSourceToWrite(
   args: SourceWriteOperationInput,
   uri: string,
 ): Promise<PreparedSource> {
-  let sourceToWrite = args.sourceCode;
+  const prepared =
+    args.action === 'editMethod'
+      ? await applyMethodEdit(client, args, uri)
+      : { sourceToWrite: args.sourceCode };
+  if ('errorText' in prepared) return prepared;
 
-  if (args.action === 'editMethod') {
-    const edited = await applyMethodEdit(client, args, uri);
-    if ('errorText' in edited) return edited;
-    sourceToWrite = edited.sourceToWrite;
-  }
+  const sourceToWrite = prepared.sourceToWrite;
+  if (!args.lintBeforeWrite) return { sourceToWrite };
 
-  if (args.lintBeforeWrite) {
-    const lintError = lintGateError(args, sourceToWrite);
-    if (lintError !== undefined) return { errorText: lintError };
-  }
-
-  return { sourceToWrite };
+  const lintError = lintGateError(args, sourceToWrite);
+  return lintError === undefined ? { sourceToWrite } : { errorText: lintError };
 }
 
 function sourceWriteErrorTextResult(errorText: string): TextToolResult {
@@ -211,14 +213,14 @@ export async function executeSourceWrite(
     if ('errorText' in prepared) {
       return sourceWriteErrorTextResult(prepared.errorText);
     }
-    await writeSourceLocked(
+    await writeSourceLocked({
       client,
       lockService,
       objectUri,
-      args.objectName,
-      args.transport,
-      prepared.sourceToWrite,
-    );
+      objectName: args.objectName,
+      transport: args.transport,
+      sourceToWrite: prepared.sourceToWrite,
+    });
   } catch (error) {
     return mcpErrorResult(error, 'Update source');
   }
