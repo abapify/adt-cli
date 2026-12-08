@@ -150,7 +150,7 @@ describe('CTS (Change and Transport System) Contract Scenarios', () => {
   it('declares non-default update options so speci treats the third runtime argument as the body', () => {
     // speci derives the body position from Function.length. A default-valued
     // second parameter would incorrectly make the options object the body.
-    expect(transportrequests.put.length).toBe(2);
+    expect(transportrequests.put).toHaveLength(2);
   });
 
   it('serializes the typed transport update body without manual XML', () => {
