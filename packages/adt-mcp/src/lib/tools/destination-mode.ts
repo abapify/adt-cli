@@ -538,11 +538,7 @@ function toolListEntryForAccess(
 }
 
 function zodInputShape(inputSchema: unknown): unknown {
-  if (!inputSchema || typeof inputSchema !== 'object') return inputSchema;
-  const schema = inputSchema as { shape?: unknown };
-  return schema.shape && typeof schema.shape === 'object'
-    ? schema.shape
-    : inputSchema;
+  return inputSchema instanceof z.ZodObject ? inputSchema.shape : inputSchema;
 }
 
 function registerDestinationModeTool(context: {
