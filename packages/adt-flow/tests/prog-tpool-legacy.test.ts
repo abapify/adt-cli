@@ -1883,6 +1883,68 @@ describe('legacy abapgit PROG text-pool checkout', () => {
     expect(descriptor).toMatchObject({ state: 'present' });
   });
 
+  it('does not authorize a fold provenance over retained cross-boundary parts', async () => {
+    const workspace = await root();
+    let current = manifest(
+      [
+        reptEntry('ZPROG_SAMPLE', 'symbols'),
+        reptEntry('ZPROG_SAMPLE', 'selections'),
+        reptEntry('ZPROG_SAMPLE', 'headings'),
+      ],
+      reptResolution(),
+    );
+    const service = createAdtFlowService(modeSwitchingPorts(() => current));
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+    });
+
+    // A partial AFF base checkout that selects only the symbols part
+    // retains the head-boundary selections and headings files. The
+    // descriptor must not claim base provenance for the whole family, or a
+    // later legacy base checkout would fold stale head-era content.
+    current = manifest([reptEntry('ZPROG_SAMPLE', 'symbols')]);
+    await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: affConfig,
+      mode: 'base',
+      partial: true,
+    });
+
+    current = manifest([repsEntry('ZPROG_SAMPLE', 'main')]);
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      mode: 'base',
+    });
+
+    expect(result.skipped).toEqual([]);
+    const values = await progXmlValues(
+      workspace,
+      'src/feature/zprog_sample.prog.xml',
+    );
+    expect(tpoolOf(values)).toEqual([]);
+    for (const path of AFF_PROPERTIES) {
+      await expect(
+        readFile(join(workspace, path), 'utf8'),
+      ).resolves.toBeDefined();
+    }
+    const descriptor = JSON.parse(
+      await readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/zprog_sample.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(descriptor).toMatchObject({ state: 'present' });
+    expect(descriptor.checkoutMode).toBeUndefined();
+  });
+
   it('reconciles the orphaned AFF descriptor when the whole program is deleted', async () => {
     const workspace = await root();
     let current = manifest(

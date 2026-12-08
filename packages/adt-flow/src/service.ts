@@ -1153,7 +1153,12 @@ async function buildResultFromMaterializedFiles(
       name: identity.name,
     },
     state: 'present',
-    checkoutMode: ctx.mode,
+    // Provenance is only claimed when every owned file was materialized at
+    // this boundary: a partial re-materialization retains unselected parts
+    // from the previous descriptor at their own boundary, and stamping the
+    // current mode over them would authorize a later fold to inject their
+    // stale content into a same-mode legacy checkout.
+    ...(preserved.selections.length === 0 ? { checkoutMode: ctx.mode } : {}),
     packagePath,
     selections: [
       ...presentSelections.map(({ entry, version }) => ({
