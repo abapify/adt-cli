@@ -80,10 +80,12 @@ test('transport facade action classes separate reads from task creation', () => 
       'read',
     );
   }
-  assert.strictEqual(
-    operationClassForMcpTool('sap_transport', { action: 'create_task' }),
-    'write',
-  );
+  for (const action of ['create_task', 'create_request_with_task'] as const) {
+    assert.strictEqual(
+      operationClassForMcpTool('sap_transport', { action }),
+      'write',
+    );
+  }
   assert.strictEqual(
     operationClassForMcpTool('sap_transport', { action: 'release' }),
     'write',
@@ -122,17 +124,20 @@ test('transport create_task is denied to ordinary read authority before dispatch
     return { content: [{ type: 'text' as const, text: 'unexpected' }] };
   });
 
-  const denied = await target.handlers.get('sap_transport')!(
-    {
-      destination: 'dev',
-      action: 'create_task',
-      transport: 'DEVK900001',
-      owner: 'NEWOWNER',
-    },
-    { sessionId: 'session-1' },
-  );
-  assert.strictEqual(denied.isError, true);
-  assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  for (const action of ['create_task', 'create_request_with_task'] as const) {
+    const denied = await target.handlers.get('sap_transport')!(
+      {
+        destination: 'dev',
+        action,
+        transport: 'DEVK900001',
+        owner: 'NEWOWNER',
+        description: 'Composite transport',
+      },
+      { sessionId: 'session-1' },
+    );
+    assert.strictEqual(denied.isError, true);
+    assert.strictEqual(denied.content[0]?.text, 'mcp_scope_denied');
+  }
   assert.strictEqual(calls, 0);
 });
 
@@ -765,6 +770,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'objects',
         'metadata',
         'create_task',
+        'create_request_with_task',
       ],
     );
 

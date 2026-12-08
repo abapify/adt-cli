@@ -268,6 +268,72 @@ describe('sap_transport partial facade integration', () => {
     }
   });
 
+  it('dispatches create_request_with_task through the exact CLI-compatible shape', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-create-request-test');
+    try {
+      const result = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'create_request_with_task',
+        description: 'Composite facade transport',
+        type: 'K',
+        target: 'LOCAL',
+        project: 'PROJ',
+        owner: 'JOHN.DOE',
+      });
+      assert.notEqual(result.raw.isError, true, String(result.json));
+      assert.deepEqual(result.json, {
+        transport: 'DEVK900099',
+        description: 'Composite facade transport',
+        type: 'RQRQ',
+        target: 'LOCAL',
+        owner: 'TESTUSER',
+        status: 'Modifiable',
+        tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE' }],
+      });
+      assert.deepEqual(Object.keys(result.json as Record<string, unknown>), [
+        'transport',
+        'description',
+        'type',
+        'target',
+        'owner',
+        'status',
+        'tasks',
+      ]);
+      assert.deepEqual(
+        Object.keys(
+          (result.json as { tasks: Record<string, unknown>[] }).tasks[0]!,
+        ),
+        ['number', 'owner'],
+      );
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
+  it('preserves omitted-owner current-user behavior for create_request_with_task in typed fixtures', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('facade', 'transport-create-owner-test');
+    try {
+      const result = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'create_request_with_task',
+        description: 'Current user composite transport',
+      });
+      assert.notEqual(result.raw.isError, true, String(result.json));
+      assert.deepEqual(
+        (result.json as { tasks?: Array<{ owner: string }> }).tasks,
+        [{ number: 'DEVK900100', owner: 'DEVELOPER' }],
+      );
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('accepts a dotted SAP owner for create_task', async () => {
     const { server: writeServer, client: writeClient } =
       await connectWriteEnabledClient('facade', 'transport-dotted-owner-test');
@@ -299,6 +365,7 @@ describe('sap_transport partial facade integration', () => {
         'objects',
         'metadata',
         'create_task',
+        'create_request_with_task',
       ],
     );
   });
@@ -601,7 +668,151 @@ describe('sap_transport validation ordering', () => {
       assert.equal(result.raw.isError, true, JSON.stringify(irrelevant));
       assert.match(
         resultText(result),
-        /Input validation error|Unrecognized key/u,
+        /Input validation error|Unrecognized key|action does not accept/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects malformed create_request_with_task input before client resolution', async () => {
+    const malformedCases: Record<string, unknown>[] = [
+      { action: 'create_request_with_task' },
+      { action: 'create_request_with_task', description: '' },
+      { action: 'create_request_with_task', description: '   ' },
+      { action: 'create_request_with_task', description: ' padded' },
+      { action: 'create_request_with_task', description: 'padded ' },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        type: 'T',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        type: 'k',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        target: '',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        target: '   ',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        project: '',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        project: '   ',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: '*',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'OWNER,OTHER',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: ' OWNER',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: '../USER',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'USER?x=1',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'USER#x',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'USER%2F',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: '.USER',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'USER.',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'USER..NAME',
+      },
+      {
+        action: 'create_request_with_task',
+        description: 'Valid',
+        owner: 'A'.repeat(65),
+      },
+    ];
+    for (const args of malformedCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          args,
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(args));
+      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects server-generated transport, irrelevant, raw, and unknown fields for create_request_with_task before execution', async () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { transport: 'DEVK900001' },
+      { maxResults: 1 },
+      { objFunc: 'D' },
+      { pgmid: 'R3TR' },
+      { alsoTransports: ['DEVK900002'] },
+      { status: 'D' },
+      { trfunction: 'K' },
+      { user: 'DEVELOPER' },
+      { transportNumber: 'DEVK900001' },
+      { newOwner: 'OTHER' },
+      { releaseAll: true },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const invalid of invalidCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'create_request_with_task',
+            description: 'Valid composite transport',
+            owner: 'JOHN.DOE',
+            ...invalid,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(invalid));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error|Unrecognized key/u,
       );
       assert.equal(clientFactoryCalls, 0);
     }

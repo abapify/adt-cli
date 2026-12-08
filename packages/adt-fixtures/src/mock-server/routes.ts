@@ -213,6 +213,7 @@ export interface LoadedFixtures {
   transportSingleTask: string;
   transportTaskResponses: Map<string, string>;
   transportCreate: string;
+  transportCreateTemplate: string;
   transportTaskCreate: string;
   taskCreationMode: 'create' | 'noop';
   transportRelease: string;
@@ -513,6 +514,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
       template: transportSingleTask,
     }),
     transportCreate,
+    transportCreateTemplate: transportCreate,
     transportTaskCreate,
     taskCreationMode: 'create',
     transportRelease,
@@ -730,7 +732,7 @@ export function matchRoute(
     // /sap/bc/adt/ddic/<type>/sources/<name>/source/main. The generic
     // /source/main catch-all below already serves text/plain for any GET
     // .../source/main request, so no dedicated routes are needed.
-    matchClassrunAndCtsSetupRoutes(m, url, pathname, f) ??
+    matchClassrunAndCtsSetupRoutes(m, url, pathname, requestBody, f) ??
     matchCtsReleaseRoutes(m, pathname, f) ??
     matchCtsTaskRoutes(m, url, pathname, requestBody, f) ??
     matchCtsReadRoutes(m, url, pathname, f) ??
@@ -1467,11 +1469,36 @@ function matchDesdRoutes(
   return undefined;
 }
 
+function createTransportCreateResponse(
+  template: string,
+  requestBody: string,
+): string {
+  const number = extractRequestAttribute(template, 'number') ?? 'DEVK900099';
+  const owner = extractXmlAttribute(requestBody, 'tm:owner') ?? 'TESTUSER';
+  const values: Record<'desc' | 'type' | 'target' | 'cts_project', string> = {
+    desc:
+      extractXmlAttribute(requestBody, 'tm:desc') ?? 'New transport from mock',
+    type: extractXmlAttribute(requestBody, 'tm:type') ?? 'K',
+    target: extractXmlAttribute(requestBody, 'tm:target') ?? 'LOCAL',
+    cts_project: extractXmlAttribute(requestBody, 'tm:cts_project') ?? '',
+  };
+
+  let response = template;
+  for (const [name, value] of Object.entries(values)) {
+    response = replaceRequestAttribute(response, { name, value });
+  }
+  if (!extractXmlAttribute(requestBody, 'tm:owner')) return response;
+  const taskNumber = nextTransportTaskNumber(template, number);
+  const taskXml = `<tm:task tm:number="${taskNumber}" tm:parent="${number}" tm:owner="${owner}" tm:desc="Initial task" tm:type="S" tm:status="D" tm:status_text="Modifiable" tm:uri="/sap/bc/adt/cts/transportrequests/${taskNumber}"><tm:long_desc/></tm:task>`;
+  return response.replace('<tm:long_desc />', `${taskXml}<tm:long_desc />`);
+}
+
 /** OO classrun + CTS search/create setup routes. */
 function matchClassrunAndCtsSetupRoutes(
   m: string,
   url: string,
   pathname: string,
+  requestBody: string,
   f: LoadedFixtures,
 ): RouteResult | undefined {
   // ── OO Classrun (execute console class) ────────────────────────
@@ -1512,12 +1539,19 @@ function matchClassrunAndCtsSetupRoutes(
     };
   }
 
-  // CTS create
+  // CTS create. The stateful created request mirrors the typed newrequest
+  // body closely enough for read-back verification. The nested task owner is
+  // explicit input/current-user evidence; the request owner remains the
+  // server-owned fixture value rather than being conflated with task owner.
   if (
     m === 'POST' &&
     url.startsWith('/sap/bc/adt/cts/transportrequests') &&
     !/\/sap\/bc\/adt\/cts\/transportrequests\/\w+/.test(pathname)
   ) {
+    f.transportCreate = createTransportCreateResponse(
+      f.transportCreateTemplate,
+      requestBody,
+    );
     return {
       status: 200,
       body: f.transportCreate,

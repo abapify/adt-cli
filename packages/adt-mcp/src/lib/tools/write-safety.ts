@@ -430,6 +430,23 @@ export function mcpWriteSafetyInvocation(
     transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
+  if (
+    operation === 'sap_transport' &&
+    (args.action === 'list' ||
+      args.action === 'inspect_current' ||
+      args.action === 'create_request_with_task')
+  ) {
+    // Server-generated transports cannot be policy evidence before dispatch;
+    // likewise irrelevant object/package union fields are never evidence for
+    // these transport-facade actions.
+    return {
+      ...invocation,
+      objectType: undefined,
+      objectName: undefined,
+      packageName: undefined,
+      transportRequest: undefined,
+    };
+  }
   if (isAtcRunInvocation(operation, args)) {
     // ATC's canonical nested scope is the only admissible target evidence.
     // Irrelevant facade union fields must never substitute for a missing or
@@ -553,9 +570,6 @@ function transportFacadeInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
 ): readonly WriteSafetyOperationInvocation[] {
-  if (args.action === 'list' || args.action === 'inspect_current') {
-    return [{ ...base, transportRequest: undefined }];
-  }
   if (args.action !== 'objects') return [base];
   const transports = [base.transportRequest];
   if (Array.isArray(args.alsoTransports)) {

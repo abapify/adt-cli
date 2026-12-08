@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement the write-gated sap_transport create_request_with_task composite through the canonical CLI/ADK creation path while preserving all other transport mutation boundaries

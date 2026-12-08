@@ -146,6 +146,84 @@ describe('CLI + MCP parity (transport facade)', () => {
     expect(mcp.json).toEqual(cliMetadata);
   });
 
+  it('parity: sap_transport create_request_with_task covers canonical CLI create with explicit owner', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'create',
+      '-d',
+      'Composite parity transport',
+      '-t',
+      'K',
+      '--target',
+      'LOCAL',
+      '--owner',
+      'JOHN.DOE',
+      '--no-interactive',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<Record<string, unknown>>(cli);
+    expect(cliPayload).toEqual({
+      transport: 'DEVK900099',
+      description: 'Composite parity transport',
+      type: 'RQRQ',
+      target: 'LOCAL',
+      owner: 'TESTUSER',
+      status: 'Modifiable',
+      tasks: [{ number: 'DEVK900100', owner: 'JOHN.DOE' }],
+    });
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      {
+        action: 'create_request_with_task',
+        description: 'Composite parity transport',
+        type: 'K',
+        target: 'LOCAL',
+        owner: 'JOHN.DOE',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
+  });
+
+  it('parity: omitted create_request_with_task owner uses the typed fixture current user', async () => {
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'create',
+      '-d',
+      'Current user parity transport',
+      '--no-interactive',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliPayload = extractJson<{
+      owner: string;
+      tasks: Array<{ owner: string }>;
+    }>(cli);
+    expect(cliPayload?.tasks).toEqual([
+      { number: 'DEVK900100', owner: 'DEVELOPER' },
+    ]);
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      {
+        action: 'create_request_with_task',
+        description: 'Current user parity transport',
+      },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual(cliPayload);
+    await harness.mock.reset();
+  });
+
   it('parity: sap_transport create_task covers the CLI task create path', async () => {
     const cli = await runCliCommand(harness, [
       'cts',

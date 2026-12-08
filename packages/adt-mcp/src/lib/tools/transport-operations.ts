@@ -8,6 +8,7 @@
 import type { TransportObjectSelector } from '@abapify/adk';
 import type { AdtClient } from '@abapify/adt-client';
 import {
+  CtsTransportCreateRequestService,
   CtsTransportLifecycleService,
   CtsTransportMetadataService,
   inspectCurrentCtsTransport,
@@ -155,6 +156,28 @@ export const executeTransportCreateTask =
       new CtsTransportLifecycleService(client).createTask({
         transport: input.transport,
         owner: input.owner,
+      }),
+  });
+
+export interface CreateTransportRequestWithTaskOperationInput extends LegacyConnectionArgs {
+  description: string;
+  type?: 'K' | 'W';
+  target?: string;
+  project?: string;
+  owner?: string;
+}
+
+/** Execute the canonical CLI composite creation behavior through the shared service. */
+export const executeTransportCreateRequestWithTask =
+  defineTransportOperation<CreateTransportRequestWithTaskOperationInput>({
+    errorPrefix: 'Create transport request with task failed',
+    execute: (client, input) =>
+      new CtsTransportCreateRequestService(client).createRequestWithTask({
+        description: input.description,
+        ...(input.type ? { type: input.type } : {}),
+        ...(input.target ? { target: input.target } : {}),
+        ...(input.project ? { project: input.project } : {}),
+        ...(input.owner ? { owner: input.owner } : {}),
       }),
   });
 

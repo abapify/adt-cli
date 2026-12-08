@@ -55,12 +55,48 @@ describe('write-safety mutation inventory', () => {
           binding.operation,
           binding.action ?? null,
         ]);
-        expect(bindingKeys.has(key), `duplicate surface binding ${key}`).toBe(
-          false,
-        );
+        const isIntentionalCompositeDualBinding =
+          (binding.surface === 'mcp' &&
+            binding.operation === 'sap_transport' &&
+            binding.action === 'create_request_with_task') ||
+          (binding.surface === 'cli' &&
+            binding.operation === 'cts tr create') ||
+          (binding.surface === 'sdk' &&
+            binding.operation ===
+              'CtsTransportCreateRequestService.createRequestWithTask');
+        expect(
+          bindingKeys.has(key) && !isIntentionalCompositeDualBinding,
+          `duplicate surface binding ${key}`,
+        ).toBe(false);
         bindingKeys.add(key);
       }
     }
+  });
+
+  it('binds only the canonical composite surfaces to both transport mutation identities', () => {
+    for (const [surface, operation, action] of [
+      ['mcp', 'sap_transport', 'create_request_with_task'],
+      ['cli', 'cts tr create', undefined],
+    ] as const) {
+      const entries = findWriteSafetyOperations(surface, operation, action);
+      expect(entries.map((entry) => entry.id).sort()).toEqual([
+        'sap.transport.request.create',
+        'sap.transport.task.create',
+      ]);
+    }
+
+    const fineGrainedCreate = findWriteSafetyOperations(
+      'mcp',
+      'cts_create_transport',
+    );
+    expect(fineGrainedCreate.map((entry) => entry.id)).toEqual([
+      'sap.transport.request.create',
+    ]);
+    expect(
+      fineGrainedCreate.some(
+        (entry) => entry.id === 'sap.transport.task.create',
+      ),
+    ).toBe(false);
   });
 
   it('keeps evidence references connected to source files and symbols', () => {

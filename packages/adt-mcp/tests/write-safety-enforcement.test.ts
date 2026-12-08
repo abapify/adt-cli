@@ -671,6 +671,118 @@ describe('MCP write-safety enforcement', () => {
     );
   });
 
+  it('evaluates create_request_with_task as a dual transport mutation', () => {
+    const args = {
+      action: 'create_request_with_task',
+      description: 'Valid composite transport',
+      owner: 'JOHN.DOE',
+    };
+
+    const defaultDecision = evaluateMcpWriteSafety('sap_transport', args, {});
+    assert.equal(defaultDecision?.decision, 'deny');
+    assert.equal(defaultDecision?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultDecision?.unknownOperation, false);
+
+    const writeOnlyDecision = evaluateMcpWriteSafety(
+      'sap_transport',
+      args,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyDecision?.decision, 'deny');
+    assert.equal(
+      writeOnlyDecision?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admittedDecision = evaluateMcpWriteSafety('sap_transport', args, {
+      ...WRITE_OPT_IN,
+      allowTransportMutation: true,
+    });
+    assert.equal(admittedDecision?.decision, 'allow');
+    assert.equal(admittedDecision?.unknownOperation, false);
+    assert.equal(
+      admittedDecision?.matchedEntry?.id,
+      'sap.transport.request.create',
+    );
+    assert.equal(
+      admittedDecision?.matchedBinding?.action,
+      'create_request_with_task',
+    );
+  });
+
+  it('fails positive transport scope closed for create_request_with_task without fabricated evidence', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_transport', {
+      action: 'create_request_with_task',
+      description: 'Valid composite transport',
+      owner: 'JOHN.DOE',
+      transport: 'DEVK900999',
+      objectType: 'CLAS',
+      objectName: 'ZCL_FABRICATED',
+      packageName: 'ZFABRICATED',
+    });
+    assert.equal(invocation.transportRequest, undefined);
+    assert.equal(invocation.objectType, undefined);
+    assert.equal(invocation.objectName, undefined);
+    assert.equal(invocation.packageName, undefined);
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_transport',
+      {
+        action: 'create_request_with_task',
+        description: 'Valid composite transport',
+        owner: 'JOHN.DOE',
+        transport: 'DEVK900999',
+      },
+      {
+        ...WRITE_OPT_IN,
+        allowTransportMutation: true,
+        allowTransports: ['DEVK900001'],
+      },
+    );
+    assert.equal(decision?.decision, 'deny');
+    assert.equal(decision?.reasonCode, 'WRITE_SAFETY_TRANSPORT_REQUIRED');
+  });
+
+  it('denies create_request_with_task before client resolution by default and admits full mutation opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'create_request_with_task',
+      description: 'Write safety composite transport',
+      owner: 'JOHN.DOE',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const writeOnly = await callOnce(
+      WRITE_OPT_IN,
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(writeOnly.result.isError, true);
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnly.result),
+      'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+    );
+
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    await mockAdt.reset();
+  });
+
   it('carries exact sap_quality unit_tests action evidence in invocation construction', () => {
     const invocation = mcpWriteSafetyInvocation('sap_quality', {
       action: 'unit_tests',
