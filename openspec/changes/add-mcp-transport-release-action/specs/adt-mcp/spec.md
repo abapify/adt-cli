@@ -56,8 +56,16 @@ with no facade-specific payload fields.
 #### Scenario: CLI and MCP parity
 
 - **WHEN** canonical input `adt cts tr release <transport> --json` and
-  `sap_transport/release` execute against equivalent reset mock fixture state
+  `sap_transport/release` execute for a modifiable transport against
+  equivalent reset mock fixture state
 - **THEN** their JSON payloads are the same
+
+#### Scenario: Already-released CLI compatibility difference is explicit
+
+- **WHEN** canonical CLI release targets an already-released transport
+- **THEN** this change does not claim exact CLI↔MCP payload parity for that
+  pre-existing compatibility case because CLI emits only `transport` and
+  `status` while facade release returns the shared service shape
 
 #### Scenario: No live SAP validation claim
 

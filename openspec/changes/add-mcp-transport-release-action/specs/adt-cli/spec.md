@@ -9,15 +9,25 @@ copy lifecycle behavior into the CLI or change the CLI JSON result shape.
 
 #### Scenario: Shared service behavior is preserved
 
-- **WHEN** canonical CLI release runs against reset mock fixture state
+- **WHEN** canonical CLI release runs against reset mock fixture state for a
+  modifiable transport
 - **THEN** its JSON payload is the shared `ReleaseTransportResult` shape with
   exactly `status`, `transport`, `releaseAll`, and `result`
 
 #### Scenario: Facade parity uses the canonical command
 
-- **WHEN** CLI↔MCP parity coverage exercises release
+- **WHEN** CLI↔MCP parity coverage exercises release for a modifiable
+  transport
 - **THEN** it uses canonical `adt cts tr release` in JSON mode and compares
   the exact facade `sap_transport/release` payload after resetting mock state
+
+#### Scenario: Already-released CLI compatibility output remains distinct
+
+- **WHEN** canonical CLI release is invoked for a transport that is already
+  released
+- **THEN** the existing CLI compatibility payload contains only `transport`
+  and `status`, while the facade and shared service retain the full
+  `ReleaseTransportResult` shape
 
 ### Requirement: CLI release parity evidence is fixture-scoped
 
