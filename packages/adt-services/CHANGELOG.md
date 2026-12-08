@@ -1,3 +1,14 @@
+## 0.4.131 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add transport release facade action ([#469](https://github.com/abapify/adt-cli/pull/469))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.130 (2026-12-08)
 
 ### 🚀 Features
