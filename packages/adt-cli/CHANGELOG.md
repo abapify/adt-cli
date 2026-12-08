@@ -1,3 +1,14 @@
+## 0.4.128 (2026-12-08)
+
+### 🚀 Features
+
+- **mcp:** add transport inspect-current facade action ([#466](https://github.com/abapify/adt-cli/pull/466))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.127 (2026-12-08)
 
 This was a version bump only for adt-cli to align it with other projects, there were no code changes.
