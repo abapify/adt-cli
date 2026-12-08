@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  WRITE_SAFETY_AUDIT_LOG_ENV,
   WRITE_SAFETY_AUDIT_SCHEMA_VERSION,
   WriteSafetyAuditError,
   writeSafetyEffectiveTransportRequestInterceptor,
@@ -89,9 +90,7 @@ describe('MCP write-safety audit wrapper', () => {
 
     const handler = handlers.get('update_source');
     expect(handler).toBeDefined();
-    const result = await handler?.(updateSourceArgs(), {
-      sessionId: 'session-1',
-    });
+    const result = await handler?.(updateSourceArgs(), {});
 
     expect(result).not.toMatchObject({ isError: true });
     expect(handlerCalls).toBe(1);
@@ -163,6 +162,33 @@ describe('MCP write-safety audit wrapper', () => {
     expect(events).toEqual([]);
   });
 
+  it('audits a sparse catalogued read allowed through shared unknown-operation evaluation', async () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const { server, handlers } = captureServer();
+    const guarded = writeSafetyServer(server, STRICT_POLICY, {
+      sink: memorySink(events),
+    });
+    guarded.tool('pretty_print', {}, async () => ({
+      content: [{ type: 'text', text: '{}' }],
+    }));
+
+    const result = await handlers.get('pretty_print')?.(
+      { objectType: 'CLAS', objectName: 'ZCL_AUDIT_TEST' },
+      { sessionId: 'session-1' },
+    );
+
+    expect(result).not.toMatchObject({ isError: true });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      surface: 'mcp',
+      operation: 'pretty_print',
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED_UNKNOWN_READ_SHAPED',
+      unknownOperation: true,
+      evaluationPoint: 'surface',
+    });
+  });
+
   it('fails closed with a bounded result when an allowed mutation cannot be audited', async () => {
     const { server, handlers } = captureServer();
     const guarded = writeSafetyServer(server, WRITE_OPT_IN, {
@@ -204,6 +230,24 @@ describe('MCP write-safety audit wrapper', () => {
     expect(handlerCalls).toBe(0);
     expect(resultText(result)).toContain('WRITE_SAFETY_READ_ONLY_MODE');
     expect(resultText(result)).not.toContain('WRITE_SAFETY_AUDIT_FAILED');
+  });
+
+  it('omits a per-tool username when HTTP session resolution would ignore it', async () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const { server, handlers } = captureServer();
+    const guarded = writeSafetyServer(server, WRITE_OPT_IN, {
+      sink: memorySink(events),
+    });
+    guarded.tool('update_source', {}, async () => ({
+      content: [{ type: 'text', text: '{}' }],
+    }));
+
+    await handlers.get('update_source')?.(updateSourceArgs(), {
+      sessionId: 'session-1',
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.principal).toBeUndefined();
   });
 
   it('uses trusted transport identity instead of connection username when available', async () => {
@@ -295,6 +339,17 @@ describe('MCP audit server configuration', () => {
     expect(() =>
       createMcpServer({ writeSafetyAuditLogPath: 'tmp/audit.jsonl' }),
     ).toThrowError(WriteSafetyAuditConfigError);
+  });
+
+  it('treats null as a resolved disabled audit state instead of re-reading env', () => {
+    vi.stubEnv(WRITE_SAFETY_AUDIT_LOG_ENV, 'relative/audit.jsonl');
+    try {
+      expect(() =>
+        createMcpServer({ writeSafetyAuditLogPath: null }),
+      ).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('exposes the bounded audit error type for fail-closed surfaces', () => {

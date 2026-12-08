@@ -286,10 +286,13 @@ code/reason, policy version, evaluation point (`surface` or
 inventory entry id, effective risk classes, unknown/input-dependent/mutation
 suppression flags, and truthful principal metadata when genuinely known. MCP
 records trusted transport identity only when the existing request-identity
-hook provides it. If only a connection username exists it is labeled as
-`connection-username`; it is never represented as a verified end-user
-principal. CLI principal metadata is currently omitted because this slice does
-not establish a trusted CLI end-user identity boundary.
+hook provides it. A connection username is labeled as `connection-username`
+only when that input actually establishes the connection used by the
+invocation; ignored per-tool HTTP session credentials, undeclared fields, and
+empty or overlong identity values are omitted. Connection usernames are never
+represented as verified end-user principals. CLI principal metadata is
+currently omitted because this slice does not establish a trusted CLI end-user
+identity boundary.
 
 The sink records every deny and every allow that is mutation-relevant or
 unknown/ambiguous (non-read effective risk, unknown operation, input-dependent
@@ -306,12 +309,15 @@ Object, package, and transport values may appear because they are the audited
 policy subject.
 
 When the platform supports it, a newly created file uses owner-only `0600`
-permissions and the final audit path is opened without following symlinks. The
-sink does not create missing parent directories. Rotation, retention,
-multi-process coordination, backup, and filesystem permissions after creation
-are operator responsibilities. The implementation does not claim atomic
-cross-process appends, tamper evidence, centralized collection, SIEM export,
-SAP BTP Audit Log Service integration, or compliance-grade audit.
+permissions and the final audit path is opened without following symlinks.
+FIFOs, devices, and other non-regular targets are rejected instead of blocking
+or consuming the enforcement boundary. The sink does not create missing parent
+directories. Rotation, retention, multi-process coordination, backup, and
+filesystem permissions after creation are operator responsibilities. A partial
+failed append is truncated back best-effort for the single-process local sink,
+but the implementation does not claim atomic cross-process appends, tamper
+evidence, centralized collection, SIEM export, SAP BTP Audit Log Service
+integration, or compliance-grade audit.
 
 Audit failure semantics are deliberate: failure to write a required event for
 an allowed mutation fails closed before mutation dispatch; failure to write a

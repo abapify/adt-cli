@@ -12,7 +12,7 @@ Write-safety decisions currently deny or admit mutations without a durable local
 - Generate one runtime UUID correlation id per CLI command or MCP tool invocation and use it for initial and effective/pre-dispatch audit events from that invocation.
 - Propagate trusted MCP transport identity when the existing request-identity hook genuinely provides it. Otherwise omit identity or truthfully label a connection username as connection metadata; never invent an end-user principal.
 - Emit effective/pre-dispatch transport decisions from the shared runtime interceptor with the same correlation context.
-- Implement fail-closed audit behavior for allowed mutations: if the required audit record cannot be written before mutation dispatch, the mutation is not dispatched. Audit failure for an already-denied operation remains deny, and read-only operations remain available if the optional audit path is broken.
+- Implement fail-closed audit behavior for allowed mutations: if the required audit record cannot be written before mutation dispatch, the mutation is not dispatched. Audit failure for an already-denied operation remains deny, and ordinary read-only operations that are not selected for audit remain available if the optional audit path is broken.
 - Document exact event selection, redaction, ownership, rotation, precedence, and failure semantics.
 
 ## Explicit non-goals

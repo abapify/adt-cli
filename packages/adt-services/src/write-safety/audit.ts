@@ -16,6 +16,7 @@ import type { WriteSafetySurface, WriteSafetyRiskClass } from './types';
 
 export const WRITE_SAFETY_AUDIT_SCHEMA_VERSION = 'write-safety-audit/v1';
 export const WRITE_SAFETY_AUDIT_LOG_ENV = 'ADT_WRITE_SAFETY_AUDIT_LOG';
+export const WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH = 256;
 
 export type WriteSafetyAuditEvaluationPoint = 'surface' | 'effective-transport';
 
@@ -135,6 +136,17 @@ function invocationAuditFields(
   return fields;
 }
 
+function boundedPrincipalField(value: string | undefined): string | undefined {
+  if (
+    value === undefined ||
+    value.trim() === '' ||
+    value.length > WRITE_SAFETY_AUDIT_PRINCIPAL_FIELD_MAX_LENGTH
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
 function principalAuditField(
   principal: WriteSafetyAuditPrincipal | undefined,
 ): Partial<WriteSafetyAuditEvent> {
@@ -142,7 +154,16 @@ function principalAuditField(
   if (principal.kind === 'unknown') {
     return { principal: { kind: 'unknown' } };
   }
-  return { principal };
+  const id = boundedPrincipalField(principal.id);
+  if (principal.id !== undefined && id === undefined) return {};
+  const agentId = boundedPrincipalField(principal.agentId);
+  return {
+    principal: {
+      kind: principal.kind,
+      ...(id ? { id } : {}),
+      ...(agentId ? { agentId } : {}),
+    },
+  };
 }
 
 /** Build the bounded audit event without copying invocation input. */

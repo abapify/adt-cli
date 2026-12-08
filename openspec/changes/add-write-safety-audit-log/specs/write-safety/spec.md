@@ -32,6 +32,11 @@ Audit event construction SHALL NOT serialize raw invocation input, source code, 
 
 Audit principal metadata SHALL identify only genuinely known identity. Trusted MCP transport identity SHALL be recorded only when the existing request identity hook supplies it. A connection username SHALL be labeled as a connection username rather than represented as a verified end-user principal. Unknown identity SHALL be omitted or explicitly marked unknown according to the schema.
 
+#### Scenario: Ignored HTTP session credentials are not promoted
+
+- **WHEN** an HTTP session-scoped tool call carries a username that session client resolution does not consume
+- **THEN** audit metadata omits that username rather than labeling ignored input as connection metadata
+
 #### Scenario: Trusted MCP identity is propagated
 
 - **WHEN** MCP destination/scoped execution has a trusted request identity from the existing identity hook
@@ -41,6 +46,15 @@ Audit principal metadata SHALL identify only genuinely known identity. Trusted M
 
 - **WHEN** only a connection username is available and no trusted transport principal exists
 - **THEN** audit metadata either omits principal or labels the value as connection username metadata, never as a verified end-user principal
+
+### Requirement: Bounded principal field copying
+
+Audit event construction SHALL copy only declared principal fields. Empty identity values or values longer than 256 characters SHALL be omitted rather than written as unbounded metadata.
+
+#### Scenario: Principal metadata is field-bounded
+
+- **WHEN** principal input contains undeclared fields or an identity value longer than the documented bound
+- **THEN** the audit event contains only declared bounded fields or omits invalid principal metadata
 
 ### Requirement: Disabled-by-default local JSONL sink
 
@@ -78,6 +92,11 @@ When creating or opening the audit file, the sink SHALL request owner-only permi
 
 - **WHEN** the configured audit file parent does not exist
 - **THEN** audit sink creation/writing fails rather than creating the parent path implicitly
+
+#### Scenario: Non-regular audit target is rejected
+
+- **WHEN** the configured audit path resolves to a FIFO, device, or other non-regular filesystem target
+- **THEN** audit writing fails instead of blocking the enforcement boundary or writing to that target
 
 #### Scenario: Rotation is external
 
@@ -119,7 +138,12 @@ The CLI SHALL generate one runtime UUID correlation id per command execution and
 
 ### Requirement: Audit failure semantics
 
-When audit is enabled, failure to write a required audit event for an allowed mutation SHALL fail closed before mutation dispatch. Failure to write an audit event for an already-denied operation SHALL NOT weaken or reverse the denial. Ordinary successful read-only operations SHALL NOT become unavailable merely because the optional audit path is broken.
+When audit is enabled, failure to write a required audit event for an allowed mutation SHALL fail closed before mutation dispatch. Failure to write an audit event for an already-denied operation SHALL NOT weaken or reverse the denial. Ordinary successful read-only operations SHALL NOT become unavailable merely because the optional audit path is broken. A partial failed append SHALL be rolled back best-effort for the single-process local sink without claiming cross-process atomicity.
+
+#### Scenario: Partial append is rolled back best-effort
+
+- **WHEN** an append writes only part of an event before failing
+- **THEN** the sink attempts to remove that partial record before surfacing the original audit failure
 
 #### Scenario: Allowed mutation fails closed
 
@@ -144,6 +168,11 @@ CLI and MCP SHALL emit audit events through shared logic in `adt-services`. All 
 
 - **WHEN** equivalent CLI and MCP mutation decisions are audited
 - **THEN** their JSONL events use the same schema version and field semantics with surface-specific values limited to surface and operation identity
+
+#### Scenario: Catalogued sparse MCP reads are still evaluated
+
+- **WHEN** an uninventoryed MCP operation is positively classified as read by the MCP operation catalogue and allowed by unknown-operation policy
+- **THEN** shared evaluation emits the selected unknown/ambiguous allow audit event instead of bypassing evaluation
 
 #### Scenario: Audit diagnostics never contaminate stdout
 

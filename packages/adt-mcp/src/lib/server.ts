@@ -84,8 +84,9 @@ export interface McpServerOptions {
   /**
    * Explicit local write-safety JSONL audit path. When omitted,
    * ADT_WRITE_SAFETY_AUDIT_LOG is used; when neither is present audit is off.
+   * `null` is a resolved explicit-disabled value and does not re-read env.
    */
-  writeSafetyAuditLogPath?: string;
+  writeSafetyAuditLogPath?: string | null;
   /**
    * Explicit tool surface. Defaults to `full`; when omitted,
    * `MCP_TOOL_SURFACE` may select `facade` or `both`. Invalid values throw.
@@ -174,9 +175,14 @@ function registerGuardedTools(
 }
 
 function resolveMcpWriteSafetyAudit(
-  writeSafetyAuditLogPath: string | undefined,
+  writeSafetyAuditLogPath: string | null | undefined,
   requestIdentity: McpServerOptions['requestIdentity'],
 ): McpWriteSafetyAuditOptions {
+  if (writeSafetyAuditLogPath === null) {
+    return {
+      ...(requestIdentity ? { requestIdentity } : {}),
+    };
+  }
   const auditPath = resolveWriteSafetyAuditLogPath({
     ...(writeSafetyAuditLogPath !== undefined
       ? { explicitPath: writeSafetyAuditLogPath }

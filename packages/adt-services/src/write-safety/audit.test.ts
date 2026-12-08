@@ -124,6 +124,53 @@ describe('write-safety audit contract and selection', () => {
     expect(serialized).not.toContain('password');
   });
 
+  it('copies only declared bounded principal fields', () => {
+    const invocation = mutationInvocation();
+    const decision = evaluateWriteSafetyPolicy(invocation, writePolicy());
+    const principal = {
+      kind: 'connection-username',
+      id: 'SAP_USER',
+      password: 'secret-password',
+    } as Parameters<typeof writeSafetyAuditEventForDecision>[0]['principal'];
+
+    const event = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: CORRELATION_ID,
+      principal,
+    });
+
+    expect(event.principal).toEqual({
+      kind: 'connection-username',
+      id: 'SAP_USER',
+    });
+    expect(JSON.stringify(event)).not.toContain('secret-password');
+  });
+
+  it('omits empty or overlong principal identity rather than writing unbounded metadata', () => {
+    const invocation = mutationInvocation();
+    const decision = evaluateWriteSafetyPolicy(invocation, writePolicy());
+
+    const overlong = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: CORRELATION_ID,
+      principal: { kind: 'connection-username', id: 'u'.repeat(257) },
+    });
+    const empty = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: CORRELATION_ID,
+      principal: { kind: 'connection-username', id: '   ' },
+    });
+
+    expect(overlong.principal).toBeUndefined();
+    expect(empty.principal).toBeUndefined();
+  });
+
   it('selects denies, mutation allows, and unknown/ambiguous allows but not ordinary reads', () => {
     const mutationAllow = evaluateWriteSafetyPolicy(
       mutationInvocation(),
@@ -246,7 +293,9 @@ describe('write-safety audit configuration and JSONL sink', () => {
       expect(lines).toHaveLength(2);
       expect(JSON.parse(lines[0])).toEqual(event);
       expect(JSON.parse(lines[1])).toEqual(event);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      if (process.platform !== 'win32') {
+        expect(statSync(file).mode & 0o777).toBe(0o600);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -271,8 +320,23 @@ describe('write-safety audit configuration and JSONL sink', () => {
     }
   });
 
-  it('rejects a symlinked audit path on no-follow platforms', () => {
-    if (process.platform === 'win32') return;
+  it('rejects a non-regular audit target on POSIX platforms', (context) => {
+    if (process.platform === 'win32') context.skip();
+    const sink = createJsonlWriteSafetyAuditSink('/dev/null');
+    const invocation = mutationInvocation();
+    const decision = evaluateWriteSafetyPolicy(invocation, writePolicy());
+    const event = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: CORRELATION_ID,
+    });
+
+    expect(() => sink.append(event)).toThrowError(WriteSafetyAuditConfigError);
+  });
+
+  it('rejects a symlinked audit path on no-follow platforms', (context) => {
+    if (process.platform === 'win32') context.skip();
     const dir = mkdtempSync(join(tmpdir(), 'adt-write-audit-'));
     try {
       const target = join(dir, 'target.jsonl');

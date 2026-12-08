@@ -13,7 +13,6 @@ import {
   evaluateWriteSafetyInvocationsWithAudit,
   WriteSafetyAuditError,
   WriteSafetyEffectiveTransportDenialError,
-  findWriteSafetyBinding,
   runWithWriteSafetyRuntimeScope,
   setCurrentWriteSafetyRuntimeContext,
   type WriteSafetyAuditRuntimeContext,
@@ -425,7 +424,23 @@ function writeSafetyInvocations(
  * wins; otherwise a caller-supplied connection username is labeled only as a
  * connection username. Missing or failed identity derivation remains omitted.
  */
+function connectionUsernameEstablishesClient(
+  operation: string,
+  args: ToolArguments,
+  extra: McpToolExtra,
+): boolean {
+  // In HTTP session mode most tools resolve the cached `sap_connect` client
+  // and silently ignore per-tool username/password arguments. Omit that
+  // ignored input rather than recording it as truthful connection metadata.
+  // Stateless stdio calls and the connect operation itself do consume it.
+  if (typeof args.destination === 'string' && args.destination.trim() !== '') {
+    return false;
+  }
+  return extra.sessionId === undefined || operation === 'sap_connect';
+}
+
 function mcpWriteSafetyAuditPrincipal(
+  operation: string,
   args: ToolArguments,
   extra: McpToolExtra,
   options: McpWriteSafetyAuditOptions,
@@ -444,18 +459,28 @@ function mcpWriteSafetyAuditPrincipal(
   }
 
   const username = args.username;
-  if (typeof username === 'string' && username.trim() !== '') {
+  if (
+    typeof username === 'string' &&
+    username.trim() !== '' &&
+    connectionUsernameEstablishesClient(operation, args, extra)
+  ) {
     return { kind: 'connection-username', id: username };
   }
   return undefined;
 }
 
 function createMcpAuditRuntime(
+  operation: string,
   args: ToolArguments,
   extra: McpToolExtra,
   options: McpWriteSafetyAuditOptions,
 ): WriteSafetyAuditRuntimeContext {
-  const principal = mcpWriteSafetyAuditPrincipal(args, extra, options);
+  const principal = mcpWriteSafetyAuditPrincipal(
+    operation,
+    args,
+    extra,
+    options,
+  );
   return {
     correlationId: randomUUID(),
     ...(options.sink ? { sink: options.sink } : {}),
@@ -463,32 +488,15 @@ function createMcpAuditRuntime(
   };
 }
 
-function bypassInitialMcpEvaluation(
-  operation: string,
-  args: ToolArguments,
-  policy: WriteSafetyPolicy,
-  invocations: readonly WriteSafetyOperationInvocation[],
-): boolean {
-  if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return true;
-  const [firstInvocation] = invocations;
-  const exact = findWriteSafetyBinding(
-    firstInvocation.surface,
-    firstInvocation.operation,
-    firstInvocation.action,
-  );
-  return (
-    !exact &&
-    policy.unknownOperations !== 'deny' &&
-    operationClassForMcpTool(operation, args) === 'read'
-  );
+function bypassInitialMcpEvaluation(operation: string): boolean {
+  return MCP_TRANSPORT_CONTROL_TOOLS.has(operation);
 }
 
 /**
- * Evaluate the exact inventoried operation. Sparse uninventoryed reads are
- * preserved through the MCP scope catalogue in the default unknown-operation
- * mode because the shared inventory is a mutation inventory with only a few
- * read controls. Strict unknown mode intentionally denies those uninventoryed
- * reads as well.
+ * Evaluate the exact inventoried operation. Sparse uninventoryed reads use
+ * the MCP scope catalogue as trusted surface-specific read evidence, but still
+ * flow through shared evaluation so unknown/ambiguous allows are audited.
+ * Strict unknown mode intentionally denies those uninventoryed reads as well.
  */
 function evaluateMcpWriteSafetyDetailed(
   operation: string,
@@ -497,7 +505,7 @@ function evaluateMcpWriteSafetyDetailed(
   audit?: WriteSafetyAuditRuntimeContext,
 ): McpSurfaceEvaluation {
   const invocations = writeSafetyInvocations(operation, args);
-  if (bypassInitialMcpEvaluation(operation, args, policy, invocations)) {
+  if (bypassInitialMcpEvaluation(operation)) {
     return { invocations };
   }
 
@@ -505,6 +513,9 @@ function evaluateMcpWriteSafetyDetailed(
     invocations,
     policy,
     evaluationPoint: 'surface',
+    evaluationOptions: {
+      positiveReadShape: operationClassForMcpTool(operation, args) === 'read',
+    },
     ...(audit ? { audit } : {}),
   });
   return {
@@ -641,7 +652,7 @@ export function writeSafetyInterceptionWithRuntimeContext(
       content: [{ type: 'text'; text: string }];
     }
   | undefined {
-  const audit = createMcpAuditRuntime(args, extra, auditOptions);
+  const audit = createMcpAuditRuntime(operation, args, extra, auditOptions);
   let evaluation: McpSurfaceEvaluation;
   try {
     evaluation = evaluateMcpWriteSafetyDetailed(operation, args, policy, audit);
@@ -695,7 +706,12 @@ function wrapHandler(
       async () => {
         const toolArguments = parseToolArguments(handlerArgs[0]);
         const extra = parseToolExtra(handlerArgs[1]);
-        const audit = createMcpAuditRuntime(toolArguments, extra, auditOptions);
+        const audit = createMcpAuditRuntime(
+          name,
+          toolArguments,
+          extra,
+          auditOptions,
+        );
         let evaluation: McpSurfaceEvaluation;
         try {
           evaluation = evaluateMcpWriteSafetyDetailed(

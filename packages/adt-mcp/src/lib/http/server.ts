@@ -787,9 +787,9 @@ export function createHttpMcpHandler(
       registry,
       resolveSystem: (id: string) => multiSystem.resolve(id),
       writeSafetyPolicy,
-      ...(writeSafetyAuditLogPath !== undefined
-        ? { writeSafetyAuditLogPath }
-        : {}),
+      // Preserve the listener-startup resolution exactly: undefined would
+      // make createMcpServer re-read process.env for every new session.
+      writeSafetyAuditLogPath: writeSafetyAuditLogPath ?? null,
       toolSurface,
     };
     if (!destinationServer) return base;

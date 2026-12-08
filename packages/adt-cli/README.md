@@ -252,8 +252,9 @@ URLs, and SAP response payloads are never serialized.
 
 The path must be absolute; empty or relative values fail fast. New files are
 created owner-only (`0600`) where supported, symlinked final paths are avoided
-where supported, missing parents are not created, and rotation/retention are
-operator responsibilities. An audit write failure for an allowed mutation fails
+where supported, FIFOs/devices and other non-regular targets are rejected,
+missing parents are not created, and rotation/retention are operator
+responsibilities. An audit write failure for an allowed mutation fails
 closed before mutation dispatch, a deny remains denied, and an ordinary read
 that is not selected for audit remains available. This is only a local
 structured audit sink — not centralized, tamper-evident, BTP/SIEM-integrated,

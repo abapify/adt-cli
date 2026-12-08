@@ -1,6 +1,13 @@
 /** Synchronous local JSONL audit sink. */
 
-import { constants, closeSync, openSync, writeSync } from 'node:fs';
+import {
+  constants,
+  closeSync,
+  fstatSync,
+  ftruncateSync,
+  openSync,
+  writeSync,
+} from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { WriteSafetyAuditEvent, WriteSafetyAuditSink } from './audit';
 import { WriteSafetyAuditConfigError } from './audit';
@@ -11,22 +18,65 @@ function noFollowFlag(): number {
   return 'O_NOFOLLOW' in constants ? constants.O_NOFOLLOW : 0;
 }
 
+function nonBlockingFlag(): number {
+  // Used only long enough to reject FIFOs/devices without blocking open; the
+  // subsequent fstat admits regular files only.
+  return 'O_NONBLOCK' in constants ? constants.O_NONBLOCK : 0;
+}
+
 function openAppend(path: string): number {
-  return openSync(
+  const fd = openSync(
     path,
     constants.O_CREAT |
       constants.O_WRONLY |
       constants.O_APPEND |
-      noFollowFlag(),
+      noFollowFlag() |
+      nonBlockingFlag(),
     0o600,
   );
+  try {
+    if (!fstatSync(fd).isFile()) {
+      throw new WriteSafetyAuditConfigError(
+        'write-safety audit file path must be a regular file',
+      );
+    }
+    return fd;
+  } catch (error) {
+    try {
+      closeSync(fd);
+    } catch {
+      // The open/admission failure remains authoritative.
+    }
+    throw error;
+  }
 }
 
 function writeAll(fd: number, text: string): void {
   const buffer = Buffer.from(text, 'utf8');
   let offset = 0;
   while (offset < buffer.length) {
-    offset += writeSync(fd, buffer, offset, buffer.length - offset);
+    const written = writeSync(fd, buffer, offset, buffer.length - offset);
+    if (written === 0) {
+      throw new Error('write-safety audit write made no progress');
+    }
+    offset += written;
+  }
+}
+
+function appendLine(fd: number, line: string): void {
+  const startedAt = fstatSync(fd).size;
+  try {
+    writeAll(fd, line);
+  } catch (error) {
+    // Best-effort rollback for the single-process local sink. Concurrent
+    // writers remain outside the contract and are documented as operator
+    // coordination, so this does not claim cross-process atomicity.
+    try {
+      ftruncateSync(fd, startedAt);
+    } catch {
+      // The original write failure remains authoritative.
+    }
+    throw error;
   }
 }
 
@@ -53,7 +103,7 @@ export function createJsonlWriteSafetyAuditSink(
     append(event: WriteSafetyAuditEvent): void {
       const fd = openAppend(normalizedPath);
       try {
-        writeAll(fd, `${JSON.stringify(event)}\n`);
+        appendLine(fd, `${JSON.stringify(event)}\n`);
       } finally {
         closeSync(fd);
       }
