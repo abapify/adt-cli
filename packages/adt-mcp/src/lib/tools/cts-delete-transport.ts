@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import { executeTransportDelete } from './transport-operations';
 
 export function registerCtsDeleteTransportTool(
   server: McpServer,
@@ -23,34 +23,6 @@ export function registerCtsDeleteTransportTool(
         .string()
         .describe('Transport number to delete (e.g. TRLK900001)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        await client.services.transports.delete(args.transport);
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                { transport: args.transport, status: 'deleted' },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `Delete transport failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeTransportDelete(ctx, args, extra ?? {}),
   );
 }

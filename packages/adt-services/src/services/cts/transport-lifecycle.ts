@@ -90,6 +90,15 @@ export interface UpdateTransportResult {
   project?: string;
 }
 
+export interface DeleteTransportInput {
+  transport: string;
+}
+
+export interface DeleteTransportResult {
+  status: 'deleted';
+  transport: string;
+}
+
 const UPDATE_FIELDS = ['description', 'target', 'project'] as const;
 type UpdateField = (typeof UPDATE_FIELDS)[number];
 type SuppliedTransportUpdate = Partial<Record<UpdateField, string>>;
@@ -171,6 +180,15 @@ export class CtsTransportLifecycleService {
       status: 'updated',
       transport: model.number,
       ...supplied,
+    };
+  }
+
+  async delete(input: DeleteTransportInput): Promise<DeleteTransportResult> {
+    const transport = normalizeTransportIdentifier(input.transport);
+    await this.client.services.transports.delete(transport);
+    return {
+      status: 'deleted',
+      transport,
     };
   }
 

@@ -552,6 +552,59 @@ describe('sap_transport partial facade integration', () => {
     }
   });
 
+  it('dispatches delete through the shared lifecycle result shape with stateful DELETE evidence', async () => {
+    const { server: writeServer, client: writeClient } =
+      await connectWriteEnabledClient('both', 'transport-delete-test');
+    try {
+      await mockAdt.reset();
+      const facade = await callToolOn(writeClient, 'sap_transport', {
+        ...connArgs(),
+        action: 'delete',
+        transport: 'DEVK900001',
+      });
+      assert.notEqual(facade.raw.isError, true, String(facade.json));
+      assert.deepEqual(facade.json, {
+        status: 'deleted',
+        transport: 'DEVK900001',
+      });
+      assert.deepEqual(Object.keys(facade.json as Record<string, unknown>), [
+        'status',
+        'transport',
+      ]);
+
+      const deleteRequests = mockAdt.requests.filter(
+        (request) =>
+          request.method === 'DELETE' &&
+          request.url.startsWith(
+            '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          ),
+      );
+      assert.equal(deleteRequests.length, 1, JSON.stringify(mockAdt.requests));
+
+      const readback = await callToolOn(writeClient, 'cts_get_transport', {
+        ...connArgs(),
+        transport: 'DEVK900001',
+      });
+      assert.equal(
+        readback.raw.isError,
+        true,
+        'deleted transport must not read back as present',
+      );
+
+      await mockAdt.reset();
+      const fine = await callToolOn(writeClient, 'cts_delete_transport', {
+        ...connArgs(),
+        transport: 'DEVK900001',
+      });
+      assert.notEqual(fine.raw.isError, true, String(fine.json));
+      assert.deepEqual(facade.json, fine.json);
+    } finally {
+      await writeClient.close().catch(() => undefined);
+      await writeServer.close().catch(() => undefined);
+      await mockAdt.reset();
+    }
+  });
+
   it('passes explicit recursive false and true through the shared reassign semantics', async () => {
     const { server: writeServer, client: writeClient } =
       await connectWriteEnabledClient(
@@ -689,6 +742,7 @@ describe('sap_transport partial facade integration', () => {
         'release',
         'reassign',
         'update',
+        'delete',
       ],
     );
   });
@@ -841,6 +895,17 @@ describe('sap_transport validation ordering', () => {
       },
       { action: 'update', transport: 'DEVK900001?x=1', description: 'Updated' },
       { action: 'update', transport: 'DEVK900001#x', description: 'Updated' },
+      { action: 'delete' },
+      { action: 'delete', transport: '' },
+      { action: 'delete', transport: '   ' },
+      { action: 'delete', transport: ' DEVK900001 ' },
+      { action: 'delete', transport: '..' },
+      { action: 'delete', transport: '../systeminformation' },
+      { action: 'delete', transport: '%2e%2e%2fsysteminformation' },
+      { action: 'delete', transport: 'DEVK900001/../systeminformation' },
+      { action: 'delete', transport: 'DEVK900001?x=1' },
+      { action: 'delete', transport: 'DEVK900001#x' },
+      { action: 'delete', transport: 42 },
     ]) {
       const { result, clientFactoryCalls } =
         await callFacadeWithoutClientResolution(
@@ -848,7 +913,10 @@ describe('sap_transport validation ordering', () => {
           WRITE_ENABLED_TEST_POLICY,
         );
       assert.equal(result.raw.isError, true);
-      assert.match(resultText(result), /Invalid sap_transport input/u);
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error/u,
+      );
       assert.equal(clientFactoryCalls, 0);
     }
   });
@@ -1470,6 +1538,48 @@ describe('sap_transport validation ordering', () => {
       assert.match(
         resultText(result),
         /Invalid sap_transport input|Input validation error|Unrecognized key/u,
+      );
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects irrelevant, mutation-shaped, raw URI, and unknown fields for delete before execution', async () => {
+    const invalidCases: Record<string, unknown>[] = [
+      { maxResults: 1 },
+      { objFunc: 'D' },
+      { pgmid: 'R3TR' },
+      { type: 'K' },
+      { alsoTransports: ['DEVK900002'] },
+      { owner: 'DEVELOPER' },
+      { status: 'D' },
+      { trfunction: 'K' },
+      { user: 'DEVELOPER' },
+      { description: 'transport description' },
+      { target: 'TST' },
+      { project: 'PROJ' },
+      { transportNumber: 'DEVK900001' },
+      { newOwner: 'OTHER' },
+      { releaseAll: true },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { transportUri: '/sap/bc/adt/cts/transportrequests/DEVK900001' },
+      { unexpectedPayloadField: 'not-applicable' },
+    ];
+    for (const invalid of invalidCases) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(
+          {
+            action: 'delete',
+            transport: 'DEVK900001',
+            ...invalid,
+          },
+          WRITE_ENABLED_TEST_POLICY,
+        );
+      assert.equal(result.raw.isError, true, JSON.stringify(invalid));
+      assert.match(
+        resultText(result),
+        /Invalid sap_transport input|Input validation error|Unrecognized key|action does not accept/u,
       );
       assert.equal(clientFactoryCalls, 0);
     }

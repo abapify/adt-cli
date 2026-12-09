@@ -85,16 +85,14 @@ test('transport facade action classes separate reads from transport mutations', 
     'create_request_with_task',
     'release',
     'reassign',
+    'update',
+    'delete',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_transport', { action }),
       'write',
     );
   }
-  assert.strictEqual(
-    operationClassForMcpTool('sap_transport', { action: 'update' }),
-    'write',
-  );
 });
 
 test('a read-scoped caller can dispatch a permitted read tool', async () => {
@@ -134,6 +132,8 @@ test('transport mutations are denied to ordinary read authority before dispatch'
     'create_request_with_task',
     'release',
     'reassign',
+    'update',
+    'delete',
   ] as const) {
     const denied = await target.handlers.get('sap_transport')!(
       {
@@ -799,6 +799,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'release',
         'reassign',
         'update',
+        'delete',
       ],
     );
 
@@ -1005,7 +1006,7 @@ test('safe-execute scoped execution stays fail-closed for sap_transport write mu
     false,
     'transport write mutations do not have truthful exact scoped write envelopes',
   );
-  for (const action of ['release', 'reassign', 'update'] as const) {
+  for (const action of ['release', 'reassign', 'update', 'delete'] as const) {
     const denied = await target.handlers.get('sap_transport')!(
       {
         destination: 'dev',

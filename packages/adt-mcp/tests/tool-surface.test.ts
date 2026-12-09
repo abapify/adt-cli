@@ -205,6 +205,7 @@ describe('MCP tool surface configuration', () => {
           'release',
           'reassign',
           'update',
+          'delete',
         ],
       );
     } finally {

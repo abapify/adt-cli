@@ -408,7 +408,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; write-gated create_task, composite create_request_with_task, release, reassign, and update are implemented, while delete and other mutating transport actions remain projection-only.',
+      'The composite behavior is implemented in the opt-in partial facade. Projection retains it as part of the complete end-state transport intent; write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented, while other mutating transport actions remain projection-only.',
   },
   {
     id: 'create-transport-and-task',
@@ -451,7 +451,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      "The composite behavior is implemented in the opt-in partial facade through ADK's typed initial nested task path. Projection retains it as part of the complete end-state transport intent; release, reassign, and update are implemented in the partial production facade, while delete remains projection-only.",
+      "The composite behavior is implemented in the opt-in partial facade through ADK's typed initial nested task path. Projection retains it as part of the complete end-state transport intent; release, reassign, update, and destructive delete are implemented in the partial production facade.",
   },
   {
     id: 'create-object-with-source',

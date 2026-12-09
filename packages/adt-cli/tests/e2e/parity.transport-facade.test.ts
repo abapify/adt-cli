@@ -215,6 +215,61 @@ describe('CLI + MCP parity (transport facade)', () => {
     await harness.mock.reset();
   });
 
+  it('parity: sap_transport delete covers canonical CLI delete against reset mock state', async () => {
+    await harness.mock.reset();
+    const cli = await runCliCommand(harness, [
+      'cts',
+      'tr',
+      'delete',
+      'DEVK900001',
+      '-y',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    expect(extractJson(cli)).toEqual({
+      deleted: 'DEVK900001',
+      success: true,
+    });
+    expect(
+      harness.mock.requests.some(
+        (request) =>
+          request.method === 'DELETE' &&
+          request.url.startsWith(
+            '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          ),
+      ),
+    ).toBe(true);
+
+    await harness.mock.reset();
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'sap_transport',
+      { action: 'delete', transport: 'DEVK900001' },
+    );
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual({
+      status: 'deleted',
+      transport: 'DEVK900001',
+    });
+    expect(
+      harness.mock.requests.filter(
+        (request) =>
+          request.method === 'DELETE' &&
+          request.url.startsWith(
+            '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          ),
+      ),
+    ).toHaveLength(1);
+
+    const readback = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'cts_get_transport',
+      { transport: 'DEVK900001' },
+    );
+    expect(readback.isError).toBe(true);
+    await harness.mock.reset();
+  });
+
   it('parity: sap_transport reassign covers canonical CLI reassign JSON output', async () => {
     const cli = await runCliCommand(harness, [
       'cts',

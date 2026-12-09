@@ -348,6 +348,50 @@ describe('write-safety mutation inventory', () => {
     ]);
   });
 
+  it('binds facade delete and existing delete surfaces to one destructive mutation identity', () => {
+    const facade = findWriteSafetyBinding('mcp', 'sap_transport', 'delete');
+    expect(facade?.id).toBe('sap.transport.request.delete');
+    expect(facade?.riskClass).toBe('destructive_delete');
+    expect(facade?.mutationKind).toBe('transport_delete');
+    expect(facade?.transportRelevance).toBe('required-input');
+    expect(facade?.surfaceBindings).toContainEqual({
+      surface: 'mcp',
+      operation: 'sap_transport',
+      action: 'delete',
+    });
+
+    const fineGrained = findWriteSafetyBinding('mcp', 'cts_delete_transport');
+    const cli = findWriteSafetyBinding('cli', 'cts tr delete');
+    const sdk = findWriteSafetyBinding(
+      'sdk',
+      'CtsTransportLifecycleService.delete',
+    );
+    expect(fineGrained?.id).toBe(facade?.id);
+    expect(cli?.id).toBe(facade?.id);
+    expect(sdk?.id).toBe(facade?.id);
+    expect(
+      facade?.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-mcp/src/lib/tools/transport-operations.ts' &&
+          evidence.symbol === 'executeTransportDelete',
+      ),
+    ).toBe(true);
+    expect(
+      facade?.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-services/src/services/cts/transport-lifecycle.ts' &&
+          evidence.symbol === 'delete',
+      ),
+    ).toBe(true);
+
+    const deleteEntries = WRITE_SAFETY_MUTATION_INVENTORY.entries.filter(
+      (entry) => entry.id === 'sap.transport.request.delete',
+    );
+    expect(deleteEntries).toHaveLength(1);
+  });
+
   it('does not treat actionless bindings as matching a requested action', () => {
     expect(findWriteSafetyOperations('mcp', 'update_source')).not.toHaveLength(
       0,
