@@ -1,3 +1,14 @@
+## 0.4.138 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add write facade checkin actions ([#478](https://github.com/abapify/adt-cli/pull/478))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.137 (2026-12-09)
 
 ### 🚀 Features
