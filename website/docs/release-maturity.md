@@ -150,9 +150,10 @@ past publish succeeded under the current configuration.
 
 This slice adds
 [`.github/workflows/dependency-review.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/dependency-review.yml),
-a separate pull-request workflow using `actions/dependency-review-action`
-pinned to the immutable commit for upstream `v5.0.1`. The workflow is
-configured with `vulnerability-check: true`, `license-check: false`, and
+a separate pull-request workflow using `actions/checkout` and
+`actions/dependency-review-action` pinned to immutable commits for upstream
+`v7.0.1` and `v5.0.1` respectively. The workflow is configured with
+`vulnerability-check: true`, `license-check: false`, and
 `fail-on-severity: high`, so introduced dependency vulnerabilities at high
 or critical severity fail the pull-request check. It grants only
 `contents: read` and does not enable pull-request comment writes.
@@ -176,12 +177,14 @@ vulnerabilities.
 
 This slice extends the existing build-push step in
 [`.github/workflows/docker.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/docker.yml)
-with the upstream `docker/build-push-action@v7` inputs:
+with upstream `docker/build-push-action` inputs:
 
 - `sbom: true`
 - `provenance: mode=max`
 
-When that workflow builds and pushes an image to GHCR, Buildx now generates
+The GitHub and Docker actions used by the workflow are pinned to immutable
+commits with version comments. When that workflow builds and pushes an image
+to GHCR, Buildx now generates
 SBOM and build-provenance attestations for the image as part of the
 build/push evidence. The workflow can be run manually or called from the
 release workflow when its Docker publishing input is selected.
