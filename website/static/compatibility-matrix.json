@@ -5084,8 +5084,8 @@
                 "note": "Machine-readable create type list includes CLAS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed CLAS delete dispatch entry."
               }
             ]
@@ -5101,8 +5101,8 @@
                 "note": "Machine-readable create type list includes CLAS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed CLAS delete dispatch entry."
               }
             ]
@@ -6120,8 +6120,8 @@
                 "note": "Machine-readable create type list includes DCLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DCLS delete dispatch entry."
               }
             ]
@@ -6153,8 +6153,8 @@
                 "note": "Machine-readable create type list includes DCLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DCLS delete dispatch entry."
               }
             ]
@@ -6175,8 +6175,8 @@
                 "note": "Machine-readable create type list includes DCLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DCLS delete dispatch entry."
               }
             ]
@@ -6716,8 +6716,8 @@
                 "note": "Machine-readable create type list includes DDLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DDLS delete dispatch entry."
               }
             ]
@@ -6749,8 +6749,8 @@
                 "note": "Machine-readable create type list includes DDLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DDLS delete dispatch entry."
               }
             ]
@@ -6771,8 +6771,8 @@
                 "note": "Machine-readable create type list includes DDLS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DDLS delete dispatch entry."
               }
             ]
@@ -7635,8 +7635,8 @@
                 "note": "Dedicated package read tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DEVC delete dispatch entry."
               },
               {
@@ -7673,8 +7673,8 @@
                 "note": "Dedicated package read tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DEVC delete dispatch entry."
               },
               {
@@ -7700,8 +7700,8 @@
                 "note": "Dedicated package read tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DEVC delete dispatch entry."
               },
               {
@@ -7727,8 +7727,8 @@
                 "note": "Dedicated package read tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DEVC delete dispatch entry."
               },
               {
@@ -8477,8 +8477,8 @@
                 "note": "Machine-readable create type list includes DOMA."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DOMA delete dispatch entry."
               }
             ]
@@ -8510,8 +8510,8 @@
                 "note": "Machine-readable create type list includes DOMA."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DOMA delete dispatch entry."
               }
             ]
@@ -8532,8 +8532,8 @@
                 "note": "Machine-readable create type list includes DOMA."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DOMA delete dispatch entry."
               }
             ]
@@ -10352,8 +10352,8 @@
                 "note": "Machine-readable create type list includes DTEL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DTEL delete dispatch entry."
               }
             ]
@@ -10385,8 +10385,8 @@
                 "note": "Machine-readable create type list includes DTEL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DTEL delete dispatch entry."
               }
             ]
@@ -10407,8 +10407,8 @@
                 "note": "Machine-readable create type list includes DTEL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed DTEL delete dispatch entry."
               }
             ]
@@ -13724,8 +13724,8 @@
                 "note": "Dedicated function-group create tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed FUGR delete dispatch entry."
               }
             ]
@@ -13757,8 +13757,8 @@
                 "note": "Dedicated function-group create tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed FUGR delete dispatch entry."
               }
             ]
@@ -13779,8 +13779,8 @@
                 "note": "Dedicated function-group create tool."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed FUGR delete dispatch entry."
               }
             ]
@@ -15126,8 +15126,8 @@
                 "note": "Machine-readable create type list includes INCL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed INCL delete dispatch entry."
               }
             ]
@@ -15159,8 +15159,8 @@
                 "note": "Machine-readable create type list includes INCL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed INCL delete dispatch entry."
               }
             ]
@@ -15181,8 +15181,8 @@
                 "note": "Machine-readable create type list includes INCL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed INCL delete dispatch entry."
               }
             ]
@@ -15486,8 +15486,8 @@
                 "note": "Machine-readable create type list includes INTF."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed INTF delete dispatch entry."
               }
             ]
@@ -15503,8 +15503,8 @@
                 "note": "Machine-readable create type list includes INTF."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed INTF delete dispatch entry."
               }
             ]
@@ -18006,8 +18006,8 @@
                 "note": "Machine-readable create type list includes PROG."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed PROG delete dispatch entry."
               }
             ]
@@ -18023,8 +18023,8 @@
                 "note": "Machine-readable create type list includes PROG."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed PROG delete dispatch entry."
               }
             ]
@@ -24081,8 +24081,8 @@
                 "note": "Machine-readable create type list includes TABL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed TABL delete dispatch entry."
               }
             ]
@@ -24114,8 +24114,8 @@
                 "note": "Machine-readable create type list includes TABL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed TABL delete dispatch entry."
               }
             ]
@@ -24136,8 +24136,8 @@
                 "note": "Machine-readable create type list includes TABL."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed TABL delete dispatch entry."
               }
             ]
@@ -24420,8 +24420,8 @@
                 "note": "Machine-readable create type list includes STRUCT, mapped here to TABL/DS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed STRUCT delete dispatch entry, mapped here to TABL/DS."
               }
             ]
@@ -24453,8 +24453,8 @@
                 "note": "Machine-readable create type list includes STRUCT, mapped here to TABL/DS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed STRUCT delete dispatch entry, mapped here to TABL/DS."
               }
             ]
@@ -24475,8 +24475,8 @@
                 "note": "Machine-readable create type list includes STRUCT, mapped here to TABL/DS."
               },
               {
-                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
-                "symbol": "deleteOperations",
+                "file": "packages/adt-services/src/services/object-deletion/service.ts",
+                "symbol": "DELETE_OBJECT_OPERATIONS",
                 "note": "Typed STRUCT delete dispatch entry, mapped here to TABL/DS."
               }
             ]
@@ -25843,5 +25843,5 @@
       }
     }
   ],
-  "contentDigest": "57dff8c7507313441e248b6dcc27c05a0816c95651f1ccd482d683fb2fb0faad"
+  "contentDigest": "36de1f9f46fa708d2bf5521b0e0d909db4d9577c011ea20d99d038147f28610b"
 }
