@@ -95,6 +95,15 @@ describe('parity: strust', () => {
       pem: MOCK_PEM,
     });
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'certificates_upload',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem: MOCK_PEM,
+    });
+    expect(facade.isError, JSON.stringify(facade.json)).toBe(false);
+    expect(facade.json).toEqual(mcp.json);
   });
 
   it('delete without -y is a no-op (CLI)', async () => {
@@ -126,6 +135,15 @@ describe('parity: strust', () => {
       certId: '1',
     });
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'certificates_delete',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+    expect(facade.isError, JSON.stringify(facade.json)).toBe(false);
+    expect(facade.json).toEqual(mcp.json);
   });
 
   it('upload rejects non-PEM input (CLI)', async () => {

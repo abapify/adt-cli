@@ -153,3 +153,48 @@ test('sap_admin FLP and certificate actions use exact read inventory with shared
     );
   }
 });
+
+test('sap_admin certificate mutations use existing exact inventory identities with shared implementation evidence', () => {
+  const cases = [
+    [
+      'certificates_upload',
+      'sap.strust.certificate.write',
+      'write',
+      'upsert',
+      'executeUploadCertificateMutation',
+    ],
+    [
+      'certificates_delete',
+      'sap.strust.certificate.delete',
+      'destructive_delete',
+      'delete',
+      'executeDeleteCertificateMutation',
+    ],
+  ] as const;
+
+  for (const [action, id, riskClass, mutationKind, symbol] of cases) {
+    const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(entry, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(entry.id, id);
+    assert.strictEqual(entry.riskClass, riskClass);
+    assert.strictEqual(entry.mutationKind, mutationKind);
+    assert.ok(
+      entry.surfaceBindings.some(
+        (binding) =>
+          binding.surface === 'mcp' &&
+          binding.operation === 'sap_admin' &&
+          binding.action === action,
+      ),
+      `sap_admin/${action} must be an exact facade binding`,
+    );
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-mcp/src/lib/tools/certificate-operations.ts' &&
+          evidence.symbol === symbol,
+      ),
+      `${id} inventory must evidence the shared mutation implementation`,
+    );
+  }
+});

@@ -8,6 +8,7 @@ import { createAdtClient } from '@abapify/adt-client';
 import {
   createWriteSafetyRuntimeScope,
   currentWriteSafetyRuntimeContext,
+  writeSafetyAuditEventForDecision,
   runWithWriteSafetyRuntimeScope,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
@@ -545,8 +546,6 @@ describe('MCP write-safety enforcement', () => {
       'rfc',
       'flp',
       'certificates',
-      'certificates_upload',
-      'certificates_delete',
       'operation',
     ] as const) {
       assertDeniedUnknownDecision(
@@ -557,6 +556,79 @@ describe('MCP write-safety enforcement', () => {
     assertDeniedUnknownDecision(
       evaluateMcpWriteSafety('sap_admin', {}, {}),
       'sap_admin without action',
+    );
+
+    const defaultUpload = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem: '-----BEGIN CERTIFICATE-----',
+      },
+      {},
+    );
+    assert.equal(defaultUpload?.decision, 'deny');
+    assert.equal(defaultUpload?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(
+      defaultUpload?.matchedEntry?.id,
+      'sap.strust.certificate.write',
+    );
+    assert.equal(defaultUpload?.matchedBinding?.action, 'certificates_upload');
+
+    const writeEnabledUpload = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem: '-----BEGIN CERTIFICATE-----',
+      },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeEnabledUpload?.decision, 'allow');
+    assert.equal(
+      writeEnabledUpload?.matchedEntry?.id,
+      'sap.strust.certificate.write',
+    );
+
+    const deleteArgs = {
+      action: 'certificates_delete',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    };
+    const defaultDelete = evaluateMcpWriteSafety('sap_admin', deleteArgs, {});
+    assert.equal(defaultDelete?.decision, 'deny');
+    assert.equal(defaultDelete?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(
+      defaultDelete?.matchedEntry?.id,
+      'sap.strust.certificate.delete',
+    );
+
+    const writeOnlyDelete = evaluateMcpWriteSafety(
+      'sap_admin',
+      deleteArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyDelete?.decision, 'deny');
+    assert.equal(
+      writeOnlyDelete?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const destructiveDelete = evaluateMcpWriteSafety('sap_admin', deleteArgs, {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+    });
+    assert.equal(destructiveDelete?.decision, 'allow');
+    assert.equal(
+      destructiveDelete?.matchedEntry?.id,
+      'sap.strust.certificate.delete',
+    );
+    assert.equal(
+      destructiveDelete?.matchedBinding?.action,
+      'certificates_delete',
     );
 
     const defaultFacadeAunit = evaluateMcpWriteSafety(
@@ -1667,6 +1739,148 @@ describe('MCP write-safety enforcement', () => {
     assert.deepEqual(payload(admitted.result), {
       status: 'deleted',
       transport: 'DEVK900001',
+    });
+    await mockAdt.reset();
+  });
+
+  it('projects certificate mutation input evidence without PEM payload', () => {
+    const pem =
+      '-----BEGIN CERTIFICATE-----\nMIIBIjANmock==\n-----END CERTIFICATE-----\n';
+    const upload = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'certificates_upload',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem,
+    });
+    assert.deepEqual(upload.input, { context: 'SSLC', applic: 'DFAULT' });
+    assert.equal(
+      JSON.stringify(upload.input).includes('BEGIN CERTIFICATE'),
+      false,
+    );
+    assert.equal('pem' in upload.input, false);
+
+    const fineUpload = mcpWriteSafetyInvocation('upload_cert', {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem,
+    });
+    assert.deepEqual(fineUpload.input, { context: 'SSLC', applic: 'DFAULT' });
+    assert.equal('pem' in fineUpload.input, false);
+
+    const deleteInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'certificates_delete',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+    assert.deepEqual(deleteInvocation.input, {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+
+    const fineDelete = mcpWriteSafetyInvocation('delete_cert', {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+    assert.deepEqual(fineDelete.input, {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem,
+      },
+      WRITE_OPT_IN,
+    );
+    assert.ok(decision);
+    const auditEvent = writeSafetyAuditEventForDecision({
+      invocation: upload,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: 'certificate-upload-test',
+    });
+    const serializedAudit = JSON.stringify(auditEvent);
+    assert.equal(serializedAudit.includes('BEGIN CERTIFICATE'), false);
+    assert.equal(serializedAudit.includes('"pem"'), false);
+  });
+
+  it('denies facade certificate mutations before client resolution by default and applies write/destructive gates', async () => {
+    const pem =
+      '-----BEGIN CERTIFICATE-----\nMIIBIjANmock==\n-----END CERTIFICATE-----\n';
+    const uploadArgs = {
+      ...connArgs(),
+      action: 'certificates_upload',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem,
+    };
+    const deleteArgs = {
+      ...connArgs(),
+      action: 'certificates_delete',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    };
+
+    for (const args of [uploadArgs, deleteArgs]) {
+      const denied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(denied.result.isError, true);
+      assert.equal(denied.clientFactoryCalls, 0);
+      assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+    }
+
+    const writeOnlyDelete = await callOnce(
+      WRITE_OPT_IN,
+      'sap_admin',
+      deleteArgs,
+      'facade',
+    );
+    assert.equal(writeOnlyDelete.result.isError, true);
+    assert.equal(writeOnlyDelete.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnlyDelete.result),
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    await mockAdt.reset();
+    const admittedUpload = await callOnce(
+      WRITE_OPT_IN,
+      'sap_admin',
+      uploadArgs,
+      'facade',
+    );
+    assert.notEqual(
+      admittedUpload.result.isError,
+      true,
+      payload(admittedUpload.result),
+    );
+    assert.equal(admittedUpload.clientFactoryCalls, 1);
+
+    const admittedDelete = await callOnce(
+      { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      'sap_admin',
+      deleteArgs,
+      'facade',
+    );
+    assert.notEqual(
+      admittedDelete.result.isError,
+      true,
+      payload(admittedDelete.result),
+    );
+    assert.equal(admittedDelete.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admittedDelete.result), {
+      ok: true,
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
     });
     await mockAdt.reset();
   });

@@ -158,11 +158,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read and STRUST-read slice/i,
+      /sap_admin is implemented as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read, STRUST-read, and typed STRUST certificate-mutation slice/i,
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts, rfc, certificates_upload, and certificates_delete remain projection-only/i,
+      /gcts and rfc remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -198,7 +198,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery and typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list/i,
+      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -267,7 +267,7 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.applic?.type, 'string');
     assert.match(
       String(properties.pem?.description),
-      /unimplemented typed certificates_upload projection action only/i,
+      /implemented typed certificates_upload action only/i,
     );
     assert.match(
       String(properties.operation?.description),

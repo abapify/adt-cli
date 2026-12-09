@@ -55,3 +55,57 @@ export async function executeListCertificatesRead(
     return errorResult(`list_certs failed: ${errorMessage(error)}`);
   }
 }
+
+export interface CertificateUploadInput extends CertificateListInput {
+  pem: string;
+}
+
+export async function executeUploadCertificateMutation(
+  ctx: ToolContext,
+  args: CertificateUploadInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    if (!args.pem.includes('BEGIN CERTIFICATE')) {
+      return errorResult(
+        'upload_cert failed: pem argument is not a PEM-encoded certificate',
+      );
+    }
+    const { client } = await resolveClient(ctx, args, extra);
+    const result = await client.adt.system.security.pses.uploadCertificate(
+      args.context,
+      args.applic,
+      args.pem,
+    );
+    return successResult(result);
+  } catch (error) {
+    return errorResult(`upload_cert failed: ${errorMessage(error)}`);
+  }
+}
+
+export interface CertificateDeleteInput extends CertificateListInput {
+  certId: string;
+}
+
+export async function executeDeleteCertificateMutation(
+  ctx: ToolContext,
+  args: CertificateDeleteInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    await client.adt.system.security.pses.deleteCertificate(
+      args.context,
+      args.applic,
+      args.certId,
+    );
+    return successResult({
+      ok: true,
+      context: args.context,
+      applic: args.applic,
+      certId: args.certId,
+    });
+  } catch (error) {
+    return errorResult(`delete_cert failed: ${errorMessage(error)}`);
+  }
+}

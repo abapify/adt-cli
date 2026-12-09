@@ -311,6 +311,25 @@ const TRANSPORT_UPDATE_INPUT_KEYS = ['description', 'target', 'project'];
 
 const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
   {
+    // Certificate payloads are security-sensitive and intentionally absent.
+    operation: 'upload_cert',
+    stringKeys: ['context', 'applic'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'certificates_upload',
+    stringKeys: ['context', 'applic'],
+  },
+  {
+    operation: 'delete_cert',
+    stringKeys: ['context', 'applic', 'certId'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'certificates_delete',
+    stringKeys: ['context', 'applic', 'certId'],
+  },
+  {
     operation: 'sap_write',
     action: 'create_object_with_source',
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
