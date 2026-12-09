@@ -75,16 +75,18 @@ export interface CreateAdtObjectArgs {
   transport?: string;
 }
 
+function hasExactValue(values: readonly string[], value: string): boolean {
+  return values.includes(value);
+}
+
 export function isCreateObjectType(type: string): type is CreateObjectType {
-  return CREATE_OBJECT_TYPES.some((supportedType) => supportedType === type);
+  return hasExactValue(CREATE_OBJECT_TYPES, type);
 }
 
 export function isSourceBackedObjectType(
   type: string,
 ): type is SourceBackedObjectType {
-  return SOURCE_BACKED_OBJECT_TYPES.some(
-    (supportedType) => supportedType === type,
-  );
+  return hasExactValue(SOURCE_BACKED_OBJECT_TYPES, type);
 }
 
 function legacyCreationPayload<T>(body: unknown): T {

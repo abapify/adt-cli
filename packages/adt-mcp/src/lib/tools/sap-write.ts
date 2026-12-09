@@ -10,10 +10,12 @@
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { AdtClient } from '@abapify/adt-client';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import {
   errorResult,
+  successResult,
   type TextToolResult,
   type ToolExtra,
 } from './read-operations';
@@ -22,7 +24,10 @@ import {
   executeSourceWriteWithClient,
   type SourceWriteOperationInput,
 } from './source-write-operations';
-import { executeCreateObjectOperation } from './object-creation-operations';
+import {
+  executeCreateObjectOperation,
+  type CreateObjectSuccessPayload,
+} from './object-creation-operations';
 import { isSourceBackedObjectType } from './object-creation';
 import { resolveClient } from './session-helpers';
 import { mcpErrorResult } from './utils';
@@ -252,6 +257,110 @@ async function executeCheckinFacadeAction(
   );
 }
 
+type CreateObjectWithSourceInput = z.output<
+  typeof createObjectWithSourceInputSchema
+>;
+
+type CreateObjectShellOutcome =
+  | { ok: true; payload: CreateObjectSuccessPayload }
+  | { ok: false; result: TextToolResult };
+
+function createShellFailureResult(errorText: string): TextToolResult {
+  return errorResult(
+    `Create object with source failed during object creation (no source write was attempted): ${errorText}`,
+  );
+}
+
+async function createObjectShell(
+  client: AdtClient,
+  input: CreateObjectWithSourceInput,
+  objectType: string,
+  objectName: string,
+): Promise<CreateObjectShellOutcome> {
+  try {
+    const outcome = await executeCreateObjectOperation(client, {
+      objectType,
+      objectName,
+      description: input.description,
+      ...(input.packageName !== undefined
+        ? { packageName: input.packageName }
+        : {}),
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+    });
+    if (!outcome.ok) {
+      return { ok: false, result: createShellFailureResult(outcome.errorText) };
+    }
+    return { ok: true, payload: outcome.payload };
+  } catch (error) {
+    // Creation failed: the source write must not be attempted.
+    return {
+      ok: false,
+      result: createShellFailureResult(
+        error instanceof Error ? error.message : String(error),
+      ),
+    };
+  }
+}
+
+async function writeInitialSource(
+  client: AdtClient,
+  input: CreateObjectWithSourceInput,
+  objectType: string,
+  objectName: string,
+): Promise<TextToolResult> {
+  try {
+    return await executeSourceWriteWithClient(client, {
+      objectName,
+      objectType,
+      sourceCode: input.sourceCode,
+      action: 'update',
+      ...writeOptions(input),
+    });
+  } catch (error) {
+    return errorResult(
+      `Update source failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+function firstTextContent(result: TextToolResult): string | undefined {
+  const content = result.content[0];
+  return content?.type === 'text' ? content.text : undefined;
+}
+
+function shellCreatedWriteFailedResult(
+  objectName: string,
+  objectType: string,
+  createPayload: CreateObjectSuccessPayload,
+  writeResult: TextToolResult,
+): TextToolResult {
+  return errorResult(
+    JSON.stringify(
+      {
+        status: 'shell_created_write_failed',
+        objectName,
+        objectType,
+        create: createPayload,
+        writeError:
+          firstTextContent(writeResult) ?? 'unknown source write error',
+        partialOutcome:
+          'The object shell was created successfully but the initial source write failed. The shell may already exist in the target system; this composite never rolls back or deletes it. Complete or correct the source with an explicit update_source write.',
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function parseWritePayload(writeResult: TextToolResult): unknown {
+  const writeSuccessText = firstTextContent(writeResult) ?? '';
+  try {
+    return JSON.parse(writeSuccessText);
+  } catch {
+    return writeSuccessText;
+  }
+}
+
 /**
  * Execute the `create_object_with_source` composite as one request-scoped
  * operation: strict validation first, one client resolution, shell creation
@@ -273,7 +382,7 @@ async function executeCreateObjectWithSource(
   if (!validated.ok) return validated.result;
   const input = validated.input;
 
-  let client: ReturnType<ToolContext['getClient']>;
+  let client: AdtClient;
   try {
     ({ client } = await resolveClient(ctx, facadeConnectionArgs(args), extra));
   } catch (error) {
@@ -282,102 +391,36 @@ async function executeCreateObjectWithSource(
 
   const objectType = input.objectType.toUpperCase();
   const objectName = input.objectName.toUpperCase();
+  const createOutcome = await createObjectShell(
+    client,
+    input,
+    objectType,
+    objectName,
+  );
+  if (!createOutcome.ok) return createOutcome.result;
 
-  let createOutcome;
-  try {
-    createOutcome = await executeCreateObjectOperation(client, {
-      objectType,
-      objectName,
-      description: input.description,
-      ...(input.packageName !== undefined
-        ? { packageName: input.packageName }
-        : {}),
-      ...(input.transport !== undefined ? { transport: input.transport } : {}),
-    });
-  } catch (error) {
-    // Creation failed: the source write must not be attempted.
-    return errorResult(
-      `Create object with source failed during object creation (no source write was attempted): ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
-  if (!createOutcome.ok) {
-    return errorResult(
-      `Create object with source failed during object creation (no source write was attempted): ${createOutcome.errorText}`,
-    );
-  }
-
-  let writeResult: TextToolResult;
-  try {
-    writeResult = await executeSourceWriteWithClient(client, {
-      objectName,
-      objectType,
-      sourceCode: input.sourceCode,
-      action: 'update',
-      ...writeOptions(input),
-    });
-  } catch (error) {
-    writeResult = errorResult(
-      `Update source failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
+  const writeResult = await writeInitialSource(
+    client,
+    input,
+    objectType,
+    objectName,
+  );
   if (writeResult.isError) {
-    const writeErrorText =
-      writeResult.content[0]?.type === 'text'
-        ? writeResult.content[0].text
-        : 'unknown source write error';
-    return {
-      isError: true,
-      content: [
-        {
-          type: 'text' as const,
-          text: JSON.stringify(
-            {
-              status: 'shell_created_write_failed',
-              objectName,
-              objectType,
-              create: createOutcome.payload,
-              writeError: writeErrorText,
-              partialOutcome:
-                'The object shell was created successfully but the initial source write failed. The shell may already exist in the target system; this composite never rolls back or deletes it. Complete or correct the source with an explicit update_source write.',
-            },
-            null,
-            2,
-          ),
-        },
-      ],
-    };
+    return shellCreatedWriteFailedResult(
+      objectName,
+      objectType,
+      createOutcome.payload,
+      writeResult,
+    );
   }
 
-  const writeSuccessText =
-    writeResult.content[0]?.type === 'text' ? writeResult.content[0].text : '';
-  let writePayload: unknown;
-  try {
-    writePayload = JSON.parse(writeSuccessText);
-  } catch {
-    writePayload = writeSuccessText;
-  }
-
-  return {
-    content: [
-      {
-        type: 'text' as const,
-        text: JSON.stringify(
-          {
-            status: 'created_with_source',
-            objectName,
-            objectType,
-            create: createOutcome.payload,
-            write: writePayload,
-          },
-          null,
-          2,
-        ),
-      },
-    ],
-  };
+  return successResult({
+    status: 'created_with_source',
+    objectName,
+    objectType,
+    create: createOutcome.payload,
+    write: parseWritePayload(writeResult),
+  });
 }
 
 async function executeWriteAction(
