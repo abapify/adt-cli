@@ -1,3 +1,14 @@
+## 0.4.139 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add write facade create-object action ([#479](https://github.com/abapify/adt-cli/pull/479))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.138 (2026-12-09)
 
 This was a version bump only for @abapify/adt-fixtures to align it with other projects, there were no code changes.
