@@ -418,6 +418,14 @@ const commitCmd: CliCommandPlugin = {
     { flags: '--json', description: 'Output response as JSON' },
   ],
   async execute(args, ctx) {
+    if (args.corrnr !== undefined && args.devc !== undefined) {
+      throw Object.assign(
+        new Error('--corrnr and --devc are mutually exclusive'),
+        {
+          code: 'gcts_commit_target_conflict',
+        },
+      );
+    }
     const client = await getGctsClient(ctx);
     const rid = str(args.rid);
     const corrnr = str(args.corrnr);

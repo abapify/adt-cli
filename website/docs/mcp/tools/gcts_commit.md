@@ -32,6 +32,12 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 
+## Validation boundary
+
+`corrnr` and `devc` are mutually exclusive by presence. Supplying both — including when one or both values are explicitly empty strings — is invalid and is rejected before client resolution, network access, or SAP I/O. Write-safety policy evaluation remains a separate outer boundary and may deny the mutation even earlier.
+
+Valid single-target input behavior is unchanged: a truthy `corrnr` commits that exact transport as `TRANSPORT`. Otherwise a supplied `devc` is uppercased and committed as `FULL_PACKAGE` (preserving the existing behavior for a lone explicitly empty `devc`); when `devc` is absent, `rid` is the uppercase package fallback. Existing single-empty-value behavior is not tightened.
+
 ## Output
 
 The tool returns a single text content item whose body is a JSON-serialised object (`content[0].text`). On error, the response has `isError: true` and a human-readable message.

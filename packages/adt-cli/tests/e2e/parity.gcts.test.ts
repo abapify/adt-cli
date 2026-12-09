@@ -311,6 +311,31 @@ describe('parity: gcts', () => {
     expect(cliJson).toEqual(mcp.json);
   });
 
+  it('commit corrnr+devc conflict rejects on CLI and fine-grained MCP before execution', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'commit',
+      RID,
+      '-d',
+      'ZMOCK_PKG',
+      '--corrnr',
+      'DEVK900001',
+      '--json',
+    ]);
+    expect(cli.exitCode).toBe(1);
+    expect(cli.stderr).toContain('--corrnr and --devc are mutually exclusive');
+
+    const mcp = await callMcpTool<unknown>(harness, 'gcts_commit', {
+      rid: RID,
+      devc: 'ZMOCK_PKG',
+      corrnr: 'DEVK900001',
+    });
+    expect(mcp.isError).toBe(true);
+    expect(mcp.json).toBe(
+      'gcts_commit failed: corrnr and devc are mutually exclusive',
+    );
+  });
+
   it('log: CLI `gcts log <rid> --json` and MCP `gcts_log`', async () => {
     const cli = await runCliCommand(harness, ['gcts', 'log', RID, '--json']);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);

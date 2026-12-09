@@ -52,7 +52,9 @@ adt gcts repo pull zdemo
 
 ### 4. Commit your local SAP changes
 
-gCTS commits scope by **ABAP package** or **transport**:
+gCTS commits scope by **ABAP package** or **transport**. The package and
+transport flags are mutually exclusive; supplying both is rejected locally
+before any SAP request:
 
 ```bash
 # Commit an entire package
