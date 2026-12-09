@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers only the read-only system_info and discovery actions.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers only the connect, disconnect, system_info, and discovery actions.',
     [
       'connect',
       'disconnect',

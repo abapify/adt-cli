@@ -1,9 +1,9 @@
 /**
- * Tool: sap_admin – opt-in partial read-only administration facade.
+ * Tool: sap_admin – opt-in partial administration facade.
  *
- * This slice intentionally covers only exact system-info and service-discovery
- * reads. It delegates every action to the same operation implementation as the
- * corresponding fine-grained read tool.
+ * This slice intentionally covers only exact MCP session lifecycle control and
+ * system-info/service-discovery reads. It delegates every action to the same
+ * operation implementation as the corresponding fine-grained tool.
  */
 
 import { z } from 'zod';
@@ -22,12 +22,32 @@ import {
   facadeConnectionArgs,
   validateFacadeActionInput,
 } from './facade-validation';
+import {
+  executeSessionConnect,
+  executeSessionDisconnect,
+} from './session-control-operations';
 
-export const SAP_ADMIN_ACTIONS = ['system_info', 'discovery'] as const;
+export const SAP_ADMIN_ACTIONS = [
+  'connect',
+  'disconnect',
+  'system_info',
+  'discovery',
+] as const;
 
 export type SapAdminAction = (typeof SAP_ADMIN_ACTIONS)[number];
 
 const ADMIN_ACTION_INPUT_SCHEMAS = {
+  connect: z.looseObject({
+    destination: z.string().optional(),
+    baseUrl: sessionOrConnectionShape.baseUrl,
+    client: sessionOrConnectionShape.client,
+    username: sessionOrConnectionShape.username,
+    password: sessionOrConnectionShape.password,
+    systemId: sessionOrConnectionShape.systemId,
+  }),
+  disconnect: z.looseObject({
+    destination: z.string().optional(),
+  }),
   system_info: z.looseObject({
     scope: systemInfoReadInputShape.scope,
   }),
@@ -47,6 +67,8 @@ const ADMIN_ROUTING_FIELDS = [
 ] as const;
 
 const ADMIN_ACTION_ALLOWED_FIELDS: Record<SapAdminAction, readonly string[]> = {
+  connect: ADMIN_ROUTING_FIELDS,
+  disconnect: ['action', 'destination'],
   system_info: [...ADMIN_ROUTING_FIELDS, 'scope'],
   discovery: [...ADMIN_ROUTING_FIELDS, 'filter'],
 };
@@ -55,6 +77,18 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
   SapAdminAction,
   readonly string[]
 > = {
+  connect: ['scope', 'filter', 'objectUri', 'objectUris'],
+  disconnect: [
+    'baseUrl',
+    'client',
+    'username',
+    'password',
+    'systemId',
+    'scope',
+    'filter',
+    'objectUri',
+    'objectUris',
+  ],
   system_info: ['filter', 'objectUri', 'objectUris'],
   discovery: ['scope', 'objectUri', 'objectUris'],
 };
@@ -78,51 +112,74 @@ type AdminActionArgs = Record<string, unknown> & {
   action: SapAdminAction;
 };
 
-async function executeAdminSystemInfo(
+type AdminActionExecutor<Schema extends z.ZodType> = (
   ctx: ToolContext,
   args: AdminActionArgs,
   extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'system_info',
-    ADMIN_ACTION_INPUT_SCHEMAS.system_info,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeSystemInfoRead(
-    ctx,
-    {
-      ...facadeConnectionArgs(args),
-      ...(validated.input.scope !== undefined
-        ? { scope: validated.input.scope }
-        : {}),
-    },
-    extra,
-  );
+  input: z.output<Schema>,
+) => Promise<TextToolResult>;
+
+/**
+ * Shared validation seam for facade actions. The public dispatch below stays
+ * explicit and static; this helper only removes repeated validation plumbing.
+ */
+function createAdminAction<Schema extends z.ZodType>(
+  action: SapAdminAction,
+  schema: Schema,
+  execute: AdminActionExecutor<Schema>,
+) {
+  return async (
+    ctx: ToolContext,
+    args: AdminActionArgs,
+    extra: ToolExtra,
+  ): Promise<TextToolResult> => {
+    const validated = validateAdminActionInput(action, schema, args);
+    if (!validated.ok) return validated.result;
+    return execute(ctx, args, extra, validated.input);
+  };
 }
 
-async function executeAdminDiscovery(
-  ctx: ToolContext,
-  args: AdminActionArgs,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'discovery',
-    ADMIN_ACTION_INPUT_SCHEMAS.discovery,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeDiscoveryRead(
-    ctx,
-    {
-      ...facadeConnectionArgs(args),
-      ...(validated.input.filter !== undefined
-        ? { filter: validated.input.filter }
-        : {}),
-    },
-    extra,
-  );
-}
+const executeAdminConnect = createAdminAction(
+  'connect',
+  ADMIN_ACTION_INPUT_SCHEMAS.connect,
+  (ctx, args, extra) =>
+    executeSessionConnect(ctx, facadeConnectionArgs(args), extra),
+);
+
+const executeAdminDisconnect = createAdminAction(
+  'disconnect',
+  ADMIN_ACTION_INPUT_SCHEMAS.disconnect,
+  (ctx, args, extra) =>
+    executeSessionDisconnect(ctx, facadeConnectionArgs(args), extra),
+);
+
+const executeAdminSystemInfo = createAdminAction(
+  'system_info',
+  ADMIN_ACTION_INPUT_SCHEMAS.system_info,
+  (ctx, args, extra, input) =>
+    executeSystemInfoRead(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      },
+      extra,
+    ),
+);
+
+const executeAdminDiscovery = createAdminAction(
+  'discovery',
+  ADMIN_ACTION_INPUT_SCHEMAS.discovery,
+  (ctx, args, extra, input) =>
+    executeDiscoveryRead(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        ...(input.filter !== undefined ? { filter: input.filter } : {}),
+      },
+      extra,
+    ),
+);
 
 async function executeAdminAction(
   ctx: ToolContext,
@@ -130,6 +187,10 @@ async function executeAdminAction(
   extra: ToolExtra,
 ): Promise<TextToolResult> {
   switch (args.action) {
+    case 'connect':
+      return executeAdminConnect(ctx, args, extra);
+    case 'disconnect':
+      return executeAdminDisconnect(ctx, args, extra);
     case 'system_info':
       return executeAdminSystemInfo(ctx, args, extra);
     case 'discovery':
@@ -147,22 +208,36 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial read-only administration facade: inspect SAP system information or discover ADT services through one explicit administration read action. Only system_info and discovery are implemented in this slice; connect, disconnect, gcts, rfc, flp, certificates, and generic operation dispatch are not implemented.',
+        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, or discover ADT services through one explicit administration action. Only connect, disconnect, system_info, and discovery are implemented in this slice; gcts, rfc, flp, certificates, and generic operation dispatch are not implemented.',
       inputSchema: z.strictObject({
-        ...sessionOrConnectionShape,
+        baseUrl: sessionOrConnectionShape.baseUrl.describe(
+          'SAP system base URL. Accepted for connect/system_info/discovery routing; rejected by disconnect.',
+        ),
+        client: sessionOrConnectionShape.client.describe(
+          'SAP client number. Accepted for connect/system_info/discovery routing; rejected by disconnect.',
+        ),
+        username: sessionOrConnectionShape.username.describe(
+          'Username for basic auth. Accepted for connect/system_info/discovery routing; rejected by disconnect.',
+        ),
+        password: sessionOrConnectionShape.password.describe(
+          'Password for basic auth. Accepted for connect/system_info/discovery routing; rejected by disconnect.',
+        ),
+        systemId: sessionOrConnectionShape.systemId.describe(
+          'Logical system id. Accepted for connect/system_info/discovery routing; rejected by disconnect.',
+        ),
         action: z
           .enum(SAP_ADMIN_ACTIONS)
           .describe(
-            'Administration read action to execute. This partial facade implements only system_info and discovery.',
+            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, and discovery.',
           ),
         scope: systemInfoReadInputShape.scope.describe(
-          'Optional only for system_info: what to retrieve (default: both). Rejected by discovery.',
+          'Optional only for system_info: what to retrieve (default: both). Rejected by connect, disconnect, and discovery.',
         ),
         filter: z
           .string()
           .optional()
           .describe(
-            'Optional only for discovery: filter workspaces by title substring. Rejected by system_info.',
+            'Optional only for discovery: filter workspaces by title substring. Rejected by connect, disconnect, and system_info.',
           ),
         objectUri: z.never().optional(),
         objectUris: z.never().optional(),

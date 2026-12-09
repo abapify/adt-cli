@@ -108,4 +108,16 @@ test('session lifecycle mutations remain visible even when the coarse catalogue 
     assert.strictEqual(entry.riskClass, 'write');
     assert.strictEqual(entry.mutationKind, 'local_state');
   }
+
+  const connect = findWriteSafetyBinding('mcp', 'sap_admin', 'connect');
+  assert.ok(connect, 'sap_admin/connect must use the session inventory');
+  assert.strictEqual(connect.id, 'sap.session.connect');
+  assert.strictEqual(connect.riskClass, 'write');
+  assert.strictEqual(connect.mutationKind, 'local_state');
+
+  const disconnect = findWriteSafetyBinding('mcp', 'sap_admin', 'disconnect');
+  assert.ok(disconnect, 'sap_admin/disconnect must use the session inventory');
+  assert.strictEqual(disconnect.id, 'sap.session.disconnect');
+  assert.strictEqual(disconnect.riskClass, 'write');
+  assert.strictEqual(disconnect.mutationKind, 'local_state');
 });

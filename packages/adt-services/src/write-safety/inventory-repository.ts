@@ -658,7 +658,10 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       title: 'Bind an MCP session to a SAP client',
       riskClass: 'write',
       mutationKind: 'local_state',
-      surfaceBindings: [...mcp(['sap_connect'])],
+      surfaceBindings: [
+        ...mcp(['sap_connect']),
+        ...mcp(['sap_admin'], 'connect'),
+      ],
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'none',
@@ -669,17 +672,30 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'packages/adt-mcp/src/lib/tools/sap-connect.ts',
           'registerSapConnectTool',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/session-control-operations.ts',
+          'executeSessionConnect',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+          'executeAdminConnect',
+        ),
       ],
       confidence: 'source-backed',
       notes:
-        'Verification is a read, but the tool mutates server-side session routing state. It is intentionally not a repository write.',
+        'Verification is a read, but the tool mutates server-side session routing state. It is intentionally not a repository write. The sap_admin facade action is an exact alias over the same shared operation.',
     },
     {
       id: 'sap.session.disconnect',
       title: 'Release an MCP-bound SAP session',
       riskClass: 'write',
       mutationKind: 'local_state',
-      surfaceBindings: [...mcp(['sap_disconnect'])],
+      surfaceBindings: [
+        ...mcp(['sap_disconnect']),
+        ...mcp(['sap_admin'], 'disconnect'),
+      ],
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'none',
@@ -690,10 +706,20 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'packages/adt-mcp/src/lib/tools/sap-disconnect.ts',
           'registerSapDisconnectTool',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/session-control-operations.ts',
+          'executeSessionDisconnect',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+          'executeAdminDisconnect',
+        ),
       ],
       confidence: 'source-backed',
       notes:
-        'Session cleanup can release SAP locks and delete the SAP security session.',
+        'Session cleanup can release SAP locks and delete the SAP security session. The sap_admin facade action is an exact alias over the same shared operation.',
     },
     {
       id: 'sap.changeset.begin',

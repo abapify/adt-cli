@@ -143,7 +143,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Exact mixed-action read controls for the implemented partial administration facade slice. connect, disconnect, gcts, rfc, flp, certificates, generic operation dispatch, and all other administration actions remain outside the inventory.',
+        'Exact mixed-action read controls for the implemented partial administration facade slice. connect and disconnect are separately inventoried as transport-control local-state mutations; gcts, rfc, flp, certificates, generic operation dispatch, and all other administration actions remain outside the inventory.',
     },
     {
       id: 'control.read.mcp_navigate_facade',

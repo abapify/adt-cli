@@ -67,14 +67,19 @@ function destinationRegistry(onLease: () => void, onContext = () => undefined) {
   });
 }
 
-test('admin facade action classes separate implemented reads from fail-closed unknowns', () => {
-  for (const action of ['system_info', 'discovery'] as const) {
+test('admin facade action classes separate implemented access from fail-closed unknowns', () => {
+  for (const action of [
+    'connect',
+    'disconnect',
+    'system_info',
+    'discovery',
+  ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'read',
     );
   }
-  for (const action of ['connect', 'disconnect', 'gcts'] as const) {
+  for (const action of ['gcts', 'rfc', 'certificates'] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
@@ -608,7 +613,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
         tools.tools.find((tool) => tool.name === 'sap_admin')?.inputSchema
           .properties?.action as { enum?: string[] }
       ).enum,
-      ['system_info', 'discovery'],
+      ['connect', 'disconnect', 'system_info', 'discovery'],
     );
     assert.deepEqual(
       (
@@ -700,10 +705,43 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'mcp_scope_denied',
     );
 
-    const deniedAdminConnect = operationClassForMcpTool('sap_admin', {
+    const admittedAdminConnect = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'dev',
+        action: 'connect',
+      },
+    });
+    assert.notStrictEqual(
+      (admittedAdminConnect.content as Array<{ type: 'text'; text: string }>)[0]
+        ?.text,
+      'mcp_scope_denied',
+    );
+    const admittedAdminDisconnect = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'dev',
+        action: 'disconnect',
+      },
+    });
+    assert.notStrictEqual(
+      (
+        admittedAdminDisconnect.content as Array<{
+          type: 'text';
+          text: string;
+        }>
+      )[0]?.text,
+      'mcp_scope_denied',
+    );
+
+    const adminConnectClass = operationClassForMcpTool('sap_admin', {
       action: 'connect',
     });
-    assert.strictEqual(deniedAdminConnect, 'write');
+    assert.strictEqual(adminConnectClass, 'read');
+    const unknownAdminClass = operationClassForMcpTool('sap_admin', {
+      action: 'gcts',
+    });
+    assert.strictEqual(unknownAdminClass, 'write');
 
     const rawUriAdmin = await client.callTool({
       name: 'sap_admin',

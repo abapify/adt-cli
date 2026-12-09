@@ -138,7 +138,7 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(
       current.implementedPartialFacade.surface.toolNames.includes('sap_admin'),
       true,
-      'sap_admin partial read-only slice must be implemented in facade mode',
+      'sap_admin partial slice must be implemented in facade mode',
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -158,11 +158,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /sap_admin is implemented only as the partial read-only system_info\/discovery slice/i,
+      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery slice/i,
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /connect, disconnect, gcts, rfc, flp, certificates, and generic operation dispatch remain projection-only/i,
+      /gcts, rfc, flp, certificates, and generic operation dispatch remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -198,7 +198,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements only read-only system_info\/discovery/i,
+      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
