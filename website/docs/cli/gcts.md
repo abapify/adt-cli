@@ -85,6 +85,14 @@ Commit a package or transport to the gCTS repository (auto-pushes).
 | `--description <text>` | Long commit description.                             |
 | `--json`               | Output response as JSON.                             |
 
+`--corrnr` and `--devc` are mutually exclusive by presence. Supplying both —
+including an explicitly empty value — is rejected before the ADT client is
+created and before any network or SAP I/O. Supplying either flag as an
+explicitly empty value is also invalid and is rejected at the same boundary.
+Valid single-target behavior is unchanged for non-empty values: `--corrnr`
+commits that transport; otherwise `--devc` commits the uppercase package;
+otherwise `<rid>` is the uppercase package fallback.
+
 ## `adt gcts log <rid>` / `objects <rid>`
 
 Read-only listing of commit history (`log`) or repository objects (`objects`).

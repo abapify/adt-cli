@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Align gCTS commit corrnr/devc mutual-exclusion validation across fine-grained MCP, facade delegation, and the canonical CLI while preserving exact valid-input behavior, pre-client fail-closed ordering, write-safety defense-in-depth, and mock-only evidence boundaries

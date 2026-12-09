@@ -29,6 +29,58 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+const REPO_CREATE_CONFIG_OPTIONS = [
+  { arg: 'startingFolder', key: 'VCS_TARGET_DIR' },
+  { arg: 'vcsToken', key: 'CLIENT_VCS_AUTH_TOKEN' },
+] as const;
+
+function repositoryCreateConfig(
+  args: Record<string, unknown>,
+): Array<{ key: string; value: string }> {
+  return REPO_CREATE_CONFIG_OPTIONS.flatMap(({ arg, key }) =>
+    args[arg] ? [{ key, value: str(args[arg]) }] : [],
+  );
+}
+
+function commitInputError(message: string): Error {
+  return Object.assign(new Error(message), { code: 'invalid_input' });
+}
+
+function assertCommitTargetInput(args: Record<string, unknown>): void {
+  if (args.corrnr !== undefined && args.devc !== undefined) {
+    throw commitInputError('--corrnr and --devc are mutually exclusive');
+  }
+  if (args.corrnr === '') {
+    throw commitInputError('--corrnr must not be empty when supplied');
+  }
+  if (args.devc === '') {
+    throw commitInputError('--devc must not be empty when supplied');
+  }
+}
+
+function commitRequestBody(args: Record<string, unknown>, rid: string) {
+  const corrnr = str(args.corrnr);
+  const objects = corrnr
+    ? [{ object: corrnr, type: 'TRANSPORT' }]
+    : [
+        {
+          object: (str(args.devc) || rid).toUpperCase(),
+          type: 'FULL_PACKAGE',
+        },
+      ];
+
+  const defaultMsg = corrnr
+    ? `Transport ${corrnr}`
+    : `Export package ${(str(args.devc) || rid).toUpperCase()}`;
+
+  return {
+    message: str(args.message) || defaultMsg,
+    autoPush: 'true' as const,
+    objects,
+    ...(args.description ? { description: str(args.description) } : {}),
+  };
+}
+
 async function resolveCurrentBranch(
   client: GctsClient,
   rid: string,
@@ -133,11 +185,7 @@ const repoCreate: CliCommandPlugin = {
     const client = await getGctsClient(ctx);
     const rid = str(args.rid);
     const url = str(args.url);
-    const config: Array<{ key: string; value: string }> = [];
-    if (args.startingFolder)
-      config.push({ key: 'VCS_TARGET_DIR', value: str(args.startingFolder) });
-    if (args.vcsToken)
-      config.push({ key: 'CLIENT_VCS_AUTH_TOKEN', value: str(args.vcsToken) });
+    const config = repositoryCreateConfig(args);
 
     const body = {
       repository: rid,
@@ -418,29 +466,11 @@ const commitCmd: CliCommandPlugin = {
     { flags: '--json', description: 'Output response as JSON' },
   ],
   async execute(args, ctx) {
+    assertCommitTargetInput(args);
     const client = await getGctsClient(ctx);
     const rid = str(args.rid);
     const corrnr = str(args.corrnr);
-
-    const objects = corrnr
-      ? [{ object: corrnr, type: 'TRANSPORT' }]
-      : [
-          {
-            object: (str(args.devc) || rid).toUpperCase(),
-            type: 'FULL_PACKAGE',
-          },
-        ];
-
-    const defaultMsg = corrnr
-      ? `Transport ${corrnr}`
-      : `Export package ${(str(args.devc) || rid).toUpperCase()}`;
-
-    const body = {
-      message: str(args.message) || defaultMsg,
-      autoPush: 'true' as const,
-      objects,
-      ...(args.description ? { description: str(args.description) } : {}),
-    };
+    const body = commitRequestBody(args, rid);
 
     const res = await client.adt.gcts.commits.commit(rid, body);
     if (args.json) {
@@ -449,7 +479,7 @@ const commitCmd: CliCommandPlugin = {
     }
     const detail = corrnr
       ? `transport ${corrnr}`
-      : `package ${objects[0].object}`;
+      : `package ${body.objects[0].object}`;
     ctx.logger.info(`✅ Committed to "${rid}": ${detail}`);
   },
 };

@@ -188,13 +188,9 @@ export interface GctsCommitInput extends GctsRepositoryInput {
 }
 
 /** Exact shared implementation behind fine-grained and facade commit. */
-export async function executeGctsCommit(
-  ctx: ToolContext,
-  args: GctsCommitInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
+export const executeGctsCommit = createGctsClientOperation<GctsCommitInput>(
+  'gcts_commit failed',
+  async (client, args) => {
     const objects = args.corrnr
       ? [{ object: args.corrnr, type: 'TRANSPORT' }]
       : [
@@ -212,12 +208,20 @@ export async function executeGctsCommit(
       objects,
       ...(args.description ? { description: args.description } : {}),
     };
-    const res = await client.adt.gcts.commits.commit(args.rid, body);
-    return successResult(res);
-  } catch (error) {
-    return operationError('gcts_commit failed', error);
-  }
-}
+    return client.adt.gcts.commits.commit(args.rid, body);
+  },
+  (args) => {
+    if (args.corrnr !== undefined && args.devc !== undefined) {
+      throw new Error('corrnr and devc are mutually exclusive');
+    }
+    if (args.corrnr === '') {
+      throw new Error('corrnr must not be empty when supplied');
+    }
+    if (args.devc === '') {
+      throw new Error('devc must not be empty when supplied');
+    }
+  },
+);
 
 export interface GctsCreateBranchInput extends LegacyConnectionArgs {
   rid: string;

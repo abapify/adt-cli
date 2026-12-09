@@ -12,6 +12,7 @@ type BranchMutationCall = readonly [
   current: string,
   target: string,
 ];
+type CommitCall = readonly [rid: string, body: unknown];
 
 function subcommand(command: CliCommandPlugin, name: string): CliCommandPlugin {
   const found = command.subcommands?.find(
@@ -37,6 +38,7 @@ interface FakeGctsClient {
   client: unknown;
   checkoutCalls: BranchMutationCall[];
   switchCalls: BranchMutationCall[];
+  commitCalls: CommitCall[];
 }
 
 function fakeClient(input: {
@@ -45,6 +47,7 @@ function fakeClient(input: {
 }): FakeGctsClient {
   const checkoutCalls: BranchMutationCall[] = [];
   const switchCalls: BranchMutationCall[] = [];
+  const commitCalls: CommitCall[] = [];
   const client = {
     adt: {
       gcts: {
@@ -64,10 +67,16 @@ function fakeClient(input: {
             return {};
           },
         },
+        commits: {
+          async commit(rid: string, body: unknown) {
+            commitCalls.push([rid, body]);
+            return { result: 'committed' };
+          },
+        },
       },
     },
   };
-  return { client, checkoutCalls, switchCalls };
+  return { client, checkoutCalls, switchCalls, commitCalls };
 }
 
 function context(client: unknown): CliContext {
@@ -139,5 +148,110 @@ describe('gCTS CLI branch mutation current-branch resolution', () => {
     assert.deepEqual(fake.switchCalls, [
       ['example-repo', 'main', 'feature-switch'],
     ]);
+  });
+});
+
+describe('gCTS CLI commit target validation', () => {
+  it('rejects corrnr together with devc before client creation or commit contract invocation', async () => {
+    const commit = executable(subcommand(gctsCommand, 'commit'));
+    const cases = [
+      { corrnr: 'DEVK900001', devc: 'ZMOCK_PKG' },
+      { corrnr: '', devc: 'ZMOCK_PKG' },
+      { corrnr: 'DEVK900001', devc: '' },
+    ];
+
+    for (const input of cases) {
+      const fake = fakeClient({});
+      let clientCreations = 0;
+      const ctx: CliContext = {
+        ...context(fake.client),
+        getAdtClient: async () => {
+          clientCreations += 1;
+          return fake.client;
+        },
+      };
+
+      await assert.rejects(
+        commit({ rid: 'example-repo', ...input, json: true }, ctx),
+        /--corrnr and --devc are mutually exclusive/,
+      );
+      assert.equal(clientCreations, 0);
+      assert.deepEqual(fake.commitCalls, []);
+    }
+  });
+
+  it('preserves corrnr-only, devc-only, and rid-fallback commit request bodies', async () => {
+    const fake = fakeClient({});
+    const commit = executable(subcommand(gctsCommand, 'commit'));
+
+    await commit(
+      { rid: 'example-repo', corrnr: 'DEVK900001', json: false },
+      context(fake.client),
+    );
+    await commit(
+      { rid: 'example-repo', devc: 'zmock_pkg', json: false },
+      context(fake.client),
+    );
+    await commit({ rid: 'example-repo', json: false }, context(fake.client));
+
+    assert.deepEqual(fake.commitCalls, [
+      [
+        'example-repo',
+        {
+          message: 'Transport DEVK900001',
+          autoPush: 'true',
+          objects: [{ object: 'DEVK900001', type: 'TRANSPORT' }],
+        },
+      ],
+      [
+        'example-repo',
+        {
+          message: 'Export package ZMOCK_PKG',
+          autoPush: 'true',
+          objects: [{ object: 'ZMOCK_PKG', type: 'FULL_PACKAGE' }],
+        },
+      ],
+      [
+        'example-repo',
+        {
+          message: 'Export package EXAMPLE-REPO',
+          autoPush: 'true',
+          objects: [{ object: 'EXAMPLE-REPO', type: 'FULL_PACKAGE' }],
+        },
+      ],
+    ]);
+  });
+
+  it('rejects explicitly empty single selectors before client creation', async () => {
+    const commit = executable(subcommand(gctsCommand, 'commit'));
+    const cases = [
+      {
+        input: { corrnr: '' },
+        message: '--corrnr must not be empty when supplied',
+      },
+      {
+        input: { devc: '' },
+        message: '--devc must not be empty when supplied',
+      },
+    ];
+
+    for (const { input, message } of cases) {
+      const fake = fakeClient({});
+      let clientCreations = 0;
+      const ctx: CliContext = {
+        ...context(fake.client),
+        getAdtClient: async () => {
+          clientCreations += 1;
+          return fake.client;
+        },
+      };
+
+      await assert.rejects(
+        commit({ rid: 'example-repo', ...input, json: true }, ctx),
+        { message },
+      );
+      assert.equal(clientCreations, 0);
+      assert.deepEqual(fake.commitCalls, []);
+    }
   });
 });

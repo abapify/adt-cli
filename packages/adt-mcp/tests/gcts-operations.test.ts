@@ -3,6 +3,7 @@ import { describe, it } from 'vitest';
 import type { AdtClient } from '@abapify/adt-client';
 import {
   executeGctsCheckoutBranch,
+  executeGctsCommit,
   executeGctsDeleteBranch,
   executeGctsPush,
   executeGctsSwitchBranch,
@@ -14,6 +15,7 @@ type BranchMutationCall = readonly [
   current: string,
   target: string,
 ];
+type CommitCall = readonly [rid: string, body: unknown];
 
 interface FakeGctsClient {
   client: AdtClient;
@@ -21,6 +23,7 @@ interface FakeGctsClient {
   switchCalls: BranchMutationCall[];
   pushCalls: string[];
   deleteBranchCalls: readonly [string, string][];
+  commitCalls: CommitCall[];
 }
 
 function fakeClient(input: {
@@ -31,6 +34,7 @@ function fakeClient(input: {
   const switchCalls: BranchMutationCall[] = [];
   const pushCalls: string[] = [];
   const deleteBranchCalls: [string, string][] = [];
+  const commitCalls: CommitCall[] = [];
   const client = {
     adt: {
       gcts: {
@@ -58,10 +62,23 @@ function fakeClient(input: {
             return { result: 'deleted' };
           },
         },
+        commits: {
+          async commit(rid: string, body: unknown) {
+            commitCalls.push([rid, body]);
+            return { result: 'committed' };
+          },
+        },
       },
     },
   } as unknown as AdtClient;
-  return { client, checkoutCalls, switchCalls, pushCalls, deleteBranchCalls };
+  return {
+    client,
+    checkoutCalls,
+    switchCalls,
+    pushCalls,
+    deleteBranchCalls,
+    commitCalls,
+  };
 }
 
 function context(client: AdtClient): ToolContext {
@@ -242,4 +259,155 @@ describe('shared gCTS branch mutation operations', () => {
     assert.deepEqual(JSON.parse(resultText(pushed)), { result: 'pushed' });
     assert.deepEqual(JSON.parse(resultText(deleted)), { result: 'deleted' });
   });
+});
+
+describe('shared gCTS commit operation target validation', () => {
+  it.each([
+    {
+      label: 'non-empty corrnr and devc',
+      input: { corrnr: 'DEVK900001', devc: 'ZMOCK_PKG' },
+    },
+    {
+      label: 'explicitly empty corrnr with devc',
+      input: { corrnr: '', devc: 'ZMOCK_PKG' },
+    },
+    {
+      label: 'corrnr with explicitly empty devc',
+      input: { corrnr: 'DEVK900001', devc: '' },
+    },
+  ])('rejects $label before client resolution', async ({ input }) => {
+    const fake = fakeClient({});
+    let clientResolutions = 0;
+    const ctx: ToolContext = {
+      getClient: () => {
+        clientResolutions += 1;
+        return fake.client;
+      },
+    };
+
+    const result = await executeGctsCommit(
+      ctx,
+      { baseUrl: 'http://example.test', rid: 'example-repo', ...input },
+      {},
+    );
+
+    assert.equal(result.isError, true);
+    assert.equal(
+      resultText(result),
+      'gcts_commit failed: corrnr and devc are mutually exclusive',
+    );
+    assert.equal(clientResolutions, 0);
+    assert.deepEqual(fake.commitCalls, []);
+  });
+
+  it('preserves corrnr-only TRANSPORT commit input and default message', async () => {
+    const fake = fakeClient({});
+
+    const result = await executeGctsCommit(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        corrnr: 'DEVK900001',
+      },
+      {},
+    );
+
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(fake.commitCalls, [
+      [
+        'example-repo',
+        {
+          message: 'Transport DEVK900001',
+          autoPush: 'true',
+          objects: [{ object: 'DEVK900001', type: 'TRANSPORT' }],
+        },
+      ],
+    ]);
+    assert.deepEqual(JSON.parse(resultText(result)), { result: 'committed' });
+  });
+
+  it('preserves devc-only uppercase FULL_PACKAGE commit input and default message', async () => {
+    const fake = fakeClient({});
+
+    const result = await executeGctsCommit(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        devc: 'zmock_pkg',
+      },
+      {},
+    );
+
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(fake.commitCalls, [
+      [
+        'example-repo',
+        {
+          message: 'Export package ZMOCK_PKG',
+          autoPush: 'true',
+          objects: [{ object: 'ZMOCK_PKG', type: 'FULL_PACKAGE' }],
+        },
+      ],
+    ]);
+  });
+
+  it('preserves rid fallback FULL_PACKAGE commit input and default message', async () => {
+    const fake = fakeClient({});
+
+    const result = await executeGctsCommit(
+      context(fake.client),
+      { baseUrl: 'http://example.test', rid: 'example-repo' },
+      {},
+    );
+
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(fake.commitCalls, [
+      [
+        'example-repo',
+        {
+          message: 'Export package EXAMPLE-REPO',
+          autoPush: 'true',
+          objects: [{ object: 'EXAMPLE-REPO', type: 'FULL_PACKAGE' }],
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    {
+      label: 'corrnr',
+      input: { corrnr: '' },
+      message: 'gcts_commit failed: corrnr must not be empty when supplied',
+    },
+    {
+      label: 'devc',
+      input: { devc: '' },
+      message: 'gcts_commit failed: devc must not be empty when supplied',
+    },
+  ])(
+    'rejects an explicitly empty single $label before client resolution',
+    async ({ input, message }) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
+
+      const result = await executeGctsCommit(
+        ctx,
+        { baseUrl: 'http://example.test', rid: 'example-repo', ...input },
+        {},
+      );
+
+      assert.equal(result.isError, true);
+      assert.equal(resultText(result), message);
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.commitCalls, []);
+    },
+  );
 });
