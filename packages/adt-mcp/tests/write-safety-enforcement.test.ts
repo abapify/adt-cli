@@ -593,7 +593,7 @@ describe('MCP write-safety enforcement', () => {
         action: 'gcts_config_set',
         rid: 'example-repo',
         key: 'CLIENT_VCS_AUTH_TOKEN',
-        value: 'secret-value-that-must-not-leak',
+        value: 'redacted-config-value-marker',
         activate: true,
         transport: 'DEVK900001',
         objectType: 'CLAS',
@@ -2038,13 +2038,13 @@ describe('MCP write-safety enforcement', () => {
     await mockAdt.reset();
   });
 
-  it('keeps gCTS config mutation invocation and audit evidence free of rid key and secret values', () => {
-    const secret = 'secret-value-that-must-not-leak';
+  it('keeps gCTS config mutation invocation and audit evidence free of rid key and sensitive values', () => {
+    const sensitiveConfigValue = 'redacted-config-value-marker';
     const invocation = mcpWriteSafetyInvocation('sap_admin', {
       action: 'gcts_config_set',
       rid: 'example-repo',
       key: 'CLIENT_VCS_AUTH_TOKEN',
-      value: secret,
+      value: sensitiveConfigValue,
       activate: true,
       dryRun: true,
       releaseAll: true,
@@ -2080,7 +2080,7 @@ describe('MCP write-safety enforcement', () => {
         action: 'gcts_config_set',
         rid: 'example-repo',
         key: 'CLIENT_VCS_AUTH_TOKEN',
-        value: secret,
+        value: sensitiveConfigValue,
       },
       WRITE_OPT_IN,
     );
@@ -2093,7 +2093,7 @@ describe('MCP write-safety enforcement', () => {
     });
     const serializedAudit = JSON.stringify(auditEvent);
     for (const forbidden of [
-      secret,
+      sensitiveConfigValue,
       'CLIENT_VCS_AUTH_TOKEN',
       'example-repo',
       '"rid"',
