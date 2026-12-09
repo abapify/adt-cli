@@ -26,6 +26,262 @@ function EvidenceLine({ children }: { children: React.ReactNode }) {
   return <div className={styles.evidenceLine}>Evidence: {children}</div>;
 }
 
+type ScorecardRowData = {
+  area: string;
+  status: 'Closed' | 'Partial' | 'Open';
+  position: React.ReactNode;
+  boundary: React.ReactNode;
+  links: React.ReactNode;
+};
+
+const scorecardRows: ScorecardRowData[] = [
+  {
+    area: 'Write safety',
+    status: 'Partial',
+    position: (
+      <>
+        A shared <code>write-safety-policy/v1</code> evaluator exists. MCP
+        registration is read-only-safe by default with separate write,
+        activation, transport-mutation, destructive-delete, and
+        external-side-effect gates. The CLI evaluates the same policy in one
+        central pre-action boundary when explicitly configured, and optional
+        local JSONL audit events are available.
+      </>
+    ),
+    boundary: (
+      <>
+        CLI enforcement is opt-in, plugin sandboxing is incomplete, direct
+        SDK/service calls and future REST writes are outside the CLI boundary,
+        and local audit is not a centralized audit pipeline. Destination-aware
+        scoped invocation already provides narrower operation/tool filtering;
+        abapify still lacks ARC-1-style hosted multi-user governance, per-user
+        rate limiting, identity/feature/deny-driven tool pruning across the
+        general MCP surface, and validated BTP operation evidence.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="/security#shared-write-safety-policy-enforcement">
+          write-safety posture
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy.ts">
+          shared evaluator
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.ts">
+          CLI boundary
+        </Evidence>
+      </>
+    ),
+  },
+  {
+    area: 'MCP ergonomics',
+    status: 'Partial',
+    position: (
+      <>
+        The production default is the canonical eight-tool facade. The
+        fine-grained catalog remains available through explicit{' '}
+        <code>full</code>/<code>both</code> surfaces with no capability removal.
+        The current offline benchmark records 120 → 8 advertised tools, 115,485
+        → 35,857 serialized <code>tools/list</code> bytes, 93,262 → 30,893
+        input-schema bytes, approximately 28,866 → 8,964 heuristic tokens, and
+        25 → 20 minimum scripted round trips across the benchmark's fourteen
+        canonical tasks.
+      </>
+    ),
+    boundary: (
+      <>
+        These are deterministic schema and scripted-round-trip measurements, not
+        live SAP validation or real-LLM tool-selection success/error rates.
+        ARC-1 additionally documents a one-tool hyperfocused mode and dynamic
+        schema pruning; abapify does not claim either here.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="/mcp/ergonomics-benchmark">
+          benchmark method and boundaries
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.json">
+          machine-readable artifact
+        </Evidence>
+        <Evidence href="/mcp/overview">MCP surface selection</Evidence>
+      </>
+    ),
+  },
+  {
+    area: 'Deployment, BTP, and principal propagation',
+    status: 'Open',
+    position: (
+      <>
+        abapify documents local CLI use, stdio and Streamable HTTP MCP, and a
+        broker/destination-aware REST sidecar. Its security posture explicitly
+        does not claim validated BTP Destination Service, Cloud Connector,
+        XSUAA, or principal-propagation deployment evidence.
+      </>
+    ),
+    boundary: (
+      <>
+        Treat BTP hosted operation and end-user principal propagation as
+        unproven for abapify until landscape-specific evidence exists. ARC-1
+        publishes detailed deployment and acceptance runbooks in this area.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="/security#current-gaps-and-roadmap-boundaries">
+          stated gaps
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md">
+          MCP HTTP deployment
+        </Evidence>
+        <Evidence href="/rest-api">REST surface</Evidence>
+        <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/principal-propagation-setup.md">
+          ARC-1 principal propagation
+        </Evidence>
+      </>
+    ),
+  },
+  {
+    area: 'Proof and compatibility',
+    status: 'Partial',
+    position: (
+      <>
+        The generated compatibility matrix snapshot reports 99 object rows, 36
+        ADK registrations, 85 rows with passing AFF fixture examples, and 214
+        native operation/surface cells. CLI↔MCP parity tests and the offline MCP
+        benchmark add repository-level evidence.
+      </>
+    ),
+    boundary: (
+      <>
+        The matrix explicitly reports live SAP evidence as absent. Source,
+        fixture, mock, and offline registration evidence do not prove behavior
+        against a particular SAP release, support package, or configuration.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="/compatibility">
+          generated compatibility matrix
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/website/static/compatibility-matrix.json">
+          machine-readable matrix
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
+          parity tests
+        </Evidence>
+      </>
+    ),
+  },
+  {
+    area: 'Release maturity',
+    status: 'Open',
+    position: (
+      <>
+        In the compared source snapshots, <code>@abapify/adt-cli</code> is
+        0.4.157 while ARC-1 is 1.11.0. abapify has frequent documented 0.x
+        releases; ARC-1 has a 1.x release line and release automation.
+      </>
+    ),
+    boundary: (
+      <>
+        abapify makes no 1.0, semver-stable API, enterprise operations, or
+        upgrade maturity claim. Pin exact versions and validate the behavior you
+        depend on.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/package.json">
+          abapify package version
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/CHANGELOG.md">
+          abapify changelog
+        </Evidence>
+        <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/package.json">
+          ARC-1 package version
+        </Evidence>
+      </>
+    ),
+  },
+  {
+    area: 'Differentiation',
+    status: 'Closed',
+    position: (
+      <>
+        abapify's evidence-backed differentiation is CLI-first breadth,
+        composable typed TypeScript packages, an OpenAPI REST integration
+        surface for reads and operational jobs, and an emerging read-only TUI.
+      </>
+    ),
+    boundary: (
+      <>
+        Differentiation does not close the governance, BTP, or release maturity
+        gaps above. REST has no ABAP object write surface today, and the TUI is
+        not a full workbench.
+      </>
+    ),
+    links: (
+      <>
+        <Evidence href="/cli/overview">CLI overview</Evidence>
+        <Evidence href="/sdk/packages/overview">SDK packages</Evidence>
+        <Evidence href="/rest-api">REST surface</Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-tui/src/pages/_routes.ts">
+          TUI routes
+        </Evidence>
+      </>
+    ),
+  },
+];
+
+function ParityScorecard(): React.JSX.Element {
+  return (
+    <>
+      <h2 className={styles.sectionTitle}>Evidence-linked parity scorecard</h2>
+      <p className={styles.sectionLead}>
+        Status meanings: <strong>Closed</strong> means the linked evidence
+        supports the narrow claim in that row; <strong>Partial</strong> means
+        implementation evidence exists but a material boundary remains;{' '}
+        <strong>Open</strong> means this checkout has no evidence for the parity
+        claim. This is repository evidence, not live SAP validation or a
+        certification.
+      </p>
+      <div
+        className={styles.tableWrap}
+        tabIndex={0}
+        role="region"
+        aria-label="Evidence-linked parity scorecard table"
+      >
+        <table className={`${styles.comparisonTable} ${styles.scorecardTable}`}>
+          <thead>
+            <tr>
+              <th scope="col">Area</th>
+              <th scope="col">Status</th>
+              <th scope="col">Evidence-backed current position</th>
+              <th scope="col">Remaining boundary</th>
+            </tr>
+          </thead>
+          <tbody>
+            {scorecardRows.map((row) => (
+              <tr key={row.area}>
+                <th scope="row">{row.area}</th>
+                <td>
+                  <strong>{row.status}</strong>
+                </td>
+                <td>
+                  {row.position}
+                  <EvidenceLine>{row.links}</EvidenceLine>
+                </td>
+                <td>{row.boundary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function ArchitectureRow(): React.JSX.Element {
   return (
     <tr>
@@ -144,10 +400,22 @@ function McpRow(): React.JSX.Element {
       <th scope="row">MCP</th>
       <td>
         Thin MCP adapter over shared typed contracts and service code, with
-        stdio and session-aware Streamable HTTP transports. The current docs
-        catalog 96 registered tools.
+        stdio and session-aware Streamable HTTP transports. The production
+        default is the canonical eight-tool intent facade (
+        <code>sap_admin</code>, <code>sap_read</code>, <code>sap_search</code>,{' '}
+        <code>sap_navigate</code>, <code>sap_quality</code>,{' '}
+        <code>sap_activate</code>, <code>sap_write</code>, and{' '}
+        <code>sap_transport</code>). Fine-grained tools remain available only
+        through the explicit advanced <code>full</code>/<code>both</code> escape
+        hatches; no capability is removed. The offline benchmark compares the
+        120-tool explicit full surface with the eight-tool facade, including
+        serialized schema size, approximate token cost, and minimum scripted
+        round trips — not real LLM tool-selection success rates.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
+          <Evidence href="/mcp/ergonomics-benchmark">
+            ergonomics benchmark
+          </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             CLI↔MCP parity tests
           </Evidence>
@@ -208,10 +476,20 @@ function WriteSafetyRow(): React.JSX.Element {
     <tr>
       <th scope="row">Operator and write-safety controls</th>
       <td>
-        CLI/SDK/MCP write workflows use SAP lock and ETag handling, while the
-        REST server has no object writes. A centralized server-wide write
-        ceiling comparable to ARC-1 is not documented today.
+        CLI/SDK/MCP object-source write workflows use SAP lock and ETag handling
+        where applicable, while the REST server has no object writes. A shared{' '}
+        <code>write-safety-policy/v1</code> evaluator now exists: MCP
+        registration is read-only-safe by default with separate risk gates, CLI
+        pre-action enforcement uses the same evaluator when explicitly
+        configured, and optional local JSONL audit events can be enabled. The
+        remaining boundary is material: CLI enforcement is opt-in, plugin
+        sandboxing is incomplete, direct SDK/service calls and future REST
+        writes are outside that CLI boundary, and local audit is not a
+        centralized audit pipeline.
         <EvidenceLine>
+          <Evidence href="/security#shared-write-safety-policy-enforcement">
+            write-safety posture
+          </Evidence>
           <Evidence href="/guides/object-lifecycle">write lifecycle</Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts">
             REST surface
@@ -221,14 +499,18 @@ function WriteSafetyRow(): React.JSX.Element {
       <td>
         Read-only by default, with a server-wide safety ceiling: allow flags,
         package and transport allowlists, deny actions, role scopes, audit
-        events, and SAP authorization as the final gate. Scopes restrict but
-        never expand the server ceiling.
+        events, rate/concurrency controls, dynamic tool pruning, and SAP
+        authorization as the final gate. Scopes restrict but never expand the
+        server ceiling.
         <EvidenceLine>
           <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/architecture.md">
             permission model
           </Evidence>
           <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/authorization.md">
             authorization guide
+          </Evidence>
+          <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/rate-limiting.md">
+            rate limiting
           </Evidence>
         </EvidenceLine>
       </td>
@@ -275,9 +557,15 @@ function CompatibilityProofRow(): React.JSX.Element {
       <th scope="row">Compatibility proof</th>
       <td>
         Repository evidence includes XSD-generated contracts, CLI↔MCP parity
-        tests, and AFF round-trip tests. No broad SAP-release compatibility
-        matrix is claimed here.
+        tests, the offline MCP benchmark, AFF round-trip tests, and a generated
+        object compatibility matrix. The matrix distinguishes native,
+        generic-fallback, source-backed, unsupported, and unknown evidence; live
+        SAP evidence is explicitly absent, and no broad SAP-release runtime
+        compatibility claim is made.
         <EvidenceLine>
+          <Evidence href="/compatibility">
+            generated compatibility matrix
+          </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             parity tests
           </Evidence>
@@ -377,10 +665,12 @@ function ArcStrengths(): React.JSX.Element {
           <div className={styles.pointCard}>
             <h3>Hosted governance model</h3>
             <p>
-              ARC-1 has a documented centralized control plane: server ceilings,
-              scopes, deny rules, audit events, rate limits, and dynamic tool
-              pruning. abapify does not yet document an equivalent server-wide
-              write-policy layer.
+              ARC-1 has a documented hosted control plane: server ceilings,
+              identity-aware scopes, deny rules, audit events, rate limits, and
+              dynamic tool pruning. abapify now has a shared write-policy
+              evaluator, MCP read-only-safe defaults, opt-in CLI enforcement,
+              and optional local audit events, but not an equivalent hosted
+              multi-user governance and audit control plane.
             </p>
           </div>
           <div className={styles.pointCard}>
@@ -395,10 +685,13 @@ function ArcStrengths(): React.JSX.Element {
           <div className={styles.pointCard}>
             <h3>Compact agent surface</h3>
             <p>
-              Twelve intent-based tools — or one hyperfocused tool — are a
-              deliberate token-efficiency design. abapify exposes a wider, more
-              literal MCP tool catalog; compare token cost and granularity
-              directly for your agent workload.
+              Twelve intent-based tools — or one hyperfocused tool — plus
+              dynamic schema pruning are a deliberate token-efficiency design.
+              abapify now defaults to an eight-tool canonical facade while
+              preserving fine-grained tools as an explicit advanced escape
+              hatch. Its offline benchmark measures schema size, heuristic token
+              cost, and scripted round trips; it does not measure real LLM
+              tool-selection success or error rates.
             </p>
           </div>
           <div className={styles.pointCard}>
@@ -496,8 +789,14 @@ function HowToEvaluate(): React.JSX.Element {
             abapify, follow the{' '}
             <Evidence href="/guides/object-lifecycle">
               object lifecycle guide
-            </Evidence>
-            . For ARC-1, verify the exact write gates and scopes in the{' '}
+            </Evidence>{' '}
+            and decide whether the opt-in CLI policy or default MCP posture in
+            the{' '}
+            <Evidence href="/security#shared-write-safety-policy-enforcement">
+              write-safety posture
+            </Evidence>{' '}
+            is sufficient for the surface under test. For ARC-1, verify the
+            exact write gates and scopes in the{' '}
             <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/authorization.md">
               authorization guide
             </Evidence>{' '}
@@ -508,6 +807,10 @@ function HowToEvaluate(): React.JSX.Element {
             abapify's{' '}
             <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/openapi.test.ts">
               OpenAPI validation tests
+            </Evidence>{' '}
+            and{' '}
+            <Evidence href="/mcp/ergonomics-benchmark">
+              deterministic MCP surface benchmark
             </Evidence>{' '}
             with ARC-1's{' '}
             <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/docs_page/tools.md">
@@ -529,7 +832,12 @@ function HowToEvaluate(): React.JSX.Element {
               parity and end-to-end tests
             </Evidence>{' '}
             plus its{' '}
-            <Evidence href="/guides/mock-server">mock-server guide</Evidence>.
+            <Evidence href="/guides/mock-server">mock-server guide</Evidence>{' '}
+            and{' '}
+            <Evidence href="/compatibility">
+              generated compatibility evidence matrix
+            </Evidence>
+            .
           </li>
         </ol>
       </div>
@@ -564,6 +872,8 @@ export default function Comparison(): React.JSX.Element {
               write gateway, or a fully-featured TUI. Verify the linked proof in
               your own landscape before buying in.
             </div>
+            <ParityScorecard />
+            <h2 className={styles.sectionTitle}>Detailed surface comparison</h2>
             <ComparisonMatrix />
           </div>
         </section>

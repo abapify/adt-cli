@@ -17,7 +17,7 @@ const surfaces: Surface[] = [
     name: 'CLI',
     tag: 'Primary surface',
     description:
-      'The adt binary: 55 generated command groups covering auth, objects, source, transports, ATC, AUnit, gCTS, and more — built for developers and CI pipelines.',
+      'The adt binary: 55 generated command reference pages covering auth, objects, source, transports, ATC, AUnit, gCTS, and more — built for developers and CI pipelines.',
     link: '/cli/overview',
     linkLabel: 'CLI documentation',
   },
@@ -41,7 +41,7 @@ const surfaces: Surface[] = [
     name: 'MCP',
     tag: 'AI-agent surface',
     description:
-      'A Model Context Protocol server over the same typed contracts, with CLI↔MCP parity tests keeping both surfaces honest.',
+      'A Model Context Protocol server using the same typed contracts for SAP-facing ADT behavior. The production default is an eight-tool canonical intent facade; fine-grained tools remain an explicit advanced escape hatch.',
     link: '/mcp/overview',
     linkLabel: 'MCP documentation',
   },
@@ -49,7 +49,7 @@ const surfaces: Surface[] = [
     name: 'TUI',
     tag: 'Emerging surface',
     description:
-      'An Ink/React terminal UI for navigating ADT interactively. Early, typed, read-only — and growing.',
+      'An Ink/React terminal UI for navigating ADT interactively. Early, typed, and read-only.',
     link: '/sdk/packages/adt-tui',
     linkLabel: 'TUI documentation',
   },
@@ -64,9 +64,9 @@ type ProofItem = {
 
 const proofItems: ProofItem[] = [
   {
-    claim: '55 generated CLI command groups',
+    claim: '55 generated CLI command reference pages',
     evidence: 'CLI reference',
-    href: '/cli/overview',
+    href: '/cli/reference',
   },
   {
     claim: 'XSD-generated typed contracts',
@@ -86,10 +86,22 @@ const proofItems: ProofItem[] = [
     external: true,
   },
   {
-    claim: 'AFF file-format round-trip evidence',
-    evidence: 'Round-trip tests',
-    href: 'https://github.com/abapify/adt-cli/blob/main/packages/adt-plugin-abapgit/tests/handlers/intf-clas-roundtrip.test.ts',
-    external: true,
+    claim:
+      'Canonical 8-tool MCP facade default; offline benchmark records 120→8 tools and 93,262→30,893 input-schema bytes',
+    evidence: 'MCP ergonomics benchmark',
+    href: '/mcp/ergonomics-benchmark',
+  },
+  {
+    claim:
+      'MCP read-only-safe write-safety default; CLI policy enforcement is explicitly opt-in',
+    evidence: 'Write-safety posture',
+    href: '/security#shared-write-safety-policy-enforcement',
+  },
+  {
+    claim:
+      'Generated compatibility matrix covers 99 object rows; live SAP evidence is explicitly absent',
+    evidence: 'Compatibility matrix',
+    href: '/compatibility',
   },
 ];
 
@@ -144,8 +156,8 @@ function StatusStrip() {
       <div className="container">
         <div className={styles.statusGrid}>
           <div className={styles.statusItem}>
-            <strong>Pre-1.0, fast-moving.</strong> Typed contracts and the CLI
-            are the stable core; releases are frequent and documented.
+            <strong>Pre-1.0, fast-moving.</strong> The CLI is the primary
+            surface; releases are frequent and documented.
           </div>
           <div className={styles.statusItem}>
             <strong>REST has no ABAP object write surface today.</strong>{' '}
@@ -169,9 +181,10 @@ function Surfaces() {
       <div className="container">
         <h2 className={styles.sectionTitle}>One platform, five surfaces</h2>
         <p className={styles.sectionLead}>
-          Every surface is powered by the same XSD-generated typed contracts.
-          What you script in the CLI is what an agent calls through MCP is what
-          your own code imports from the SDK.
+          Shared XSD-generated typed contracts power SAP-facing ADT behavior
+          across the surfaces. Shared service implementations connect the
+          surfaces; the CLI remains the broadest surface, while MCP exposure
+          depends on the selected tool surface.
         </p>
         <div className={styles.cardGrid}>
           {surfaces.map((surface) => (
