@@ -1,3 +1,14 @@
+## 0.4.154 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin gCTS delete and commit facade actions ([#523](https://github.com/abapify/adt-cli/pull/523))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.153 (2026-12-09)
 
 ### 🚀 Features
