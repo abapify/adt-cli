@@ -283,7 +283,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     'sap_transport',
-    'End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release, reassign, and update are implemented in the partial production facade; delete and broader task management remain projection-only.',
+    'End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release, reassign, update, and destructive delete are implemented in the partial production facade; broader task management remains projection-only.',
     [
       'inspect_current',
       'list',

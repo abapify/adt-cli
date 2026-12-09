@@ -15,6 +15,7 @@ import { input } from '@inquirer/prompts';
 import { getAdtClientV2, getCliContext } from '../../../utils/adt-client-v2';
 import { createProgressReporter } from '../../../utils/progress-reporter';
 import { createCliLogger } from '../../../utils/logger-config';
+import { CtsTransportLifecycleService } from '../../../services/cts';
 
 export const ctsDeleteCommand = new Command('delete')
   .description('Delete transport request (with mandatory confirmation)')
@@ -91,7 +92,7 @@ export const ctsDeleteCommand = new Command('delete')
       // Step 4: Delete the transport
       progress.step(`🗑️  Deleting transport ${transport}...`);
 
-      await client.services.transports.delete(transport);
+      await new CtsTransportLifecycleService(client).delete({ transport });
 
       progress.done();
 

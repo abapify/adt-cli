@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement exactly the write-gated destructive sap_transport delete facade action by extracting one shared transport-delete implementation for canonical CLI, fine-grained MCP, and facade use while preserving CLI JSON compatibility and all broader transport-management boundaries

@@ -10,6 +10,8 @@ export {
   type CtsTransportSummary,
   type CreateTaskInput,
   type CreateTaskResult,
+  type DeleteTransportInput,
+  type DeleteTransportResult,
   type ReassignTransportInput,
   type ReassignTransportResult,
   type ReleaseTransportInput,

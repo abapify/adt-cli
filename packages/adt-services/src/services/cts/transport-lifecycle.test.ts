@@ -132,6 +132,55 @@ describe('CtsTransportLifecycleService', () => {
     expect(getTransport).not.toHaveBeenCalled();
   });
 
+  it('normalizes delete identifiers, delegates once, and returns the shared result', async () => {
+    const deleteTransport = vi.fn().mockResolvedValue(undefined);
+    const client = {
+      services: { transports: { delete: deleteTransport } },
+    } as unknown as AdtClient;
+    const service = new CtsTransportLifecycleService(client, {
+      getTransport: vi.fn(),
+    });
+
+    await expect(
+      service.delete({ transport: ' devk900001 ' }),
+    ).resolves.toEqual({
+      status: 'deleted',
+      transport: 'DEVK900001',
+    });
+    expect(deleteTransport).toHaveBeenCalledTimes(1);
+    expect(deleteTransport).toHaveBeenCalledWith('DEVK900001');
+  });
+
+  it('rejects blank delete identifiers before delegation', async () => {
+    const deleteTransport = vi.fn().mockResolvedValue(undefined);
+    const client = {
+      services: { transports: { delete: deleteTransport } },
+    } as unknown as AdtClient;
+    const service = new CtsTransportLifecycleService(client, {
+      getTransport: vi.fn(),
+    });
+
+    await expect(service.delete({ transport: '   ' })).rejects.toThrow(
+      'Transport identifier is required',
+    );
+    expect(deleteTransport).not.toHaveBeenCalled();
+  });
+
+  it('propagates delete delegation errors', async () => {
+    const failure = new Error('typed delete failed');
+    const deleteTransport = vi.fn().mockRejectedValue(failure);
+    const client = {
+      services: { transports: { delete: deleteTransport } },
+    } as unknown as AdtClient;
+    const service = new CtsTransportLifecycleService(client, {
+      getTransport: vi.fn(),
+    });
+
+    await expect(service.delete({ transport: 'DEVK900001' })).rejects.toBe(
+      failure,
+    );
+  });
+
   it('surfaces release failures from ADK', async () => {
     const model = transport({
       release: vi.fn().mockResolvedValue({

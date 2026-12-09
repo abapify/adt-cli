@@ -260,13 +260,35 @@ describe('adt-mcp integration tests', () => {
   // ── cts_delete_transport ───────────────────────────────────────
 
   describe('cts_delete_transport tool', () => {
-    it('deletes a transport', async () => {
+    it('deletes a transport through the shared shape with stateful mock evidence', async () => {
+      await mockAdt.reset();
       const { json } = await callTool('cts_delete_transport', {
         ...connArgs(),
         transport: 'DEVK900001',
       });
-      const data = json as { transport: string; status: string };
-      assert.strictEqual(data.status, 'deleted');
+      assert.deepStrictEqual(json, {
+        status: 'deleted',
+        transport: 'DEVK900001',
+      });
+      const deleteRequests = mockAdt.requests.filter(
+        (request) =>
+          request.method === 'DELETE' &&
+          request.url.startsWith(
+            '/sap/bc/adt/cts/transportrequests/DEVK900001',
+          ),
+      );
+      assert.strictEqual(deleteRequests.length, 1);
+
+      const readback = await callTool('cts_get_transport', {
+        ...connArgs(),
+        transport: 'DEVK900001',
+      });
+      assert.strictEqual(
+        (readback.raw as { isError?: boolean }).isError,
+        true,
+        'deleted transport must not read back as present',
+      );
+      await mockAdt.reset();
     });
   });
 

@@ -245,7 +245,9 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
       mutationKind: 'transport_delete',
       surfaceBindings: [
         ...mcp(['cts_delete_transport']),
+        ...mcp(['sap_transport'], 'delete'),
         ...cli(['cts tr delete']),
+        ...sdk(['CtsTransportLifecycleService.delete']),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -258,9 +260,25 @@ export const WRITE_SAFETY_TRANSPORT_ENTRIES: readonly WriteSafetyInventoryEntry[
           'registerCtsDeleteTransportTool',
         ),
         ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-transport.ts',
+          'registerSapTransportTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/transport-operations.ts',
+          'executeTransportDelete',
+        ),
+        ev(
           'cli',
           'packages/adt-cli/src/lib/commands/cts/tr/delete.ts',
           'ctsDeleteCommand',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/cts/transport-lifecycle.ts',
+          'delete',
+          'Single shared mutation implementation used by CLI, fine-grained MCP, and facade delete.',
         ),
       ],
       confidence: 'source-backed',

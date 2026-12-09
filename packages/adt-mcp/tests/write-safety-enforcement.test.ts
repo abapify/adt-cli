@@ -596,9 +596,22 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.matchedBinding?.action, action);
     }
 
-    const unknownTransportAction = evaluateMcpWriteSafety(
+    const deleteBinding = evaluateMcpWriteSafety(
       'sap_transport',
       { action: 'delete', transport: 'DEVK900001' },
+      {},
+    );
+    assert.equal(deleteBinding?.decision, 'deny');
+    assert.equal(deleteBinding?.unknownOperation, false);
+    assert.equal(
+      deleteBinding?.matchedEntry?.id,
+      'sap.transport.request.delete',
+    );
+    assert.equal(deleteBinding?.matchedBinding?.action, 'delete');
+
+    const unknownTransportAction = evaluateMcpWriteSafety(
+      'sap_transport',
+      { action: 'manage_tasks', transport: 'DEVK900001' },
       { unknownOperations: 'deny' },
     );
     assert.equal(unknownTransportAction?.decision, 'deny');
@@ -1369,6 +1382,212 @@ describe('MCP write-safety enforcement', () => {
       description: 'Updated description',
       target: 'QAS',
       project: 'CTS_PROJECT',
+    });
+    await mockAdt.reset();
+  });
+
+  it('evaluates delete write gates and transport scopes with fine-grained delete semantics', () => {
+    const facadeArgs = {
+      action: 'delete',
+      transport: 'DEVK900001',
+    };
+    const fineArgs = { transport: 'DEVK900001' };
+
+    const defaultDelete = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      {},
+    );
+    assert.equal(defaultDelete?.decision, 'deny');
+    assert.equal(defaultDelete?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultDelete?.unknownOperation, false);
+    assert.equal(
+      defaultDelete?.matchedEntry?.id,
+      'sap.transport.request.delete',
+    );
+    assert.equal(defaultDelete?.matchedBinding?.action, 'delete');
+
+    const writeOnlyDelete = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyDelete?.decision, 'deny');
+    assert.equal(
+      writeOnlyDelete?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const transportOnlyDelete = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...WRITE_OPT_IN, allowTransportMutation: true },
+    );
+    assert.equal(transportOnlyDelete?.decision, 'deny');
+    assert.equal(
+      transportOnlyDelete?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const destructiveOnlyDelete = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+    );
+    assert.equal(destructiveOnlyDelete?.decision, 'allow');
+    assert.equal(
+      destructiveOnlyDelete?.matchedEntry?.id,
+      'sap.transport.request.delete',
+    );
+
+    const deleteOptIn = {
+      ...WRITE_OPT_IN,
+      allowTransportMutation: true,
+      allowDestructiveDelete: true,
+    };
+    const admittedDelete = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      deleteOptIn,
+    );
+    assert.equal(admittedDelete?.decision, 'allow');
+    assert.equal(
+      admittedDelete?.matchedEntry?.id,
+      'sap.transport.request.delete',
+    );
+
+    const positiveOutside = evaluateMcpWriteSafety(
+      'sap_transport',
+      facadeArgs,
+      { ...deleteOptIn, allowTransports: ['DEVK900999'] },
+    );
+    assert.equal(positiveOutside?.decision, 'deny');
+    assert.equal(
+      positiveOutside?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    const positiveExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...deleteOptIn,
+      allowTransports: ['DEVK900001'],
+    });
+    assert.equal(positiveExact?.decision, 'allow');
+
+    const negativeExact = evaluateMcpWriteSafety('sap_transport', facadeArgs, {
+      ...deleteOptIn,
+      denyTransports: ['DEVK900001'],
+    });
+    assert.equal(negativeExact?.decision, 'deny');
+    assert.equal(negativeExact?.reasonCode, 'WRITE_SAFETY_TRANSPORT_DENIED');
+
+    for (const scope of [
+      { allowTransports: ['DEVK900001'] },
+      { denyTransports: ['DEVK900001'] },
+    ] as const) {
+      const policy = { ...deleteOptIn, ...scope };
+      const facade = evaluateMcpWriteSafety(
+        'sap_transport',
+        facadeArgs,
+        policy,
+      );
+      const fine = evaluateMcpWriteSafety(
+        'cts_delete_transport',
+        fineArgs,
+        policy,
+      );
+      assert.equal(facade?.decision, fine?.decision);
+      assert.equal(facade?.reasonCode, fine?.reasonCode);
+      assert.equal(facade?.matchedEntry?.id, fine?.matchedEntry?.id);
+    }
+  });
+
+  it('preserves exact facade delete transport as pre-dispatch evidence', () => {
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+      const interception = writeSafetyInterceptionWithRuntimeContext(
+        'sap_transport',
+        {
+          action: 'delete',
+          transport: 'devk900001',
+        },
+        {
+          readOnly: false,
+          allowWrites: true,
+          allowDestructiveDelete: true,
+        },
+      );
+      assert.equal(interception, undefined);
+      const context = currentWriteSafetyRuntimeContext();
+      assert.equal(context?.invocations[0]?.operation, 'sap_transport');
+      assert.equal(context?.invocations[0]?.action, 'delete');
+      assert.equal(context?.invocations[0]?.transportRequest, 'devk900001');
+      assert.equal(context?.invocations[0]?.objectType, undefined);
+      assert.equal(context?.invocations[0]?.objectName, undefined);
+      assert.equal(context?.invocations[0]?.packageName, undefined);
+    });
+
+    const invocation = mcpWriteSafetyInvocation('cts_delete_transport', {
+      transport: 'DEVK900001',
+    });
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+  });
+
+  it('denies delete before client resolution by default and admits write plus destructive-delete opt-in', async () => {
+    const args = {
+      ...connArgs(),
+      action: 'delete',
+      transport: 'DEVK900001',
+    };
+    const denied = await callOnce({}, 'sap_transport', args, 'facade');
+    assert.equal(denied.result.isError, true);
+    assert.equal(denied.clientFactoryCalls, 0);
+    assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const writeOnly = await callOnce(
+      WRITE_OPT_IN,
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(writeOnly.result.isError, true);
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnly.result),
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    const transportOnly = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowTransportMutation: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.equal(transportOnly.result.isError, true);
+    assert.equal(transportOnly.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(transportOnly.result),
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    await mockAdt.reset();
+    const admitted = await callOnce(
+      {
+        readOnly: false,
+        allowWrites: true,
+        allowDestructiveDelete: true,
+      },
+      'sap_transport',
+      args,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      status: 'deleted',
+      transport: 'DEVK900001',
     });
     await mockAdt.reset();
   });

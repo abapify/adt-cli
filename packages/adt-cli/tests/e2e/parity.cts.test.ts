@@ -505,23 +505,39 @@ describe('parity: cts', () => {
   // 6. Delete transport (CLI + MCP parity — CLI uses -y to skip confirmation)
   // ──────────────────────────────────────────────────────────────────────────
   it('delete transport: CLI `cts tr delete -y` and MCP `cts_delete_transport`', async () => {
+    await harness.mock.reset();
     const cli = await runCliCommand(harness, [
       'cts',
       'tr',
       'delete',
       'DEVK900001',
       '-y',
+      '--json',
     ]);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    expect(extractJson(cli)).toEqual({
+      deleted: 'DEVK900001',
+      success: true,
+    });
 
+    await harness.mock.reset();
     const mcp = await callMcpTool<{ transport: string; status: string }>(
       harness,
       'cts_delete_transport',
       { transport: 'DEVK900001' },
     );
     expect(mcp.isError).toBe(false);
-    expect(mcp.json.status).toBe('deleted');
-    expect(mcp.json.transport).toBe('DEVK900001');
+    expect(mcp.json).toEqual({
+      status: 'deleted',
+      transport: 'DEVK900001',
+    });
+    const deleteRequests = harness.mock.requests.filter(
+      (request) =>
+        request.method === 'DELETE' &&
+        request.url.startsWith('/sap/bc/adt/cts/transportrequests/DEVK900001'),
+    );
+    expect(deleteRequests).toHaveLength(1);
+    await harness.mock.reset();
   });
 
   // ──────────────────────────────────────────────────────────────────────────

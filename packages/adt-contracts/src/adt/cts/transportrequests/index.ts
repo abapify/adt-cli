@@ -15,6 +15,7 @@ import { reference } from './reference';
 import { searchconfiguration } from './searchconfiguration';
 import { useraction } from './useraction';
 import { transportUpdateBodySchema } from './transport-update-schema';
+import { transportRequestPath } from './transport-path';
 
 export { useraction, changeOwnerBodySchema } from './useraction';
 export { transportUpdateBodySchema } from './transport-update-schema';
@@ -54,7 +55,7 @@ export const transportrequests = {
 
   /** GET /{trkorr} - Get single transport */
   get: (trkorr: string) =>
-    http.get(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
+    http.get(transportRequestPath(trkorr), {
       responses: { 200: transportmanagmentSingle },
       headers: { Accept: 'application/vnd.sap.adt.transportorganizer.v1+xml' },
     }),
@@ -72,7 +73,7 @@ export const transportrequests = {
 
   /** POST /{trkorr} - Action on transport (release, etc.) */
   post: (trkorr: string) =>
-    http.post(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
+    http.post(transportRequestPath(trkorr), {
       body: transportmanagment,
       responses: { 200: transportmanagment },
       headers: {
@@ -83,7 +84,7 @@ export const transportrequests = {
 
   /** PUT /{trkorr} - Update transport metadata below an active ADT lock */
   put: (trkorr: string, options: TransportUpdateOptions) =>
-    http.put(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
+    http.put(transportRequestPath(trkorr), {
       query: options.lockHandle
         ? { lockHandle: options.lockHandle }
         : undefined,
@@ -97,7 +98,7 @@ export const transportrequests = {
 
   /** DELETE /{trkorr} - Delete transport */
   delete: (trkorr: string) =>
-    http.delete(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
+    http.delete(transportRequestPath(trkorr), {
       responses: { 204: undefined },
     }),
 

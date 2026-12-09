@@ -237,6 +237,7 @@ export interface LoadedFixtures {
   transportSingle: string;
   transportSingleTask: string;
   transportTaskResponses: Map<string, string>;
+  deletedTransports: Set<string>;
   transportCreate: string;
   transportCreateTemplate: string;
   transportTaskCreate: string;
@@ -538,6 +539,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
       parentResponse: transportSingle,
       template: transportSingleTask,
     }),
+    deletedTransports: new Set<string>(),
     transportCreate,
     transportCreateTemplate: transportCreate,
     transportTaskCreate,
@@ -1819,7 +1821,12 @@ function matchCtsReadRoutes(
       requested === createdRequestNumber
         ? f.transportCreate
         : f.transportTaskResponses.get(requested);
-    const body = requested === requestNumber ? f.transportSingle : createdBody;
+    const body =
+      requested === requestNumber && !f.deletedTransports.has(requested)
+        ? f.transportSingle
+        : f.deletedTransports.has(requested)
+          ? undefined
+          : createdBody;
     if (!body) return { status: 404, body: '', contentType: 'text/plain' };
     return {
       status: 200,
@@ -1828,11 +1835,26 @@ function matchCtsReadRoutes(
     };
   }
 
-  // CTS delete
-  if (
-    m === 'DELETE' &&
-    /\/sap\/bc\/adt\/cts\/transportrequests\/\w+/.test(url)
-  ) {
+  // CTS delete — stateful for the addressed transport so read-back evidence
+  // is meaningful rather than a vacuous unconditional 204.
+  const transportDeleteMatch =
+    /^\/sap\/bc\/adt\/cts\/transportrequests\/([^/]+)\/?$/.exec(pathname);
+  if (m === 'DELETE' && transportDeleteMatch) {
+    const requested = decodeURIComponent(transportDeleteMatch[1]);
+    const requestNumber = extractRequestAttribute(f.transportSingle, 'number');
+    const createdRequestNumber = extractRequestAttribute(
+      f.transportCreate,
+      'number',
+    );
+    const known =
+      requested === requestNumber ||
+      requested === createdRequestNumber ||
+      f.transportTaskResponses.has(requested);
+    if (!known || f.deletedTransports.has(requested)) {
+      return { status: 404, body: '', contentType: 'text/plain' };
+    }
+    f.deletedTransports.add(requested);
+    f.transportTaskResponses.delete(requested);
     return { status: 204, body: '', contentType: 'text/plain' };
   }
 

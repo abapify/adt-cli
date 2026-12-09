@@ -143,6 +143,20 @@ export const executeTransportObjects =
     },
   });
 
+export interface DeleteTransportOperationInput extends LegacyConnectionArgs {
+  transport: string;
+}
+
+/** Execute the exact behavior shared by `cts_delete_transport` and facade delete. */
+export const executeTransportDelete =
+  defineTransportOperation<DeleteTransportOperationInput>({
+    errorPrefix: 'Delete transport failed',
+    execute: (client, input) =>
+      new CtsTransportLifecycleService(client).delete({
+        transport: input.transport,
+      }),
+  });
+
 export interface ReleaseTransportOperationInput extends LegacyConnectionArgs {
   transport: string;
   releaseAll?: boolean;
