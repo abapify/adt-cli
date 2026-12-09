@@ -827,6 +827,23 @@ test('destination mode projects sap_activate only to write authority with exact 
       'mcp_scope_denied',
     );
 
+    const wrongDestinationDryRun = await client.callTool({
+      name: 'sap_write',
+      arguments: {
+        destination: 'prod',
+        action: 'checkin_dry_run',
+        sourceDir: '/tmp/checkin-fixture',
+      },
+    });
+    assert.strictEqual(wrongDestinationDryRun.isError, true);
+    assert.strictEqual(
+      (
+        wrongDestinationDryRun.content as Array<{ type: 'text'; text: string }>
+      )[0]?.text,
+      'mcp_scope_denied',
+      'dry-run remains write-class for destination admission even though write-safety can admit it as non-mutating',
+    );
+
     const admittedButWriteGated = await client.callTool({
       name: 'sap_activate',
       arguments: {
@@ -875,8 +892,11 @@ test('destination mode projects sap_write only to write authority with exact act
     assert.ok(write, 'write authority must list sap_write');
     assert.deepEqual(
       (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['update_source', 'edit_method'],
+      ['update_source', 'edit_method', 'checkin_dry_run', 'checkin_apply'],
     );
+    for (const action of ['checkin_dry_run', 'checkin_apply'] as const) {
+      assert.equal(operationClassForMcpTool('sap_write', { action }), 'write');
+    }
     const properties = write?.inputSchema.properties as Record<string, unknown>;
     assert.ok(!Object.hasOwn(properties, 'objectUri'));
     assert.ok(!Object.hasOwn(properties, 'objectUris'));
@@ -969,6 +989,19 @@ test('safe-execute scoped execution stays fail-closed for sap_write source-write
   );
   assert.equal(denied.isError, true);
   assert.equal(denied.content[0]?.text, 'mcp_scope_denied');
+
+  for (const action of ['checkin_dry_run', 'checkin_apply'] as const) {
+    const deniedCheckin = await target.handlers.get('sap_write')!(
+      {
+        destination: 'dev',
+        action,
+        sourceDir: '/tmp/checkin-fixture',
+      },
+      { sessionId: 'write-scope-session' },
+    );
+    assert.equal(deniedCheckin.isError, true);
+    assert.equal(deniedCheckin.content[0]?.text, 'mcp_scope_denied');
+  }
   assert.equal(handlerCalls, 0);
 });
 

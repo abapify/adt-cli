@@ -298,6 +298,12 @@ function writeSafetyInputFlags(
   args: ToolArguments,
 ): Record<string, unknown> {
   const input = inputFlags(args);
+  if (operation === 'sap_write' && args.action === 'checkin_dry_run') {
+    input.dryRun = true;
+  }
+  if (operation === 'sap_write' && args.action === 'checkin_apply') {
+    input.dryRun = false;
+  }
   if (operation === 'run_abap') {
     // The runtime default is cleanup-enabled (`keepClass=false`), so an
     // absent flag must still expose the conditional deletion capability.
@@ -451,6 +457,20 @@ export function mcpWriteSafetyInvocation(
     transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
+  if (
+    operation === 'sap_write' &&
+    (args.action === 'checkin_dry_run' || args.action === 'checkin_apply')
+  ) {
+    // Checkin target packages/objects are derived from serialized source, so
+    // irrelevant source-write union fields are never policy evidence. The
+    // optional transport remains exact user input evidence.
+    return {
+      ...invocation,
+      objectType: undefined,
+      objectName: undefined,
+      packageName: undefined,
+    };
+  }
   if (
     operation === 'sap_transport' &&
     (args.action === 'list' ||
