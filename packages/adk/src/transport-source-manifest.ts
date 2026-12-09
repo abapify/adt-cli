@@ -204,7 +204,25 @@ interface DiscoveredComponent extends TransportSourceManifestComponent {
 const VERSIONS_RELATION = 'http://www.sap.com/adt/relations/versions';
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 32;
-const RELATIVE_URI_TRAVERSAL = /(?:^|\/)(?:\.{1,2}|%2e(?:%2e)?)(?:\/|$)/i;
+
+/**
+ * RFC 3986 scheme prefix: a colon that precedes any `/`, `?`, or `#` makes a
+ * relative href an absolute URI with a scheme (e.g. `http://evil.example` or
+ * `mailto:x`). A colon after the first `/`, `?`, or `#` is an ordinary path,
+ * query, or fragment character and stays allowed.
+ */
+const RELATIVE_URI_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Raw dot-dot traversal in a relative href. Single-dot segments are valid
+ * RFC 3986 current-directory notation and stay allowed here; the resolved
+ * path is still fail-closed through assertAdtUri, which rejects any
+ * remaining `.` or `..` segment after URL normalization.
+ */
+const RELATIVE_URI_DOT_DOT = /(?:^|\/)\.{2}(?:\/|$)/;
+
+/** Raw whitespace and control characters never appear in a well-formed href. */
+const RELATIVE_URI_FORBIDDEN_CHARS = /[\s\p{Cc}]/u;
 const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'R3TR/SUSK',
   'R3TR/TABU',
@@ -254,13 +272,151 @@ function isNonSourceCtsObject(reference: {
   );
 }
 
+/**
+ * Decode the href path once (before `?`/`#`) and reject dot-dot segments.
+ * Encoded traversal (`%2e%2e`, `.%2e`, `%2e.`, `..%2f`) hides from raw
+ * matching but decodes to `..`; WHATWG URL parsing does not treat encoded
+ * slashes as separators, yet server-side routing may decode them.
+ */
+function hasDecodedDotDotTraversal(href: string): boolean {
+  const path = href.split(/[?#]/, 1)[0] ?? '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return decoded.split('/').some((segment) => segment === '..');
+}
+
 function isUnsafeRelativeHref(href: string): boolean {
   return (
     href.startsWith('//') ||
     href.includes('\\') ||
-    href.includes(':') ||
-    RELATIVE_URI_TRAVERSAL.test(href)
+    RELATIVE_URI_SCHEME.test(href) ||
+    RELATIVE_URI_FORBIDDEN_CHARS.test(href) ||
+    RELATIVE_URI_DOT_DOT.test(href) ||
+    hasDecodedDotDotTraversal(href)
   );
+}
+
+/** The raw (still percent-encoded) last segment of an ADT path. */
+function lastRawAdtPathSegment(baseUri: string): string | undefined {
+  const path = baseUri.split(/[?#]/, 1)[0] ?? '';
+  const segments = path.split('/').filter((segment) => segment !== '');
+  return segments.at(-1);
+}
+
+/**
+ * The bare ADT path of a base URI: query and fragment stripped, trailing
+ * slashes removed. Relative hrefs merge against the path only — a base
+ * query must never leak into resolution (the appended `/` would land inside
+ * the query string and escape into sibling collections).
+ */
+function adtBasePath(baseUri: string): string {
+  return (baseUri.split(/[?#]/, 1)[0] ?? '').replace(/\/+$/, '');
+}
+
+/** First path segment and the remainder after it, in a sibling-self rest. */
+function splitFirstSegment(rest: string): {
+  first: string;
+  remainder: string;
+} {
+  const boundary = rest.search(/[/?#]/);
+  return boundary === -1
+    ? { first: rest, remainder: '' }
+    : { first: rest.slice(0, boundary), remainder: rest.slice(boundary) };
+}
+
+/** Case-insensitive decoded equality of the href's repeated segment and the base's last segment. */
+function repeatsBaseSegment(first: string, baseSegment: string): boolean {
+  try {
+    return (
+      decodeURIComponent(first).toLowerCase() ===
+      decodeURIComponent(baseSegment).toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ADT object sub-resource roots that may follow a sibling-self marker.
+ * `./<object>/source/main` repeats the object and then names a sub-resource;
+ * a subpath that is itself a plain name (an object literally named `source`
+ * linked as `./source/main`) is the child-subpath form instead.
+ */
+const ADT_SUB_RESOURCE_ROOT =
+  /^(?:source|includes|fmodules|fincludes)(?:\/|$)|^versions(?:\/|[?#]|$)/i;
+
+/**
+ * Sibling-self subpath check: the remainder starts with `/` and its path
+ * names a known ADT sub-resource root.
+ */
+function isSiblingSubpath(remainder: string): boolean {
+  return (
+    remainder.startsWith('/') && ADT_SUB_RESOURCE_ROOT.test(remainder.slice(1))
+  );
+}
+
+/**
+ * How a validated relative href merges with its bare base path.
+ *
+ * - `sibling`: the RFC 3986 sibling-self form (`./<lastBaseSegment>/...`
+ *   naming a sub-resource) — resolved against the bare base so the repeated
+ *   object segment does not double.
+ * - `child`: a child-subpath href — resolved against the base collection.
+ *   This also covers a `./` marker repeating the base resource with a
+ *   non-sub-resource subpath: `./source/main` on an object named `source`
+ *   is that object's own source, resolving to `<object>/source/main`.
+ * - `unsafe`: a bare sibling marker (`./<object>`, `./<object>?x=1`) that
+ *   would resolve to the object resource itself or double it.
+ */
+type RelativeMerge =
+  { kind: 'sibling'; tail: string } | { kind: 'child' } | { kind: 'unsafe' };
+
+function classifyRelativeHref(
+  href: string,
+  bareBasePath: string,
+): RelativeMerge {
+  const marker = /^(?:\.|%2e)\//i.exec(href);
+  if (marker === null) return { kind: 'child' };
+  const { first, remainder } = splitFirstSegment(href.slice(marker[0].length));
+  const baseSegment = lastRawAdtPathSegment(bareBasePath);
+  if (first === '' || baseSegment === undefined) return { kind: 'child' };
+  if (!repeatsBaseSegment(first, baseSegment)) return { kind: 'child' };
+  // A `./` marker repeating the base resource is self-reference notation:
+  // without a real subpath it names the object itself — reject it instead
+  // of letting the child reading double the object segment.
+  if (!remainder.startsWith('/') || remainder === '/') {
+    return { kind: 'unsafe' };
+  }
+  if (isSiblingSubpath(remainder)) {
+    return { kind: 'sibling', tail: `${baseSegment}${remainder}` };
+  }
+  return { kind: 'child' };
+}
+
+/**
+ * A resolved relative href must be a strict child of its base path: the
+ * canonicalized resolved path (trailing slash stripped) starts with the
+ * base path plus `/` and keeps at least one non-empty segment beneath it.
+ * Degenerate hrefs (`'.'`, `'./'`, `'?x=1'`, `'#fragment'`) resolve to the
+ * base resource itself and are rejected here; traversal cannot escape into
+ * sibling collections.
+ */
+function isStrictChildOfBase(
+  resolvedPath: string,
+  bareBasePath: string,
+): boolean {
+  if (!bareBasePath) return false;
+  const canonicalResolved = canonicalizeUriEncodingCase(
+    resolvedPath.replace(/\/+$/, ''),
+  );
+  const canonicalBase = canonicalizeUriEncodingCase(bareBasePath);
+  if (!canonicalResolved.startsWith(`${canonicalBase}/`)) return false;
+  const beneath = canonicalResolved.slice(canonicalBase.length + 1);
+  return beneath.split('/').some((segment) => segment !== '');
 }
 
 function resolveAdtRelativeUri(
@@ -271,11 +427,19 @@ function resolveAdtRelativeUri(
     const safeObjectUri = assertAdtUri(objectUri);
     if (href.startsWith('/')) return assertAdtUri(href);
     if (isUnsafeRelativeHref(href)) return undefined;
-
-    const directoryBase = safeObjectUri.endsWith('/')
-      ? safeObjectUri
-      : `${safeObjectUri}/`;
-    const resolved = new URL(href, `https://adt.invalid${directoryBase}`);
+    const bareBasePath = adtBasePath(safeObjectUri);
+    const merge = classifyRelativeHref(href, bareBasePath);
+    if (merge.kind === 'unsafe') return undefined;
+    // The sibling form resolves against the bare base (the repeated segment
+    // replaces the base resource); the child form resolves against the base
+    // collection (trailing slash).
+    const mergeBase =
+      merge.kind === 'sibling' ? bareBasePath : `${bareBasePath}/`;
+    const mergedHref = merge.kind === 'sibling' ? merge.tail : href;
+    const resolved = new URL(mergedHref, `https://adt.invalid${mergeBase}`);
+    if (!isStrictChildOfBase(resolved.pathname, bareBasePath)) {
+      return undefined;
+    }
     return assertAdtUri(
       `${resolved.pathname}${resolved.search}${resolved.hash}`,
     );
@@ -691,7 +855,11 @@ function ensureObjectMetadata(
       object,
     );
   }
-  if (!resolveAdtRelativeUri('', objectUri)) {
+  try {
+    // The object URI itself is the discovery base, not a relative link: it
+    // only needs to be a safe server-relative ADT URI.
+    assertAdtUri(objectUri);
+  } catch {
     throw new ObjectSourceHistoryError(
       'OBJECT_METADATA_UNAVAILABLE',
       'The loaded object has no usable ADT metadata identity.',
@@ -702,11 +870,29 @@ function ensureObjectMetadata(
 }
 
 /**
- * Load the discovery model for an identity, falling back once to the PROG/I
- * include model when a generic PROG load fails recoverably (HTTP 404/400):
- * the CTS entry omitted the workbench subtype and the object is really an
- * ABAP include. Returns the loaded model and mutates the identity's type to
- * the resolved subtype when the fallback fired.
+ * Generic main types get one recoverable retry against the subtype endpoint
+ * when the CTS row omitted the workbench subtype: a bare PROG may really be
+ * an ABAP include (PROG/I), and a bare TABL may really be a DDIC structure
+ * (TABL/DS) — both subtypes are distinct ADT endpoints. The retry fires only
+ * on HTTP 404/400 (see isMetadataLoadRecoverable) and mutates the identity's
+ * type to the resolved subtype when it fires.
+ */
+const GENERIC_TYPE_FALLBACK_SUBTYPES: Readonly<Record<string, string>> = {
+  PROG: 'PROG/I',
+  TABL: 'TABL/DS',
+};
+
+/** Subtype a generic main-type load retries once, or undefined when none. */
+function fallbackSubtypeFor(type: string): string | undefined {
+  return GENERIC_TYPE_FALLBACK_SUBTYPES[type.trim().toUpperCase()];
+}
+
+/**
+ * Load the discovery model for an identity, falling back once to the generic
+ * main type's subtype model when the bare main-type load fails recoverably
+ * (HTTP 404/400): the CTS entry omitted the workbench subtype. Returns the
+ * loaded model and mutates the identity's type to the resolved subtype when
+ * the fallback fired.
  */
 async function loadDiscoveryModel(
   object: ObjectSourceHistoryIdentity,
@@ -718,28 +904,29 @@ async function loadDiscoveryModel(
     await loadObjectModel(model, load, object);
     return model;
   } catch (error) {
-    // A generic PROG metadata load may fail with 404/400 when the CTS
-    // entry omitted the PROG/I workbench subtype — the object is really
-    // an ABAP include. Fall back once to the program/includes endpoint
-    // before surfacing the load failure.
-    if (object.type !== 'PROG' || !isMetadataLoadRecoverable(error)) {
+    // A generic main-type metadata load may fail with 404/400 when the CTS
+    // entry omitted the workbench subtype — the object is really the
+    // subtype (an ABAP include for PROG, a DDIC structure for TABL). Fall
+    // back once to the subtype endpoint before surfacing the load failure.
+    const subtype = fallbackSubtypeFor(object.type);
+    if (subtype === undefined || !isMetadataLoadRecoverable(error)) {
       throw error;
     }
-    const includeObject: ObjectSourceHistoryIdentity = {
+    const fallbackObject: ObjectSourceHistoryIdentity = {
       name: object.name,
-      type: 'PROG/I',
+      type: subtype,
     };
-    const includeModel = createAdkFactory(ctx).get(
-      includeObject.name,
-      includeObject.type,
+    const fallbackModel = createAdkFactory(ctx).get(
+      fallbackObject.name,
+      fallbackObject.type,
     );
-    const includeLoad = ensureObjectLoadable(
-      asRecord(includeModel),
-      includeObject,
+    const fallbackLoad = ensureObjectLoadable(
+      asRecord(fallbackModel),
+      fallbackObject,
     );
-    await loadObjectModel(includeModel, includeLoad, includeObject);
-    object.type = 'PROG/I';
-    return includeModel;
+    await loadObjectModel(fallbackModel, fallbackLoad, fallbackObject);
+    object.type = subtype;
+    return fallbackModel;
   }
 }
 
@@ -1623,23 +1810,38 @@ function resolveLimuReference(
   return undefined;
 }
 
+/** Explicit R3TR workbench subtypes preserved from the CTS row. */
+function explicitR3trSubtype(
+  pgmid: string,
+  rawTypeFull: string,
+  wbtype: string | undefined,
+): string | undefined {
+  if (pgmid !== 'R3TR') return undefined;
+  if (rawTypeFull === 'PROG' && (wbtype === 'PROG/I' || wbtype === 'PROG/P')) {
+    return wbtype;
+  }
+  if (
+    rawTypeFull === 'TABL' &&
+    (wbtype === 'TABL/DT' || wbtype === 'TABL/DS')
+  ) {
+    return wbtype;
+  }
+  return undefined;
+}
+
 function fallbackReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawTypeFull: string,
 ): RepositoryObjectReference {
   const wbtype = reference.wbtype?.trim().toUpperCase();
-  // An R3TR PROG entry with an explicit CTS workbench subtype keeps it:
-  // PROG/I is an ABAP include routed through the program/includes
-  // endpoint, PROG/P is a main program whose explicit subtype must also
-  // disable the generic-PROG include fallback (the discovery fallback
-  // only triggers for the bare PROG type).
-  const type =
-    pgmid === 'R3TR' &&
-    rawTypeFull === 'PROG' &&
-    (wbtype === 'PROG/I' || wbtype === 'PROG/P')
-      ? wbtype
-      : rawTypeFull;
+  // An R3TR entry with an explicit CTS workbench subtype keeps it: PROG/I is
+  // an ABAP include routed through the program/includes endpoint, PROG/P is
+  // a main program whose explicit subtype must also disable the generic-PROG
+  // include fallback (the discovery fallback only triggers for the bare PROG
+  // type), and TABL/DT or TABL/DS route a DDIC table or structure to its
+  // dedicated dictionary endpoint.
+  const type = explicitR3trSubtype(pgmid, rawTypeFull, wbtype) ?? rawTypeFull;
   return {
     pgmid,
     type,
@@ -1904,20 +2106,20 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
 
-  // When the generic PROG metadata load fell back to a PROG/I include,
-  // preserve the resolved subtype on the repository owner so the manifest
-  // entry's repositoryObject.type reflects the actual ADT object. The
-  // mutation is intentional: the same repository reference feeds the
-  // inventory-resolutions audit list, which must report the resolved
-  // subtype too. A repository that already carries a sourceDiscovery is a
-  // standalone include that owns itself — its discovery object already
-  // describes that include, so its owner type is already PROG/I.
+  // When a generic main-type metadata load fell back to its subtype model
+  // (PROG → PROG/I include, TABL → TABL/DS structure), preserve the resolved
+  // subtype on the repository owner so the manifest entry's
+  // repositoryObject.type reflects the actual ADT object. The mutation is
+  // intentional: the same repository reference feeds the inventory-resolutions
+  // audit list, which must report the resolved subtype too. A repository
+  // that already carries a sourceDiscovery is a standalone include that owns
+  // itself — its discovery object already describes that include, so its
+  // owner type is already the subtype.
   if (
     repository.sourceDiscovery === undefined &&
-    repository.type === 'PROG' &&
-    discovery.object.type === 'PROG/I'
+    fallbackSubtypeFor(repository.type) === discovery.object.type
   ) {
-    repository.type = 'PROG/I';
+    repository.type = discovery.object.type;
   }
 
   const identity: TransportSourceManifestObject = {

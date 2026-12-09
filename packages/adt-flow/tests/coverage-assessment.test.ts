@@ -108,6 +108,54 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
   });
 
+  it('maps a TABL/DS structure resolution onto its R3TR/TABL descriptor identity', () => {
+    // Unlike PROG/I (a separate repository owner), a DDIC structure IS the
+    // R3TR TABL object: the resolved TABL/DS owner must normalize onto the
+    // R3TR/TABL/<NAME> descriptor identity without an uncovered omission.
+    const tablMetadata = 'src/z_demo_struct.tabl.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'R3TR',
+            type: 'TABL',
+            name: 'Z_DEMO_STRUCT',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_STRUCT' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'TABL/DS',
+              name: 'Z_DEMO_STRUCT',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/TABL/Z_DEMO_STRUCT',
+            pgmid: 'R3TR',
+            type: 'TABL',
+            name: 'Z_DEMO_STRUCT',
+          },
+          ownedFiles: [{ path: tablMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [tablMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+  });
+
   it('assesses derived-only materialization as complete with visible caveats', () => {
     const caveat = {
       object: 'CLAS/ZCL_SAMPLE',

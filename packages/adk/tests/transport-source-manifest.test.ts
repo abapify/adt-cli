@@ -619,6 +619,282 @@ describe('listObjectSourceVersions', () => {
   });
 });
 
+describe('relative source link resolution', () => {
+  beforeEach(() => {
+    createAdkFactoryMock.mockReset();
+    factoryGet.mockReset();
+    factoryObjects.clear();
+    factoryGet.mockImplementation((name: string, type?: string) => {
+      if (type !== undefined) {
+        const typed = factoryObjects.get(`${type}/${name}`);
+        if (typed !== undefined) return typed;
+      }
+      return factoryObjects.get(name);
+    });
+    createAdkFactoryMock.mockReturnValue({
+      get: factoryGet,
+    });
+  });
+
+  function sourceMetadataWithLinks(
+    sourceHref: string,
+    versionsHref: string,
+  ): Record<string, unknown> {
+    return {
+      packageRef: { name: 'ZPACKAGE' },
+      sourceUri: sourceHref,
+      link: { rel: VERSIONS_RELATION, href: versionsHref },
+    };
+  }
+
+  it('resolves the sibling-self form of a DDLX source link without doubling the object segment', async () => {
+    transportObject({
+      name: 'Z_DEMO_DDLX',
+      type: 'DDLX',
+      objectUri: '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx',
+      metadata: sourceMetadataWithLinks(
+        './z_demo_ddlx/source/main',
+        './z_demo_ddlx/source/main/versions',
+      ),
+    });
+    const head = version('00001', 0, ['DEVK900001']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const result = await listObjectSourceVersions(
+      'Z_DEMO_DDLX',
+      'DDLX',
+      {},
+      ctx,
+    );
+
+    expect(result.components[0]).toMatchObject({
+      id: 'main',
+      sourceUri: '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx/source/main',
+      versionsUri:
+        '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx/source/main/versions',
+    });
+    expect(result.components[0]).not.toHaveProperty('diagnostic');
+  });
+
+  it('resolves the sibling-self form of a TABL structure source link without doubling', async () => {
+    transportObject({
+      name: 'Z_DEMO_STRUCT',
+      type: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/z_demo_struct',
+      metadata: sourceMetadataWithLinks(
+        './z_demo_struct/source/main',
+        './z_demo_struct/source/main/versions',
+      ),
+    });
+    const head = version('00001', 0, ['DEVK900001']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const result = await listObjectSourceVersions(
+      'Z_DEMO_STRUCT',
+      'TABL/DS',
+      {},
+      ctx,
+    );
+
+    expect(result.components[0]).toMatchObject({
+      id: 'main',
+      sourceUri: '/sap/bc/adt/ddic/structures/z_demo_struct/source/main',
+      versionsUri:
+        '/sap/bc/adt/ddic/structures/z_demo_struct/source/main/versions',
+    });
+  });
+
+  it('resolves the dot-prefixed child-subpath form against the object collection', async () => {
+    transportObject({
+      name: 'ZDEMO_DOT_CHILD',
+      metadata: sourceMetadataWithLinks(
+        './source/main',
+        './source/main/versions',
+      ),
+    });
+    const head = version('00001', 0, ['DEVK900001']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const result = await listObjectSourceVersions(
+      'ZDEMO_DOT_CHILD',
+      'PROG',
+      {},
+      ctx,
+    );
+
+    expect(result.components[0]).toMatchObject({
+      id: 'main',
+      sourceUri: '/sap/bc/adt/programs/programs/zdemo_dot_child/source/main',
+      versionsUri:
+        '/sap/bc/adt/programs/programs/zdemo_dot_child/source/main/versions',
+    });
+  });
+
+  it('matches the sibling-self segment case-insensitively after percent-decoding', async () => {
+    transportObject({
+      name: 'Z_DEMO_DDLX',
+      type: 'DDLX',
+      objectUri: '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx',
+      metadata: sourceMetadataWithLinks(
+        './Z_DEMO_DDLX/source/main',
+        './Z_DEMO_DDLX/source/main/versions',
+      ),
+    });
+    const head = version('00001', 0, ['DEVK900001']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const result = await listObjectSourceVersions(
+      'Z_DEMO_DDLX',
+      'DDLX',
+      {},
+      ctx,
+    );
+
+    expect(result.components[0]).toMatchObject({
+      id: 'main',
+      sourceUri: '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx/source/main',
+    });
+  });
+
+  it.each([
+    '../source/main',
+    '..%2fsource/main',
+    '%2e%2e/source/main',
+    '.%2e/source/main',
+    '%2e./source/main',
+    'source/../../source/main',
+  ])(
+    'rejects dot-dot traversal in a relative source link (%s)',
+    async (href) => {
+      transportObject({
+        name: 'ZDEMO_TRAVERSAL',
+        metadata: sourceMetadataWithLinks(href, 'source/main/versions'),
+      });
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const result = await listObjectSourceVersions(
+        'ZDEMO_TRAVERSAL',
+        'PROG',
+        {},
+        ctx,
+      );
+
+      expect(result.components[0]?.diagnostic).toMatchObject({
+        code: 'SOURCE_COMPONENT_URI_UNSAFE',
+      });
+    },
+  );
+
+  it.each([
+    'https://attacker.example/source/main',
+    'mailto:attacker@example.com',
+    '//attacker.example/source/main',
+    '\\source/main',
+    'source/main ',
+  ])(
+    'rejects scheme, protocol-relative, backslash, and raw-whitespace links (%s)',
+    async (href) => {
+      transportObject({
+        name: 'ZDEMO_UNSAFE_LINK',
+        metadata: sourceMetadataWithLinks(href, 'source/main/versions'),
+      });
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const result = await listObjectSourceVersions(
+        'ZDEMO_UNSAFE_LINK',
+        'PROG',
+        {},
+        ctx,
+      );
+
+      expect(result.components[0]?.diagnostic).toMatchObject({
+        code: 'SOURCE_COMPONENT_URI_UNSAFE',
+      });
+    },
+  );
+
+  it.each([
+    '.',
+    './',
+    '?x=1',
+    './z_demo_ddlx',
+    './z_demo_ddlx?x=1',
+    '#fragment',
+    'javascript:alert(1)',
+    './../source/main',
+    '%2e%2e%2fsource/main',
+  ])('rejects degenerate relative hrefs (%s)', async (href) => {
+    transportObject({
+      name: 'Z_DEMO_DDLX',
+      type: 'DDLX',
+      objectUri: '/sap/bc/adt/ddic/ddlx/sources/z_demo_ddlx',
+      metadata: sourceMetadataWithLinks(href, 'source/main/versions'),
+    });
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const result = await listObjectSourceVersions(
+      'Z_DEMO_DDLX',
+      'DDLX',
+      {},
+      ctx,
+    );
+
+    expect(result.components[0]?.diagnostic).toMatchObject({
+      code: 'SOURCE_COMPONENT_URI_UNSAFE',
+    });
+  });
+
+  it.each(['source/main', './source/main', './source/source/main'])(
+    'resolves an object named SOURCE without dropping its sub-resource (%s)',
+    async (href) => {
+      // An object literally named SOURCE makes `./source/...` ambiguous: the
+      // subpath `main` is not a sub-resource root, so the href is the
+      // child-subpath form and resolves beneath the object itself.
+      transportObject({
+        name: 'SOURCE',
+        type: 'TABL',
+        objectUri: '/sap/bc/adt/ddic/tables/source',
+        metadata: sourceMetadataWithLinks(href, 'source/main/versions'),
+      });
+      const head = version('00001', 0, ['DEVK900001']);
+      const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+      const result = await listObjectSourceVersions('SOURCE', 'TABL', {}, ctx);
+
+      expect(result.components[0]).toMatchObject({
+        id: 'main',
+        sourceUri: '/sap/bc/adt/ddic/tables/source/source/main',
+        versionsUri: '/sap/bc/adt/ddic/tables/source/source/main/versions',
+      });
+    },
+  );
+
+  it('resolves links against a query-bearing objectUri inside the object path', async () => {
+    // Stripping the base query keeps the appended `/` a path separator:
+    // resolution must stay inside z_demo and never reach a sibling table
+    // named SOURCE.
+    transportObject({
+      name: 'Z_DEMO',
+      type: 'TABL',
+      objectUri: '/sap/bc/adt/ddic/tables/z_demo?version=active',
+      metadata: sourceMetadataWithLinks(
+        'source/main',
+        './z_demo/source/main/versions',
+      ),
+    });
+    const head = version('00001', 0, ['DEVK900001']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const result = await listObjectSourceVersions('Z_DEMO', 'TABL', {}, ctx);
+
+    expect(result.components[0]).toMatchObject({
+      id: 'main',
+      sourceUri: '/sap/bc/adt/ddic/tables/z_demo/source/main',
+      versionsUri: '/sap/bc/adt/ddic/tables/z_demo/source/main/versions',
+    });
+  });
+});
+
 describe('buildTransportSourceManifest', () => {
   beforeEach(() => {
     resolveTransportObjectsMock.mockReset();
@@ -2212,6 +2488,289 @@ describe('buildTransportSourceManifest', () => {
         type: 'PROG/P',
         name: 'ZDEMO_MAIN_PROG',
         packageName: 'ZPACKAGE',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
+  it('preserves an explicit TABL/DS workbench subtype and loads the structure model', async () => {
+    const object = transportObject({
+      name: 'Z_DEMO_STRUCT',
+      type: 'TABL',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/z_demo_struct',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // The CTS wbtype already names the DDIC structure subtype, so the
+    // discovery must go straight to the structures endpoint model without
+    // probing the tables endpoint first.
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_STRUCT', 'TABL/DS');
+    expect(factoryGet).not.toHaveBeenCalledWith('Z_DEMO_STRUCT', 'TABL');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'TABL/DS',
+        name: 'Z_DEMO_STRUCT',
+        packageName: 'ZPACKAGE',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: { type: 'TABL/DS' },
+    });
+  });
+
+  it('preserves an explicit TABL/DT workbench subtype on the tables endpoint', async () => {
+    const object = transportObject({
+      name: 'Z_DEMO_TABL',
+      type: 'TABL',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/z_demo_tabl',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // An explicit table subtype resolves through the registry's main-type
+    // fallback and must never retry against the structures endpoint.
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_TABL', 'TABL/DT');
+    expect(factoryGet).not.toHaveBeenCalledWith('Z_DEMO_TABL', 'TABL/DS');
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL/DT', name: 'Z_DEMO_TABL' },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
+  it.each([404, 400])(
+    'does not fall back to TABL/DS when an explicit TABL/DT load fails with HTTP %i',
+    async (status) => {
+      const object = transportObject({
+        name: 'Z_DEMO_TABLE_GONE',
+        type: 'TABL',
+        wbtype: 'TABL/DT',
+        objectUri: '/sap/bc/adt/ddic/tables/z_demo_table_gone',
+        load: vi.fn().mockRejectedValue({ status }),
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([object], ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      // An explicit TABL/DT row names the table subtype: the missing table
+      // is a real metadata failure, not an omitted subtype, so the
+      // structure retry must not fire.
+      expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_TABLE_GONE', 'TABL/DT');
+      expect(factoryGet).not.toHaveBeenCalledWith(
+        'Z_DEMO_TABLE_GONE',
+        'TABL/DS',
+      );
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_TABLE_GONE' },
+        changeKind: 'unsupported',
+        exact: false,
+      });
+      expect(manifest.entries[0]?.diagnostic?.code).toBeDefined();
+    },
+  );
+
+  it.each([404, 400])(
+    'falls back from a failed bare TABL load (HTTP %i) to the TABL/DS structure model',
+    async (status) => {
+      const bareRow = transportObject({
+        name: 'Z_DEMO_STRUCT_TBL',
+        type: 'TABL',
+        wbtype: 'TABL',
+        objectUri: '/sap/bc/adt/ddic/tables/z_demo_struct_tbl',
+      });
+      // A real CTS row may omit the workbench subtype entirely.
+      const object = { ...bareRow, wbtype: undefined };
+      // Type-keyed models prove the endpoints: the bare TABL model is
+      // registered under the tables endpoint and always rejects, while
+      // the TABL/DS retry loads the structure model at the structures
+      // endpoint.
+      const tableLoad = vi.fn().mockRejectedValue({ status });
+      const structureLoad = vi.fn().mockResolvedValue(undefined);
+      factoryObjects.set('TABL/Z_DEMO_STRUCT_TBL', {
+        objectUri: '/sap/bc/adt/ddic/tables/z_demo_struct_tbl',
+        metadataSnapshot: () => ({}),
+        load: tableLoad,
+      });
+      factoryObjects.set('TABL/DS/Z_DEMO_STRUCT_TBL', {
+        objectUri: '/sap/bc/adt/ddic/structures/z_demo_struct_tbl',
+        metadataSnapshot: () => rootSourceMetadata(),
+        load: structureLoad,
+      });
+      mockResolution([object], ['DEVK900101']);
+      const head = version('00002', 0, ['DEVK900101']);
+      const base = version('00001', 1, ['DEVK800001']);
+      const { ctx } = contextWithVersions(
+        vi.fn().mockResolvedValue([head, base]),
+      );
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_STRUCT_TBL', 'TABL');
+      expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_STRUCT_TBL', 'TABL/DS');
+      expect(tableLoad).toHaveBeenCalledTimes(1);
+      expect(structureLoad).toHaveBeenCalledTimes(1);
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_STRUCT_TBL' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL/DS',
+          name: 'Z_DEMO_STRUCT_TBL',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'main',
+          sourceUri:
+            '/sap/bc/adt/ddic/structures/z_demo_struct_tbl/source/main',
+          versionsUri:
+            '/sap/bc/adt/ddic/structures/z_demo_struct_tbl/source/main/versions',
+        },
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      });
+      expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+        outcome: 'resolved',
+        repositoryObject: { type: 'TABL/DS' },
+      });
+    },
+  );
+
+  it('does not fall back to TABL/DS when the bare TABL load succeeds', async () => {
+    const object = transportObject({
+      name: 'Z_DEMO_TABLE',
+      type: 'TABL',
+      wbtype: 'TABL',
+      objectUri: '/sap/bc/adt/ddic/tables/z_demo_table',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledTimes(1);
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_TABLE', 'TABL');
+    // A successful bare-TABL discovery is its own repository owner: no
+    // subtype reconciliation happens and no repositoryObject is emitted.
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_TABLE' },
+      changeKind: 'added',
+      exact: true,
+    });
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
+  });
+
+  it.each([401, 403, 500])(
+    'does not fall back to TABL/DS when the bare TABL load fails with HTTP %i',
+    async (status) => {
+      const object = transportObject({
+        name: 'Z_DEMO_TABLE_DOWN',
+        type: 'TABL',
+        wbtype: 'TABL',
+        objectUri: '/sap/bc/adt/ddic/tables/z_demo_table_down',
+        load: vi.fn().mockRejectedValue({ status }),
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([object], ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).toHaveBeenCalledWith('Z_DEMO_TABLE_DOWN', 'TABL');
+      expect(factoryGet).not.toHaveBeenCalledWith(
+        'Z_DEMO_TABLE_DOWN',
+        'TABL/DS',
+      );
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_TABLE_DOWN' },
+        changeKind: 'unsupported',
+        exact: false,
+      });
+      expect(manifest.entries[0]?.diagnostic?.code).toBeDefined();
+    },
+  );
+
+  it('discovers a DDLX source through its sibling-self relative links without doubling', async () => {
+    const object = transportObject({
+      name: 'Z_AFF_DDLX',
+      type: 'DDLX',
+      wbtype: 'DDLX/EX',
+      objectUri: '/sap/bc/adt/ddic/ddlx/sources/z_aff_ddlx',
+      metadata: {
+        packageRef: { name: 'Z_AFF' },
+        // SAP ADT emits DDLX links in the RFC 3986 sibling-self form; the
+        // literal resolution would double the object segment.
+        sourceUri: './z_aff_ddlx/source/main',
+        link: {
+          rel: VERSIONS_RELATION,
+          href: './z_aff_ddlx/source/main/versions',
+        },
+      },
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'DDLX', name: 'Z_AFF_DDLX' },
+      component: {
+        id: 'main',
+        sourceUri: '/sap/bc/adt/ddic/ddlx/sources/z_aff_ddlx/source/main',
+        versionsUri:
+          '/sap/bc/adt/ddic/ddlx/sources/z_aff_ddlx/source/main/versions',
       },
       changeKind: 'added',
       exact: true,

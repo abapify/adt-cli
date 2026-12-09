@@ -27,6 +27,16 @@ export {
 } from './users';
 
 export {
+  adtBasePath,
+  canonicalizeUriEncodingCase,
+  isStrictChildOfBase,
+  lastRawAdtPathSegment,
+  repeatsBaseSegment,
+  splitFirstSegment,
+  stripTrailingSlashes,
+} from './adt-uri-path';
+
+export {
   SourceHistoryService,
   SourceHistoryProtocolError,
   SourceVersionTooLargeError,
