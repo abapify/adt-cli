@@ -640,6 +640,12 @@ test('destination mode lists the exact partial facade without raw URI fields and
         'flp_get_tile',
         'certificates_list_pses',
         'certificates_list',
+        'gcts_list_repos',
+        'gcts_get_repo',
+        'gcts_list_branches',
+        'gcts_log',
+        'gcts_config_get',
+        'gcts_config_list',
       ],
     );
     assert.deepEqual(
@@ -739,6 +745,12 @@ test('destination mode lists the exact partial facade without raw URI fields and
       ['flp_get_tile', { tileId: 'X-SAP-UI2-CHIP:/MOCK/TILE_1' }],
       ['certificates_list_pses', {}],
       ['certificates_list', { context: 'SSLC', applic: 'DFAULT' }],
+      ['gcts_list_repos', {}],
+      ['gcts_get_repo', { rid: 'example-repo' }],
+      ['gcts_list_branches', { rid: 'example-repo' }],
+      ['gcts_log', { rid: 'example-repo' }],
+      ['gcts_config_get', { rid: 'example-repo', key: 'VCS_TARGET_DIR' }],
+      ['gcts_config_list', { rid: 'example-repo' }],
     ] as const) {
       const admittedFlpAdmin = await client.callTool({
         name: 'sap_admin',
@@ -789,10 +801,33 @@ test('destination mode lists the exact partial facade without raw URI fields and
       action: 'connect',
     });
     assert.strictEqual(adminConnectClass, 'read');
-    const unknownAdminClass = operationClassForMcpTool('sap_admin', {
-      action: 'gcts',
-    });
-    assert.strictEqual(unknownAdminClass, 'write');
+    for (const action of [
+      'gcts_list_repos',
+      'gcts_get_repo',
+      'gcts_list_branches',
+      'gcts_log',
+      'gcts_config_get',
+      'gcts_config_list',
+    ] as const) {
+      assert.strictEqual(
+        operationClassForMcpTool('sap_admin', { action }),
+        'read',
+        `${action} classifies as read`,
+      );
+    }
+    for (const action of [
+      'gcts',
+      'gcts_create_repo',
+      'gcts_config_set',
+      'gcts_config_unset',
+      'operation',
+    ] as const) {
+      assert.strictEqual(
+        operationClassForMcpTool('sap_admin', { action }),
+        'write',
+        `${action} fails closed as write`,
+      );
+    }
 
     const rawUriAdmin = await client.callTool({
       name: 'sap_admin',
@@ -960,6 +995,12 @@ test('destination mode projects sap_activate only to write authority with exact 
         'certificates_upload',
         'certificates_delete',
         'rfc',
+        'gcts_list_repos',
+        'gcts_get_repo',
+        'gcts_list_branches',
+        'gcts_log',
+        'gcts_config_get',
+        'gcts_config_list',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
