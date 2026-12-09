@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-lint",
-  "version": "0.4.152",
+  "version": "0.4.153",
   "description": "Shared ABAP lint and source-shaping utilities built on @abaplint/core",
   "license": "MIT",
   "publishConfig": {
