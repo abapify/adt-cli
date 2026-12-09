@@ -33,16 +33,21 @@ export interface BoundedTextRequestOptions {
   url: string;
   headers?: Record<string, string>;
   /**
-   * Bounded transient-retry tuning. Production callers omit it and get the
-   * defaults (3 attempts, 250ms/750ms backoff); tests inject `sleep` to stay
-   * deterministic.
+   * Bounded transient-retry tuning. Retries are opt-in: when omitted, the
+   * read runs exactly one attempt and never retries. Callers that want
+   * bounded transient retries pass `maxAttempts` explicitly (250ms/750ms
+   * backoff by default); tests inject `sleep` to stay deterministic.
    */
   retry?: BoundedTextRetryOptions;
 }
 
 /** Tunables for the bounded-read transient retry loop. */
 export interface BoundedTextRetryOptions {
-  /** Total attempts including the initial request (default: 3). */
+  /**
+   * Total attempts including the initial request (default: 1). A value of 1
+   * means no retries; transient retries only happen when the caller opts in
+   * with a value greater than 1.
+   */
   maxAttempts?: number;
   /** Delay before the first retry in milliseconds (default: 250). */
   delayMs?: number;
@@ -162,7 +167,8 @@ const RETRYABLE_NETWORK_CODES = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
-const DEFAULT_RETRY_MAX_ATTEMPTS = 3;
+/** Default total attempts (1): transient retries are strictly opt-in. */
+const DEFAULT_RETRY_MAX_ATTEMPTS = 1;
 const DEFAULT_RETRY_DELAY_MS = 250;
 /** Upper bound for both exponential backoff and honored Retry-After. */
 const RETRY_DELAY_CAP_MS = 5_000;
@@ -1051,8 +1057,10 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       );
       let retryDelayMs = 0;
 
-      // Immutable source versions are read with an idempotent GET, so a
-      // single transient status or socket blip must not abort the read.
+      // Immutable source versions are read with an idempotent GET, so when
+      // the caller opts in to retries (maxAttempts > 1), a single transient
+      // status or socket blip must not abort the read. The default is one
+      // attempt: no implicit retries.
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         // Cancellation wins before any new network work, matching request().
         if (executionSignal?.aborted) {
