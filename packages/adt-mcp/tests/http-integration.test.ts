@@ -295,7 +295,7 @@ describe('adt-mcp HTTP integration', () => {
     }
   });
 
-  it('facade FLP reads exactly match fine-grained output over HTTP session reuse', async () => {
+  it('facade FLP and STRUST reads exactly match fine-grained output over HTTP session reuse', async () => {
     const { client, transport } = await connectClient();
     try {
       const connect = await callToolEvidence(client, 'sap_admin', {
@@ -313,6 +313,12 @@ describe('adt-mcp HTTP integration', () => {
           'get_flp_tile',
           'flp_get_tile',
           { tileId: 'X-SAP-UI2-CHIP:/MOCK/TILE_1' },
+        ],
+        ['list_pses', 'certificates_list_pses', {}],
+        [
+          'list_certs',
+          'certificates_list',
+          { context: 'SSLC', applic: 'DFAULT' },
         ],
       ] as const;
 

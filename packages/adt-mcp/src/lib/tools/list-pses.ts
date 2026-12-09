@@ -7,7 +7,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import { executeListPsesRead } from './certificate-operations';
 
 export function registerListPsesTool(
   server: McpServer,
@@ -19,26 +19,6 @@ export function registerListPsesTool(
     {
       ...sessionOrConnectionShape,
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const result = await client.adt.system.security.pses.list();
-        return {
-          content: [
-            { type: 'text' as const, text: JSON.stringify(result, null, 2) },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `list_pses failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeListPsesRead(ctx, args, extra ?? {}),
   );
 }

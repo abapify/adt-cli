@@ -49,30 +49,23 @@ async function callTool(
   }
 }
 
+const ADMIN_FINE_ACTIONS = {
+  system_info: 'system_info',
+  discovery: 'discovery',
+  list_flp_catalogs: 'flp_list_catalogs',
+  list_flp_groups: 'flp_list_groups',
+  list_flp_tiles: 'flp_list_tiles',
+  get_flp_tile: 'flp_get_tile',
+  list_pses: 'certificates_list_pses',
+  list_certs: 'certificates_list',
+} as const;
+
 async function assertAdminParity(
-  fineName:
-    | 'system_info'
-    | 'discovery'
-    | 'list_flp_catalogs'
-    | 'list_flp_groups'
-    | 'list_flp_tiles'
-    | 'get_flp_tile',
+  fineName: keyof typeof ADMIN_FINE_ACTIONS,
   args: Record<string, unknown>,
-  action:
-    | 'system_info'
-    | 'discovery'
-    | 'flp_list_catalogs'
-    | 'flp_list_groups'
-    | 'flp_list_tiles'
-    | 'flp_get_tile' = fineName === 'system_info' || fineName === 'discovery'
-    ? fineName
-    : fineName === 'list_flp_catalogs'
-      ? 'flp_list_catalogs'
-      : fineName === 'list_flp_groups'
-        ? 'flp_list_groups'
-        : fineName === 'list_flp_tiles'
-          ? 'flp_list_tiles'
-          : 'flp_get_tile',
+  action: (typeof ADMIN_FINE_ACTIONS)[keyof typeof ADMIN_FINE_ACTIONS] = ADMIN_FINE_ACTIONS[
+    fineName
+  ],
 ): Promise<void> {
   const fineCallsBefore = clientFactoryCalls;
   const fine = await callTool(fineName, { ...connArgs(), ...args });
@@ -94,15 +87,27 @@ async function assertAdminParity(
   assert.equal(facadeResolutionCount, 1, `${fineName} facade resolution count`);
 }
 
-function assertExactDuplicatePageBuilderEndpoint(expectedPrefix: string): void {
+function assertExactDuplicateEndpoint(
+  endpointPrefix: string,
+  expectedPrefix = endpointPrefix,
+  label = endpointPrefix,
+): void {
   const urls = mockAdt.requests
     .map((request) => request.url)
-    .filter((url) => url.startsWith('/sap/opu/odata/UI2/PAGE_BUILDER_PERS/'));
-  assert.equal(urls.length, 2, 'fine and facade each use exactly one FLP read');
+    .filter((url) => url.startsWith(endpointPrefix));
+  assert.equal(urls.length, 2, `fine and facade each use exactly one ${label}`);
   assert.equal(urls[1], urls[0], 'facade uses the exact fine-grained endpoint');
   assert.ok(
     urls[0]?.startsWith(expectedPrefix),
     `expected ${expectedPrefix}, got ${urls[0]}`,
+  );
+}
+
+function assertExactDuplicatePageBuilderEndpoint(expectedPrefix: string): void {
+  assertExactDuplicateEndpoint(
+    '/sap/opu/odata/UI2/PAGE_BUILDER_PERS/',
+    expectedPrefix,
+    'FLP read',
   );
 }
 
@@ -259,6 +264,118 @@ describe('sap_admin partial facade integration', () => {
     assertExactDuplicatePageBuilderEndpoint(
       "/sap/opu/odata/UI2/PAGE_BUILDER_PERS/Chips('X-SAP-UI2-CHIP%3A%2FMOCK%2FTILE_1')?",
     );
+  });
+
+  it('dispatches certificates_list_pses with exact output parity and exact PSE endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('list_pses', {});
+    assertExactDuplicateEndpoint(
+      '/sap/bc/adt/system/security/pses',
+      '/sap/bc/adt/system/security/pses',
+      'STRUST PSE list read',
+    );
+    assert.ok(
+      !mockAdt.requests.some((request) => request.url.includes('certificates')),
+    );
+  });
+
+  it('dispatches certificates_list with exact output parity and exact certificate-list endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('list_certs', {
+      context: 'SSLC',
+      applic: 'DFAULT',
+    });
+    assertExactDuplicateEndpoint(
+      '/sap/bc/adt/system/security/pses/SSLC/DFAULT/certificates',
+      '/sap/bc/adt/system/security/pses/SSLC/DFAULT/certificates',
+      'STRUST certificate list read',
+    );
+  });
+
+  it('rejects certificate cross-action, mutation, missing, and empty fields before client resolution', async () => {
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', context: 'SSLC' },
+      /does not accept context|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', applic: 'DFAULT' },
+      /does not accept applic|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', pem: '-----BEGIN CERTIFICATE-----' },
+      /pem|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', certId: '1' },
+      /certId|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list', context: 'SSLC' },
+      /applic|Invalid input|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list', applic: 'DFAULT' },
+      /context|Invalid input|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list', context: '', applic: 'DFAULT' },
+      /context|Invalid input|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list', context: 'SSLC', applic: '' },
+      /applic|Invalid input|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'certificates_list',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        catalogId: '/UI2/CATALOG_ALL',
+      },
+      /does not accept catalogId|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'certificates_list',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        objectUri: '/sap/bc/adt/system/security/pses',
+      },
+      /objectUri|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'certificates_list',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        unexpected: true,
+      },
+      /unexpected|Invalid arguments/u,
+    );
+  });
+
+  it('preserves exact fine-grained certificate error prefixes at an error boundary', async () => {
+    const args = {
+      baseUrl: 'http://127.0.0.1:1',
+      username: 'DEVELOPER',
+      password,
+      client: '100',
+    };
+    const fine = await callTool('list_certs', {
+      ...args,
+      context: 'SSLC',
+      applic: 'DFAULT',
+    });
+    const facade = await callTool('sap_admin', {
+      ...args,
+      context: 'SSLC',
+      applic: 'DFAULT',
+      action: 'certificates_list',
+    });
+    assert.equal(fine.raw?.isError, true);
+    assert.equal(facade.raw?.isError, true);
+    assert.equal(facade.json, fine.json);
+    assert.match(String(fine.json), /^list_certs failed: /u);
   });
 
   it('preserves exact fine-grained FLP error prefixes at an error boundary', async () => {

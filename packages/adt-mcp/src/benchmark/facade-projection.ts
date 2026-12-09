@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile actions.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list actions; certificates_upload and certificates_delete are unimplemented end-state projection actions.',
     [
       'connect',
       'disconnect',
@@ -389,9 +389,12 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'flp_list_groups',
       'flp_list_tiles',
       'flp_get_tile',
+      'certificates_list_pses',
+      'certificates_list',
+      'certificates_upload',
+      'certificates_delete',
       'gcts',
       'rfc',
-      'certificates',
     ],
     {
       scope: {
@@ -416,6 +419,28 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
           'Required non-empty CHIP id for the implemented typed flp_get_tile projection action',
         type: 'string',
         minLength: 1,
+      },
+      context: {
+        description:
+          'Required non-empty STRUST PSE context for the implemented typed certificates_list action and the unimplemented certificate mutation projection actions',
+        type: 'string',
+        minLength: 1,
+      },
+      applic: {
+        description:
+          'Required non-empty STRUST PSE application for the implemented typed certificates_list action and the unimplemented certificate mutation projection actions',
+        type: 'string',
+        minLength: 1,
+      },
+      pem: {
+        description:
+          'PEM certificate text for the unimplemented typed certificates_upload projection action only',
+        type: 'string',
+      },
+      certId: {
+        description:
+          'Certificate id for the unimplemented typed certificates_delete projection action only',
+        type: 'string',
       },
       operation: {
         description:

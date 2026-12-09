@@ -250,6 +250,8 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         flp_list_groups: 'read',
         flp_list_tiles: 'read',
         flp_get_tile: 'read',
+        certificates_list_pses: 'read',
+        certificates_list: 'read',
       },
     },
     sap_read: {
