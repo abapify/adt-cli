@@ -293,64 +293,90 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
-type InputProjection = (args: ToolArguments) => Record<string, unknown>;
+interface InputProjectionRule {
+  readonly operation: string;
+  readonly action?: string;
+  readonly constants?: Record<string, unknown>;
+  readonly stringKeys?: readonly string[];
+  readonly includeKeepClass?: boolean;
+}
 
-function copyStringArguments(keys: readonly string[]): InputProjection {
-  return (args) => {
-    const input: Record<string, unknown> = {};
-    for (const key of keys) {
-      if (typeof args[key] === 'string') input[key] = args[key];
+const TRANSPORT_UPDATE_INPUT_KEYS = ['description', 'target', 'project'];
+
+const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
+  {
+    operation: 'sap_write',
+    action: 'checkin_dry_run',
+    constants: { dryRun: true },
+  },
+  {
+    operation: 'sap_write',
+    action: 'checkin_apply',
+    constants: { dryRun: false },
+  },
+  {
+    operation: 'sap_transport',
+    action: 'reassign',
+    stringKeys: ['newOwner'],
+  },
+  {
+    operation: 'sap_transport',
+    action: 'update',
+    stringKeys: TRANSPORT_UPDATE_INPUT_KEYS,
+  },
+  { operation: 'run_abap', includeKeepClass: true },
+  {
+    operation: 'cts_reassign_transport',
+    stringKeys: ['targetUser'],
+  },
+  {
+    operation: 'cts_update_transport',
+    stringKeys: TRANSPORT_UPDATE_INPUT_KEYS,
+  },
+];
+
+function inputProjectionRuleMatches(
+  rule: InputProjectionRule,
+  operation: string,
+  args: ToolArguments,
+): boolean {
+  if (rule.operation !== operation) return false;
+  return rule.action === undefined || rule.action === args.action;
+}
+
+function copyStringInputArguments(
+  input: Record<string, unknown>,
+  args: ToolArguments,
+  keys: readonly string[] = [],
+): void {
+  for (const key of keys) {
+    if (typeof args[key] === 'string') input[key] = args[key];
+  }
+}
+
+function projectInputFlags(
+  operation: string,
+  args: ToolArguments,
+  input: Record<string, unknown>,
+): void {
+  for (const rule of INPUT_PROJECTION_RULES) {
+    if (!inputProjectionRuleMatches(rule, operation, args)) continue;
+    Object.assign(input, rule.constants ?? {});
+    copyStringInputArguments(input, args, rule.stringKeys);
+    if (rule.includeKeepClass) {
+      // The runtime default is cleanup-enabled (`keepClass=false`), so an
+      // absent flag must still expose the conditional deletion capability.
+      input.keepClass = args.keepClass === true;
     }
-    return input;
-  };
+  }
 }
-
-function constantInput(input: Record<string, unknown>): InputProjection {
-  return () => input;
-}
-
-const transportUpdateInputProjection = copyStringArguments([
-  'description',
-  'target',
-  'project',
-]);
-
-const FACADE_ACTION_INPUT_PROJECTIONS: Record<
-  string,
-  Record<string, InputProjection>
-> = {
-  sap_write: {
-    checkin_dry_run: constantInput({ dryRun: true }),
-    checkin_apply: constantInput({ dryRun: false }),
-  },
-  sap_transport: {
-    reassign: copyStringArguments(['newOwner']),
-    update: transportUpdateInputProjection,
-  },
-};
-
-const OPERATION_INPUT_PROJECTIONS: Record<string, InputProjection> = {
-  run_abap: (args) => ({
-    // The runtime default is cleanup-enabled (`keepClass=false`), so an
-    // absent flag must still expose the conditional deletion capability.
-    keepClass: args.keepClass === true,
-  }),
-  cts_reassign_transport: copyStringArguments(['targetUser']),
-  cts_update_transport: transportUpdateInputProjection,
-};
 
 function writeSafetyInputFlags(
   operation: string,
   args: ToolArguments,
 ): Record<string, unknown> {
   const input = inputFlags(args);
-  const action = typeof args.action === 'string' ? args.action : undefined;
-  const facadeProjection = action
-    ? FACADE_ACTION_INPUT_PROJECTIONS[operation]?.[action]
-    : undefined;
-  const operationProjection = OPERATION_INPUT_PROJECTIONS[operation];
-  Object.assign(input, facadeProjection?.(args) ?? {});
-  Object.assign(input, operationProjection?.(args) ?? {});
+  projectInputFlags(operation, args, input);
   return input;
 }
 
