@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement the first partial read-only sap_admin facade slice with exactly system_info and discovery while preserving exact fine-grained MCP behavior and fail-closed safety boundaries

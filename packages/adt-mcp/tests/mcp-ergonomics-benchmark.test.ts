@@ -104,6 +104,7 @@ describe('MCP ergonomics benchmark', () => {
       [...current.implementedPartialFacade.surface.toolNames].sort(),
       [
         'sap_activate',
+        'sap_admin',
         'sap_navigate',
         'sap_quality',
         'sap_read',
@@ -113,6 +114,7 @@ describe('MCP ergonomics benchmark', () => {
       ],
     );
     assert.deepEqual(current.implementedPartialFacade.implementedTools, [
+      'sap_admin',
       'sap_read',
       'sap_search',
       'sap_navigate',
@@ -135,8 +137,8 @@ describe('MCP ergonomics benchmark', () => {
     }
     assert.equal(
       current.implementedPartialFacade.surface.toolNames.includes('sap_admin'),
-      false,
-      'sap_admin must remain unimplemented',
+      true,
+      'sap_admin partial read-only slice must be implemented in facade mode',
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -153,6 +155,14 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.evidenceBoundaries.projection,
       /quality lint_and_fix and list_rules are implemented local lint helper actions/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /sap_admin is implemented only as the partial read-only system_info\/discovery slice/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /connect, disconnect, gcts, rfc, flp, certificates, and generic operation dispatch remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -187,6 +197,10 @@ describe('MCP ergonomics benchmark', () => {
       /other task-management actions remain projection-only/i,
     );
     assert.match(
+      current.implementedPartialFacade.boundary,
+      /sap_admin implements only read-only system_info\/discovery/i,
+    );
+    assert.match(
       current.evidenceBoundaries.implementedFacade,
       /sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source\/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run\/checkin_apply local-checkin slice/i,
     );
@@ -213,6 +227,33 @@ describe('MCP ergonomics benchmark', () => {
       'lint_and_fix',
       'list_rules',
     ]);
+  });
+
+  it('models administration scope/filter truthfully in the end-state projection', () => {
+    const admin = PROJECTED_FACADE_TOOLS.find(
+      (tool) => tool.name === 'sap_admin',
+    );
+    assert.ok(admin);
+    assert.deepEqual(projectedFacadeToolActions(admin), [
+      'connect',
+      'disconnect',
+      'system_info',
+      'discovery',
+      'gcts',
+      'rfc',
+      'flp',
+      'certificates',
+    ]);
+    const properties = admin.inputSchema.properties as Record<
+      string,
+      { enum?: string[]; type?: string; description?: string }
+    >;
+    assert.deepEqual(properties.scope?.enum, ['session', 'system', 'both']);
+    assert.equal(properties.filter?.type, 'string');
+    assert.match(
+      String(properties.operation?.description),
+      /not implemented by the partial production facade/i,
+    );
   });
 
   it('keeps every projected canonical action inside the facade projection', async () => {

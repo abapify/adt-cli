@@ -2,11 +2,11 @@
  * Benchmark-only projection of the proposed intent-based MCP facade.
  *
  * These descriptors are benchmark projection data, not the registration source
- * for production MCP tools. `sap_read`, `sap_search`, `sap_navigate`,
- * `sap_quality`, `sap_activate`, `sap_write`, and `sap_transport` now have
- * separate real implementations for partial slices, but the complete multi-tool
- * facade represented here remains projection data as an end-state surface. The
- * descriptors exist so the benchmark can make
+ * for production MCP tools. `sap_admin`, `sap_read`, `sap_search`,
+ * `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and
+ * `sap_transport` now have separate real implementations for partial slices,
+ * but the complete multi-tool facade represented here remains projection data
+ * as an end-state surface. The descriptors exist so the benchmark can make
  * surface-cost and round-trip assumptions explicit instead of hand-waving
  * them in prose.
  */
@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'Connect, disconnect, inspect systems, and administer ancillary SAP services through one explicit administration intent.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers only the read-only system_info and discovery actions.',
     [
       'connect',
       'disconnect',
@@ -391,12 +391,25 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'certificates',
     ],
     {
+      scope: {
+        description:
+          'System information scope for the implemented system_info projection action',
+        type: 'string',
+        enum: ['session', 'system', 'both'],
+      },
+      filter: {
+        description:
+          'Workspace title substring filter for the implemented discovery projection action',
+        type: 'string',
+      },
       operation: {
-        description: 'Ancillary service operation when action requires one',
+        description:
+          'Ancillary service operation when an end-state projection action requires one; not implemented by the partial production facade',
         type: 'string',
       },
       parameters: {
-        description: 'Operation-specific parameters',
+        description:
+          'Operation-specific end-state projection parameters; not implemented by the partial production facade',
         type: 'object',
       },
     },

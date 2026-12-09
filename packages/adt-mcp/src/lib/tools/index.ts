@@ -133,6 +133,7 @@ import { registerSapQualityTool } from './sap-quality';
 import { registerSapActivateTool } from './sap-activate';
 import { registerSapWriteTool } from './sap-write';
 import { registerSapTransportTool } from './sap-transport';
+import { registerSapAdminTool } from './sap-admin';
 import { writeSafetyServer } from './write-safety';
 import {
   resolveWriteSafetyPolicy,
@@ -281,6 +282,7 @@ export function registerToolDefinitions(
     registerFineGrainedToolDefinitions(server, ctx);
   }
   if (toolSurface === 'facade' || toolSurface === 'both') {
+    registerSapAdminTool(server, ctx);
     registerSapReadTool(server, ctx);
     registerSapSearchTool(server, ctx);
     registerSapNavigateTool(server, ctx);

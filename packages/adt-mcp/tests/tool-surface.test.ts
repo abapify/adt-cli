@@ -52,6 +52,7 @@ describe('MCP tool surface configuration', () => {
     try {
       assert.ok(names.includes('get_source'));
       assert.ok(names.includes('search_objects'));
+      assert.ok(!names.includes('sap_admin'));
       assert.ok(!names.includes('sap_read'));
       assert.ok(!names.includes('sap_search'));
       assert.ok(!names.includes('sap_navigate'));
@@ -72,6 +73,7 @@ describe('MCP tool surface configuration', () => {
       const { names, server, client } = await listToolNames();
       try {
         assert.ok(names.includes('get_source'));
+        assert.ok(!names.includes('sap_admin'));
         assert.ok(!names.includes('sap_read'));
         assert.ok(!names.includes('sap_navigate'));
         assert.ok(!names.includes('sap_quality'));
@@ -92,6 +94,7 @@ describe('MCP tool surface configuration', () => {
     try {
       assert.deepEqual([...names].sort(), [
         'sap_activate',
+        'sap_admin',
         'sap_navigate',
         'sap_quality',
         'sap_read',
@@ -109,6 +112,7 @@ describe('MCP tool surface configuration', () => {
     try {
       assert.ok(names.includes('get_source'));
       assert.ok(names.includes('search_objects'));
+      assert.ok(names.includes('sap_admin'));
       assert.ok(names.includes('sap_read'));
       assert.ok(names.includes('sap_search'));
       assert.ok(names.includes('sap_navigate'));
@@ -134,6 +138,7 @@ describe('MCP tool surface configuration', () => {
       await server.connect(serverTransport);
       await client.connect(clientTransport);
       const listed = await client.listTools();
+      const admin = listed.tools.find((tool) => tool.name === 'sap_admin');
       const read = listed.tools.find((tool) => tool.name === 'sap_read');
       const search = listed.tools.find((tool) => tool.name === 'sap_search');
       const navigate = listed.tools.find(
@@ -146,6 +151,10 @@ describe('MCP tool surface configuration', () => {
       const write = listed.tools.find((tool) => tool.name === 'sap_write');
       const transport = listed.tools.find(
         (tool) => tool.name === 'sap_transport',
+      );
+      assert.deepEqual(
+        (admin?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+        ['system_info', 'discovery'],
       );
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,

@@ -111,6 +111,41 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         'Exact mixed-action read controls for the implemented partial quality facade slice. lint, lint_and_fix, and list_rules are local-only and none of the read actions mutates SAP repository state; AUnit unit_tests and ATC atc_run are separately inventoried as safe external execution.',
     },
     {
+      id: 'control.read.mcp_admin_facade',
+      title:
+        'Read SAP system information and service discovery through the partial MCP administration facade',
+      riskClass: 'read',
+      mutationKind: 'none',
+      surfaceBindings: [
+        ...mcp(['sap_admin'], 'system_info'),
+        ...mcp(['sap_admin'], 'discovery'),
+      ],
+      objectRelevance: 'none',
+      packageRelevance: 'none',
+      transportRelevance: 'none',
+      sideEffects: [],
+      evidence: [
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+          'registerSapAdminTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/read-operations.ts',
+          'executeSystemInfoRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/read-operations.ts',
+          'executeDiscoveryRead',
+        ),
+      ],
+      confidence: 'source-backed',
+      notes:
+        'Exact mixed-action read controls for the implemented partial administration facade slice. connect, disconnect, gcts, rfc, flp, certificates, generic operation dispatch, and all other administration actions remain outside the inventory.',
+    },
+    {
       id: 'control.read.mcp_navigate_facade',
       title: 'Navigate SAP objects through the partial MCP facade',
       riskClass: 'read',

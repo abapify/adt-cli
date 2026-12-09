@@ -487,6 +487,25 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
       assert.equal(decision?.unknownOperation, false);
     }
+
+    const adminActions = ['system_info', 'discovery'] as const;
+    for (const action of adminActions) {
+      const decision = evaluateMcpWriteSafety('sap_admin', { action }, {});
+      assert.equal(decision?.decision, 'allow', `sap_admin/${action}`);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(decision?.matchedEntry?.id, 'control.read.mcp_admin_facade');
+      assert.equal(decision?.matchedBinding?.action, action);
+    }
+    for (const action of ['connect', 'disconnect', 'gcts'] as const) {
+      const decision = evaluateMcpWriteSafety('sap_admin', { action }, {});
+      assert.equal(decision?.decision, 'deny', `sap_admin/${action}`);
+      assert.equal(decision?.unknownOperation, true);
+    }
+    const missingAdminAction = evaluateMcpWriteSafety('sap_admin', {}, {});
+    assert.equal(missingAdminAction?.decision, 'deny');
+    assert.equal(missingAdminAction?.unknownOperation, true);
+
     const defaultFacadeAunit = evaluateMcpWriteSafety(
       'sap_quality',
       {
@@ -1707,6 +1726,26 @@ describe('MCP write-safety enforcement', () => {
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {
+    const admin = await callOnce(
+      {},
+      'sap_admin',
+      { ...connArgs(), action: 'system_info', scope: 'system' },
+      'facade',
+    );
+    assert.notEqual(admin.result.isError, true);
+    assert.equal(admin.clientFactoryCalls, 1);
+    assert.ok(payload(admin.result).system);
+
+    const adminDiscovery = await callOnce(
+      {},
+      'sap_admin',
+      { ...connArgs(), action: 'discovery' },
+      'facade',
+    );
+    assert.notEqual(adminDiscovery.result.isError, true);
+    assert.equal(adminDiscovery.clientFactoryCalls, 1);
+    assert.ok(payload(adminDiscovery.result).workspaces);
+
     const { result, clientFactoryCalls } = await callOnce(
       {},
       'sap_read',
