@@ -87,7 +87,7 @@ const createObjectWithSourceInputSchema = z.strictObject({
   ...facadeConnectionValidationShape,
   objectName: nonPaddedNonBlankString,
   objectType: nonPaddedNonBlankString.refine(
-    (value) => isSourceBackedObjectType(value),
+    (value) => isSourceBackedObjectType(value.toUpperCase()),
     {
       message:
         'objectType must be a source-backed creation type (PROG, INCL, CLAS, INTF, DDLS, DCLS, BDEF, SRVD)',

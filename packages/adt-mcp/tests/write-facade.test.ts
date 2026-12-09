@@ -414,7 +414,7 @@ describe('sap_write partial facade integration', () => {
       ...connArgs(),
       action: 'create_object_with_source',
       objectName: 'ZCL_COMPOSITE',
-      objectType: 'CLAS',
+      objectType: 'clas',
       description: 'Composite test class',
       packageName: 'ZPKG',
       transport: 'DEVK900001',

@@ -76,14 +76,14 @@ export interface CreateAdtObjectArgs {
 }
 
 export function isCreateObjectType(type: string): type is CreateObjectType {
-  return CREATE_OBJECT_TYPES.includes(type.toUpperCase() as CreateObjectType);
+  return CREATE_OBJECT_TYPES.some((supportedType) => supportedType === type);
 }
 
 export function isSourceBackedObjectType(
   type: string,
 ): type is SourceBackedObjectType {
-  return SOURCE_BACKED_OBJECT_TYPES.includes(
-    type.toUpperCase() as SourceBackedObjectType,
+  return SOURCE_BACKED_OBJECT_TYPES.some(
+    (supportedType) => supportedType === type,
   );
 }
 

@@ -207,6 +207,26 @@ describe('CLI + MCP parity (create object with source facade)', () => {
     ).toBe(true);
   });
 
+  it('strict class metadata preserves dollar sequences in descriptions literally', async () => {
+    const create = await runCliCommand(harness, [
+      'class',
+      'create',
+      'ZCL_DOLLAR_SEQUENCE',
+      'Cost $$ and $& tax',
+      '$TMP',
+      '--json',
+    ]);
+    expect(create.exitCode, create.stderr || create.stdout).toBe(0);
+
+    const response = await fetch(
+      `${harness.connection.baseUrl}/sap/bc/adt/oo/classes/zcl_dollar_sequence`,
+    );
+    expect(response.status).toBe(200);
+    const metadata = await response.text();
+    expect(metadata).toContain('adtcore:description="Cost $$ and $&amp; tax"');
+    expect(metadata).not.toContain('Sample class');
+  });
+
   it('parity: facade composite never activates the object', async () => {
     const before = harness.mock.requests.filter((r) =>
       r.url.includes('/sap/bc/adt/activation'),

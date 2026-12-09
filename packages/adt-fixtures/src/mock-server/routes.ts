@@ -116,20 +116,20 @@ function createdClassMetadata(template: string, requestBody: string): string {
     : undefined;
 
   let metadata = template
-    .replaceAll('ZCL_SAMPLE_CLASS', escapeXmlAttribute(upperName))
-    .replaceAll('zcl_sample_class', encodeURIComponent(lowerName));
+    .replaceAll('ZCL_SAMPLE_CLASS', () => escapeXmlAttribute(upperName))
+    .replaceAll('zcl_sample_class', () => encodeURIComponent(lowerName));
   if (description !== undefined) {
     metadata = metadata.replaceAll(
       'adtcore:description="Sample class"',
-      `adtcore:description="${escapeXmlAttribute(description)}"`,
+      () => `adtcore:description="${escapeXmlAttribute(description)}"`,
     );
   }
   if (packageName) {
     metadata = metadata
-      .replaceAll('%24tmp', encodeURIComponent(packageName.toLowerCase()))
+      .replaceAll('%24tmp', () => encodeURIComponent(packageName.toLowerCase()))
       .replaceAll(
         'adtcore:name="$TMP"',
-        `adtcore:name="${escapeXmlAttribute(packageName.toUpperCase())}"`,
+        () => `adtcore:name="${escapeXmlAttribute(packageName.toUpperCase())}"`,
       );
   }
   return metadata;

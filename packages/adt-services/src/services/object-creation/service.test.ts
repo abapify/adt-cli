@@ -86,7 +86,8 @@ describe('object creation service', () => {
       expect(isCreateObjectType(type)).toBe(true);
       expect(isSourceBackedObjectType(type)).toBe(true);
     }
-    expect(isCreateObjectType('clas')).toBe(true);
+    expect(isCreateObjectType('clas')).toBe(false);
+    expect(isSourceBackedObjectType('clas')).toBe(false);
     expect(isCreateObjectType('XXXX')).toBe(false);
     expect(isSourceBackedObjectType('DEVC')).toBe(false);
   });
