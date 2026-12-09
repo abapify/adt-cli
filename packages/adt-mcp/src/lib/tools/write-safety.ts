@@ -330,6 +330,16 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     stringKeys: ['context', 'applic', 'certId'],
   },
   {
+    // RFC payload and module names are security-sensitive invocation detail,
+    // not policy object evidence. Facade RFC input evidence is intentionally
+    // empty; even irrelevant generic control flags are omitted because facade
+    // validation rejects them later and they must not become effective policy
+    // evidence.
+    operation: 'sap_admin',
+    action: 'rfc',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     operation: 'sap_write',
     action: 'create_object_with_source',
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],

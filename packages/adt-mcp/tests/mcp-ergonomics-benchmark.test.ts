@@ -162,7 +162,15 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts and rfc remain projection-only/i,
+      /gcts remains projection-only/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /implemented rfc action is an exact typed alias/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /canonical CLI adt rfc command already exists; this slice creates no CLI command/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -198,7 +206,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations/i,
+      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -247,8 +255,8 @@ describe('MCP ergonomics benchmark', () => {
       'certificates_list',
       'certificates_upload',
       'certificates_delete',
-      'gcts',
       'rfc',
+      'gcts',
     ]);
     assert.equal(
       projectedFacadeToolActions(admin).includes('certificates'),
@@ -265,6 +273,8 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.tileId?.type, 'string');
     assert.equal(properties.context?.type, 'string');
     assert.equal(properties.applic?.type, 'string');
+    assert.equal(properties.functionModule?.type, 'string');
+    assert.equal(properties.parameters?.type, 'object');
     assert.match(
       String(properties.pem?.description),
       /implemented typed certificates_upload action only/i,

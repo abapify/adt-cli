@@ -88,19 +88,14 @@ test('admin facade action classes separate implemented access from fail-closed u
   for (const action of [
     'certificates_upload',
     'certificates_delete',
+    'rfc',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
     );
   }
-  for (const action of [
-    'gcts',
-    'rfc',
-    'flp',
-    'certificates',
-    'operation',
-  ] as const) {
+  for (const action of ['gcts', 'flp', 'certificates', 'operation'] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
@@ -964,6 +959,7 @@ test('destination mode projects sap_activate only to write authority with exact 
         'certificates_list',
         'certificates_upload',
         'certificates_delete',
+        'rfc',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1050,6 +1046,45 @@ test('destination mode projects sap_activate only to write authority with exact 
       )[0]?.text ?? '',
       /WRITE_SAFETY_READ_ONLY_MODE/u,
       'destination admission happens before write-safety denial for the write-class mutation action',
+    );
+
+    const wrongDestinationRfc = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'prod',
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+      },
+    });
+    assert.strictEqual(wrongDestinationRfc.isError, true);
+    assert.strictEqual(
+      (
+        wrongDestinationRfc.content as Array<{
+          type: 'text';
+          text: string;
+        }>
+      )[0]?.text,
+      'mcp_scope_denied',
+    );
+
+    const scopedRfc = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'dev',
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+      },
+    });
+    assert.strictEqual(scopedRfc.isError, true);
+    assert.match(
+      (
+        scopedRfc.content as Array<{
+          type: 'text';
+          text: string;
+        }>
+      )[0]?.text ?? '',
+      /WRITE_SAFETY_READ_ONLY_MODE/u,
+      'destination admission happens before write-safety denial for the write-class RFC action',
     );
 
     const admittedButWriteGated = await client.callTool({

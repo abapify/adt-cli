@@ -3,9 +3,9 @@
  *
  * This slice intentionally covers only exact MCP session lifecycle control and
  * system-info/service-discovery reads, four read-only FLP queries, two read-only
- * STRUST inventory queries, and two typed write-gated STRUST mutations. It
- * delegates every action to the same operation implementation as the
- * corresponding fine-grained tool.
+ * STRUST inventory queries, two typed write-gated STRUST mutations, and one
+ * typed external-side-effects-gated RFC invocation. It delegates every action
+ * to the same operation implementation as the corresponding fine-grained tool.
  */
 
 import { z } from 'zod';
@@ -40,6 +40,7 @@ import {
   executeListPsesRead,
   executeUploadCertificateMutation,
 } from './certificate-operations';
+import { executeRfcCall } from './rfc-operations';
 
 export const SAP_ADMIN_ACTIONS = [
   'connect',
@@ -54,6 +55,7 @@ export const SAP_ADMIN_ACTIONS = [
   'certificates_list',
   'certificates_upload',
   'certificates_delete',
+  'rfc',
 ] as const;
 
 export type SapAdminAction = (typeof SAP_ADMIN_ACTIONS)[number];
@@ -106,6 +108,11 @@ const ADMIN_ACTION_INPUT_SCHEMAS = {
     applic: z.string().min(1),
     certId: z.string().min(1),
   }),
+  rfc: z.looseObject({
+    ...ADMIN_CONNECTION_INPUT_SHAPE,
+    functionModule: z.string().min(1),
+    parameters: z.record(z.string(), z.unknown()).optional(),
+  }),
 } as const;
 
 const ADMIN_ROUTING_FIELDS = [
@@ -131,12 +138,14 @@ const ADMIN_ACTION_ALLOWED_FIELDS: Record<SapAdminAction, readonly string[]> = {
   certificates_list: [...ADMIN_ROUTING_FIELDS, 'context', 'applic'],
   certificates_upload: [...ADMIN_ROUTING_FIELDS, 'context', 'applic', 'pem'],
   certificates_delete: [...ADMIN_ROUTING_FIELDS, 'context', 'applic', 'certId'],
+  rfc: [...ADMIN_ROUTING_FIELDS, 'functionModule', 'parameters'],
 };
 
 const ADMIN_SYSTEM_DISCOVERY_FIELDS = ['scope', 'filter'] as const;
 const ADMIN_FLP_INPUT_FIELDS = ['catalogId', 'tileId'] as const;
 const ADMIN_CERTIFICATE_INPUT_FIELDS = ['context', 'applic'] as const;
 const ADMIN_CERTIFICATE_MUTATION_FIELDS = ['certId', 'pem'] as const;
+const ADMIN_RFC_INPUT_FIELDS = ['functionModule', 'parameters'] as const;
 const ADMIN_RAW_URI_FIELDS = ['objectUri', 'objectUris'] as const;
 
 const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
@@ -148,6 +157,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   disconnect: [
@@ -160,6 +170,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   system_info: [
@@ -167,6 +178,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   discovery: [
@@ -174,6 +186,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   flp_list_catalogs: [
@@ -181,6 +194,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   flp_list_groups: [
@@ -188,6 +202,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   flp_list_tiles: [
@@ -195,6 +210,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     'tileId',
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   flp_get_tile: [
@@ -202,6 +218,7 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     'catalogId',
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   certificates_list_pses: [
@@ -209,24 +226,35 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   certificates_list: [
     ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   certificates_upload: [
     ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
     ...ADMIN_FLP_INPUT_FIELDS,
     'certId',
+    ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
   certificates_delete: [
     ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
     ...ADMIN_FLP_INPUT_FIELDS,
     'pem',
+    ...ADMIN_RFC_INPUT_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  rfc: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
 };
@@ -414,6 +442,23 @@ const executeAdminCertificatesDelete = createAdminAction(
     ),
 );
 
+const executeAdminRfc = createAdminAction(
+  'rfc',
+  ADMIN_ACTION_INPUT_SCHEMAS.rfc,
+  (ctx, args, extra, input) =>
+    executeRfcCall(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        functionModule: input.functionModule,
+        ...(input.parameters !== undefined
+          ? { parameters: input.parameters }
+          : {}),
+      },
+      extra,
+    ),
+);
+
 async function executeAdminAction(
   ctx: ToolContext,
   args: AdminActionArgs,
@@ -444,6 +489,8 @@ async function executeAdminAction(
       return executeAdminCertificatesUpload(ctx, args, extra);
     case 'certificates_delete':
       return executeAdminCertificatesDelete(ctx, args, extra);
+    case 'rfc':
+      return executeAdminRfc(ctx, args, extra);
     default:
       return errorResult(`Unknown sap_admin action: ${String(args.action)}`);
   }
@@ -457,27 +504,27 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, or read or mutate STRUST PSE/certificate inventory through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, and certificates_delete are implemented in this slice; gcts, rfc, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
+        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, or invoke one RFC function module through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, and rfc are implemented in this slice; gcts, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations and RFC invocation reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
       inputSchema: z.strictObject({
         baseUrl: sessionOrConnectionShape.baseUrl.describe(
-          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
+          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate/RFC routing; rejected by disconnect.',
         ),
         client: sessionOrConnectionShape.client.describe(
-          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
+          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate/RFC routing; for rfc it is also the exact sap-client query override. Rejected by disconnect.',
         ),
         username: sessionOrConnectionShape.username.describe(
-          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
+          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC routing; rejected by disconnect.',
         ),
         password: sessionOrConnectionShape.password.describe(
-          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
+          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC routing; rejected by disconnect.',
         ),
         systemId: sessionOrConnectionShape.systemId.describe(
-          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
+          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate/RFC routing; rejected by disconnect.',
         ),
         action: z
           .enum(SAP_ADMIN_ACTIONS)
           .describe(
-            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, and certificates_delete.',
+            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, and rfc.',
           ),
         scope: systemInfoReadInputShape.scope.describe(
           'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
@@ -529,6 +576,19 @@ export function registerSapAdminTool(
           .optional()
           .describe(
             'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_delete. Certificate id. Rejected by every other action.',
+          ),
+        functionModule: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is rfc. RFC function module name. This non-empty requirement is facade-only validation hardening because fine-grained call_rfc only requires a string. Rejected by every other action.',
+          ),
+        parameters: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe(
+            'Optional only for rfc: object-valued flat RFC parameter map. Malformed non-object values are rejected before client resolution. RFC payload values are never copied into write-safety or audit evidence. Rejected by every other action.',
           ),
         objectUri: z.never().optional(),
         objectUris: z.never().optional(),

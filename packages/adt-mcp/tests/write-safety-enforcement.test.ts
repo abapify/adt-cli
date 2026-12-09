@@ -543,7 +543,6 @@ describe('MCP write-safety enforcement', () => {
     }
     for (const action of [
       'gcts',
-      'rfc',
       'flp',
       'certificates',
       'operation',
@@ -557,7 +556,9 @@ describe('MCP write-safety enforcement', () => {
       evaluateMcpWriteSafety('sap_admin', {}, {}),
       'sap_admin without action',
     );
+  });
 
+  it('uses exact admin mutation and RFC inventory bindings', () => {
     const defaultUpload = evaluateMcpWriteSafety(
       'sap_admin',
       {
@@ -631,6 +632,39 @@ describe('MCP write-safety enforcement', () => {
       'certificates_delete',
     );
 
+    const rfcArgs = {
+      action: 'rfc',
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+    };
+    const defaultRfc = evaluateMcpWriteSafety('sap_admin', rfcArgs, {});
+    assert.equal(defaultRfc?.decision, 'deny');
+    assert.equal(defaultRfc?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(defaultRfc?.matchedEntry?.id, 'sap.execution.rfc_call');
+    assert.equal(defaultRfc?.matchedBinding?.action, 'rfc');
+    assert.equal(defaultRfc?.unknownOperation, false);
+
+    const writeOnlyRfc = evaluateMcpWriteSafety(
+      'sap_admin',
+      rfcArgs,
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnlyRfc?.decision, 'deny');
+    assert.equal(
+      writeOnlyRfc?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+
+    const externalRfc = evaluateMcpWriteSafety('sap_admin', rfcArgs, {
+      ...WRITE_OPT_IN,
+      allowExternalSideEffects: true,
+    });
+    assert.equal(externalRfc?.decision, 'allow');
+    assert.equal(externalRfc?.matchedEntry?.id, 'sap.execution.rfc_call');
+    assert.equal(externalRfc?.matchedBinding?.action, 'rfc');
+  });
+
+  it('uses exact quality external execution facade inventory bindings', () => {
     const defaultFacadeAunit = evaluateMcpWriteSafety(
       'sap_quality',
       {
@@ -1743,6 +1777,46 @@ describe('MCP write-safety enforcement', () => {
     await mockAdt.reset();
   });
 
+  it('keeps facade RFC input evidence empty without copying invocation payload detail', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'rfc',
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+    });
+    assert.equal(invocation.operation, 'sap_admin');
+    assert.equal(invocation.action, 'rfc');
+    assert.deepEqual(invocation.input, {});
+    assert.equal(invocation.objectType, undefined);
+    assert.equal(invocation.objectName, undefined);
+    assert.equal(invocation.packageName, undefined);
+    assert.equal(invocation.transportRequest, undefined);
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        parameters: { REQUTEXT: 'hello' },
+      },
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+    );
+    assert.ok(decision);
+    const auditEvent = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: 'rfc-facade-test',
+    });
+    const serializedAudit = JSON.stringify(auditEvent);
+    assert.equal(serializedAudit.includes('REQUTEXT'), false);
+    assert.equal(serializedAudit.includes('parameters'), false);
+    assert.equal(serializedAudit.includes('STFC_CONNECTION'), false);
+  });
+
   it('projects certificate mutation input evidence without PEM payload', () => {
     const pem =
       '-----BEGIN CERTIFICATE-----\nMIIBIjANmock==\n-----END CERTIFICATE-----\n';
@@ -1810,6 +1884,51 @@ describe('MCP write-safety enforcement', () => {
     const serializedAudit = JSON.stringify(auditEvent);
     assert.equal(serializedAudit.includes('BEGIN CERTIFICATE'), false);
     assert.equal(serializedAudit.includes('"pem"'), false);
+  });
+
+  it('denies facade RFC before client resolution by default and applies the external-side-effects gate', async () => {
+    const rfcArgs = {
+      ...connArgs(),
+      action: 'rfc',
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+    };
+
+    const readOnlyDenied = await callOnce({}, 'sap_admin', rfcArgs, 'facade');
+    assert.equal(readOnlyDenied.result.isError, true);
+    assert.equal(readOnlyDenied.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(readOnlyDenied.result),
+      'WRITE_SAFETY_READ_ONLY_MODE',
+    );
+
+    const writeOnlyDenied = await callOnce(
+      WRITE_OPT_IN,
+      'sap_admin',
+      rfcArgs,
+      'facade',
+    );
+    assert.equal(writeOnlyDenied.result.isError, true);
+    assert.equal(writeOnlyDenied.clientFactoryCalls, 0);
+    assert.equal(
+      denialCode(writeOnlyDenied.result),
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+    );
+
+    await mockAdt.reset();
+    const admitted = await callOnce(
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      'sap_admin',
+      rfcArgs,
+      'facade',
+    );
+    assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+    assert.equal(admitted.clientFactoryCalls, 1);
+    assert.deepEqual(payload(admitted.result), {
+      ECHOTEXT: 'hello',
+      RESPTEXT: 'MOCK SAP SYSTEM Sysid: MCK',
+    });
+    await mockAdt.reset();
   });
 
   it('denies facade certificate mutations before client resolution by default and applies write/destructive gates', async () => {

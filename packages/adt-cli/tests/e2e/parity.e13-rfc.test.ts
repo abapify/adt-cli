@@ -3,7 +3,9 @@
  *
  * The mock server's `/sap/bc/soap/rfc` route always returns a canned
  * STFC_CONNECTION.Response with `ECHOTEXT=hello` and a mock `RESPTEXT`.
- * Both CLI and MCP paths should produce the same decoded response.
+ * Both CLI and MCP paths should produce the same decoded response. Facade
+ * parity is transitive mock-only evidence through exact fine-grained MCP
+ * equality; no live SAP/BTP validation is claimed.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -18,7 +20,7 @@ describe('CLI + MCP parity (E13 rfc)', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -73,6 +75,39 @@ describe('CLI + MCP parity (E13 rfc)', () => {
     expect(cli.exitCode).toBe(0);
     expect(mcp.isError).toBe(false);
     expect(cli.stdout).toContain(`"ECHOTEXT": "${mcp.json.ECHOTEXT}"`);
+  });
+
+  it('facade `sap_admin` rfc exactly matches fine-grained MCP output, making CLI parity transitive', async () => {
+    const fine = await callMcpTool<{ ECHOTEXT: string; RESPTEXT: string }>(
+      harness,
+      'call_rfc',
+      {
+        functionModule: 'STFC_CONNECTION',
+        parameters: { REQUTEXT: 'hello' },
+      },
+    );
+    const facade = await callMcpTool<{ ECHOTEXT: string; RESPTEXT: string }>(
+      harness,
+      'sap_admin',
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        parameters: { REQUTEXT: 'hello' },
+      },
+    );
+    expect(fine.isError).toBe(false);
+    expect(facade.isError).toBe(false);
+    expect(facade.json).toEqual(fine.json);
+
+    const cli = await runCliCommand(harness, [
+      'rfc',
+      'STFC_CONNECTION',
+      '--param',
+      'REQUTEXT=hello',
+    ]);
+    expect(cli.exitCode).toBe(0);
+    expect(cli.stdout).toContain(`"ECHOTEXT": "${facade.json.ECHOTEXT}"`);
+    expect(cli.stdout).toContain(`"RESPTEXT": "${facade.json.RESPTEXT}"`);
   });
 
   it('CLI: rejects malformed --param (missing =)', async () => {

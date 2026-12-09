@@ -60,6 +60,7 @@ const ADMIN_FINE_ACTIONS = {
   list_certs: 'certificates_list',
   upload_cert: 'certificates_upload',
   delete_cert: 'certificates_delete',
+  call_rfc: 'rfc',
 } as const;
 
 async function assertAdminParity(
@@ -160,6 +161,7 @@ describe('sap_admin partial facade integration', () => {
         readOnly: false,
         allowWrites: true,
         allowDestructiveDelete: true,
+        allowExternalSideEffects: true,
       },
       clientFactory: (params: ConnectionParams): AdtClient => {
         clientFactoryCalls++;
@@ -362,6 +364,132 @@ describe('sap_admin partial facade integration', () => {
       applic: 'DFAULT',
       certId: '1',
     });
+  });
+
+  it('dispatches rfc with exact output parity and exact SOAP endpoint/body behavior', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('call_rfc', {
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/soap/rfc',
+      'POST',
+      'SOAP RFC invocation',
+    );
+    assert.ok(
+      matches[0]?.url.includes('sap-client=100'),
+      'fine-grained client field is present in the exact shared RFC endpoint behavior',
+    );
+    assert.equal(matches[1]?.body, matches[0]?.body);
+    const facade = await callTool('sap_admin', {
+      ...connArgs(),
+      action: 'rfc',
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+    });
+    assert.deepEqual(facade.json, {
+      ECHOTEXT: 'hello',
+      RESPTEXT: 'MOCK SAP SYSTEM Sysid: MCK',
+    });
+  });
+
+  it('preserves exact fine-grained rfc sap-client endpoint behavior', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('call_rfc', {
+      client: '200',
+      functionModule: 'STFC_CONNECTION',
+      parameters: { REQUTEXT: 'hello' },
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/soap/rfc',
+      'POST',
+      'SOAP RFC invocation with client override',
+    );
+    assert.ok(matches[0]?.url.includes('sap-client=200'));
+    assert.equal(matches[1]?.url, matches[0]?.url);
+  });
+
+  it('preserves exact rfc generic error prefix at an error boundary', async () => {
+    const args = {
+      baseUrl: 'http://127.0.0.1:1',
+      username: 'DEVELOPER',
+      password,
+      client: '100',
+      functionModule: 'STFC_CONNECTION',
+    };
+    const fine = await callTool('call_rfc', args);
+    const facade = await callTool('sap_admin', { ...args, action: 'rfc' });
+    assert.equal(fine.raw?.isError, true);
+    assert.equal(facade.raw?.isError, true);
+    assert.equal(facade.json, fine.json);
+    assert.match(String(fine.json), /^call_rfc failed: /u);
+  });
+
+  it('rejects rfc missing, empty, malformed, cross-action, raw URI, and unknown fields before client resolution', async () => {
+    for (const args of [
+      { action: 'rfc' },
+      { action: 'rfc', functionModule: '' },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        parameters: 'not-an-object',
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        parameters: ['not-an-object'],
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        parameters: null,
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        context: 'SSLC',
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        pem: '-----BEGIN CERTIFICATE-----',
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        catalogId: '/UI2/CATALOG_ALL',
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        objectUri: '/sap/bc/soap/rfc',
+      },
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        unexpected: true,
+      },
+    ]) {
+      await assertRejectedBeforeResolution(
+        args,
+        /functionModule|parameters|does not accept|Invalid input|Invalid arguments|objectUri|unexpected/u,
+      );
+    }
+  });
+
+  it('rejects RFC field leakage into other actions before client resolution', async () => {
+    await assertRejectedBeforeResolution(
+      { action: 'system_info', functionModule: 'STFC_CONNECTION' },
+      /functionModule|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'certificates_list_pses',
+        parameters: { REQUTEXT: 'hello' },
+      },
+      /parameters|Invalid arguments/u,
+    );
   });
 
   it('preserves exact non-PEM upload precheck before client resolution on both surfaces', async () => {
