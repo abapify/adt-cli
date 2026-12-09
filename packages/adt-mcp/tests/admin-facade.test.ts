@@ -58,6 +58,8 @@ const ADMIN_FINE_ACTIONS = {
   get_flp_tile: 'flp_get_tile',
   list_pses: 'certificates_list_pses',
   list_certs: 'certificates_list',
+  upload_cert: 'certificates_upload',
+  delete_cert: 'certificates_delete',
 } as const;
 
 async function assertAdminParity(
@@ -103,6 +105,28 @@ function assertExactDuplicateEndpoint(
   );
 }
 
+function assertExactDuplicateEndpointMethod(
+  endpointPrefix: string,
+  method: string,
+  label: string,
+): readonly { url: string; body: string }[] {
+  const matches = mockAdt.requests.filter(
+    (request) =>
+      request.method === method && request.url.startsWith(endpointPrefix),
+  );
+  assert.equal(
+    matches.length,
+    2,
+    `fine and facade each use exactly one ${method} ${label}`,
+  );
+  assert.equal(
+    matches[1]?.url,
+    matches[0]?.url,
+    'facade uses the exact fine-grained endpoint',
+  );
+  return matches.map(({ url, body }) => ({ url, body }));
+}
+
 function assertExactDuplicatePageBuilderEndpoint(expectedPrefix: string): void {
   assertExactDuplicateEndpoint(
     '/sap/opu/odata/UI2/PAGE_BUILDER_PERS/',
@@ -132,7 +156,11 @@ describe('sap_admin partial facade integration', () => {
     port = (await mockAdt.start()).port;
     mcpServer = createMcpServer({
       toolSurface: 'both',
-      writeSafetyPolicy: {},
+      writeSafetyPolicy: {
+        readOnly: false,
+        allowWrites: true,
+        allowDestructiveDelete: true,
+      },
       clientFactory: (params: ConnectionParams): AdtClient => {
         clientFactoryCalls++;
         return createAdtClient({
@@ -290,6 +318,199 @@ describe('sap_admin partial facade integration', () => {
       '/sap/bc/adt/system/security/pses/SSLC/DFAULT/certificates',
       'STRUST certificate list read',
     );
+  });
+
+  it('dispatches certificates_upload with exact output parity and exact POST endpoint/body behavior', async () => {
+    await mockAdt.reset();
+    const pem =
+      '-----BEGIN CERTIFICATE-----\nMIIBIjANmock==\n-----END CERTIFICATE-----\n';
+    await assertAdminParity('upload_cert', {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem,
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/adt/system/security/pses/SSLC/DFAULT/certificates',
+      'POST',
+      'STRUST certificate upload',
+    );
+    assert.equal(matches[0]?.body, pem);
+    assert.equal(matches[1]?.body, pem);
+  });
+
+  it('dispatches certificates_delete with exact output parity and exact DELETE endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('delete_cert', {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/adt/system/security/pses/SSLC/DFAULT/certificates/1',
+      'DELETE',
+      'STRUST certificate delete',
+    );
+    const fine = await callTool('delete_cert', {
+      ...connArgs(),
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+    assert.deepEqual(fine.json, {
+      ok: true,
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    });
+  });
+
+  it('preserves exact non-PEM upload precheck before client resolution on both surfaces', async () => {
+    const args = {
+      context: 'SSLC',
+      applic: 'DFAULT',
+      pem: 'this is not PEM',
+    };
+    const fineCallsBefore = clientFactoryCalls;
+    const fine = await callTool('upload_cert', { ...connArgs(), ...args });
+    assert.equal(clientFactoryCalls, fineCallsBefore);
+    const facadeCallsBefore = clientFactoryCalls;
+    const facade = await callTool('sap_admin', {
+      ...connArgs(),
+      ...args,
+      action: 'certificates_upload',
+    });
+    assert.equal(clientFactoryCalls, facadeCallsBefore);
+    assert.equal(fine.raw?.isError, true);
+    assert.equal(facade.raw?.isError, true);
+    assert.equal(facade.json, fine.json);
+    assert.equal(
+      fine.json,
+      'upload_cert failed: pem argument is not a PEM-encoded certificate',
+    );
+  });
+
+  it('preserves exact mutation error prefixes at an error boundary', async () => {
+    const args = {
+      baseUrl: 'http://127.0.0.1:1',
+      username: 'DEVELOPER',
+      password,
+      client: '100',
+      context: 'SSLC',
+      applic: 'DFAULT',
+      certId: '1',
+    };
+    const fine = await callTool('delete_cert', args);
+    const facade = await callTool('sap_admin', {
+      ...args,
+      action: 'certificates_delete',
+    });
+    assert.equal(fine.raw?.isError, true);
+    assert.equal(facade.raw?.isError, true);
+    assert.equal(facade.json, fine.json);
+    assert.match(String(fine.json), /^delete_cert failed: /u);
+  });
+
+  it('rejects certificate mutation missing, empty, cross-action, raw URI, and unknown fields before client resolution', async () => {
+    const pem = '-----BEGIN CERTIFICATE-----';
+    for (const args of [
+      { action: 'certificates_upload', applic: 'DFAULT', pem },
+      { action: 'certificates_upload', context: 'SSLC', pem },
+      { action: 'certificates_upload', context: 'SSLC', applic: 'DFAULT' },
+      {
+        action: 'certificates_upload',
+        context: '',
+        applic: 'DFAULT',
+        pem,
+      },
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: '',
+        pem,
+      },
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem: '',
+      },
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem,
+        certId: '1',
+      },
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem,
+        objectUri: '/sap/bc/adt/system/security/pses',
+      },
+      {
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem,
+        unexpected: true,
+      },
+    ]) {
+      await assertRejectedBeforeResolution(
+        args,
+        /Invalid input|Invalid arguments|does not accept|unexpected|objectUri|certId/u,
+      );
+    }
+
+    for (const args of [
+      { action: 'certificates_delete', applic: 'DFAULT', certId: '1' },
+      { action: 'certificates_delete', context: 'SSLC', certId: '1' },
+      { action: 'certificates_delete', context: 'SSLC', applic: 'DFAULT' },
+      {
+        action: 'certificates_delete',
+        context: '',
+        applic: 'DFAULT',
+        certId: '1',
+      },
+      {
+        action: 'certificates_delete',
+        context: 'SSLC',
+        applic: '',
+        certId: '1',
+      },
+      {
+        action: 'certificates_delete',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        certId: '',
+      },
+      {
+        action: 'certificates_delete',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        certId: '1',
+        pem,
+      },
+      {
+        action: 'certificates_delete',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        certId: '1',
+        objectUris: ['/sap/bc/adt/system/security/pses'],
+      },
+      {
+        action: 'certificates_delete',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        certId: '1',
+        catalogId: '/UI2/CATALOG_ALL',
+      },
+    ]) {
+      await assertRejectedBeforeResolution(
+        args,
+        /Invalid input|Invalid arguments|does not accept|pem|objectUris|catalogId/u,
+      );
+    }
   });
 
   it('rejects certificate cross-action, mutation, missing, and empty fields before client resolution', async () => {

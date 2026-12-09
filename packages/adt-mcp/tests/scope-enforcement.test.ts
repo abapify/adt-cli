@@ -86,12 +86,19 @@ test('admin facade action classes separate implemented access from fail-closed u
     );
   }
   for (const action of [
+    'certificates_upload',
+    'certificates_delete',
+  ] as const) {
+    assert.strictEqual(
+      operationClassForMcpTool('sap_admin', { action }),
+      'write',
+    );
+  }
+  for (const action of [
     'gcts',
     'rfc',
     'flp',
     'certificates',
-    'certificates_upload',
-    'certificates_delete',
     'operation',
   ] as const) {
     assert.strictEqual(
@@ -941,6 +948,26 @@ test('destination mode projects sap_activate only to write authority with exact 
       ],
     );
 
+    const admin = tools.tools.find((tool) => tool.name === 'sap_admin');
+    assert.deepEqual(
+      (admin?.inputSchema.properties?.action as { enum?: string[] })?.enum,
+      [
+        'connect',
+        'disconnect',
+        'system_info',
+        'discovery',
+        'flp_list_catalogs',
+        'flp_list_groups',
+        'flp_list_tiles',
+        'flp_get_tile',
+        'certificates_list_pses',
+        'certificates_list',
+        'certificates_upload',
+        'certificates_delete',
+      ],
+      'write authority projects the exact full implemented sap_admin action enum',
+    );
+
     const properties = activate?.inputSchema.properties as Record<
       string,
       unknown
@@ -980,6 +1007,49 @@ test('destination mode projects sap_activate only to write authority with exact 
       )[0]?.text,
       'mcp_scope_denied',
       'dry-run remains write-class for destination admission even though write-safety can admit it as non-mutating',
+    );
+
+    const wrongDestinationCertificateMutation = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'prod',
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem: '-----BEGIN CERTIFICATE-----',
+      },
+    });
+    assert.strictEqual(wrongDestinationCertificateMutation.isError, true);
+    assert.strictEqual(
+      (
+        wrongDestinationCertificateMutation.content as Array<{
+          type: 'text';
+          text: string;
+        }>
+      )[0]?.text,
+      'mcp_scope_denied',
+    );
+
+    const scopedCertificateMutation = await client.callTool({
+      name: 'sap_admin',
+      arguments: {
+        destination: 'dev',
+        action: 'certificates_upload',
+        context: 'SSLC',
+        applic: 'DFAULT',
+        pem: '-----BEGIN CERTIFICATE-----',
+      },
+    });
+    assert.strictEqual(scopedCertificateMutation.isError, true);
+    assert.match(
+      (
+        scopedCertificateMutation.content as Array<{
+          type: 'text';
+          text: string;
+        }>
+      )[0]?.text ?? '',
+      /WRITE_SAFETY_READ_ONLY_MODE/u,
+      'destination admission happens before write-safety denial for the write-class mutation action',
     );
 
     const admittedButWriteGated = await client.callTool({

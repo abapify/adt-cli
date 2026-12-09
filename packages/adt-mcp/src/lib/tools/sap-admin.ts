@@ -2,9 +2,10 @@
  * Tool: sap_admin – opt-in partial administration facade.
  *
  * This slice intentionally covers only exact MCP session lifecycle control and
- * system-info/service-discovery reads, four read-only FLP queries, and two
- * read-only STRUST inventory queries. It delegates every action to the same
- * operation implementation as the corresponding fine-grained tool.
+ * system-info/service-discovery reads, four read-only FLP queries, two read-only
+ * STRUST inventory queries, and two typed write-gated STRUST mutations. It
+ * delegates every action to the same operation implementation as the
+ * corresponding fine-grained tool.
  */
 
 import { z } from 'zod';
@@ -34,8 +35,10 @@ import {
   executeListFlpTilesRead,
 } from './flp-operations';
 import {
+  executeDeleteCertificateMutation,
   executeListCertificatesRead,
   executeListPsesRead,
+  executeUploadCertificateMutation,
 } from './certificate-operations';
 
 export const SAP_ADMIN_ACTIONS = [
@@ -49,6 +52,8 @@ export const SAP_ADMIN_ACTIONS = [
   'flp_get_tile',
   'certificates_list_pses',
   'certificates_list',
+  'certificates_upload',
+  'certificates_delete',
 ] as const;
 
 export type SapAdminAction = (typeof SAP_ADMIN_ACTIONS)[number];
@@ -89,6 +94,18 @@ const ADMIN_ACTION_INPUT_SCHEMAS = {
     context: z.string().min(1),
     applic: z.string().min(1),
   }),
+  certificates_upload: z.looseObject({
+    ...ADMIN_CONNECTION_INPUT_SHAPE,
+    context: z.string().min(1),
+    applic: z.string().min(1),
+    pem: z.string().min(1),
+  }),
+  certificates_delete: z.looseObject({
+    ...ADMIN_CONNECTION_INPUT_SHAPE,
+    context: z.string().min(1),
+    applic: z.string().min(1),
+    certId: z.string().min(1),
+  }),
 } as const;
 
 const ADMIN_ROUTING_FIELDS = [
@@ -112,6 +129,8 @@ const ADMIN_ACTION_ALLOWED_FIELDS: Record<SapAdminAction, readonly string[]> = {
   flp_get_tile: [...ADMIN_ROUTING_FIELDS, 'tileId'],
   certificates_list_pses: ADMIN_ROUTING_FIELDS,
   certificates_list: [...ADMIN_ROUTING_FIELDS, 'context', 'applic'],
+  certificates_upload: [...ADMIN_ROUTING_FIELDS, 'context', 'applic', 'pem'],
+  certificates_delete: [...ADMIN_ROUTING_FIELDS, 'context', 'applic', 'certId'],
 };
 
 const ADMIN_SYSTEM_DISCOVERY_FIELDS = ['scope', 'filter'] as const;
@@ -196,6 +215,18 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
     ...ADMIN_FLP_INPUT_FIELDS,
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  certificates_upload: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    'certId',
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  certificates_delete: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    'pem',
     ...ADMIN_RAW_URI_FIELDS,
   ],
 };
@@ -351,6 +382,38 @@ const executeAdminCertificatesList = createAdminAction(
     ),
 );
 
+const executeAdminCertificatesUpload = createAdminAction(
+  'certificates_upload',
+  ADMIN_ACTION_INPUT_SCHEMAS.certificates_upload,
+  (ctx, args, extra, input) =>
+    executeUploadCertificateMutation(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        context: input.context,
+        applic: input.applic,
+        pem: input.pem,
+      },
+      extra,
+    ),
+);
+
+const executeAdminCertificatesDelete = createAdminAction(
+  'certificates_delete',
+  ADMIN_ACTION_INPUT_SCHEMAS.certificates_delete,
+  (ctx, args, extra, input) =>
+    executeDeleteCertificateMutation(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        context: input.context,
+        applic: input.applic,
+        certId: input.certId,
+      },
+      extra,
+    ),
+);
+
 async function executeAdminAction(
   ctx: ToolContext,
   args: AdminActionArgs,
@@ -377,6 +440,10 @@ async function executeAdminAction(
       return executeAdminCertificatesListPses(ctx, args, extra);
     case 'certificates_list':
       return executeAdminCertificatesList(ctx, args, extra);
+    case 'certificates_upload':
+      return executeAdminCertificatesUpload(ctx, args, extra);
+    case 'certificates_delete':
+      return executeAdminCertificatesDelete(ctx, args, extra);
     default:
       return errorResult(`Unknown sap_admin action: ${String(args.action)}`);
   }
@@ -390,27 +457,27 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, or read STRUST PSE/certificate inventory through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list are implemented in this slice; gcts, rfc, coarse certificates dispatch, certificate upload/delete, generic operation dispatch, and all other administration actions are not implemented.',
+        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, or read or mutate STRUST PSE/certificate inventory through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, and certificates_delete are implemented in this slice; gcts, rfc, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
       inputSchema: z.strictObject({
         baseUrl: sessionOrConnectionShape.baseUrl.describe(
-          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
+          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
         ),
         client: sessionOrConnectionShape.client.describe(
-          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
+          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
         ),
         username: sessionOrConnectionShape.username.describe(
-          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
+          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
         ),
         password: sessionOrConnectionShape.password.describe(
-          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
+          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
         ),
         systemId: sessionOrConnectionShape.systemId.describe(
-          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
+          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate routing; rejected by disconnect.',
         ),
         action: z
           .enum(SAP_ADMIN_ACTIONS)
           .describe(
-            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list.',
+            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, and certificates_delete.',
           ),
         scope: systemInfoReadInputShape.scope.describe(
           'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
@@ -440,14 +507,28 @@ export function registerSapAdminTool(
           .min(1)
           .optional()
           .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list. STRUST PSE context (for example SSLC). Rejected by every other action, including certificates_list_pses.',
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE context (for example SSLC). Rejected by every other action, including certificates_list_pses.',
           ),
         applic: z
           .string()
           .min(1)
           .optional()
           .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list. STRUST PSE application (for example DFAULT). Rejected by every other action, including certificates_list_pses.',
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE application (for example DFAULT). Rejected by every other action, including certificates_list_pses.',
+          ),
+        pem: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_upload. PEM-encoded certificate text. Never copied into write-safety or audit evidence. Rejected by every other action.',
+          ),
+        certId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_delete. Certificate id. Rejected by every other action.',
           ),
         objectUri: z.never().optional(),
         objectUris: z.never().optional(),

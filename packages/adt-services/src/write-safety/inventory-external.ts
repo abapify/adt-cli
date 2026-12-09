@@ -8,7 +8,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Upload or replace a STRUST certificate',
       riskClass: 'write',
       mutationKind: 'upsert',
-      surfaceBindings: [...mcp(['upload_cert']), ...cli(['strust put'])],
+      surfaceBindings: [
+        ...mcp(['upload_cert']),
+        ...mcp(['sap_admin'], 'certificates_upload'),
+        ...cli(['strust put']),
+      ],
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'none',
@@ -18,6 +22,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'mcp',
           'packages/adt-mcp/src/lib/tools/upload-cert.ts',
           'registerUploadCertTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
+          'executeUploadCertificateMutation',
         ),
         ev(
           'cli',
@@ -32,7 +41,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Delete a STRUST certificate',
       riskClass: 'destructive_delete',
       mutationKind: 'delete',
-      surfaceBindings: [...mcp(['delete_cert']), ...cli(['strust delete'])],
+      surfaceBindings: [
+        ...mcp(['delete_cert']),
+        ...mcp(['sap_admin'], 'certificates_delete'),
+        ...cli(['strust delete']),
+      ],
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'none',
@@ -42,6 +55,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'mcp',
           'packages/adt-mcp/src/lib/tools/delete-cert.ts',
           'registerDeleteCertTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
+          'executeDeleteCertificateMutation',
         ),
         ev(
           'cli',

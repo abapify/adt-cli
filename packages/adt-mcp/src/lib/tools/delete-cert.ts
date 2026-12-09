@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import { executeDeleteCertificateMutation } from './certificate-operations';
 
 export function registerDeleteCertTool(
   server: McpServer,
@@ -27,42 +27,7 @@ export function registerDeleteCertTool(
           'Certificate id (from list_certs, typically a 1-based index)',
         ),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        await client.adt.system.security.pses.deleteCertificate(
-          args.context,
-          args.applic,
-          args.certId,
-        );
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  ok: true,
-                  context: args.context,
-                  applic: args.applic,
-                  certId: args.certId,
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `delete_cert failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) =>
+      executeDeleteCertificateMutation(ctx, args, extra ?? {}),
   );
 }

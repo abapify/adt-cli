@@ -320,6 +320,20 @@ describe('adt-mcp HTTP integration', () => {
           'certificates_list',
           { context: 'SSLC', applic: 'DFAULT' },
         ],
+        [
+          'upload_cert',
+          'certificates_upload',
+          {
+            context: 'SSLC',
+            applic: 'DFAULT',
+            pem: '-----BEGIN CERTIFICATE-----\nMIIBIjANmock==\n-----END CERTIFICATE-----\n',
+          },
+        ],
+        [
+          'delete_cert',
+          'certificates_delete',
+          { context: 'SSLC', applic: 'DFAULT', certId: '1' },
+        ],
       ] as const;
 
       for (const [fineName, action, args] of cases) {
