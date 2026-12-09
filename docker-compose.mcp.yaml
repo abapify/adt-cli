@@ -66,7 +66,8 @@ services:
       # ── tool surface ─────────────────────────────────────────────
       # Canonical production default is facade. Set MCP_TOOL_SURFACE=full in
       # .env.mcp only for clients that still require fine-grained tool names;
-      # both is the transitional/debug surface.
+      # both is the transitional/debug surface. Do not set it empty to unset:
+      # an explicit empty value is invalid and fails server startup.
       MCP_TOOL_SURFACE: '${MCP_TOOL_SURFACE-facade}'
       # ── write safety ─────────────────────────────────────────────
       # Default is read-only-safe. Uncomment/set these in .env.mcp only
