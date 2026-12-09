@@ -47,6 +47,24 @@ For inputs valid under each input schema, fine-grained and facade push/branch-de
 - **WHEN** shared push or branch-delete execution fails after validation
 - **THEN** output uses exact prefix `gcts_push failed:` or `gcts_delete_branch failed:` respectively on both fine-grained and facade surfaces
 
+### Requirement: gCTS Path Segment Safety
+
+Shared MCP push/branch-delete operations SHALL validate repository and branch path input before client resolution. Typed gCTS contracts SHALL enforce the same path-safety boundary for every caller. Valid repository ids, config keys, and branch path segments SHALL be URI-encoded without encoding branch hierarchy slashes.
+
+#### Scenario: Traversal-like input fails before MCP client resolution
+
+- **WHEN** push or branch delete receives `rid` or `name` containing empty, raw-dot, encoded-dot, or backslash path segments
+- **THEN** execution returns the exact operation error prefix before client resolution
+- **AND** no SAP request is sent
+
+#### Scenario: Contract paths cannot be redirected by input segments
+
+- **WHEN** any caller constructs a typed gCTS repository, branch, commit, or config path
+- **THEN** repository ids are exactly one non-empty path segment
+- **AND** branch path segments are non-empty and reject raw or case-insensitive `%2e` dot segments and backslash
+- **AND** config keys cannot alter the endpoint hierarchy
+- **AND** valid slash-bearing branch names preserve their hierarchy in the typed endpoint path
+
 ### Requirement: Partial Administration Facade Strict Validation
 
 Facade push SHALL accept connection/session routing fields plus required non-empty `rid` only. Facade branch delete SHALL accept connection/session routing fields plus required non-empty `rid` and `name` only. Malformed, empty, unknown, cross-action, raw URI, unrelated mutation, and generic control fields SHALL be rejected before client resolution or SAP I/O. Fine-grained schemas remain compatibility schemas requiring strings.

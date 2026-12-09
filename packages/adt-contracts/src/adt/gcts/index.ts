@@ -24,6 +24,7 @@ import { config, type ConfigContract as GctsConfigContract } from './config';
 // `gctsContract` tree below to avoid collisions with the top-level
 // `repository` / `packages` namespaces in `adt/index.ts`.
 export * from './schema';
+export * from './path';
 export interface GctsContract {
   repository: GctsRepositoryContract;
   branches: GctsBranchesContract;

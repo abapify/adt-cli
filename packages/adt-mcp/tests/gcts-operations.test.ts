@@ -151,6 +151,69 @@ describe('shared gCTS branch mutation operations', () => {
     ]);
   });
 
+  it.each(['..', '%2e%2e', 'example/repo', 'example\\repo'])(
+    'rejects traversal-like push repository id %j before client resolution',
+    async (rid) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
+
+      const result = await executeGctsPush(
+        ctx,
+        { baseUrl: 'http://example.test', rid },
+        {},
+      );
+
+      assert.equal(result.isError, true);
+      assert.ok(
+        resultText(result).startsWith('gcts_push failed: gCTS repository id'),
+      );
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.pushCalls, []);
+    },
+  );
+
+  it.each([
+    '..',
+    '../../victim',
+    '%2e%2e',
+    '..\\..\\victim',
+    'feature/../victim',
+    'feature//victim',
+  ])(
+    'rejects traversal-like delete branch name %j before client resolution',
+    async (name) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
+
+      const result = await executeGctsDeleteBranch(
+        ctx,
+        { baseUrl: 'http://example.test', rid: 'example-repo', name },
+        {},
+      );
+
+      assert.equal(result.isError, true);
+      assert.ok(
+        resultText(result).startsWith(
+          'gcts_delete_branch failed: gCTS branch name',
+        ),
+      );
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.deleteBranchCalls, []);
+    },
+  );
+
   it('invokes exact repository push and branch delete contract methods with full result serialization', async () => {
     const fake = fakeClient({});
 

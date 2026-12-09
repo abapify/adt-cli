@@ -12,6 +12,10 @@ Push calls exactly `client.adt.gcts.repository.push(rid)` and returns the full r
 
 The facade remains an explicit static switch with one branch per action. There is no action-to-function map, action-to-endpoint dispatch, coarse `gcts` dispatch, or generic `operation`/`parameters` dispatch. Unknown and unimplemented mutation names fail closed under write-safety and scope/destination classification.
 
+### gCTS path segment safety
+
+Repository ids are exactly one URL path segment. Branch names may contain slash hierarchy, but each segment must be non-empty and must not be a raw or case-insensitive `%2e` dot segment; backslash is rejected because URL parsing treats it as a separator for HTTPS URLs. Shared MCP push/branch-delete operations validate before client resolution, while typed contracts use the same validators at path construction so CLI and other callers cannot bypass the boundary. Valid single-segment values are URI-encoded; branch hierarchy slashes are preserved while each branch segment is encoded. This keeps canonical branch names such as `feature/x` intact without allowing `.`/`..` input to redirect repository or branch endpoints.
+
 ### Facade-only strict validation hardening
 
 `gcts_push` accepts connection/session routing fields plus required non-empty `rid` only. `gcts_delete_branch` accepts connection/session routing fields plus required non-empty `rid` and `name` only.
