@@ -551,7 +551,10 @@ describe('sap_admin partial facade integration', () => {
       assert.equal(fine.raw?.isError, true, `${fineName} must fail`);
       assert.equal(facade.raw?.isError, true, `${facadeAction} must fail`);
       assert.equal(facade.json, fine.json);
-      assert.match(String(fine.json), new RegExp(`^${prefix}`));
+      assert.ok(
+        String(fine.json).startsWith(prefix),
+        `${fineName} must preserve prefix ${prefix}`,
+      );
     }
   });
 
