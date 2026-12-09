@@ -1,3 +1,7 @@
+## 0.4.143 (2026-12-09)
+
+This was a version bump only for adt-pilot to align it with other projects, there were no code changes.
+
 ## 0.4.142 (2026-12-09)
 
 This was a version bump only for adt-pilot to align it with other projects, there were no code changes.

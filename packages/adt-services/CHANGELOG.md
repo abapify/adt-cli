@@ -1,3 +1,14 @@
+## 0.4.143 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin session facade actions ([#483](https://github.com/abapify/adt-cli/pull/483))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.142 (2026-12-09)
 
 ### 🚀 Features
