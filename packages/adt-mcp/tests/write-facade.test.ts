@@ -8,7 +8,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
-import { CheckinService, type WriteSafetyPolicy } from '@abapify/adt-services';
+import {
+  CheckinService,
+  type CheckinResult,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 import { createMcpServer } from '../src/lib/server';
 import type { ConnectionParams } from '../src/lib/types';
 import { WRITE_ENABLED_TEST_POLICY } from './write-policy';
@@ -74,6 +78,7 @@ async function parity(
 
 const sourceWriteEvents: string[] = [];
 const sourcePutBodies: string[] = [];
+const createdAdtClients: AdtClient[] = [];
 let forceCrlfSourceReads = false;
 
 function instrumentedAdtClient(params: ConnectionParams): AdtClient {
@@ -83,6 +88,7 @@ function instrumentedAdtClient(params: ConnectionParams): AdtClient {
     password: params.password ?? '',
     client: params.client,
   });
+  createdAdtClients.push(adtClient);
   const originalFetch = adtClient.fetch.bind(adtClient);
   adtClient.fetch = async (url, options) => {
     const method = (options?.method ?? 'GET').toUpperCase();
@@ -283,6 +289,12 @@ describe('sap_write partial facade integration', () => {
     assert.equal(facade.raw.isError, undefined);
     assert.deepEqual(facade.json, fine.json);
     assert.equal((facade.json as { discovered?: number }).discovered, 0);
+    assert.deepEqual((facade.json as { totals?: unknown }).totals, {
+      saved: 0,
+      failed: 0,
+      unchanged: 0,
+      activated: 0,
+    });
   });
 
   it('maps checkin_apply to CheckinService with dryRun=false', async () => {
@@ -310,7 +322,8 @@ describe('sap_write partial facade integration', () => {
       assert.equal(facade.raw.isError, undefined);
       assert.equal((facade.json as { discovered?: number }).discovered, 0);
       assert.equal(observedInputs.length, 1);
-      assert.deepEqual(observedInputs[0], {
+      const { adkContext, ...serviceInput } = observedInputs[0];
+      assert.deepEqual(serviceInput, {
         sourceDir: dir,
         format: 'abapgit',
         rootPackage: 'ZCHECKIN',
@@ -321,6 +334,68 @@ describe('sap_write partial facade integration', () => {
         unlock: true,
         abapLanguageVersion: '5',
       });
+      assert.ok(adkContext, 'checkin must use a request-scoped ADK context');
+      assert.equal(adkContext.client, createdAdtClients.at(-1));
+      assert.ok(adkContext.lockStore);
+      assert.ok(adkContext.lockService);
+    } finally {
+      prototype.checkin = original;
+    }
+  });
+
+  it('marks incomplete checkin apply as a tool error on fine and facade surfaces', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sap-write-checkin-failed-'));
+    const failedResult: CheckinResult = {
+      sourceDir: dir,
+      format: 'abapgit',
+      discovered: 1,
+      actions: { update: 1 },
+      apply: {
+        tiers: [
+          {
+            tier: 'app',
+            size: 1,
+            saved: 0,
+            failed: 1,
+            unchanged: 0,
+            activated: 0,
+            errors: [
+              { name: 'ZCL_EXAMPLE', type: 'CLAS', error: 'save failed' },
+            ],
+          },
+        ],
+        totals: { saved: 0, failed: 1, unchanged: 0, activated: 0 },
+        aborted: false,
+      },
+      groups: [
+        {
+          tier: 'app',
+          entries: [{ name: 'ZCL_EXAMPLE', type: 'CLAS', action: 'update' }],
+        },
+      ],
+      aborted: false,
+      summary: '1 object failed to save',
+    };
+    const prototype = CheckinService.prototype as CheckinService;
+    const original = prototype.checkin;
+    prototype.checkin = async () => failedResult;
+    try {
+      const fine = await callTool('checkin', {
+        ...connArgs(),
+        sourceDir: dir,
+      });
+      const facade = await callTool('sap_write', {
+        ...connArgs(),
+        action: 'checkin_apply',
+        sourceDir: dir,
+      });
+      assert.equal(fine.raw.isError, true);
+      assert.equal(facade.raw.isError, true);
+      assert.deepEqual(facade.json, fine.json);
+      assert.equal(
+        (facade.json as { totals?: { failed?: number } }).totals?.failed,
+        1,
+      );
     } finally {
       prototype.checkin = original;
     }
@@ -584,6 +659,7 @@ describe('sap_write checkin validation ordering', () => {
   it('rejects invalid optional checkin fields before client resolution', async () => {
     for (const extra of [
       { objectTypes: ['CLAS', ''] },
+      { objectTypes: [' CLAS '] },
       { activate: 'false' },
       { unlock: 1 },
     ]) {

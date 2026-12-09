@@ -126,7 +126,7 @@ export class CheckinService {
     // 3. Optional transport validation.
     if (options.transport && !options.dryRun) {
       try {
-        await AdkTransport.get(options.transport);
+        await AdkTransport.get(options.transport, adkContext);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(

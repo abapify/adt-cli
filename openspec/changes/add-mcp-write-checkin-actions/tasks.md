@@ -7,5 +7,7 @@
 - [x] Bind both actions to the existing `sap.repository.checkin` inventory identity and add source-backed helper/facade evidence.
 - [x] Preserve input-dependent write-safety behavior and conservative write operation classes; cover transport scope and fail-closed scoped execution.
 - [x] Add fine-grained/facade output equality, validation ordering, apply input mapping, and real CLI↔MCP empty-directory parity coverage.
+- [x] Pass request-scoped ADK context explicitly through MCP checkin and shared transport validation; cover client/lock context propagation.
+- [x] Surface aborted/failed checkin applies as MCP tool errors while preserving structured partial-outcome JSON; reject padded object-type filters.
 - [x] Update benchmark canonical truth and regenerate benchmark/generated documentation artifacts through their owning generators.
 - [x] Run strict spec validation, focused tests, package verification, formatting, and diff whitespace checks; record mock-only evidence boundaries.

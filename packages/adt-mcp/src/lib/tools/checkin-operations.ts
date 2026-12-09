@@ -7,8 +7,7 @@
  */
 
 import { CheckinService } from '@abapify/adt-services';
-import { initializeAdk } from '@abapify/adk';
-import { FileLockStore } from '@abapify/adt-locks';
+import { createLockService, FileLockStore } from '@abapify/adt-locks';
 import type { ToolContext } from '../types';
 import type { TextToolResult, ToolExtra } from './read-operations';
 import { resolveClient, type LegacyConnectionArgs } from './session-helpers';
@@ -32,11 +31,17 @@ export async function executeCheckinOperation(
 ): Promise<TextToolResult> {
   try {
     const { client } = await resolveClient(ctx, args, extra);
-    initializeAdk(client, { lockStore: new FileLockStore() });
+    const lockStore = new FileLockStore();
+    const adkContext = {
+      client,
+      lockStore,
+      lockService: createLockService(client, { store: lockStore }),
+    };
 
     const service = new CheckinService();
     const result = await service.checkin({
       sourceDir: args.sourceDir,
+      adkContext,
       format: args.format ?? 'abapgit',
       rootPackage: args.rootPackage,
       transport: args.transport,
@@ -47,7 +52,10 @@ export async function executeCheckinOperation(
       abapLanguageVersion: args.abapLanguageVersion,
     });
 
+    const incompleteApply = result.aborted || result.apply.totals.failed > 0;
+
     return {
+      ...(incompleteApply ? { isError: true as const } : {}),
       content: [
         {
           type: 'text' as const,

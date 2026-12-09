@@ -5,6 +5,8 @@ The benchmarked end-state write facade models a safe two-phase local checkin as 
 ## What Changes
 
 - Extract the fine-grained MCP checkin adapter into a shared MCP operation helper and keep both the fine-grained tool and facade as thin adapters over it.
+- Pass a request-scoped ADK context explicitly through checkin so concurrent HTTP sessions cannot cross-apply another session's SAP client.
+- Preserve structured checkin outcome JSON while marking aborted/failed applies as MCP tool errors on both fine-grained and facade surfaces.
 - Implement exactly `sap_write` actions `checkin_dry_run` and `checkin_apply`, in that order after `update_source` and `edit_method`.
 - Reject raw `dryRun` for facade checkin actions because the action name encodes the phase; contradictory input would be ambiguous.
 - Validate checkin action input strictly before client resolution or SAP/local I/O, including rejection of source-write-only fields, raw object URI fields, unknown fields, and irrelevant fields.

@@ -47,7 +47,7 @@ The generated table describes the union schema for all facade actions. Action-sp
 - `update_source` requires `objectName` and present `sourceCode`; `objectType` is an optional non-empty type hint. The behavior matches fine-grained `update_source` action `update`.
 - `edit_method` requires `objectName`, `methodName`, and present `sourceCode`; `objectType` is an optional non-empty type hint. The behavior matches fine-grained `update_source` action `editMethod`, including the current-source read and method-boundary replacement.
 
-- `checkin_dry_run` and `checkin_apply` require nonblank `sourceDir`; optional checkin fields match fine-grained `checkin`. Raw `dryRun` is rejected because the action name carries the phase.
+- `checkin_dry_run` and `checkin_apply` require nonblank `sourceDir`; optional checkin fields match fine-grained `checkin`. Raw `dryRun` is rejected because the action name carries the phase. `objectTypes` entries must be unpadded machine identifiers so whitespace cannot silently exclude every object.
 
 Raw `objectUri` and `objectUris` selectors are rejected. Source-write-only fields, unknown fields, and irrelevant fields are rejected before client resolution for the selected action.
 
@@ -59,7 +59,7 @@ Create, delete, and clone object actions are not implemented or advertised by th
 
 ## Output
 
-The tool returns a single text content item whose body is JSON (`content[0].text`). Source-write success preserves the fine-grained `update_source` payload shape, including action values `update` and `editMethod`. Checkin success reuses the fine-grained `checkin` projection shape (`sourceDir`, `format`, `discovered`, `actions`, `totals`, `aborted`, `summary`, and `groups`). On error, the response has `isError: true` and a human-readable message.
+The tool returns a single text content item whose body is JSON (`content[0].text`). Source-write success preserves the fine-grained `update_source` payload shape, including action values `update` and `editMethod`. Checkin success reuses the fine-grained `checkin` projection shape (`sourceDir`, `format`, `discovered`, `actions`, `totals`, `aborted`, `summary`, and `groups`). On error, the response has `isError: true` and a human-readable message. A completed-but-incomplete checkin apply (aborted or reporting failed saves) also has `isError: true` while preserving the structured JSON outcome for partial-result inspection.
 
 ## See also
 

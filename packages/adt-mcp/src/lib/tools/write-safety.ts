@@ -293,43 +293,64 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
+type InputProjection = (args: ToolArguments) => Record<string, unknown>;
+
+function copyStringArguments(keys: readonly string[]): InputProjection {
+  return (args) => {
+    const input: Record<string, unknown> = {};
+    for (const key of keys) {
+      if (typeof args[key] === 'string') input[key] = args[key];
+    }
+    return input;
+  };
+}
+
+function constantInput(input: Record<string, unknown>): InputProjection {
+  return () => input;
+}
+
+const transportUpdateInputProjection = copyStringArguments([
+  'description',
+  'target',
+  'project',
+]);
+
+const FACADE_ACTION_INPUT_PROJECTIONS: Record<
+  string,
+  Record<string, InputProjection>
+> = {
+  sap_write: {
+    checkin_dry_run: constantInput({ dryRun: true }),
+    checkin_apply: constantInput({ dryRun: false }),
+  },
+  sap_transport: {
+    reassign: copyStringArguments(['newOwner']),
+    update: transportUpdateInputProjection,
+  },
+};
+
+const OPERATION_INPUT_PROJECTIONS: Record<string, InputProjection> = {
+  run_abap: (args) => ({
+    // The runtime default is cleanup-enabled (`keepClass=false`), so an
+    // absent flag must still expose the conditional deletion capability.
+    keepClass: args.keepClass === true,
+  }),
+  cts_reassign_transport: copyStringArguments(['targetUser']),
+  cts_update_transport: transportUpdateInputProjection,
+};
+
 function writeSafetyInputFlags(
   operation: string,
   args: ToolArguments,
 ): Record<string, unknown> {
   const input = inputFlags(args);
-  if (operation === 'sap_write' && args.action === 'checkin_dry_run') {
-    input.dryRun = true;
-  }
-  if (operation === 'sap_write' && args.action === 'checkin_apply') {
-    input.dryRun = false;
-  }
-  if (operation === 'run_abap') {
-    // The runtime default is cleanup-enabled (`keepClass=false`), so an
-    // absent flag must still expose the conditional deletion capability.
-    input.keepClass = args.keepClass === true;
-  }
-  if (
-    operation === 'sap_transport' &&
-    args.action === 'reassign' &&
-    typeof args.newOwner === 'string'
-  ) {
-    input.newOwner = args.newOwner;
-  }
-  if (
-    operation === 'cts_reassign_transport' &&
-    typeof args.targetUser === 'string'
-  ) {
-    input.targetUser = args.targetUser;
-  }
-  if (
-    operation === 'cts_update_transport' ||
-    (operation === 'sap_transport' && args.action === 'update')
-  ) {
-    for (const key of ['description', 'target', 'project'] as const) {
-      if (typeof args[key] === 'string') input[key] = args[key];
-    }
-  }
+  const action = typeof args.action === 'string' ? args.action : undefined;
+  const facadeProjection = action
+    ? FACADE_ACTION_INPUT_PROJECTIONS[operation]?.[action]
+    : undefined;
+  const operationProjection = OPERATION_INPUT_PROJECTIONS[operation];
+  Object.assign(input, facadeProjection?.(args) ?? {});
+  Object.assign(input, operationProjection?.(args) ?? {});
   return input;
 }
 

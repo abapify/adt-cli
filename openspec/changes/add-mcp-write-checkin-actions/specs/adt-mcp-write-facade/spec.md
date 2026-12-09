@@ -30,6 +30,30 @@ The facade result SHALL reuse exactly the fine-grained MCP projection shape. Can
 - **THEN** the shared checkin operation input carries `dryRun=false`
 - **THEN** all other supported options pass through unchanged
 
+### Requirement: Incomplete checkin apply is surfaced as an MCP error
+
+Both MCP surfaces SHALL mark a completed-but-incomplete apply as a tool error when the result is aborted or reports failed saves. The JSON projection SHALL remain unchanged so clients can inspect partial outcome details.
+
+#### Scenario: incomplete apply is surfaced as an MCP error
+
+- **WHEN** fine-grained `checkin` or a facade checkin apply result is aborted or reports failed saves
+- **THEN** the MCP tool result carries `isError=true`
+- **THEN** both MCP surfaces still return the same structured JSON projection
+
+### Requirement: Checkin execution uses a request-scoped ADK context
+
+MCP checkin execution SHALL pass a request-scoped ADK context explicitly into `CheckinService`. The context SHALL carry the resolved request client plus its matching `FileLockStore`/lock service. Checkin transport validation and apply execution SHALL use that explicit context rather than reading a process-wide ADK context that another concurrent request can replace.
+
+#### Scenario: facade checkin receives its own resolved client context
+
+- **WHEN** fine-grained `checkin` or a facade checkin action resolves a client
+- **THEN** `CheckinService` receives an explicit ADK context containing that resolved client and its matching lock services
+
+#### Scenario: transport validation uses the explicit context
+
+- **WHEN** checkin validates a transport during apply
+- **THEN** the transport lookup receives the same explicit ADK context rather than falling back to process-global ADK state
+
 ### Requirement: Facade action names carry the checkin phase
 
 Raw `dryRun` input SHALL be rejected for both checkin facade actions because the action name encodes the phase and contradictory input would be ambiguous.
@@ -49,6 +73,11 @@ Validation SHALL reject source-write-only fields, raw object URI fields, unknown
 
 - **WHEN** a checkin facade action receives an unknown field, a source-write-only field, or a raw object URI field
 - **THEN** validation rejects it before client resolution or SAP/local I/O
+
+#### Scenario: padded object type filter is supplied
+
+- **WHEN** a checkin facade action receives an `objectTypes` entry with leading or trailing whitespace
+- **THEN** validation rejects it before client resolution rather than silently filtering out every object of that type
 
 ### Requirement: Write-safety semantics match shared checkin inventory behavior
 

@@ -55,11 +55,16 @@ const nonBlankString = z.string().refine((value) => value.trim().length > 0, {
   message: 'String must not be blank',
 });
 
+const nonPaddedNonBlankString = nonBlankString.refine(
+  (value) => value.trim() === value,
+  { message: 'String must not have leading or trailing whitespace' },
+);
+
 const checkinOptionsShape = {
   format: z.string().optional(),
   rootPackage: z.string().optional(),
   transport: z.string().optional(),
-  objectTypes: z.array(nonBlankString).optional(),
+  objectTypes: z.array(nonPaddedNonBlankString).optional(),
   activate: z.boolean().optional(),
   unlock: z.boolean().optional(),
   abapLanguageVersion: z.string().optional(),
