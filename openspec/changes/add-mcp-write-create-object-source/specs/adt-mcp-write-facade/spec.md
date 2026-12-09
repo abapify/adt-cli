@@ -31,6 +31,12 @@ The composite SHALL create the shell through the exact creation behavior shared 
 - **WHEN** `sap_write` runs `create_object_with_source`
 - **THEN** exactly one client is resolved and used for both creation and the source write
 
+#### Scenario: typed creation XML uses schema-owned wrapper roots
+
+- **WHEN** shared creation dispatch builds DDLS, DCLS, or SRVD creation payloads
+- **THEN** the payload roots are `ddlSource`, `dclSource`, and `srvdSource` respectively so schema-driven XML serialization carries the object attributes
+- **THEN** DOMA/SRVB minimal-shell compatibility does not fabricate semantic child structures that generic creation input cannot supply
+
 #### Scenario: CLI create+write parity
 
 - **GIVEN** the shared mock harness in strict class metadata mode
