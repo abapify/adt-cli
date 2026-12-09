@@ -177,6 +177,14 @@ export function registerGctsCreateRepoTool(
   );
 }
 
+function gctsBranchNameInputShape(nameDescription: string) {
+  return {
+    ...sessionOrConnectionShape,
+    rid: z.string().describe('Repository ID'),
+    name: z.string().describe(nameDescription),
+  };
+}
+
 export function registerGctsCheckoutBranchTool(
   server: McpServer,
   ctx: ToolContext,
@@ -205,9 +213,7 @@ export function registerGctsCreateBranchTool(
     'gcts_create_branch',
     'Create a branch in a gCTS repository',
     {
-      ...sessionOrConnectionShape,
-      rid: z.string().describe('Repository ID'),
-      name: z.string().describe('New branch name'),
+      ...gctsBranchNameInputShape('New branch name'),
       localOnly: z.boolean().optional().describe('Create a local branch only'),
       symbolic: z.boolean().optional(),
       peeled: z.boolean().optional(),
@@ -223,11 +229,7 @@ export function registerGctsDeleteBranchTool(
   server.tool(
     'gcts_delete_branch',
     'Delete a branch in a gCTS repository',
-    {
-      ...sessionOrConnectionShape,
-      rid: z.string().describe('Repository ID'),
-      name: z.string().describe('Branch name to delete'),
-    },
+    gctsBranchNameInputShape('Branch name to delete'),
     async (args, extra) => executeGctsDeleteBranch(ctx, args, extra ?? {}),
   );
 }
