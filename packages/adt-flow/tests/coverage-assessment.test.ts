@@ -156,6 +156,105 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.omissions).toEqual([]);
   });
 
+  it('maps an owner-resolved LIMU MESS row onto its R3TR/MSAG descriptor identity', () => {
+    // A LIMU MESS leaf resolved through inventoryResolutions to its R3TR MSAG
+    // owner is covered as soon as the owner descriptor materializes: the
+    // message leaf is not an independent repository object.
+    const msagMetadata = 'src/z_demo_msg.msag.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'MESS',
+            name: 'ZMSAG_MESSAGES001',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'MESS', name: 'ZMSAG_MESSAGES001' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'MSAG',
+              name: 'ZMSAG_MESSAGES',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/MSAG/ZMSAG_MESSAGES',
+            pgmid: 'R3TR',
+            type: 'MSAG',
+            name: 'ZMSAG_MESSAGES',
+          },
+          ownedFiles: [{ path: msagMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [msagMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.files.acquired).toEqual([msagMetadata]);
+  });
+
+  it('maps multiple owner-resolved LIMU MESS rows onto one R3TR/MSAG descriptor', () => {
+    // Several message leaves of one class collapse onto the single owning
+    // R3TR MSAG descriptor: every leaf row is covered, and the materialized
+    // owner is not reported as an uninventoried descriptor.
+    const msagMetadata = 'src/z_demo_msg.msag.xml';
+    const messRow = (name: string) => ({
+      pgmid: 'LIMU',
+      type: 'MESS',
+      name,
+      objFunc: 'K',
+      sourceTransport: 'DEVK900001',
+    });
+    const messResolution = (name: string) => ({
+      outcome: 'resolved' as const,
+      object: { pgmid: 'LIMU', type: 'MESS', name },
+      sourceTransport: 'DEVK900001',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+      },
+    });
+    const assessment = assess(
+      report({
+        inventory: [messRow('ZMSAG_MESSAGES001'), messRow('ZMSAG_MESSAGES002')],
+        inventoryResolutions: [
+          messResolution('ZMSAG_MESSAGES001'),
+          messResolution('ZMSAG_MESSAGES002'),
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/MSAG/ZMSAG_MESSAGES',
+            pgmid: 'R3TR',
+            type: 'MSAG',
+            name: 'ZMSAG_MESSAGES',
+          },
+          ownedFiles: [{ path: msagMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [msagMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.files.acquired).toEqual([msagMetadata]);
+  });
+
   it('assesses derived-only materialization as complete with visible caveats', () => {
     const caveat = {
       object: 'CLAS/ZCL_SAMPLE',

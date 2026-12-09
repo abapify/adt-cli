@@ -59,9 +59,14 @@ function toMessageClassData(
   expectedName: string,
 ): MessageClassData {
   if (!hasValidClassMetadata(messageClass, expectedName)) {
-    throw new Error(
+    // The marker code lets metadata-load failure classification tell a
+    // rejected (mismatched or incomplete) response apart from HTTP and
+    // transport failures, which must keep their own diagnostics.
+    const error = new Error(
       'ADT message class returned incomplete or mismatched metadata',
-    );
+    ) as Error & { code: string };
+    error.code = 'MSAG_METADATA_MISMATCH';
+    throw error;
   }
 
   return {

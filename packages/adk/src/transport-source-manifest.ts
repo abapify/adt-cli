@@ -1651,38 +1651,319 @@ async function resolveRepsReference(
   return unresolvedRepsOwnership(reference);
 }
 
+/** An MSAG owner identity whose ADT metadata load proved the ownership. */
+/** The outcome of verifying one candidate MSAG owner against live SAP ADT. */
+type MessOwnerVerification =
+  | { kind: 'verified'; owner: string; sourceDiscovery: ObjectSourceDiscovery }
+  | { kind: 'missing' };
+
 /**
- * Resolve LIMU/MESS ownership only from explicit structural CTS evidence: a
- * wbtype whose main type is MSAG (accepting subtype forms such as MSAG/MS)
- * plus a URI under the messageclass endpoint from which the owner class name
- * is extracted. The composite MESS object name is never parsed. Rows missing
- * either evidence part fail closed as typed unsupported through the existing
- * resolution-diagnostic mechanism — absence of live SAP validation means "do
- * not infer", never "ignore explicit runtime evidence".
+ * Strict messageclass URI shape from SAP ADT discovery: the class resource
+ * itself or one message subresource, optionally query-suffixed. The
+ * `/longtext` and deeper subresource spellings do not identify a message and
+ * stay outside this pattern.
  */
-function resolveMessReference(
+const MESSAGE_CLASS_URI_PATTERN =
+  /^\/sap\/bc\/adt\/messageclass\/([^/]+)(?:\/messages\/(\d{3}))?\/?$/i;
+
+/** A valid SAP `T100-ARBGB` message class name, optionally `/NS/`-prefixed. */
+const MESSAGE_CLASS_OWNER_PATTERN = /^(?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+$/;
+
+function isMessOwnerName(name: string): boolean {
+  return (
+    name.length >= 1 &&
+    name.length <= 20 &&
+    MESSAGE_CLASS_OWNER_PATTERN.test(name)
+  );
+}
+
+function messOwnerFromUri(
+  uri: string | undefined,
+): { owner: string; messageNumber?: string } | undefined {
+  if (!uri) return undefined;
+  const trimmed = uri.trim();
+  try {
+    // The messageclass URI reaches the authenticated adapter only as a safe
+    // server-relative ADT path: traversal, encoded traversal, fragments and
+    // backslashes are rejected before the owner segment is even decoded.
+    assertAdtUri(trimmed);
+  } catch {
+    return undefined;
+  }
+  const match = MESSAGE_CLASS_URI_PATTERN.exec(trimmed.replace(/[?#].*$/, ''));
+  const encodedOwner = match?.[1];
+  if (!encodedOwner) return undefined;
+  let owner: string;
+  try {
+    owner = decodeURIComponent(encodedOwner).trim().toUpperCase();
+  } catch {
+    return undefined;
+  }
+  if (!isMessOwnerName(owner)) return undefined;
+  return { owner, ...(match[2] ? { messageNumber: match[2] } : {}) };
+}
+
+/**
+ * Parse the composite `LIMU MESS` object name (`<ARBGB><MSGNR>`). SAP stores
+ * the message class in `T100-ARBGB` (1..20 chars) and the message number in
+ * `T100-MSGNR` (exactly 3 digits); fixed-width E071 keys pad the class with
+ * trailing spaces between the 20-character field and the number. Spaces
+ * inside the class name itself are invalid and reject the parse. Parsing
+ * alone never resolves ownership — the parsed class must still pass an ADT
+ * existence check.
+ */
+function messOwnerFromCompositeName(
+  name: string,
+): { owner: string; messageNumber: string } | undefined {
+  const match = /^((?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+)\s*(\d{3})$/.exec(
+    name.trim().toUpperCase(),
+  );
+  const owner = match?.[1];
+  if (!owner || owner.length > 20) return undefined;
+  return { owner, messageNumber: match[2] ?? '' };
+}
+
+/** Whether the wbtype evidence agrees with messageclass ownership. */
+function messWbtypeAllowsResolution(wbtype: string | undefined): boolean {
+  const normalized = wbtype?.trim().toUpperCase() || undefined;
+  const mainType = normalized?.split('/')[0];
+  return mainType === undefined || mainType === 'MESS' || mainType === 'MSAG';
+}
+
+function messOwnerReference(owner: string): RepositoryObjectReference {
+  return {
+    pgmid: 'R3TR',
+    type: 'MSAG',
+    name: owner,
+    // A deleted message leaf does not delete its owning message class,
+    // so the owner object is never treated as deleted from this evidence.
+    isDeleted: false,
+  };
+}
+
+/**
+ * Per-context memo of ADT-verified MSAG owner checks. Concurrent LIMU/MESS
+ * rows naming the same owner share one in-flight verification, so a
+ * transport with many message leaves loads the message class once. A
+ * verified or missing (404) outcome stays cached; a rejected verification
+ * (operational failure, cancellation) is evicted so later rows retry.
+ */
+const messOwnerVerifications = new WeakMap<
+  AdkContext,
+  Map<string, Promise<MessOwnerVerification>>
+>();
+
+function memoizedMessOwnerVerification(
+  context: AdkContext,
+  owner: string,
+): Promise<MessOwnerVerification> {
+  let memo = messOwnerVerifications.get(context);
+  if (!memo) {
+    memo = new Map();
+    messOwnerVerifications.set(context, memo);
+  }
+  const cached = memo.get(owner);
+  if (cached) return cached;
+  const pending = verifyMessOwner(context, owner).catch((error: unknown) => {
+    memo.delete(owner);
+    throw error;
+  });
+  memo.set(owner, pending);
+  return pending;
+}
+
+/** The first `AbortError` node in an error cause chain, if any. */
+function abortErrorInChain(error: unknown): unknown | undefined {
+  for (const level of errorChain(error)) {
+    if ((level as { name?: unknown }).name === 'AbortError') return level;
+  }
+  return undefined;
+}
+
+/**
+ * Classify a failed MSAG owner verification. Cancellation aborts (rethrown
+ * unwrapped) and operational failures (HTTP 401/403/500, transport errors)
+ * propagate as the classified `ObjectSourceHistoryError`; only a provably
+ * absent or mismatched message class means "owner does not exist".
+ */
+function messOwnerVerificationFailure(error: unknown): MessOwnerVerification {
+  const abort = abortErrorInChain(error);
+  if (abort !== undefined) throw abort;
+  if (!(error instanceof ObjectSourceHistoryError)) throw error;
+  if (
+    error.code === 'OBJECT_METADATA_NOT_FOUND' ||
+    error.code === 'OBJECT_METADATA_UNAVAILABLE'
+  ) {
+    return { kind: 'missing' };
+  }
+  throw error;
+}
+
+/**
+ * Derive the source discovery for a verified MSAG owner from its loaded
+ * metadata document.
+ */
+function messOwnerDiscovery(
+  owner: string,
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): ObjectSourceDiscovery {
+  const packageName = packageNameFrom(metadata);
+  const components = discoverSourceComponents(metadata, objectUri);
+  return {
+    object: {
+      name: owner,
+      type: 'MSAG',
+      ...(packageName ? { packageName } : {}),
+    },
+    // A message class is a metadata-only object: when the loaded metadata
+    // exposes no source component, the verified metadata document itself is
+    // the discovery evidence.
+    components: components.length > 0 ? components : [{ id: 'metadata' }],
+  };
+}
+
+/**
+ * Verify a candidate MSAG owner against live SAP ADT metadata and derive its
+ * source discovery from the loaded model. Throws on cancellation and
+ * operational load failures so they are never masked as "owner unresolved";
+ * a 404 or unusable/mismatched MSAG document resolves to `missing`.
+ */
+async function verifyMessOwner(
+  context: AdkContext,
+  owner: string,
+): Promise<MessOwnerVerification> {
+  const object: ObjectSourceHistoryIdentity = { name: owner, type: 'MSAG' };
+  try {
+    const model = createAdkFactory(context).get(owner, 'MSAG');
+    const load = ensureObjectLoadable(asRecord(model), object);
+    await loadObjectModel(model, load, object);
+    const loaded = ensureObjectMetadata(model, object);
+    const metadataName = nonEmptyString(loaded.metadata['name']);
+    if (metadataName !== undefined && metadataName.toUpperCase() !== owner) {
+      return { kind: 'missing' };
+    }
+    return {
+      kind: 'verified',
+      owner,
+      sourceDiscovery: messOwnerDiscovery(
+        owner,
+        loaded.metadata,
+        loaded.objectUri,
+      ),
+    };
+  } catch (error) {
+    return messOwnerVerificationFailure(error);
+  }
+}
+
+/** The fail-closed diagnostic for a LIMU/MESS row without usable evidence. */
+function failClosedMessReference(
   reference: TransportObjectReference,
 ): RepositoryObjectReference {
-  const wbtype = reference.wbtype?.trim().toUpperCase();
-  const hasMsagWbtypeEvidence = wbtype?.split('/')[0] === 'MSAG';
-  const ownerName = hasMsagWbtypeEvidence
-    ? repositoryNameFromUri(reference.uri, 'MSAG')
-    : undefined;
-  if (hasMsagWbtypeEvidence && ownerName) {
-    return {
-      pgmid: 'R3TR',
-      type: 'MSAG',
-      name: ownerName,
-      // A deleted message leaf does not delete its owning message class,
-      // so the owner object is never treated as deleted from this evidence.
-      isDeleted: false,
-    };
-  }
   return unresolvedRepsReference(reference, {
     code: 'MESS_SOURCE_OWNER_UNRESOLVED',
     message:
-      'The LIMU/MESS row does not carry enough explicit structural evidence (an MSAG wbtype and a messageclass URI) to identify its owning message class; ownership is never inferred from the composite message object name.',
+      'The LIMU/MESS row does not carry verifiable ownership evidence (a messageclass URI, or a composite message name confirmed by an ADT message-class lookup) to identify its owning message class; ownership is never inferred from an unverified composite message object name.',
   });
+}
+
+/**
+ * Check a composite MESS name against the URI evidence: when the leaf name
+ * parses as `<owner><msgnr>`, its class must match the URI owner, and a
+ * `/messages/<msg_no>` leaf must carry the same number. A name that does not
+ * parse carries no contradicted claim, so the URI evidence stands alone.
+ */
+function messNameAgreesWithUriOwner(
+  parsed: { owner: string; messageNumber: string } | undefined,
+  uriOwner: { owner: string; messageNumber?: string },
+): boolean {
+  if (!parsed) return true;
+  if (parsed.owner !== uriOwner.owner) return false;
+  return (
+    uriOwner.messageNumber === undefined ||
+    parsed.messageNumber === uriOwner.messageNumber
+  );
+}
+
+/** Resolve LIMU/MESS ownership from messageclass URI evidence. */
+function resolveMessFromUriEvidence(
+  reference: TransportObjectReference,
+  uriOwner: { owner: string; messageNumber?: string },
+): RepositoryObjectReference {
+  if (!messWbtypeAllowsResolution(reference.wbtype)) {
+    return failClosedMessReference(reference);
+  }
+  if (
+    !messNameAgreesWithUriOwner(
+      messOwnerFromCompositeName(reference.name),
+      uriOwner,
+    )
+  ) {
+    return failClosedMessReference(reference);
+  }
+  return messOwnerReference(uriOwner.owner);
+}
+
+/**
+ * Resolve LIMU/MESS ownership from the composite name, corroborated by an
+ * ADT message-class metadata load before it is trusted. Operational load
+ * failures surface as their classified diagnostic; cancellation aborts.
+ */
+async function resolveMessFromVerifiedName(
+  reference: TransportObjectReference,
+  context: AdkContext,
+): Promise<RepositoryObjectReference> {
+  if (!messWbtypeAllowsResolution(reference.wbtype)) {
+    return failClosedMessReference(reference);
+  }
+  const candidate = messOwnerFromCompositeName(reference.name);
+  if (!candidate) return failClosedMessReference(reference);
+  if (typeof context.client?.adt?.messageclass?.get !== 'function') {
+    return failClosedMessReference(reference);
+  }
+  let verified: MessOwnerVerification;
+  try {
+    verified = await memoizedMessOwnerVerification(context, candidate.owner);
+  } catch (error) {
+    if (error instanceof ObjectSourceHistoryError) {
+      return unresolvedRepsReference(reference, {
+        code: error.code,
+        message: error.message,
+      });
+    }
+    throw error;
+  }
+  return verified.kind === 'verified'
+    ? {
+        ...messOwnerReference(verified.owner),
+        sourceDiscovery: verified.sourceDiscovery,
+      }
+    : failClosedMessReference(reference);
+}
+
+/**
+ * Resolve LIMU/MESS ownership from evidence that SAP itself corroborates:
+ * either a safe URI under the messageclass endpoint (with an optional
+ * `/messages/<msg_no>` leaf agreeing with the composite object name), or a
+ * parsed composite `<ARBGB><MSGNR>` name confirmed by an ADT message-class
+ * metadata load before it is trusted. Rows without such evidence fail closed
+ * as typed unsupported through the existing resolution-diagnostic mechanism:
+ * verification means "may infer", absence of verification still means
+ * "do not infer".
+ */
+async function resolveMessReference(
+  reference: TransportObjectReference,
+  context: AdkContext,
+): Promise<RepositoryObjectReference> {
+  const uriOwner = messOwnerFromUri(reference.uri);
+  if (uriOwner) return resolveMessFromUriEvidence(reference, uriOwner);
+  if (nonEmptyString(reference.uri?.trim())) {
+    // A URI that does not name a messageclass resource contradicts
+    // messageclass ownership; it is never mined for a prefix owner.
+    return failClosedMessReference(reference);
+  }
+  return resolveMessFromVerifiedName(reference, context);
 }
 
 function unresolvedReptOwnership(
@@ -1788,13 +2069,14 @@ function resolveDocuReference(
   });
 }
 
-function resolveLimuReference(
+async function resolveLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
-): RepositoryObjectReference | undefined {
+  context: AdkContext,
+): Promise<RepositoryObjectReference | undefined> {
   if (pgmid !== 'LIMU') return undefined;
-  if (rawType === 'MESS') return resolveMessReference(reference);
+  if (rawType === 'MESS') return resolveMessReference(reference, context);
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate
   // repository objects. Resolve their owner consistently with legacy imports.
@@ -1872,7 +2154,7 @@ async function repositoryObjectReference(
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
     resolveReptReference(reference, pgmid, rawType) ??
     resolveDocuReference(reference, pgmid, rawType) ??
-    resolveLimuReference(reference, pgmid, rawType) ??
+    (await resolveLimuReference(reference, pgmid, rawType, context)) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );
 }
