@@ -222,27 +222,36 @@ describe('gCTS CLI commit target validation', () => {
     ]);
   });
 
-  it('preserves pre-existing single empty selector fallback behavior', async () => {
-    const fake = fakeClient({});
+  it('rejects explicitly empty single selectors before client creation', async () => {
     const commit = executable(subcommand(gctsCommand, 'commit'));
+    const cases = [
+      {
+        input: { corrnr: '' },
+        message: '--corrnr must not be empty when supplied',
+      },
+      {
+        input: { devc: '' },
+        message: '--devc must not be empty when supplied',
+      },
+    ];
 
-    await commit(
-      { rid: 'example-repo', corrnr: '', json: false },
-      context(fake.client),
-    );
-    await commit(
-      { rid: 'example-repo', devc: '', json: false },
-      context(fake.client),
-    );
+    for (const { input, message } of cases) {
+      const fake = fakeClient({});
+      let clientCreations = 0;
+      const ctx: CliContext = {
+        ...context(fake.client),
+        getAdtClient: async () => {
+          clientCreations += 1;
+          return fake.client;
+        },
+      };
 
-    const expectedBody = {
-      message: 'Export package EXAMPLE-REPO',
-      autoPush: 'true',
-      objects: [{ object: 'EXAMPLE-REPO', type: 'FULL_PACKAGE' }],
-    };
-    assert.deepEqual(fake.commitCalls, [
-      ['example-repo', expectedBody],
-      ['example-repo', expectedBody],
-    ]);
+      await assert.rejects(
+        commit({ rid: 'example-repo', ...input, json: true }, ctx),
+        { message },
+      );
+      assert.equal(clientCreations, 0);
+      assert.deepEqual(fake.commitCalls, []);
+    }
   });
 });

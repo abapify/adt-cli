@@ -87,11 +87,11 @@ Commit a package or transport to the gCTS repository (auto-pushes).
 
 `--corrnr` and `--devc` are mutually exclusive by presence. Supplying both —
 including an explicitly empty value — is rejected before the ADT client is
-created and before any network or SAP I/O. Valid single-target behavior is
-unchanged: a truthy `--corrnr` commits that transport; otherwise a truthy
-`--devc` commits the uppercase package; otherwise `<rid>` is the uppercase
-package fallback. A lone explicitly empty value keeps that existing truthiness
-behavior and is not rejected unless both flags are supplied.
+created and before any network or SAP I/O. Supplying either flag as an
+explicitly empty value is also invalid and is rejected at the same boundary.
+Valid single-target behavior is unchanged for non-empty values: `--corrnr`
+commits that transport; otherwise `--devc` commits the uppercase package;
+otherwise `<rid>` is the uppercase package fallback.
 
 ## `adt gcts log <rid>` / `objects <rid>`
 

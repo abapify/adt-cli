@@ -61,9 +61,10 @@ All commands accept `--json` for machine-readable output.
 
 Per-command flags and argument order are documented by
 [`adt gcts --help`](../cli/gcts). For `adt gcts commit`, `--corrnr` and
-`--devc` are mutually exclusive by presence; supplying both is rejected before
-client creation or network access, while valid transport-only, package-only,
-and rid-fallback commit behavior is unchanged.
+`--devc` are mutually exclusive by presence; supplying both, or supplying
+either flag as an explicitly empty value, is rejected before client creation
+or network access. Valid non-empty transport-only, package-only, and
+rid-fallback commit behavior is unchanged.
 
 ## MCP parity
 

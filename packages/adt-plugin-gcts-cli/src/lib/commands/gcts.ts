@@ -42,14 +42,19 @@ function repositoryCreateConfig(
   );
 }
 
+function commitInputError(message: string): Error {
+  return Object.assign(new Error(message), { code: 'invalid_input' });
+}
+
 function assertCommitTargetInput(args: Record<string, unknown>): void {
   if (args.corrnr !== undefined && args.devc !== undefined) {
-    throw Object.assign(
-      new Error('--corrnr and --devc are mutually exclusive'),
-      {
-        code: 'gcts_commit_target_conflict',
-      },
-    );
+    throw commitInputError('--corrnr and --devc are mutually exclusive');
+  }
+  if (args.corrnr === '') {
+    throw commitInputError('--corrnr must not be empty when supplied');
+  }
+  if (args.devc === '') {
+    throw commitInputError('--devc must not be empty when supplied');
   }
 }
 

@@ -375,40 +375,39 @@ describe('shared gCTS commit operation target validation', () => {
     ]);
   });
 
-  it('preserves pre-existing single empty selector behavior', async () => {
-    const emptyCorrnr = fakeClient({});
-    const emptyDevc = fakeClient({});
+  it.each([
+    {
+      label: 'corrnr',
+      input: { corrnr: '' },
+      message: 'gcts_commit failed: corrnr must not be empty when supplied',
+    },
+    {
+      label: 'devc',
+      input: { devc: '' },
+      message: 'gcts_commit failed: devc must not be empty when supplied',
+    },
+  ])(
+    'rejects an explicitly empty single $label before client resolution',
+    async ({ input, message }) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
 
-    const corrnrResult = await executeGctsCommit(
-      context(emptyCorrnr.client),
-      {
-        baseUrl: 'http://example.test',
-        rid: 'example-repo',
-        corrnr: '',
-      },
-      {},
-    );
-    const devcResult = await executeGctsCommit(
-      context(emptyDevc.client),
-      {
-        baseUrl: 'http://example.test',
-        rid: 'example-repo',
-        devc: '',
-      },
-      {},
-    );
+      const result = await executeGctsCommit(
+        ctx,
+        { baseUrl: 'http://example.test', rid: 'example-repo', ...input },
+        {},
+      );
 
-    assert.equal(corrnrResult.isError, undefined);
-    assert.equal(devcResult.isError, undefined);
-    assert.deepEqual(emptyCorrnr.commitCalls[0]?.[1], {
-      message: 'Export package EXAMPLE-REPO',
-      autoPush: 'true',
-      objects: [{ object: 'EXAMPLE-REPO', type: 'FULL_PACKAGE' }],
-    });
-    assert.deepEqual(emptyDevc.commitCalls[0]?.[1], {
-      message: 'Export package ',
-      autoPush: 'true',
-      objects: [{ object: '', type: 'FULL_PACKAGE' }],
-    });
-  });
+      assert.equal(result.isError, true);
+      assert.equal(resultText(result), message);
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.commitCalls, []);
+    },
+  );
 });

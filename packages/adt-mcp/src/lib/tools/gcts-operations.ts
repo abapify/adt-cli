@@ -214,6 +214,12 @@ export const executeGctsCommit = createGctsClientOperation<GctsCommitInput>(
     if (args.corrnr !== undefined && args.devc !== undefined) {
       throw new Error('corrnr and devc are mutually exclusive');
     }
+    if (args.corrnr === '') {
+      throw new Error('corrnr must not be empty when supplied');
+    }
+    if (args.devc === '') {
+      throw new Error('devc must not be empty when supplied');
+    }
   },
 );
 
