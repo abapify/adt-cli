@@ -9,6 +9,7 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     mutationKind: 'create',
     surfaceBindings: [
       ...mcp(['gcts_create_repo']),
+      ...mcp(['sap_admin'], 'gcts_create_repo'),
       ...cli(['gcts repo create']),
     ],
     objectRelevance: 'none',
@@ -22,19 +23,35 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsCreateRepoTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsCreateRepo',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsCreateRepo',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_create_repo facade binding is an exact typed alias over the same shared repository-create operation and does not create a divergent identity. rid, url, vsid, role, type, startingFolder, and vcsToken are ancillary-service invocation input, not SAP object/package/transport policy evidence; vcsToken is secret-sensitive and is excluded from write-safety and audit input evidence.',
   },
   {
     id: 'sap.gcts.repository.clone',
     title: 'Clone a gCTS repository into SAP',
     riskClass: 'transport_mutation',
     mutationKind: 'repository_sync',
-    surfaceBindings: [...mcp(['gcts_clone_repo']), ...cli(['gcts repo clone'])],
+    surfaceBindings: [
+      ...mcp(['gcts_clone_repo']),
+      ...mcp(['sap_admin'], 'gcts_clone_repo'),
+      ...cli(['gcts repo clone']),
+    ],
     objectRelevance: 'none',
     packageRelevance: 'none',
     transportRelevance: 'derived',
@@ -46,19 +63,35 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsCloneRepoTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsCloneRepo',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsCloneRepo',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_clone_repo facade binding is an exact typed alias over the same shared repository-clone operation and does not create a divergent identity. rid is ancillary-service invocation input, not SAP object/package/transport policy evidence.',
   },
   {
     id: 'sap.gcts.repository.pull',
     title: 'Pull external Git content into a gCTS repository/SAP system',
     riskClass: 'transport_mutation',
     mutationKind: 'repository_sync',
-    surfaceBindings: [...mcp(['gcts_pull']), ...cli(['gcts repo pull'])],
+    surfaceBindings: [
+      ...mcp(['gcts_pull']),
+      ...mcp(['sap_admin'], 'gcts_pull'),
+      ...cli(['gcts repo pull']),
+    ],
     objectRelevance: 'derived',
     packageRelevance: 'derived',
     transportRelevance: 'derived',
@@ -75,12 +108,24 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsPullTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsPull',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsPull',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_pull facade binding is an exact typed alias over the same shared repository-pull operation and does not create a divergent identity. rid is ancillary-service invocation input, not SAP object/package/transport policy evidence.',
   },
   {
     id: 'sap.gcts.repository.push',

@@ -558,10 +558,7 @@ describe('MCP write-safety enforcement', () => {
       'flp',
       'certificates',
       'operation',
-      'gcts_create_repo',
-      'gcts_clone_repo',
       'gcts_delete_repo',
-      'gcts_pull',
       'gcts_push',
       'gcts_delete_branch',
       'gcts_branch_delete',
@@ -632,6 +629,35 @@ describe('MCP write-safety enforcement', () => {
         target: 'feature/policy',
         currentBranch: 'main',
         releaseAll: true,
+        transportRequest: 'DEVK900001',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        vsid: '7IT',
+        role: 'TARGET',
+        type: 'GIT',
+        startingFolder: 'src/custom',
+        vcsToken: 'redacted-vcs-token-marker',
+        activate: true,
+        transport: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_clone_repo',
+        rid: 'example-repo',
+        dryRun: true,
+        transportNumber: 'DEVK900001',
+        objectName: 'ZCL_WRONG',
+      },
+      {
+        action: 'gcts_pull',
+        rid: 'example-repo',
+        recursive: true,
         transportRequest: 'DEVK900001',
         packageName: 'ZWRONG',
       },
@@ -881,6 +907,88 @@ describe('MCP write-safety enforcement', () => {
       );
       assert.equal(
         transportEnabledBranch?.matchedEntry?.riskClass,
+        'transport_mutation',
+        action,
+      );
+    }
+  });
+
+  it('uses exact admin gCTS repository mutation inventory bindings and transport-mutation gate', () => {
+    for (const [action, args, id] of [
+      [
+        'gcts_create_repo',
+        {
+          action: 'gcts_create_repo',
+          rid: 'example-repo',
+          url: 'https://example.com/git/example-repo',
+        },
+        'sap.gcts.repository.create',
+      ],
+      [
+        'gcts_clone_repo',
+        { action: 'gcts_clone_repo', rid: 'example-repo' },
+        'sap.gcts.repository.clone',
+      ],
+      [
+        'gcts_pull',
+        { action: 'gcts_pull', rid: 'example-repo' },
+        'sap.gcts.repository.pull',
+      ],
+    ] as const) {
+      const defaultRepositoryMutation = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        {},
+      );
+      assert.equal(defaultRepositoryMutation?.decision, 'deny', action);
+      assert.equal(
+        defaultRepositoryMutation?.reasonCode,
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+      assert.equal(defaultRepositoryMutation?.matchedEntry?.id, id, action);
+      assert.equal(
+        defaultRepositoryMutation?.matchedBinding?.action,
+        action,
+        action,
+      );
+      assert.equal(defaultRepositoryMutation?.unknownOperation, false, action);
+
+      const writeOnlyRepositoryMutation = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeOnlyRepositoryMutation?.decision, 'deny', action);
+      assert.equal(
+        writeOnlyRepositoryMutation?.reasonCode,
+        'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+        action,
+      );
+      assert.equal(writeOnlyRepositoryMutation?.matchedEntry?.id, id, action);
+
+      const transportEnabledRepositoryMutation = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        { ...WRITE_OPT_IN, allowTransportMutation: true },
+      );
+      assert.equal(
+        transportEnabledRepositoryMutation?.decision,
+        'allow',
+        action,
+      );
+      assert.equal(
+        transportEnabledRepositoryMutation?.matchedEntry?.id,
+        id,
+        action,
+      );
+      assert.equal(
+        transportEnabledRepositoryMutation?.matchedBinding?.action,
+        action,
+        action,
+      );
+      assert.equal(
+        transportEnabledRepositoryMutation?.matchedEntry?.riskClass,
         'transport_mutation',
         action,
       );
@@ -2220,6 +2328,87 @@ describe('MCP write-safety enforcement', () => {
     }
   });
 
+  it('keeps gCTS repository mutation invocation and audit evidence free of ancillary input and vcsToken', () => {
+    const sensitiveVcsToken = 'redacted-vcs-token-marker';
+    const invocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_create_repo',
+      rid: 'example-repo',
+      url: 'https://example.com/git/example-repo',
+      vsid: '7IT',
+      role: 'TARGET',
+      type: 'GIT',
+      startingFolder: 'src/custom',
+      vcsToken: sensitiveVcsToken,
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+      transport: 'DEVK900001',
+      objectType: 'CLAS',
+      objectName: 'ZCL_WRONG',
+      packageName: 'ZWRONG',
+    });
+    assert.equal(invocation.operation, 'sap_admin');
+    assert.equal(invocation.action, 'gcts_create_repo');
+    assert.deepEqual(invocation.input, {});
+    assert.equal(invocation.objectType, undefined);
+    assert.equal(invocation.objectName, undefined);
+    assert.equal(invocation.packageName, undefined);
+    assert.equal(invocation.transportRequest, undefined);
+
+    for (const action of ['gcts_clone_repo', 'gcts_pull'] as const) {
+      const repositoryInvocation = mcpWriteSafetyInvocation('sap_admin', {
+        action,
+        rid: 'example-repo',
+        activate: true,
+        transportRequest: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
+      });
+      assert.deepEqual(repositoryInvocation.input, {}, action);
+      assert.equal(repositoryInvocation.objectType, undefined, action);
+      assert.equal(repositoryInvocation.objectName, undefined, action);
+      assert.equal(repositoryInvocation.packageName, undefined, action);
+      assert.equal(repositoryInvocation.transportRequest, undefined, action);
+    }
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        vcsToken: sensitiveVcsToken,
+      },
+      { ...WRITE_OPT_IN, allowTransportMutation: true },
+    );
+    assert.ok(decision);
+    const auditEvent = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: 'gcts-create-repo-test',
+    });
+    const serializedAudit = JSON.stringify(auditEvent);
+    for (const forbidden of [
+      sensitiveVcsToken,
+      'redacted-vcs-token-marker',
+      'example-repo',
+      'https://example.com/git/example-repo',
+      'src/custom',
+      '"rid"',
+      '"url"',
+      '"vsid"',
+      '"role"',
+      '"type"',
+      '"startingFolder"',
+      '"vcsToken"',
+    ]) {
+      assert.equal(serializedAudit.includes(forbidden), false, forbidden);
+    }
+  });
+
   it('denies facade gCTS config mutations before client resolution by default and admits them with writes enabled', async () => {
     const setArgs = {
       ...connArgs(),
@@ -2373,6 +2562,88 @@ describe('MCP write-safety enforcement', () => {
           '/sap/bc/cts_abapvcs/repository/example-repo',
       ),
       'explicit currentBranch admissions must not perform repository auto-detection',
+    );
+    await mockAdt.reset();
+  });
+
+  it('denies facade gCTS repository mutations before client resolution until write and transport-mutation opt-in', async () => {
+    const cases = [
+      [
+        'gcts_create_repo',
+        {
+          ...connArgs(),
+          action: 'gcts_create_repo',
+          rid: 'example-repo',
+          url: 'https://example.com/git/example-repo',
+        },
+      ],
+      [
+        'gcts_clone_repo',
+        {
+          ...connArgs(),
+          action: 'gcts_clone_repo',
+          rid: 'example-repo',
+        },
+      ],
+      [
+        'gcts_pull',
+        {
+          ...connArgs(),
+          action: 'gcts_pull',
+          rid: 'example-repo',
+        },
+      ],
+    ] as const;
+
+    for (const [action, args] of cases) {
+      const readOnlyDenied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(readOnlyDenied.result.isError, true, action);
+      assert.equal(readOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(readOnlyDenied.result),
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+
+      const writeOnlyDenied = await callOnce(
+        WRITE_OPT_IN,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.equal(writeOnlyDenied.result.isError, true, action);
+      assert.equal(writeOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(writeOnlyDenied.result),
+        'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+        action,
+      );
+    }
+
+    await mockAdt.reset();
+    for (const [action, args] of cases) {
+      const admitted = await callOnce(
+        { ...WRITE_OPT_IN, allowTransportMutation: true },
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1, action);
+    }
+    assert.deepEqual(
+      mockAdt.requests
+        .filter(
+          (request) =>
+            request.method !== 'HEAD' &&
+            request.url.includes('/sap/bc/cts_abapvcs/repository'),
+        )
+        .map((request) => [request.method, request.url.split('?')[0]]),
+      [
+        ['POST', '/sap/bc/cts_abapvcs/repository'],
+        ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/clone'],
+        ['GET', '/sap/bc/cts_abapvcs/repository/example-repo/pullByCommit'],
+      ],
     );
     await mockAdt.reset();
   });

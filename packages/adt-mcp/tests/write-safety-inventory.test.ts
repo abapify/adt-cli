@@ -369,6 +369,102 @@ test('sap_admin gCTS branch mutations use the existing exact transport-mutation 
   );
 });
 
+test('sap_admin gCTS repository mutations use existing exact transport-mutation inventory identities with shared operation and facade evidence', () => {
+  const cases = [
+    [
+      'gcts_create_repo',
+      'sap.gcts.repository.create',
+      'create',
+      'executeGctsCreateRepo',
+      'executeAdminGctsCreateRepo',
+      'gcts_create_repo',
+      'gcts repo create',
+    ],
+    [
+      'gcts_clone_repo',
+      'sap.gcts.repository.clone',
+      'repository_sync',
+      'executeGctsCloneRepo',
+      'executeAdminGctsCloneRepo',
+      'gcts_clone_repo',
+      'gcts repo clone',
+    ],
+    [
+      'gcts_pull',
+      'sap.gcts.repository.pull',
+      'repository_sync',
+      'executeGctsPull',
+      'executeAdminGctsPull',
+      'gcts_pull',
+      'gcts repo pull',
+    ],
+  ] as const;
+
+  for (const [
+    action,
+    id,
+    mutationKind,
+    operationSymbol,
+    facadeSymbol,
+    fineTool,
+    cliCommand,
+  ] of cases) {
+    const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(entry, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(entry.id, id);
+    assert.strictEqual(entry.riskClass, 'transport_mutation');
+    assert.strictEqual(entry.mutationKind, mutationKind);
+    assert.ok(
+      entry.surfaceBindings.some(
+        (binding) =>
+          binding.surface === 'mcp' &&
+          binding.operation === 'sap_admin' &&
+          binding.action === action,
+      ),
+      `sap_admin/${action} must be an exact facade binding`,
+    );
+    assert.strictEqual(
+      findWriteSafetyBinding('mcp', fineTool)?.id,
+      id,
+      `fine-grained ${fineTool} must remain on the same transport-mutation identity`,
+    );
+    assert.strictEqual(
+      findWriteSafetyBinding('cli', cliCommand)?.id,
+      id,
+      `CLI ${cliCommand} must remain on the same transport-mutation identity`,
+    );
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-mcp/src/lib/tools/gcts-operations.ts' &&
+          evidence.symbol === operationSymbol,
+      ),
+      `${id} inventory must evidence shared operation ${operationSymbol}`,
+    );
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file === 'packages/adt-mcp/src/lib/tools/sap-admin.ts' &&
+          evidence.symbol === facadeSymbol,
+      ),
+      `${id} inventory must evidence facade adapter ${facadeSymbol}`,
+    );
+    assert.match(
+      entry.notes ?? '',
+      /ancillary-service invocation input/u,
+      `${id} inventory notes must truthfully document the ancillary-input evidence boundary`,
+    );
+  }
+
+  const create = findWriteSafetyBinding('mcp', 'sap_admin', 'gcts_create_repo');
+  assert.match(
+    create?.notes ?? '',
+    /vcsToken is secret-sensitive and is excluded from write-safety and audit input evidence/u,
+    'repository-create inventory notes must truthfully document the secret evidence boundary',
+  );
+});
+
 test('sap_admin rfc uses the existing exact external invocation inventory with shared implementation evidence', () => {
   const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'rfc');
   assert.ok(entry, 'sap_admin/rfc must have exact inventory evidence');

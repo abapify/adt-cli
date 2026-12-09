@@ -28,33 +28,27 @@ function operationError(prefix: string, error: unknown): TextToolResult {
   return errorResult(`${prefix}: ${errorMessage(error)}`);
 }
 
-async function executeGctsReadOperation(
-  ctx: ToolContext,
-  args: LegacyConnectionArgs,
-  extra: ToolExtra,
-  errorPrefix: string,
-  read: (client: ResolvedClient['client']) => Promise<unknown>,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    return successResult(await read(client));
-  } catch (error) {
-    return operationError(errorPrefix, error);
-  }
-}
+type GctsClientOperationInvoker<Args extends LegacyConnectionArgs> = (
+  client: ResolvedClient['client'],
+  args: Args,
+) => Promise<unknown>;
 
-function createGctsReadOperation<Args extends LegacyConnectionArgs>(
+function createGctsClientOperation<Args extends LegacyConnectionArgs>(
   errorPrefix: string,
-  read: (client: ResolvedClient['client'], args: Args) => Promise<unknown>,
+  invoke: GctsClientOperationInvoker<Args>,
 ): (ctx: ToolContext, args: Args, extra: ToolExtra) => Promise<TextToolResult> {
-  return (ctx, args, extra) =>
-    executeGctsReadOperation(ctx, args, extra, errorPrefix, (client) =>
-      read(client, args),
-    );
+  return async (ctx, args, extra) => {
+    try {
+      const { client } = await resolveClient(ctx, args, extra);
+      return successResult(await invoke(client, args));
+    } catch (error) {
+      return operationError(errorPrefix, error);
+    }
+  };
 }
 
 export const executeGctsListReposRead =
-  createGctsReadOperation<LegacyConnectionArgs>(
+  createGctsClientOperation<LegacyConnectionArgs>(
     'gcts_list_repos failed',
     async (client) => {
       const res = await client.adt.gcts.repository.list();
@@ -67,7 +61,7 @@ export interface GctsRepositoryInput extends LegacyConnectionArgs {
 }
 
 export const executeGctsGetRepoRead =
-  createGctsReadOperation<GctsRepositoryInput>(
+  createGctsClientOperation<GctsRepositoryInput>(
     'gcts_get_repo failed',
     async (client, args) => {
       const res = await client.adt.gcts.repository.get(args.rid);
@@ -76,7 +70,7 @@ export const executeGctsGetRepoRead =
   );
 
 export const executeGctsListBranchesRead =
-  createGctsReadOperation<GctsRepositoryInput>(
+  createGctsClientOperation<GctsRepositoryInput>(
     'gcts_list_branches failed',
     async (client, args) => {
       const res = await client.adt.gcts.branches.list(args.rid);
@@ -84,12 +78,70 @@ export const executeGctsListBranchesRead =
     },
   );
 
-export const executeGctsLogRead = createGctsReadOperation<GctsRepositoryInput>(
-  'gcts_log failed',
-  async (client, args) => {
-    const res = await client.adt.gcts.repository.log(args.rid);
-    return res.commits ?? [];
-  },
+export const executeGctsLogRead =
+  createGctsClientOperation<GctsRepositoryInput>(
+    'gcts_log failed',
+    async (client, args) => {
+      const res = await client.adt.gcts.repository.log(args.rid);
+      return res.commits ?? [];
+    },
+  );
+
+export interface GctsCreateRepoInput extends LegacyConnectionArgs {
+  rid: string;
+  url: string;
+  vsid?: string;
+  role?: 'SOURCE' | 'TARGET';
+  type?: 'GITHUB' | 'GIT';
+  startingFolder?: string;
+  vcsToken?: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade create-repo. */
+export async function executeGctsCreateRepo(
+  ctx: ToolContext,
+  args: GctsCreateRepoInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const config: Array<{ key: string; value: string }> = [];
+    if (args.startingFolder)
+      config.push({ key: 'VCS_TARGET_DIR', value: args.startingFolder });
+    if (args.vcsToken)
+      config.push({ key: 'CLIENT_VCS_AUTH_TOKEN', value: args.vcsToken });
+
+    const body = {
+      repository: args.rid,
+      data: {
+        rid: args.rid,
+        name: args.rid,
+        vsid: args.vsid ?? '6IT',
+        url: args.url,
+        role: args.role ?? 'SOURCE',
+        type: args.type ?? 'GITHUB',
+        connection: 'ssl',
+        ...(config.length > 0 ? { config } : {}),
+      },
+    };
+    const res = await client.adt.gcts.repository.create(body);
+    return successResult(res.repository ?? res.result ?? res);
+  } catch (error) {
+    return operationError('gcts_create_repo failed', error);
+  }
+}
+
+/** Exact shared implementation behind fine-grained and facade clone-repo. */
+export const executeGctsCloneRepo =
+  createGctsClientOperation<GctsRepositoryInput>(
+    'gcts_clone_repo failed',
+    (client, args) => client.adt.gcts.repository.clone(args.rid),
+  );
+
+/** Exact shared implementation behind fine-grained and facade pull. */
+export const executeGctsPull = createGctsClientOperation<GctsRepositoryInput>(
+  'gcts_pull failed',
+  (client, args) => client.adt.gcts.repository.pull(args.rid),
 );
 
 export interface GctsCreateBranchInput extends LegacyConnectionArgs {
@@ -138,37 +190,22 @@ async function resolveGctsCurrentBranch(
   return current;
 }
 
-type GctsBranchSwitchInvoker<Args extends GctsCurrentBranchInput> = (
-  client: ResolvedClient['client'],
-  args: Args,
-  current: string,
-) => Promise<unknown>;
-
-function createGctsBranchSwitchOperation<Args extends GctsCurrentBranchInput>(
-  errorPrefix: string,
-  invoke: GctsBranchSwitchInvoker<Args>,
-): (ctx: ToolContext, args: Args, extra: ToolExtra) => Promise<TextToolResult> {
-  return async (ctx, args, extra) => {
-    try {
-      const { client } = await resolveClient(ctx, args, extra);
-      const current = await resolveGctsCurrentBranch(client, args);
-      return successResult(await invoke(client, args, current));
-    } catch (error) {
-      return operationError(errorPrefix, error);
-    }
-  };
-}
-
 export interface GctsCheckoutBranchInput extends GctsCurrentBranchInput {
   branch: string;
 }
 
 /** Exact shared implementation behind fine-grained and facade checkout. */
 export const executeGctsCheckoutBranch =
-  createGctsBranchSwitchOperation<GctsCheckoutBranchInput>(
+  createGctsClientOperation<GctsCheckoutBranchInput>(
     'gcts_checkout_branch failed',
-    (client, input, current) =>
-      client.adt.gcts.repository.checkout(input.rid, current, input.branch),
+    async (client, input) => {
+      const current = await resolveGctsCurrentBranch(client, input);
+      return client.adt.gcts.repository.checkout(
+        input.rid,
+        current,
+        input.branch,
+      );
+    },
   );
 
 export interface GctsSwitchBranchInput extends GctsCurrentBranchInput {
@@ -177,10 +214,12 @@ export interface GctsSwitchBranchInput extends GctsCurrentBranchInput {
 
 /** Exact shared implementation behind fine-grained and facade switch. */
 export const executeGctsSwitchBranch =
-  createGctsBranchSwitchOperation<GctsSwitchBranchInput>(
+  createGctsClientOperation<GctsSwitchBranchInput>(
     'gcts_switch_branch failed',
-    (client, input, current) =>
-      client.adt.gcts.branches.switch(input.rid, current, input.target),
+    async (client, input) => {
+      const current = await resolveGctsCurrentBranch(client, input);
+      return client.adt.gcts.branches.switch(input.rid, current, input.target);
+    },
   );
 
 export interface GctsConfigInput extends LegacyConnectionArgs {

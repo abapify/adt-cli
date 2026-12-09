@@ -69,6 +69,9 @@ const ADMIN_FINE_ACTIONS = {
   gcts_create_branch: 'gcts_create_branch',
   gcts_checkout_branch: 'gcts_checkout_branch',
   gcts_switch_branch: 'gcts_switch_branch',
+  gcts_create_repo: 'gcts_create_repo',
+  gcts_clone_repo: 'gcts_clone_repo',
+  gcts_pull: 'gcts_pull',
 } as const;
 
 type AdminFineFacadeAction =
@@ -479,6 +482,91 @@ describe('sap_admin partial facade integration', () => {
     );
   });
 
+  it('dispatches gcts_create_repo with exact fine-grained output parity, endpoint, and default body construction', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_create_repo', {
+      rid: 'new-repo',
+      url: 'https://example.com/git/new-repo',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository',
+      'POST',
+      'gCTS repository create',
+    );
+    const expectedBody = {
+      repository: 'new-repo',
+      data: {
+        rid: 'new-repo',
+        name: 'new-repo',
+        vsid: '6IT',
+        url: 'https://example.com/git/new-repo',
+        role: 'SOURCE',
+        type: 'GITHUB',
+        connection: 'ssl',
+      },
+    };
+    assert.deepEqual(JSON.parse(matches[0]?.body ?? ''), expectedBody);
+    assert.deepEqual(JSON.parse(matches[1]?.body ?? ''), expectedBody);
+    assert.equal(matches[1]?.body, matches[0]?.body);
+  });
+
+  it('preserves exact gcts_create_repo explicit role/type/vsid/config/token body construction', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_create_repo', {
+      rid: 'new-repo',
+      url: 'https://example.com/git/new-repo',
+      vsid: '7IT',
+      role: 'TARGET',
+      type: 'GIT',
+      startingFolder: 'src/custom',
+      vcsToken: 'redacted-vcs-token-marker',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository',
+      'POST',
+      'gCTS repository create with explicit config',
+    );
+    const expectedBody = {
+      repository: 'new-repo',
+      data: {
+        rid: 'new-repo',
+        name: 'new-repo',
+        vsid: '7IT',
+        url: 'https://example.com/git/new-repo',
+        role: 'TARGET',
+        type: 'GIT',
+        connection: 'ssl',
+        config: [
+          { key: 'VCS_TARGET_DIR', value: 'src/custom' },
+          { key: 'CLIENT_VCS_AUTH_TOKEN', value: 'redacted-vcs-token-marker' },
+        ],
+      },
+    };
+    assert.deepEqual(JSON.parse(matches[0]?.body ?? ''), expectedBody);
+    assert.deepEqual(JSON.parse(matches[1]?.body ?? ''), expectedBody);
+    assert.equal(matches[1]?.body, matches[0]?.body);
+  });
+
+  it('dispatches gcts_clone_repo with exact fine-grained output parity and exact POST endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_clone_repo', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/clone',
+      'POST',
+      'gCTS repository clone',
+    );
+  });
+
+  it('dispatches gcts_pull with exact fine-grained output parity and exact GET endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_pull', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/pullByCommit',
+      'GET',
+      'gCTS repository pull',
+    );
+  });
+
   it('dispatches gcts_config_get with exact fine-grained get output parity and exact config-key endpoint', async () => {
     await mockAdt.reset();
     await assertAdminParity(
@@ -724,6 +812,19 @@ describe('sap_admin partial facade integration', () => {
       ],
       ['gcts_log', 'gcts_log', { rid: 'example-repo' }, 'gcts_log failed: '],
       [
+        'gcts_create_repo',
+        'gcts_create_repo',
+        { rid: 'example-repo', url: 'https://example.com/git/example-repo' },
+        'gcts_create_repo failed: ',
+      ],
+      [
+        'gcts_clone_repo',
+        'gcts_clone_repo',
+        { rid: 'example-repo' },
+        'gcts_clone_repo failed: ',
+      ],
+      ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }, 'gcts_pull failed: '],
+      [
         'gcts_config',
         'gcts_config_get',
         { rid: 'example-repo', action: 'get', key: 'VCS_TARGET_DIR' },
@@ -805,6 +906,132 @@ describe('sap_admin partial facade integration', () => {
       { action: 'gcts_list_branches', rid: '' },
       { action: 'gcts_log' },
       { action: 'gcts_log', rid: '' },
+      { action: 'gcts_create_repo' },
+      { action: 'gcts_create_repo', rid: 'example-repo' },
+      {
+        action: 'gcts_create_repo',
+        url: 'https://example.com/git/example-repo',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: '',
+        url: 'https://example.com/git/example-repo',
+      },
+      { action: 'gcts_create_repo', rid: 'example-repo', url: '' },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        vsid: '',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        startingFolder: '',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        vcsToken: '',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        role: 'OWNER',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        type: 'GITLAB',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        name: 'feature/cross',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        key: 'VCS_TARGET_DIR',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository',
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        dryRun: true,
+      },
+      {
+        action: 'gcts_create_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+        unexpected: true,
+      },
+      { action: 'gcts_clone_repo' },
+      { action: 'gcts_clone_repo', rid: '' },
+      {
+        action: 'gcts_clone_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+      },
+      {
+        action: 'gcts_clone_repo',
+        rid: 'example-repo',
+        target: 'feature/cross',
+      },
+      {
+        action: 'gcts_clone_repo',
+        rid: 'example-repo',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_clone_repo',
+        rid: 'example-repo',
+        objectUris: ['/sap/bc/cts_abapvcs/repository/example-repo/clone'],
+      },
+      { action: 'gcts_clone_repo', rid: 'example-repo', activate: true },
+      { action: 'gcts_clone_repo', rid: 'example-repo', unexpected: true },
+      { action: 'gcts_pull' },
+      { action: 'gcts_pull', rid: '' },
+      {
+        action: 'gcts_pull',
+        rid: 'example-repo',
+        vcsToken: 'must-not-be-here',
+      },
+      {
+        action: 'gcts_pull',
+        rid: 'example-repo',
+        branch: 'feature/cross',
+      },
+      {
+        action: 'gcts_pull',
+        rid: 'example-repo',
+        message: 'commit leakage',
+      },
+      {
+        action: 'gcts_pull',
+        rid: 'example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo/pullByCommit',
+      },
+      { action: 'gcts_pull', rid: 'example-repo', recursive: true },
+      { action: 'gcts_pull', rid: 'example-repo', unexpected: true },
       { action: 'gcts_config_get', rid: 'example-repo' },
       { action: 'gcts_config_get', key: 'VCS_TARGET_DIR' },
       { action: 'gcts_config_get', rid: '', key: 'VCS_TARGET_DIR' },
@@ -1039,9 +1266,31 @@ describe('sap_admin partial facade integration', () => {
     ]) {
       await assertRejectedBeforeResolution(
         args,
-        /rid|key|name|branch|target|currentBranch|localOnly|symbolic|does not accept|Invalid input|Invalid arguments|objectUri|objectUris|unexpected|value|corrnr/u,
+        /rid|key|name|branch|target|currentBranch|localOnly|symbolic|url|vsid|startingFolder|vcsToken|role|type|message|does not accept|Invalid input|Invalid arguments|objectUri|objectUris|unexpected|value|corrnr/u,
       );
     }
+  });
+
+  it('rejects unknown, coarse, and unimplemented mutation actions before client resolution', async () => {
+    for (const action of [
+      'gcts',
+      'operation',
+      'gcts_delete_repo',
+      'gcts_push',
+      'gcts_delete_branch',
+      'gcts_branch_delete',
+      'gcts_commit',
+      'gcts_unknown_mutation',
+    ]) {
+      await assertRejectedBeforeResolution(
+        { action },
+        /action|Invalid input|Invalid arguments|does not accept/u,
+      );
+    }
+    await assertRejectedBeforeResolution(
+      { action: 'gcts_pull', rid: 'example-repo', operation: 'pull' },
+      /operation|does not accept|Invalid input|Invalid arguments/u,
+    );
   });
 
   it('rejects gCTS field leakage into non-gCTS facade actions before client resolution', async () => {

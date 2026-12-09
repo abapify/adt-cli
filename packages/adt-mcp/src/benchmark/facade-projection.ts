@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch actions. Coarse gcts, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull actions. Coarse gcts, repository delete/push, branch delete, commit, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
     [
       'connect',
       'disconnect',
@@ -405,6 +405,9 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'gcts_create_branch',
       'gcts_checkout_branch',
       'gcts_switch_branch',
+      'gcts_create_repo',
+      'gcts_clone_repo',
+      'gcts_pull',
       'gcts',
     ],
     {
@@ -463,7 +466,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       },
       rid: {
         description:
-          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch actions; ancillary-service routing input rather than SAP object/package/transport evidence',
+          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull actions; ancillary-service routing input rather than SAP object/package/transport evidence',
         type: 'string',
         minLength: 1,
       },
@@ -502,6 +505,42 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
           'Optional non-empty current branch override for the implemented typed gcts_checkout_branch and gcts_switch_branch actions only; ancillary-service invocation input rather than SAP object/package/transport evidence',
         type: 'string',
         minLength: 1,
+      },
+      url: {
+        description:
+          'Required non-empty Git repository URL for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      vsid: {
+        description:
+          'Optional non-empty virtual system id for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      startingFolder: {
+        description:
+          'Optional non-empty repository start directory for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      vcsToken: {
+        description:
+          'Optional non-empty secret-sensitive VCS token for the implemented typed gcts_create_repo action only; never copied into write-safety or audit evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      role: {
+        description:
+          'Optional repository role for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        enum: ['SOURCE', 'TARGET'],
+      },
+      type: {
+        description:
+          'Optional repository type for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        enum: ['GITHUB', 'GIT'],
       },
       localOnly: {
         description:

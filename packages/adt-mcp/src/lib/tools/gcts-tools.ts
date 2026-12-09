@@ -18,12 +18,15 @@ import { sessionOrConnectionShape } from './shared-schemas';
 import { resolveClient } from './session-helpers';
 import {
   executeGctsCheckoutBranch,
+  executeGctsCloneRepo,
   executeGctsConfig,
   executeGctsCreateBranch,
+  executeGctsCreateRepo,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
   executeGctsLogRead,
+  executeGctsPull,
   executeGctsSwitchBranch,
 } from './gcts-operations';
 
@@ -110,34 +113,7 @@ export function registerGctsCreateRepoTool(
         .optional()
         .describe('VCS authentication token (if required)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const config: Array<{ key: string; value: string }> = [];
-        if (args.startingFolder)
-          config.push({ key: 'VCS_TARGET_DIR', value: args.startingFolder });
-        if (args.vcsToken)
-          config.push({ key: 'CLIENT_VCS_AUTH_TOKEN', value: args.vcsToken });
-
-        const body = {
-          repository: args.rid,
-          data: {
-            rid: args.rid,
-            name: args.rid,
-            vsid: args.vsid ?? '6IT',
-            url: args.url,
-            role: args.role ?? 'SOURCE',
-            type: args.type ?? 'GITHUB',
-            connection: 'ssl',
-            ...(config.length > 0 ? { config } : {}),
-          },
-        };
-        const res = await client.adt.gcts.repository.create(body);
-        return okJson(res.repository ?? res.result ?? res);
-      } catch (e) {
-        return errMsg('gcts_create_repo failed', e);
-      }
-    },
+    async (args, extra) => executeGctsCreateRepo(ctx, args, extra ?? {}),
   );
 }
 
@@ -149,15 +125,7 @@ export function registerGctsCloneRepoTool(
     'gcts_clone_repo',
     'Clone an existing gCTS repository (POST /clone)',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.clone(args.rid);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_clone_repo failed', e);
-      }
-    },
+    async (args, extra) => executeGctsCloneRepo(ctx, args, extra ?? {}),
   );
 }
 
@@ -189,15 +157,7 @@ export function registerGctsPullTool(
     'gcts_pull',
     'Pull a gCTS repository (GET /pullByCommit)',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.pull(args.rid);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_pull failed', e);
-      }
-    },
+    async (args, extra) => executeGctsPull(ctx, args, extra ?? {}),
   );
 }
 

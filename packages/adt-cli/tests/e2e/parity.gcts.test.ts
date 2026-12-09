@@ -111,19 +111,42 @@ describe('parity: gcts', () => {
     ]);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
 
+    const cliJson = extractJson<{ repository?: { rid?: string } }>(cli);
     const mcp = await callMcpTool<{ rid?: string }>(
       harness,
       'gcts_create_repo',
       { rid: 'new-repo', url: 'https://example.com/git/new-repo' },
     );
     expect(mcp.isError).toBe(false);
-    // Mock returns the canned "example-repo" envelope regardless of
-    // request body, but both paths must succeed and produce JSON with a
-    // repository id.
-    expect(JSON.stringify(mcp.json)).toMatch(/example-repo|new-repo/);
+    // Deliberate public-shape boundary: CLI `repo create --json` exposes the
+    // full create envelope, while fine-grained MCP preserves its documented
+    // compatibility projection `repository ?? result ?? full response`. The facade
+    // is an exact alias of that fine-grained MCP output; neither public shape
+    // is changed to fabricate cross-transport equality.
+    expect(cliJson?.repository).toEqual(mcp.json);
   });
 
-  it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull`', async () => {
+  it('clone repo: CLI `gcts repo clone` and MCP `gcts_clone_repo` exact public output equality', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'repo',
+      'clone',
+      RID,
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_clone_repo',
+      { rid: RID },
+    );
+    expect(mcp.isError).toBe(false);
+    expect(cliJson).toEqual(mcp.json);
+  });
+
+  it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull` exact public output equality', async () => {
     const cli = await runCliCommand(harness, [
       'gcts',
       'repo',
@@ -132,18 +155,16 @@ describe('parity: gcts', () => {
       '--json',
     ]);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<{ fromCommit?: string; toCommit?: string }>(
-      cli,
-    );
+    const cliJson = extractJson<Record<string, unknown>>(cli);
     expect(cliJson?.toCommit).toBeTruthy();
 
-    const mcp = await callMcpTool<{ fromCommit?: string; toCommit?: string }>(
+    const mcp = await callMcpTool<Record<string, unknown>>(
       harness,
       'gcts_pull',
       { rid: RID },
     );
     expect(mcp.isError).toBe(false);
-    expect(mcp.json.toCommit).toBe(cliJson!.toCommit);
+    expect(cliJson).toEqual(mcp.json);
   });
 
   it('list branches: CLI `gcts branch list --json -a` and MCP `gcts_list_branches`', async () => {
@@ -336,6 +357,16 @@ describe('parity: gcts', () => {
         },
         'gcts_switch_branch',
       ],
+      [
+        'gcts_create_repo',
+        {
+          rid: 'facade-new-repo',
+          url: 'https://example.com/git/facade-new-repo',
+        },
+        'gcts_create_repo',
+      ],
+      ['gcts_clone_repo', { rid: RID }, 'gcts_clone_repo'],
+      ['gcts_pull', { rid: RID }, 'gcts_pull'],
     ] as const;
 
     for (const [fineTool, args, facadeAction] of cases) {

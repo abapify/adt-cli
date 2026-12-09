@@ -179,6 +179,9 @@ describe('MCP tool surface configuration', () => {
           'gcts_create_branch',
           'gcts_checkout_branch',
           'gcts_switch_branch',
+          'gcts_create_repo',
+          'gcts_clone_repo',
+          'gcts_pull',
         ],
       );
       assert.deepEqual(

@@ -185,8 +185,16 @@ describe('MCP ergonomics benchmark', () => {
       /gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations/i,
     );
     assert.match(
+      current.evidenceBoundaries.projection,
+      /gcts_create_repo, gcts_clone_repo, and gcts_pull are exact typed aliases over the fine-grained repository mutation tools through shared operations/i,
+    );
+    assert.match(
       current.evidenceBoundaries.implementedFacade,
       /typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -283,6 +291,9 @@ describe('MCP ergonomics benchmark', () => {
       'gcts_create_branch',
       'gcts_checkout_branch',
       'gcts_switch_branch',
+      'gcts_create_repo',
+      'gcts_clone_repo',
+      'gcts_pull',
       'gcts',
     ]);
     assert.equal(
@@ -308,6 +319,12 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.branch?.type, 'string');
     assert.equal(properties.target?.type, 'string');
     assert.equal(properties.currentBranch?.type, 'string');
+    assert.equal(properties.url?.type, 'string');
+    assert.equal(properties.vsid?.type, 'string');
+    assert.equal(properties.startingFolder?.type, 'string');
+    assert.equal(properties.vcsToken?.type, 'string');
+    assert.deepEqual(properties.role?.enum, ['SOURCE', 'TARGET']);
+    assert.deepEqual(properties.type?.enum, ['GITHUB', 'GIT']);
     assert.equal(properties.localOnly?.type, 'boolean');
     assert.equal(properties.symbolic?.type, 'boolean');
     assert.equal(properties.peeled?.type, 'boolean');
@@ -322,6 +339,10 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       String(properties.value?.description),
+      /never copied into write-safety or audit evidence/i,
+    );
+    assert.match(
+      String(properties.vcsToken?.description),
       /never copied into write-safety or audit evidence/i,
     );
     assert.match(

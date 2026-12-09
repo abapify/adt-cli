@@ -95,6 +95,9 @@ test('admin facade action classes separate implemented access from fail-closed u
     'gcts_create_branch',
     'gcts_checkout_branch',
     'gcts_switch_branch',
+    'gcts_create_repo',
+    'gcts_clone_repo',
+    'gcts_pull',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
@@ -113,6 +116,9 @@ test('admin facade action classes separate implemented access from fail-closed u
     'gcts_create_branch',
     'gcts_checkout_branch',
     'gcts_switch_branch',
+    'gcts_create_repo',
+    'gcts_clone_repo',
+    'gcts_pull',
   ] as const) {
     assert.strictEqual(
       isMcpToolAllowed(
@@ -849,10 +855,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
     }
     for (const action of [
       'gcts',
-      'gcts_create_repo',
-      'gcts_clone_repo',
       'gcts_delete_repo',
-      'gcts_pull',
       'gcts_push',
       'gcts_delete_branch',
       'gcts_branch_delete',
@@ -871,6 +874,9 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'gcts_create_branch',
       'gcts_checkout_branch',
       'gcts_switch_branch',
+      'gcts_create_repo',
+      'gcts_clone_repo',
+      'gcts_pull',
     ] as const) {
       assert.strictEqual(
         operationClassForMcpTool('sap_admin', { action }),
@@ -1056,6 +1062,9 @@ test('destination mode projects sap_activate only to write authority with exact 
         'gcts_create_branch',
         'gcts_checkout_branch',
         'gcts_switch_branch',
+        'gcts_create_repo',
+        'gcts_clone_repo',
+        'gcts_pull',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1167,6 +1176,15 @@ test('destination mode projects sap_activate only to write authority with exact 
           currentBranch: 'main',
         },
       ],
+      [
+        'gcts_create_repo',
+        {
+          rid: 'example-repo',
+          url: 'https://example.com/git/example-repo',
+        },
+      ],
+      ['gcts_clone_repo', { rid: 'example-repo' }],
+      ['gcts_pull', { rid: 'example-repo' }],
     ] as const) {
       const wrongDestinationConfig = await client.callTool({
         name: 'sap_admin',
