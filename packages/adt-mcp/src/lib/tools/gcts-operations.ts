@@ -138,11 +138,57 @@ export const executeGctsCloneRepo =
     (client, args) => client.adt.gcts.repository.clone(args.rid),
   );
 
+/** Exact shared implementation behind fine-grained and facade delete-repo. */
+export const executeGctsDeleteRepo =
+  createGctsClientOperation<GctsRepositoryInput>(
+    'gcts_delete_repo failed',
+    (client, args) => client.adt.gcts.repository.delete(args.rid),
+  );
+
 /** Exact shared implementation behind fine-grained and facade pull. */
 export const executeGctsPull = createGctsClientOperation<GctsRepositoryInput>(
   'gcts_pull failed',
   (client, args) => client.adt.gcts.repository.pull(args.rid),
 );
+
+export interface GctsCommitInput extends GctsRepositoryInput {
+  message?: string;
+  description?: string;
+  corrnr?: string;
+  devc?: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade commit. */
+export async function executeGctsCommit(
+  ctx: ToolContext,
+  args: GctsCommitInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const objects = args.corrnr
+      ? [{ object: args.corrnr, type: 'TRANSPORT' }]
+      : [
+          {
+            object: (args.devc ?? args.rid).toUpperCase(),
+            type: 'FULL_PACKAGE',
+          },
+        ];
+    const defaultMsg = args.corrnr
+      ? `Transport ${args.corrnr}`
+      : `Export package ${(args.devc ?? args.rid).toUpperCase()}`;
+    const body = {
+      message: args.message ?? defaultMsg,
+      autoPush: 'true' as const,
+      objects,
+      ...(args.description ? { description: args.description } : {}),
+    };
+    const res = await client.adt.gcts.commits.commit(args.rid, body);
+    return successResult(res);
+  } catch (error) {
+    return operationError('gcts_commit failed', error);
+  }
+}
 
 export interface GctsCreateBranchInput extends LegacyConnectionArgs {
   rid: string;

@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly two typed gCTS repository delete and commit actions in the opt-in sap_admin facade by extracting and reusing exact fine-grained operations while preserving compatibility behavior, distinct granular write-safety gates, destination enforcement, exact policy evidence boundaries, and synthetic/mock-only parity evidence

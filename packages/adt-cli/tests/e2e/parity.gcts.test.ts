@@ -146,6 +146,28 @@ describe('parity: gcts', () => {
     expect(cliJson).toEqual(mcp.json);
   });
 
+  it('delete repo: CLI `gcts repo delete` and MCP `gcts_delete_repo` exact public output equality', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'repo',
+      'delete',
+      RID,
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_delete_repo',
+      { rid: RID },
+    );
+    expect(mcp.isError).toBe(false);
+    // The current mock DELETE route is static and idempotent: it proves typed
+    // endpoint and output parity only, not real repository state removal.
+    expect(cliJson).toEqual(mcp.json);
+  });
+
   it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull` exact public output equality', async () => {
     const cli = await runCliCommand(harness, [
       'gcts',
@@ -271,11 +293,14 @@ describe('parity: gcts', () => {
     const mcp = await callMcpTool<Record<string, unknown>>(
       harness,
       'gcts_commit',
-      { rid: RID, devc: 'ZMOCK_PKG', message: 'Commit from MCP' },
+      { rid: RID, devc: 'ZMOCK_PKG', message: 'Commit from CLI' },
     );
     expect(mcp.isError).toBe(false);
-    // The mock echoes the commit response fixture; both paths should parse.
-    expect(JSON.stringify(mcp.json)).toMatch(/trkorr|toCommit|fromCommit/);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+    // The static commit fixture gives exact public-shape equality when CLI and
+    // MCP use the same input. It is synthetic endpoint/output evidence only,
+    // not live SAP or stateful git-validation evidence.
+    expect(cliJson).toEqual(mcp.json);
   });
 
   it('log: CLI `gcts log <rid> --json` and MCP `gcts_log`', async () => {
@@ -366,7 +391,9 @@ describe('parity: gcts', () => {
         'gcts_create_repo',
       ],
       ['gcts_clone_repo', { rid: RID }, 'gcts_clone_repo'],
+      ['gcts_delete_repo', { rid: RID }, 'gcts_delete_repo'],
       ['gcts_pull', { rid: RID }, 'gcts_pull'],
+      ['gcts_commit', { rid: RID, corrnr: 'DEVK900001' }, 'gcts_commit'],
     ] as const;
 
     for (const [fineTool, args, facadeAction] of cases) {

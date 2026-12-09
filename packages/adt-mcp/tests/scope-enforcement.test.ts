@@ -855,11 +855,9 @@ test('destination mode lists the exact partial facade without raw URI fields and
     }
     for (const action of [
       'gcts',
-      'gcts_delete_repo',
       'gcts_push',
       'gcts_delete_branch',
       'gcts_branch_delete',
-      'gcts_commit',
       'operation',
     ] as const) {
       assert.strictEqual(
@@ -876,7 +874,9 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'gcts_switch_branch',
       'gcts_create_repo',
       'gcts_clone_repo',
+      'gcts_delete_repo',
       'gcts_pull',
+      'gcts_commit',
     ] as const) {
       assert.strictEqual(
         operationClassForMcpTool('sap_admin', { action }),
@@ -1064,7 +1064,9 @@ test('destination mode projects sap_activate only to write authority with exact 
         'gcts_switch_branch',
         'gcts_create_repo',
         'gcts_clone_repo',
+        'gcts_delete_repo',
         'gcts_pull',
+        'gcts_commit',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1184,7 +1186,9 @@ test('destination mode projects sap_activate only to write authority with exact 
         },
       ],
       ['gcts_clone_repo', { rid: 'example-repo' }],
+      ['gcts_delete_repo', { rid: 'example-repo' }],
       ['gcts_pull', { rid: 'example-repo' }],
+      ['gcts_commit', { rid: 'example-repo', corrnr: 'DEVK900001' }],
     ] as const) {
       const wrongDestinationConfig = await client.callTool({
         name: 'sap_admin',

@@ -465,6 +465,116 @@ test('sap_admin gCTS repository mutations use existing exact transport-mutation 
   );
 });
 
+test('sap_admin gCTS delete and commit use existing exact granular inventory identities with shared operation and facade evidence', () => {
+  const cases = [
+    [
+      'gcts_delete_repo',
+      'sap.gcts.repository.delete',
+      'destructive_delete',
+      'delete',
+      'executeGctsDeleteRepo',
+      'executeAdminGctsDeleteRepo',
+      'gcts_delete_repo',
+      'gcts repo delete',
+    ],
+    [
+      'gcts_commit',
+      'sap.gcts.commit',
+      'external_side_effects',
+      'repository_sync',
+      'executeGctsCommit',
+      'executeAdminGctsCommit',
+      'gcts_commit',
+      'gcts commit',
+    ],
+  ] as const;
+
+  for (const [
+    action,
+    id,
+    riskClass,
+    mutationKind,
+    operationSymbol,
+    facadeSymbol,
+    fineTool,
+    cliCommand,
+  ] of cases) {
+    const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(entry, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(entry.id, id);
+    assert.strictEqual(entry.riskClass, riskClass);
+    assert.strictEqual(entry.mutationKind, mutationKind);
+    assert.ok(
+      entry.surfaceBindings.some(
+        (binding) =>
+          binding.surface === 'mcp' &&
+          binding.operation === 'sap_admin' &&
+          binding.action === action,
+      ),
+      `sap_admin/${action} must be an exact facade binding`,
+    );
+    assert.strictEqual(
+      findWriteSafetyBinding('mcp', fineTool)?.id,
+      id,
+      `fine-grained ${fineTool} must remain on the same inventory identity`,
+    );
+    assert.strictEqual(
+      findWriteSafetyBinding('cli', cliCommand)?.id,
+      id,
+      `CLI ${cliCommand} must remain on the same inventory identity`,
+    );
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-mcp/src/lib/tools/gcts-operations.ts' &&
+          evidence.symbol === operationSymbol,
+      ),
+      `${id} inventory must evidence shared operation ${operationSymbol}`,
+    );
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file === 'packages/adt-mcp/src/lib/tools/sap-admin.ts' &&
+          evidence.symbol === facadeSymbol,
+      ),
+      `${id} inventory must evidence facade adapter ${facadeSymbol}`,
+    );
+    assert.match(
+      entry.notes ?? '',
+      /exact typed alias/u,
+      `${id} inventory notes must truthfully document exact facade aliasing`,
+    );
+  }
+
+  const deleteEntry = findWriteSafetyBinding(
+    'mcp',
+    'sap_admin',
+    'gcts_delete_repo',
+  );
+  assert.match(
+    deleteEntry?.notes ?? '',
+    /rid is ancillary-service invocation input/u,
+    'delete inventory notes must document that rid is not object/package/transport evidence',
+  );
+  const commitEntry = findWriteSafetyBinding('mcp', 'sap_admin', 'gcts_commit');
+  assert.match(
+    commitEntry?.notes ?? '',
+    /corrnr is exact transport evidence/u,
+    'commit inventory notes must document exact transport evidence',
+  );
+  assert.match(
+    commitEntry?.notes ?? '',
+    /devc \?\? rid/u,
+    'commit inventory notes must document exact no-corrnr package evidence',
+  );
+  assert.match(
+    commitEntry?.notes ?? '',
+    /message and description are commit metadata/u,
+    'commit inventory notes must document metadata exclusion from evidence',
+  );
+});
+
 test('sap_admin rfc uses the existing exact external invocation inventory with shared implementation evidence', () => {
   const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'rfc');
   assert.ok(entry, 'sap_admin/rfc must have exact inventory evidence');

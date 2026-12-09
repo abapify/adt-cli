@@ -186,7 +186,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts_create_repo, gcts_clone_repo, and gcts_pull are exact typed aliases over the fine-grained repository mutation tools through shared operations/i,
+      /gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit are exact typed aliases over the fine-grained repository mutation tools through shared operations/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -195,6 +195,14 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       current.evidenceBoundaries.implementedFacade,
       /typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /destructive-delete-gated gcts_delete_repo action and the external-side-effects-gated gcts_commit action/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /repository push, branch delete, and other mutating gCTS operations remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -293,7 +301,9 @@ describe('MCP ergonomics benchmark', () => {
       'gcts_switch_branch',
       'gcts_create_repo',
       'gcts_clone_repo',
+      'gcts_delete_repo',
       'gcts_pull',
+      'gcts_commit',
       'gcts',
     ]);
     assert.equal(

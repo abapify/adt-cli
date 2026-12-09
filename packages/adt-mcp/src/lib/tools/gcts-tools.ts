@@ -15,13 +15,15 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import type { TextToolResult, ToolExtra } from './read-operations';
 import {
   executeGctsCheckoutBranch,
   executeGctsCloneRepo,
+  executeGctsCommit,
   executeGctsConfig,
   executeGctsCreateBranch,
   executeGctsCreateRepo,
+  executeGctsDeleteRepo,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
@@ -29,36 +31,96 @@ import {
   executeGctsPull,
   executeGctsSwitchBranch,
 } from './gcts-operations';
-
-type ToolResult =
-  | {
-      content: Array<{ type: 'text'; text: string }>;
-      isError?: undefined;
-    }
-  | {
-      isError: true;
-      content: Array<{ type: 'text'; text: string }>;
-    };
-
-function okJson(value: unknown): ToolResult {
-  return {
-    content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
-  };
-}
-
-function errMsg(prefix: string, error: unknown): ToolResult {
-  return {
-    isError: true,
-    content: [
-      {
-        type: 'text' as const,
-        text: `${prefix}: ${error instanceof Error ? error.message : String(error)}`,
-      },
-    ],
-  };
-}
+import type { GctsRepositoryInput } from './gcts-operations';
 
 // ── Individual tool registrations ──────────────────────────────────────────
+
+type GctsRidOperation = (
+  ctx: ToolContext,
+  args: GctsRepositoryInput,
+  extra: ToolExtra,
+) => Promise<TextToolResult>;
+
+interface GctsRidToolConfig {
+  server: McpServer;
+  ctx: ToolContext;
+  name: string;
+  description: string;
+  execute: GctsRidOperation;
+}
+
+function registerGctsRidTool({
+  server,
+  ctx,
+  name,
+  description,
+  execute,
+}: GctsRidToolConfig): void {
+  server.tool(
+    name,
+    description,
+    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
+    async (args, extra) => execute(ctx, args, extra ?? {}),
+  );
+}
+
+const GCTS_RID_TOOL_DEFINITIONS = {
+  getRepo: {
+    name: 'gcts_get_repo',
+    description: 'Get a single gCTS repository by RID',
+    execute: executeGctsGetRepoRead,
+  },
+  cloneRepo: {
+    name: 'gcts_clone_repo',
+    description: 'Clone an existing gCTS repository (POST /clone)',
+    execute: executeGctsCloneRepo,
+  },
+  deleteRepo: {
+    name: 'gcts_delete_repo',
+    description: 'Delete a gCTS repository (DELETE /repository/<rid>)',
+    execute: executeGctsDeleteRepo,
+  },
+  pull: {
+    name: 'gcts_pull',
+    description: 'Pull a gCTS repository (GET /pullByCommit)',
+    execute: executeGctsPull,
+  },
+  listBranches: {
+    name: 'gcts_list_branches',
+    description: 'List branches of a gCTS repository',
+    execute: executeGctsListBranchesRead,
+  },
+  log: {
+    name: 'gcts_log',
+    description: 'Show the commit history of a gCTS repository',
+    execute: executeGctsLogRead,
+  },
+} as const;
+
+function createGctsRidToolRegistrar(
+  definition: Pick<GctsRidToolConfig, 'name' | 'description' | 'execute'>,
+): (server: McpServer, ctx: ToolContext) => void {
+  return (server, ctx) => registerGctsRidTool({ server, ctx, ...definition });
+}
+
+export const registerGctsGetRepoTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.getRepo,
+);
+export const registerGctsCloneRepoTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.cloneRepo,
+);
+export const registerGctsDeleteRepoTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.deleteRepo,
+);
+export const registerGctsPullTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.pull,
+);
+export const registerGctsListBranchesTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.listBranches,
+);
+export const registerGctsLogTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.log,
+);
 
 export function registerGctsListReposTool(
   server: McpServer,
@@ -69,18 +131,6 @@ export function registerGctsListReposTool(
     'List gCTS repositories on the SAP system',
     { ...sessionOrConnectionShape },
     async (args, extra) => executeGctsListReposRead(ctx, args, extra ?? {}),
-  );
-}
-
-export function registerGctsGetRepoTool(
-  server: McpServer,
-  ctx: ToolContext,
-): void {
-  server.tool(
-    'gcts_get_repo',
-    'Get a single gCTS repository by RID',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsGetRepoRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -117,50 +167,6 @@ export function registerGctsCreateRepoTool(
   );
 }
 
-export function registerGctsCloneRepoTool(
-  server: McpServer,
-  ctx: ToolContext,
-): void {
-  server.tool(
-    'gcts_clone_repo',
-    'Clone an existing gCTS repository (POST /clone)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsCloneRepo(ctx, args, extra ?? {}),
-  );
-}
-
-export function registerGctsDeleteRepoTool(
-  server: McpServer,
-  ctx: ToolContext,
-): void {
-  server.tool(
-    'gcts_delete_repo',
-    'Delete a gCTS repository (DELETE /repository/<rid>)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.delete(args.rid);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_delete_repo failed', e);
-      }
-    },
-  );
-}
-
-export function registerGctsPullTool(
-  server: McpServer,
-  ctx: ToolContext,
-): void {
-  server.tool(
-    'gcts_pull',
-    'Pull a gCTS repository (GET /pullByCommit)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsPull(ctx, args, extra ?? {}),
-  );
-}
-
 export function registerGctsCheckoutBranchTool(
   server: McpServer,
   ctx: ToolContext,
@@ -178,18 +184,6 @@ export function registerGctsCheckoutBranchTool(
         .describe('Current branch (auto-detected if omitted)'),
     },
     async (args, extra) => executeGctsCheckoutBranch(ctx, args, extra ?? {}),
-  );
-}
-
-export function registerGctsListBranchesTool(
-  server: McpServer,
-  ctx: ToolContext,
-): void {
-  server.tool(
-    'gcts_list_branches',
-    'List branches of a gCTS repository',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsListBranchesRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -250,41 +244,7 @@ export function registerGctsCommitTool(
         .optional()
         .describe('ABAP package name (defaults to RID when corrnr is absent)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const objects = args.corrnr
-          ? [{ object: args.corrnr, type: 'TRANSPORT' }]
-          : [
-              {
-                object: (args.devc ?? args.rid).toUpperCase(),
-                type: 'FULL_PACKAGE',
-              },
-            ];
-        const defaultMsg = args.corrnr
-          ? `Transport ${args.corrnr}`
-          : `Export package ${(args.devc ?? args.rid).toUpperCase()}`;
-        const body = {
-          message: args.message ?? defaultMsg,
-          autoPush: 'true' as const,
-          objects,
-          ...(args.description ? { description: args.description } : {}),
-        };
-        const res = await client.adt.gcts.commits.commit(args.rid, body);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_commit failed', e);
-      }
-    },
-  );
-}
-
-export function registerGctsLogTool(server: McpServer, ctx: ToolContext): void {
-  server.tool(
-    'gcts_log',
-    'Show the commit history of a gCTS repository',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsLogRead(ctx, args, extra ?? {}),
+    async (args, extra) => executeGctsCommit(ctx, args, extra ?? {}),
   );
 }
 
