@@ -162,8 +162,10 @@ const EXACT_CONTEXT_SPECS: Readonly<Record<string, ExactContextSpec>> = {
   gcts_config: { transportArgs: ['corrnr'] },
   gcts_create_branch: { transportArgs: ['corrnr'] },
   gcts_create_repo: { transportArgs: ['corrnr'] },
+  gcts_delete_branch: { transportArgs: [] },
   gcts_delete_repo: { transportArgs: ['corrnr'] },
   gcts_pull: { transportArgs: ['corrnr'] },
+  gcts_push: { transportArgs: [] },
   gcts_switch_branch: { transportArgs: ['corrnr'] },
   import_package: {},
   import_transport: { transportArgs: ['transportNumber'] },
@@ -390,6 +392,30 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    operation: 'gcts_push',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'gcts_delete_branch',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    // Repository-push rid is ancillary-service invocation input. Generic
+    // control flags rejected later by facade validation are omitted before
+    // they can become effective policy evidence.
+    operation: 'sap_admin',
+    action: 'gcts_push',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    // Branch-delete rid/name are ancillary-service invocation input. Generic
+    // control flags rejected later by facade validation are omitted before
+    // they can become effective policy evidence.
+    operation: 'sap_admin',
+    action: 'gcts_delete_branch',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     // Commit message/description are metadata rather than input evidence, and
     // generic control flags rejected later by facade validation are omitted
     // before they can become effective policy evidence.
@@ -602,6 +628,30 @@ interface InvocationOverrideContext {
   readonly invocation: WriteSafetyOperationInvocation;
 }
 
+const FINE_GRAINED_GCTS_ANCILLARY_OPERATIONS = new Set([
+  'gcts_push',
+  'gcts_delete_branch',
+]);
+
+function fineGrainedGctsAncillaryInvocationOverride({
+  operation,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (!FINE_GRAINED_GCTS_ANCILLARY_OPERATIONS.has(operation)) {
+    return undefined;
+  }
+  // Fine-grained gCTS push/branch-delete take only rid (and branch name) as
+  // ancillary-service invocation input. Even malformed extra fields rejected
+  // by the tool schema later are never object/package/transport evidence.
+  return {
+    ...invocation,
+    objectType: undefined,
+    objectName: undefined,
+    packageName: undefined,
+    transportRequest: undefined,
+  };
+}
+
 function sapWriteInvocationOverride({
   operation,
   args,
@@ -648,6 +698,8 @@ const SAP_ADMIN_GCTS_ANCILLARY_MUTATION_ACTIONS = new Set([
   'gcts_clone_repo',
   'gcts_delete_repo',
   'gcts_pull',
+  'gcts_push',
+  'gcts_delete_branch',
 ]);
 
 function sapAdminGctsCommitInvocationOverride({
@@ -748,6 +800,7 @@ function exactInvocationOverride(
   context: InvocationOverrideContext,
 ): WriteSafetyOperationInvocation | undefined {
   return (
+    fineGrainedGctsAncillaryInvocationOverride(context) ??
     sapWriteInvocationOverride(context) ??
     sapAdminGctsCommitInvocationOverride(context) ??
     sapAdminGctsMutationInvocationOverride(context) ??

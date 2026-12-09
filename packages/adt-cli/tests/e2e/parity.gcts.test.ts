@@ -168,6 +168,28 @@ describe('parity: gcts', () => {
     expect(cliJson).toEqual(mcp.json);
   });
 
+  it('push repo: CLI `gcts repo push` and MCP `gcts_push` exact public output equality', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'repo',
+      'push',
+      RID,
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_push',
+      { rid: RID },
+    );
+    expect(mcp.isError).toBe(false);
+    // The static push fixture is synthetic endpoint/output evidence only, not
+    // live SAP or stateful git-validation evidence.
+    expect(cliJson).toEqual(mcp.json);
+  });
+
   it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull` exact public output equality', async () => {
     const cli = await runCliCommand(harness, [
       'gcts',
@@ -210,6 +232,29 @@ describe('parity: gcts', () => {
     expect(mcp.isError).toBe(false);
     // MCP returns full list; CLI filtered by -a (all) returns the same.
     expect(mcp.json).toHaveLength(cliBranches!.length);
+  });
+
+  it('delete branch: CLI `gcts branch delete` and MCP `gcts_delete_branch` exact public output equality', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'branch',
+      'delete',
+      RID,
+      'feature/cli-delete',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_delete_branch',
+      { rid: RID, name: 'feature/cli-delete' },
+    );
+    expect(mcp.isError).toBe(false);
+    // The current mock DELETE route is static and idempotent: it proves typed
+    // endpoint and output parity only, not real branch state removal.
+    expect(cliJson).toEqual(mcp.json);
   });
 
   it('create branch: CLI `gcts branch create` and MCP `gcts_create_branch`', async () => {
@@ -393,6 +438,12 @@ describe('parity: gcts', () => {
       ['gcts_clone_repo', { rid: RID }, 'gcts_clone_repo'],
       ['gcts_delete_repo', { rid: RID }, 'gcts_delete_repo'],
       ['gcts_pull', { rid: RID }, 'gcts_pull'],
+      ['gcts_push', { rid: RID }, 'gcts_push'],
+      [
+        'gcts_delete_branch',
+        { rid: RID, name: 'feature/facade-delete' },
+        'gcts_delete_branch',
+      ],
       ['gcts_commit', { rid: RID, corrnr: 'DEVK900001' }, 'gcts_commit'],
     ] as const;
 

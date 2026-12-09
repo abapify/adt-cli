@@ -151,6 +151,24 @@ export const executeGctsPull = createGctsClientOperation<GctsRepositoryInput>(
   (client, args) => client.adt.gcts.repository.pull(args.rid),
 );
 
+/** Exact shared implementation behind fine-grained and facade push. */
+export const executeGctsPush = createGctsClientOperation<GctsRepositoryInput>(
+  'gcts_push failed',
+  (client, args) => client.adt.gcts.repository.push(args.rid),
+);
+
+export interface GctsDeleteBranchInput extends LegacyConnectionArgs {
+  rid: string;
+  name: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade branch delete. */
+export const executeGctsDeleteBranch =
+  createGctsClientOperation<GctsDeleteBranchInput>(
+    'gcts_delete_branch failed',
+    (client, args) => client.adt.gcts.branches.delete(args.rid, args.name),
+  );
+
 export interface GctsCommitInput extends GctsRepositoryInput {
   message?: string;
   description?: string;

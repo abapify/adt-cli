@@ -558,9 +558,7 @@ describe('MCP write-safety enforcement', () => {
       'flp',
       'certificates',
       'operation',
-      'gcts_push',
       'gcts_repo_push',
-      'gcts_delete_branch',
       'gcts_branch_delete',
     ] as const) {
       assertDeniedUnknownDecision(
@@ -667,6 +665,25 @@ describe('MCP write-safety enforcement', () => {
         rid: 'example-repo',
         recursive: true,
         transportRequest: 'DEVK900001',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_push',
+        rid: 'example-repo',
+        activate: true,
+        transport: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature/policy',
+        dryRun: true,
+        transportNumber: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
         packageName: 'ZWRONG',
       },
     ] as const) {
@@ -1001,6 +1018,124 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
     }
+  });
+
+  it('uses exact fine and admin gCTS push/branch-delete inventory bindings and distinct granular gates', () => {
+    const facadePushArgs = {
+      action: 'gcts_push',
+      rid: 'example-repo',
+    } as const;
+    const facadeDeleteBranchArgs = {
+      action: 'gcts_delete_branch',
+      rid: 'example-repo',
+      name: 'feature/policy',
+    } as const;
+
+    for (const [operation, args, id, missingGate] of [
+      [
+        'sap_admin',
+        facadePushArgs,
+        'sap.gcts.repository.push',
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+      ],
+      [
+        'sap_admin',
+        facadeDeleteBranchArgs,
+        'sap.gcts.branch.delete',
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+      ],
+      [
+        'gcts_push',
+        { rid: 'example-repo' },
+        'sap.gcts.repository.push',
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+      ],
+      [
+        'gcts_delete_branch',
+        { rid: 'example-repo', name: 'feature/policy' },
+        'sap.gcts.branch.delete',
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+      ],
+    ] as const) {
+      const defaultDecision = evaluateMcpWriteSafety(operation, args, {});
+      assert.equal(defaultDecision?.decision, 'deny', id);
+      assert.equal(
+        defaultDecision?.reasonCode,
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        id,
+      );
+      assert.equal(defaultDecision?.matchedEntry?.id, id, id);
+      assert.equal(defaultDecision?.unknownOperation, false, id);
+      if (operation === 'sap_admin') {
+        assert.equal(defaultDecision?.matchedBinding?.action, args.action, id);
+      } else {
+        assert.equal(defaultDecision?.matchedBinding?.operation, operation, id);
+      }
+
+      const writeOnlyDecision = evaluateMcpWriteSafety(
+        operation,
+        args,
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeOnlyDecision?.decision, 'deny', id);
+      assert.equal(writeOnlyDecision?.reasonCode, missingGate, id);
+      assert.equal(writeOnlyDecision?.matchedEntry?.id, id, id);
+    }
+
+    const pushWithDestructiveOnly = evaluateMcpWriteSafety(
+      'sap_admin',
+      facadePushArgs,
+      { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+    );
+    assert.equal(pushWithDestructiveOnly?.decision, 'deny');
+    assert.equal(
+      pushWithDestructiveOnly?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+      'a destructive-delete opt-in must not admit push',
+    );
+
+    const deleteBranchWithExternalOnly = evaluateMcpWriteSafety(
+      'sap_admin',
+      facadeDeleteBranchArgs,
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+    );
+    assert.equal(deleteBranchWithExternalOnly?.decision, 'deny');
+    assert.equal(
+      deleteBranchWithExternalOnly?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+      'an external-side-effects opt-in must not admit branch delete',
+    );
+
+    const admittedPush = evaluateMcpWriteSafety('sap_admin', facadePushArgs, {
+      ...WRITE_OPT_IN,
+      allowExternalSideEffects: true,
+    });
+    assert.equal(admittedPush?.decision, 'allow');
+    assert.equal(admittedPush?.matchedEntry?.id, 'sap.gcts.repository.push');
+    assert.equal(
+      admittedPush?.matchedEntry?.riskClass,
+      'external_side_effects',
+    );
+    assert.equal(admittedPush?.matchedBinding?.action, 'gcts_push');
+
+    const admittedDeleteBranch = evaluateMcpWriteSafety(
+      'sap_admin',
+      facadeDeleteBranchArgs,
+      { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+    );
+    assert.equal(admittedDeleteBranch?.decision, 'allow');
+    assert.equal(
+      admittedDeleteBranch?.matchedEntry?.id,
+      'sap.gcts.branch.delete',
+    );
+    assert.equal(
+      admittedDeleteBranch?.matchedEntry?.riskClass,
+      'destructive_delete',
+    );
+    assert.equal(
+      admittedDeleteBranch?.matchedBinding?.action,
+      'gcts_delete_branch',
+    );
   });
 
   it('uses exact admin gCTS delete/commit inventory bindings and distinct granular gates', () => {
@@ -2457,7 +2592,11 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(invocation.packageName, undefined);
     assert.equal(invocation.transportRequest, undefined);
 
-    for (const action of ['gcts_clone_repo', 'gcts_pull'] as const) {
+    for (const action of [
+      'gcts_clone_repo',
+      'gcts_pull',
+      'gcts_push',
+    ] as const) {
       const repositoryInvocation = mcpWriteSafetyInvocation('sap_admin', {
         action,
         rid: 'example-repo',
@@ -2473,6 +2612,22 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(repositoryInvocation.packageName, undefined, action);
       assert.equal(repositoryInvocation.transportRequest, undefined, action);
     }
+
+    const branchDeleteInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_delete_branch',
+      rid: 'example-repo',
+      name: 'feature/policy',
+      activate: true,
+      transportRequest: 'DEVK900001',
+      objectType: 'CLAS',
+      objectName: 'ZCL_WRONG',
+      packageName: 'ZWRONG',
+    });
+    assert.deepEqual(branchDeleteInvocation.input, {});
+    assert.equal(branchDeleteInvocation.objectType, undefined);
+    assert.equal(branchDeleteInvocation.objectName, undefined);
+    assert.equal(branchDeleteInvocation.packageName, undefined);
+    assert.equal(branchDeleteInvocation.transportRequest, undefined);
 
     const decision = evaluateMcpWriteSafety(
       'sap_admin',
@@ -2498,6 +2653,7 @@ describe('MCP write-safety enforcement', () => {
       'example-repo',
       'https://example.com/git/example-repo',
       'src/custom',
+      'feature/policy',
       '"rid"',
       '"url"',
       '"vsid"',
@@ -2505,6 +2661,7 @@ describe('MCP write-safety enforcement', () => {
       '"type"',
       '"startingFolder"',
       '"vcsToken"',
+      '"name"',
     ]) {
       assert.equal(serializedAudit.includes(forbidden), false, forbidden);
     }
@@ -2918,6 +3075,159 @@ describe('MCP write-safety enforcement', () => {
       ],
     );
     await mockAdt.reset();
+  });
+
+  it('denies fine and facade gCTS push/branch-delete before client resolution until their distinct granular opt-ins', async () => {
+    const facadeCases = [
+      [
+        'gcts_push',
+        {
+          ...connArgs(),
+          action: 'gcts_push',
+          rid: 'example-repo',
+        },
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      ],
+      [
+        'gcts_delete_branch',
+        {
+          ...connArgs(),
+          action: 'gcts_delete_branch',
+          rid: 'example-repo',
+          name: 'feature-delete',
+        },
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      ],
+    ] as const;
+
+    for (const [action, args, granularDenial, admittedPolicy] of facadeCases) {
+      const readOnlyDenied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(readOnlyDenied.result.isError, true, action);
+      assert.equal(readOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(readOnlyDenied.result),
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+
+      const writeOnlyDenied = await callOnce(
+        WRITE_OPT_IN,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.equal(writeOnlyDenied.result.isError, true, action);
+      assert.equal(writeOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(denialCode(writeOnlyDenied.result), granularDenial, action);
+
+      const admitted = await callOnce(
+        admittedPolicy,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1, action);
+    }
+
+    assert.deepEqual(
+      mockAdt.requests
+        .filter(
+          (request) =>
+            request.method !== 'HEAD' &&
+            request.url.includes('/sap/bc/cts_abapvcs/'),
+        )
+        .map((request) => [request.method, request.url.split('?')[0]]),
+      [
+        ['GET', '/sap/bc/cts_abapvcs/repository/example-repo/push'],
+        [
+          'DELETE',
+          '/sap/bc/cts_abapvcs/repository/example-repo/branches/feature-delete',
+        ],
+      ],
+    );
+    await mockAdt.reset();
+
+    const fineCases = [
+      [
+        'gcts_push',
+        { ...connArgs(), rid: 'example-repo' },
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      ],
+      [
+        'gcts_delete_branch',
+        { ...connArgs(), rid: 'example-repo', name: 'feature-delete' },
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      ],
+    ] as const;
+    for (const [tool, args, granularDenial, admittedPolicy] of fineCases) {
+      const readOnlyDenied = await callOnce({}, tool, args);
+      assert.equal(readOnlyDenied.result.isError, true, tool);
+      assert.equal(readOnlyDenied.clientFactoryCalls, 0, tool);
+      assert.equal(
+        denialCode(readOnlyDenied.result),
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        tool,
+      );
+
+      const writeOnlyDenied = await callOnce(WRITE_OPT_IN, tool, args);
+      assert.equal(writeOnlyDenied.result.isError, true, tool);
+      assert.equal(writeOnlyDenied.clientFactoryCalls, 0, tool);
+      assert.equal(denialCode(writeOnlyDenied.result), granularDenial, tool);
+
+      const admitted = await callOnce(admittedPolicy, tool, args);
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1, tool);
+    }
+    await mockAdt.reset();
+  });
+
+  it('proves wrong granular opt-ins do not admit fine or facade gCTS push/branch-delete', async () => {
+    for (const [tool, args, expectedCode, policy] of [
+      [
+        'sap_admin',
+        { ...connArgs(), action: 'gcts_push', rid: 'example-repo' },
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      ],
+      [
+        'gcts_push',
+        { ...connArgs(), rid: 'example-repo' },
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      ],
+      [
+        'sap_admin',
+        {
+          ...connArgs(),
+          action: 'gcts_delete_branch',
+          rid: 'example-repo',
+          name: 'feature-delete',
+        },
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      ],
+      [
+        'gcts_delete_branch',
+        { ...connArgs(), rid: 'example-repo', name: 'feature-delete' },
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      ],
+    ] as const) {
+      const denied = await callOnce(
+        policy,
+        tool,
+        args,
+        tool === 'sap_admin' ? 'facade' : undefined,
+      );
+      assert.equal(denied.result.isError, true, `${tool} wrong opt-in`);
+      assert.equal(denied.clientFactoryCalls, 0, `${tool} wrong opt-in`);
+      assert.equal(denialCode(denied.result), expectedCode);
+    }
   });
 
   it('denies facade certificate mutations before client resolution by default and applies write/destructive gates', async () => {

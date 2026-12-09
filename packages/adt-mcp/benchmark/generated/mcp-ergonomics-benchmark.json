@@ -12,8 +12,8 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "implementedFacade": "sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_admin implements exact MCP transport-control connect/disconnect session lifecycle aliases plus the read-only system_info/discovery slice and the four typed read-only FLP actions flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile plus the two typed read-only STRUST actions certificates_list_pses and certificates_list and the two typed write-gated STRUST mutation actions certificates_upload and certificates_delete plus the typed external-side-effects-gated RFC invocation action rfc plus the six typed read-only gCTS actions gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, and gcts_config_list plus the two typed write-gated gCTS config mutation actions gcts_config_set and gcts_config_unset plus the three typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch plus the three typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull plus the destructive-delete-gated gcts_delete_repo action and the external-side-effects-gated gcts_commit action, sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run/checkin_apply local-checkin slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, and the surface does not include coarse gCTS dispatch, other mutating gCTS administration, or broader transport management.",
-    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is implemented as the partial connect/disconnect/system_info/discovery plus typed FLP-read, STRUST-read, and typed STRUST certificate-mutation slice plus the typed RFC invocation slice plus the six typed read-only gCTS actions plus the two typed write-gated gCTS config mutation actions plus the three typed transport-mutation-gated gCTS branch mutation actions plus the five typed repository mutation actions gcts_create_repo/gcts_clone_repo/gcts_delete_repo/gcts_pull/gcts_commit; connect and disconnect are MCP transport-control lifecycle aliases rather than CLI or repository operations, while coarse gcts remains projection-only, repository push, branch delete, and other mutating gCTS operations remain projection-only, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only. The implemented rfc action is an exact typed alias over fine-grained call_rfc behavior and does not imply generic ancillary-service dispatch. The exact canonical CLI adt rfc and gCTS commands already exist; this slice creates no CLI command. gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get/list/set/unset behavior; gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations; gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit are exact typed aliases over the fine-grained repository mutation tools through shared operations; and CLI-to-facade parity is transitive mock evidence through fine-grained equality rather than live validation; the CLI has no direct repo get command, so config list is the nearest CLI repository-metadata evidence. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while clone_object is implemented in the partial facade without activation or rollback (create_object_with_source is implemented without activation or rollback, and destructive delete_object is implemented without confirmation, activation, or rollback semantics), activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented while other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_admin implements exact MCP transport-control connect/disconnect session lifecycle aliases plus the read-only system_info/discovery slice and the four typed read-only FLP actions flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile plus the two typed read-only STRUST actions certificates_list_pses and certificates_list and the two typed write-gated STRUST mutation actions certificates_upload and certificates_delete plus the typed external-side-effects-gated RFC invocation action rfc plus the six typed read-only gCTS actions gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, and gcts_config_list plus the two typed write-gated gCTS config mutation actions gcts_config_set and gcts_config_unset plus the three typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch plus the three typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull plus the destructive-delete-gated gcts_delete_repo and gcts_delete_branch actions and the external-side-effects-gated gcts_commit and gcts_push actions, sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run/checkin_apply local-checkin slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, and the surface does not include coarse gCTS dispatch, generic operation dispatch, or broader transport management.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is implemented as the partial connect/disconnect/system_info/discovery plus typed FLP-read, STRUST-read, and typed STRUST certificate-mutation slice plus the typed RFC invocation slice plus the six typed read-only gCTS actions plus the two typed write-gated gCTS config mutation actions plus the three typed transport-mutation-gated gCTS branch mutation actions plus the six typed repository mutation actions gcts_create_repo/gcts_clone_repo/gcts_delete_repo/gcts_pull/gcts_commit/gcts_push and the destructive-delete-gated branch mutation action gcts_delete_branch; connect and disconnect are MCP transport-control lifecycle aliases rather than CLI or repository operations, while coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only. The implemented rfc action is an exact typed alias over fine-grained call_rfc behavior and does not imply generic ancillary-service dispatch. The exact canonical CLI adt rfc and gCTS commands already exist; this slice creates no CLI command. gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get/list/set/unset behavior; gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations; gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, and gcts_push are exact typed aliases over the fine-grained repository mutation tools through shared operations; gcts_delete_branch is an exact typed alias over the fine-grained branch-delete tool through the shared operation; and CLI-to-facade parity is transitive mock evidence through fine-grained equality rather than live validation; the CLI has no direct repo get command, so config list is the nearest CLI repository-metadata evidence. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while clone_object is implemented in the partial facade without activation or rollback (create_object_with_source is implemented without activation or rollback, and destructive delete_object is implemented without confirmation, activation, or rollback semantics), activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented while other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
     "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
@@ -22,7 +22,7 @@
     "facadeProjection": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task."
   },
   "currentSurface": {
-    "toolCount": 118,
+    "toolCount": 120,
     "toolNames": [
       "sap_connect",
       "sap_disconnect",
@@ -125,9 +125,11 @@
       "gcts_clone_repo",
       "gcts_delete_repo",
       "gcts_pull",
+      "gcts_push",
       "gcts_checkout_branch",
       "gcts_list_branches",
       "gcts_create_branch",
+      "gcts_delete_branch",
       "gcts_switch_branch",
       "gcts_commit",
       "gcts_log",
@@ -144,22 +146,22 @@
       "flow_index_tr"
     ],
     "toolsListResultJson": {
-      "utf8Bytes": 114028,
-      "characters": 114004,
+      "utf8Bytes": 115485,
+      "characters": 115461,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 28501,
+        "tokens": 28866,
         "label": "approximate_heuristic_not_exact"
       },
-      "sha256": "209235cf2acc80c8ea20b4ef30092a0f16f1db83677153f3f634fa654f091c80",
+      "sha256": "8524c9795c369ba70b6159804203c43979f2a8f03e27882b603be045c02d6f0e",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
-      "utf8Bytes": 92070,
-      "characters": 92056,
+      "utf8Bytes": 93262,
+      "characters": 93248,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 23014,
+        "tokens": 23312,
         "label": "approximate_heuristic_not_exact"
       },
       "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1479,6 +1481,19 @@
         }
       },
       {
+        "name": "gcts_push",
+        "descriptionCharacters": 34,
+        "inputSchema": {
+          "utf8Bytes": 561,
+          "characters": 561,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 141,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
         "name": "gcts_checkout_branch",
         "descriptionCharacters": 39,
         "inputSchema": {
@@ -1513,6 +1528,19 @@
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
             "tokens": 190,
+            "label": "approximate_heuristic_not_exact"
+          }
+        }
+      },
+      {
+        "name": "gcts_delete_branch",
+        "descriptionCharacters": 36,
+        "inputSchema": {
+          "utf8Bytes": 631,
+          "characters": 631,
+          "approximateTokens": {
+            "heuristic": "ceil(unicode_characters / 4)",
+            "tokens": 158,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1714,7 +1742,7 @@
       "sap_write",
       "sap_transport"
     ],
-    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: sap_admin implements connect/disconnect/session lifecycle control plus read-only system_info/discovery, typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list reads, and write/destructive-delete-gated certificates_upload/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos/gcts_get_repo/gcts_list_branches/gcts_log/gcts_config_get/gcts_config_list actions and typed write-gated gcts_config_set/gcts_config_unset mutations and typed transport-mutation-gated gcts_create_branch/gcts_checkout_branch/gcts_switch_branch mutations and typed transport-mutation-gated gcts_create_repo/gcts_clone_repo/gcts_pull repository mutations plus destructive-delete-gated gcts_delete_repo and external-side-effects-gated gcts_commit, while coarse gcts, repository push, branch delete, and other mutating gCTS operations remain projection-only, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, while other task-management actions remain projection-only; write implements only the create_object_with_source composite plus update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: sap_admin implements connect/disconnect/session lifecycle control plus read-only system_info/discovery, typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list reads, and write/destructive-delete-gated certificates_upload/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos/gcts_get_repo/gcts_list_branches/gcts_log/gcts_config_get/gcts_config_list actions and typed write-gated gcts_config_set/gcts_config_unset mutations and typed transport-mutation-gated gcts_create_branch/gcts_checkout_branch/gcts_switch_branch mutations and typed transport-mutation-gated gcts_create_repo/gcts_clone_repo/gcts_pull repository mutations plus destructive-delete-gated gcts_delete_repo/gcts_delete_branch and external-side-effects-gated gcts_commit/gcts_push, while coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, while other task-management actions remain projection-only; write implements only the create_object_with_source composite plus update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
     "surface": {
       "toolCount": 8,
       "toolNames": [
@@ -1728,22 +1756,22 @@
         "sap_transport"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 35406,
-        "characters": 35402,
+        "utf8Bytes": 35560,
+        "characters": 35556,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 8851,
+          "tokens": 8889,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "0df282262748b55bbffab8ec65deec4d588b94ceb9a6667d6b943f33f571daf4",
+        "sha256": "9d89f2462d0811b204e488e298939facc87ab471a25e715ccbc66e908b162b7d",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 30759,
-        "characters": 30755,
+        "utf8Bytes": 30872,
+        "characters": 30868,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 7689,
+          "tokens": 7717,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1751,13 +1779,13 @@
       "tools": [
         {
           "name": "sap_admin",
-          "descriptionCharacters": 1339,
+          "descriptionCharacters": 1380,
           "inputSchema": {
-            "utf8Bytes": 13198,
-            "characters": 13198,
+            "utf8Bytes": 13311,
+            "characters": 13311,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 3300,
+              "tokens": 3328,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -2669,22 +2697,22 @@
         "sap_admin"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 19924,
-        "characters": 19924,
+        "utf8Bytes": 20005,
+        "characters": 20005,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 4981,
+          "tokens": 5002,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "e2e78bf8ce88d294e1ea9aeab54aedb79e31c4c0da822f367ecb8c6f898da358",
+        "sha256": "4a7259ec7cf7a379fd724b81298b5043240e3f6642a0f1c1a3a85008c84d5cf1",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 17332,
-        "characters": 17332,
+        "utf8Bytes": 17415,
+        "characters": 17415,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 4333,
+          "tokens": 4354,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -2783,13 +2811,13 @@
         },
         {
           "name": "sap_admin",
-          "descriptionCharacters": 851,
+          "descriptionCharacters": 849,
           "inputSchema": {
-            "utf8Bytes": 7626,
-            "characters": 7626,
+            "utf8Bytes": 7709,
+            "characters": 7709,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 1907,
+              "tokens": 1928,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -3408,7 +3436,7 @@
       },
       {
         "name": "sap_admin",
-        "description": "End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit actions. Coarse gcts, repository push, branch delete, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.",
+        "description": "End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch actions. Coarse gcts and generic operation dispatch remain projection-only, while unlisted mutating gCTS operations fail closed.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3481,7 +3509,7 @@
               "minLength": 1
             },
             "rid": {
-              "description": "Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit actions; except the exact commit no-corrnr package fallback, ancillary-service routing input rather than SAP object/package/transport evidence",
+              "description": "Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch actions; except the exact commit no-corrnr package fallback, ancillary-service routing input rather than SAP object/package/transport evidence",
               "type": "string",
               "minLength": 1
             },
@@ -3496,7 +3524,7 @@
               "minLength": 1
             },
             "name": {
-              "description": "Required non-empty branch name for the implemented typed gcts_create_branch action only; ancillary-service invocation input rather than SAP object/package/transport evidence",
+              "description": "Required non-empty branch name for the implemented typed gcts_create_branch and gcts_delete_branch actions; ancillary-service invocation input rather than SAP object/package/transport evidence",
               "type": "string",
               "minLength": 1
             },
@@ -3624,6 +3652,8 @@
                 "gcts_delete_repo",
                 "gcts_pull",
                 "gcts_commit",
+                "gcts_push",
+                "gcts_delete_branch",
                 "gcts"
               ]
             }
@@ -3641,28 +3671,28 @@
   },
   "comparison": {
     "toolCount": {
-      "current": 118,
+      "current": 120,
       "projected": 8,
-      "reduction": 110,
-      "reductionPercent": 93.22
+      "reduction": 112,
+      "reductionPercent": 93.33
     },
     "toolsListResultJsonUtf8Bytes": {
-      "current": 114028,
-      "projected": 19924,
-      "reduction": 94104,
-      "reductionPercent": 82.53
+      "current": 115485,
+      "projected": 20005,
+      "reduction": 95480,
+      "reductionPercent": 82.68
     },
     "inputSchemaUtf8Bytes": {
-      "current": 92070,
-      "projected": 17332,
-      "reduction": 74738,
-      "reductionPercent": 81.18
+      "current": 93262,
+      "projected": 17415,
+      "reduction": 75847,
+      "reductionPercent": 81.33
     },
     "approximateToolsListTokens": {
-      "current": 28501,
-      "projected": 4981,
-      "reduction": 23520,
-      "reductionPercent": 82.52,
+      "current": 28866,
+      "projected": 5002,
+      "reduction": 23864,
+      "reductionPercent": 82.67,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {

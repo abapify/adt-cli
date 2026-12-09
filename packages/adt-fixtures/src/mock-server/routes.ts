@@ -2729,7 +2729,7 @@ function matchGctsBranchRoutes(
     if (m === 'GET') return jsonResult(f.gctsBranches);
     if (m === 'POST') return jsonResult(f.gctsCreateBranch);
   }
-  if (/^\/branches\/[^/]+$/.test(sub) && m === 'DELETE') {
+  if (/^\/branches\/.+$/.test(sub) && m === 'DELETE') {
     return jsonResult('{}');
   }
   return undefined;

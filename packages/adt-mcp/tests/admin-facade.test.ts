@@ -74,6 +74,8 @@ const ADMIN_FINE_ACTIONS = {
   gcts_delete_repo: 'gcts_delete_repo',
   gcts_pull: 'gcts_pull',
   gcts_commit: 'gcts_commit',
+  gcts_push: 'gcts_push',
+  gcts_delete_branch: 'gcts_delete_branch',
 } as const;
 
 type AdminFineFacadeAction =
@@ -579,6 +581,29 @@ describe('sap_admin partial facade integration', () => {
     );
   });
 
+  it('dispatches gcts_push with exact fine-grained output parity and exact GET endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_push', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/push',
+      'GET',
+      'gCTS repository push',
+    );
+  });
+
+  it('dispatches gcts_delete_branch with exact fine-grained output parity and exact DELETE endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_delete_branch', {
+      rid: 'example-repo',
+      name: 'feature/delete',
+    });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/feature/delete',
+      'DELETE',
+      'gCTS branch delete',
+    );
+  });
+
   it('dispatches gcts_commit package fallback with exact output parity, endpoint, default message, and uppercase rid body', async () => {
     await mockAdt.reset();
     await assertAdminParity('gcts_commit', { rid: 'mixed-repo' });
@@ -905,6 +930,13 @@ describe('sap_admin partial facade integration', () => {
         'gcts_delete_repo failed: ',
       ],
       ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }, 'gcts_pull failed: '],
+      ['gcts_push', 'gcts_push', { rid: 'example-repo' }, 'gcts_push failed: '],
+      [
+        'gcts_delete_branch',
+        'gcts_delete_branch',
+        { rid: 'example-repo', name: 'feature-error' },
+        'gcts_delete_branch failed: ',
+      ],
       [
         'gcts_commit',
         'gcts_commit',
@@ -1171,6 +1203,147 @@ describe('sap_admin partial facade integration', () => {
       },
       { action: 'gcts_pull', rid: 'example-repo', recursive: true },
       { action: 'gcts_pull', rid: 'example-repo', unexpected: true },
+      { action: 'gcts_push' },
+      { action: 'gcts_push', rid: '' },
+      { action: 'gcts_push', rid: 'example-repo', name: 'feature/cross' },
+      {
+        action: 'gcts_push',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+      },
+      { action: 'gcts_push', rid: 'example-repo', key: 'MY_KEY' },
+      { action: 'gcts_push', rid: 'example-repo', corrnr: 'DEVK900001' },
+      {
+        action: 'gcts_push',
+        rid: 'example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo/push',
+      },
+      {
+        action: 'gcts_push',
+        rid: 'example-repo',
+        objectUris: ['/sap/bc/cts_abapvcs/repository/example-repo/push'],
+      },
+      { action: 'gcts_push', rid: 'example-repo', activate: true },
+      { action: 'gcts_push', rid: 'example-repo', dryRun: true },
+      { action: 'gcts_push', rid: 'example-repo', releaseAll: true },
+      { action: 'gcts_push', rid: 'example-repo', recursive: true },
+      { action: 'gcts_push', rid: 'example-repo', operation: 'push' },
+      {
+        action: 'gcts_push',
+        rid: 'example-repo',
+        parameters: { operation: 'push' },
+      },
+      { action: 'gcts_push', rid: 'example-repo', unexpected: true },
+      { action: 'gcts_delete_branch' },
+      { action: 'gcts_delete_branch', rid: 'example-repo' },
+      { action: 'gcts_delete_branch', name: 'feature-delete' },
+      { action: 'gcts_delete_branch', rid: '', name: 'feature-delete' },
+      { action: 'gcts_delete_branch', rid: 'example-repo', name: '' },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        branch: 'feature/cross',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        target: 'feature/cross',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        currentBranch: 'main',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        localOnly: true,
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        symbolic: true,
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        peeled: true,
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        url: 'https://example.com/git/example-repo',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        key: 'MY_KEY',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        value: 'my-value',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        message: 'commit leakage',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        objectUri:
+          '/sap/bc/cts_abapvcs/repository/example-repo/branches/feature-delete',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        objectUris: [
+          '/sap/bc/cts_abapvcs/repository/example-repo/branches/feature-delete',
+        ],
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        activate: true,
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        operation: 'delete',
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        parameters: { operation: 'delete' },
+      },
+      {
+        action: 'gcts_delete_branch',
+        rid: 'example-repo',
+        name: 'feature-delete',
+        unexpected: true,
+      },
       { action: 'gcts_commit' },
       { action: 'gcts_commit', rid: '' },
       { action: 'gcts_commit', rid: 'example-repo', message: '' },
@@ -1461,9 +1634,7 @@ describe('sap_admin partial facade integration', () => {
     for (const action of [
       'gcts',
       'operation',
-      'gcts_push',
       'gcts_repo_push',
-      'gcts_delete_branch',
       'gcts_branch_delete',
       'gcts_unknown_mutation',
     ]) {

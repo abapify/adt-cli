@@ -23,12 +23,14 @@ import {
   executeGctsConfig,
   executeGctsCreateBranch,
   executeGctsCreateRepo,
+  executeGctsDeleteBranch,
   executeGctsDeleteRepo,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
   executeGctsLogRead,
   executeGctsPull,
+  executeGctsPush,
   executeGctsSwitchBranch,
 } from './gcts-operations';
 import type { GctsRepositoryInput } from './gcts-operations';
@@ -85,6 +87,11 @@ const GCTS_RID_TOOL_DEFINITIONS = {
     description: 'Pull a gCTS repository (GET /pullByCommit)',
     execute: executeGctsPull,
   },
+  push: {
+    name: 'gcts_push',
+    description: 'Push a gCTS repository (GET /push)',
+    execute: executeGctsPush,
+  },
   listBranches: {
     name: 'gcts_list_branches',
     description: 'List branches of a gCTS repository',
@@ -114,6 +121,9 @@ export const registerGctsDeleteRepoTool = createGctsRidToolRegistrar(
 );
 export const registerGctsPullTool = createGctsRidToolRegistrar(
   GCTS_RID_TOOL_DEFINITIONS.pull,
+);
+export const registerGctsPushTool = createGctsRidToolRegistrar(
+  GCTS_RID_TOOL_DEFINITIONS.push,
 );
 export const registerGctsListBranchesTool = createGctsRidToolRegistrar(
   GCTS_RID_TOOL_DEFINITIONS.listBranches,
@@ -206,6 +216,22 @@ export function registerGctsCreateBranchTool(
   );
 }
 
+export function registerGctsDeleteBranchTool(
+  server: McpServer,
+  ctx: ToolContext,
+): void {
+  server.tool(
+    'gcts_delete_branch',
+    'Delete a branch in a gCTS repository',
+    {
+      ...sessionOrConnectionShape,
+      rid: z.string().describe('Repository ID'),
+      name: z.string().describe('Branch name to delete'),
+    },
+    async (args, extra) => executeGctsDeleteBranch(ctx, args, extra ?? {}),
+  );
+}
+
 export function registerGctsSwitchBranchTool(
   server: McpServer,
   ctx: ToolContext,
@@ -277,9 +303,11 @@ export function registerGctsTools(server: McpServer, ctx: ToolContext): void {
   registerGctsCloneRepoTool(server, ctx);
   registerGctsDeleteRepoTool(server, ctx);
   registerGctsPullTool(server, ctx);
+  registerGctsPushTool(server, ctx);
   registerGctsCheckoutBranchTool(server, ctx);
   registerGctsListBranchesTool(server, ctx);
   registerGctsCreateBranchTool(server, ctx);
+  registerGctsDeleteBranchTool(server, ctx);
   registerGctsSwitchBranchTool(server, ctx);
   registerGctsCommitTool(server, ctx);
   registerGctsLogTool(server, ctx);
