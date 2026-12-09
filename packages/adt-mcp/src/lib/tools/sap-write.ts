@@ -163,6 +163,41 @@ const WRITE_ACTION_INPUT_SCHEMAS = {
   checkin_apply: checkinInputSchema,
 } as const;
 
+const WRITE_ACTION_ROUTING_FIELDS = [
+  'action',
+  'destination',
+  'baseUrl',
+  'client',
+  'username',
+  'password',
+  'systemId',
+] as const;
+
+const SOURCE_WRITE_ACTION_ALLOWED_FIELDS = [
+  ...WRITE_ACTION_ROUTING_FIELDS,
+  'objectName',
+  'objectType',
+  'sourceCode',
+  'lintBeforeWrite',
+  'lintPreset',
+  'transport',
+] as const;
+
+/**
+ * Exact key allowlists for actions whose input schemas intentionally keep
+ * the loose fine-grained compatibility shape. Every key outside the
+ * action-specific contract — cross-action fields and truly unknown keys
+ * alike — is rejected before client resolution. Actions backed by strict
+ * object schemas already fail closed on unknown keys during schema parsing
+ * and need no allowlist here.
+ */
+const WRITE_ACTION_ALLOWED_FIELDS: Partial<
+  Record<SapWriteAction, readonly string[]>
+> = {
+  update_source: SOURCE_WRITE_ACTION_ALLOWED_FIELDS,
+  edit_method: [...SOURCE_WRITE_ACTION_ALLOWED_FIELDS, 'methodName'],
+};
+
 const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
   SapWriteAction,
   readonly string[]
@@ -185,8 +220,10 @@ const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
     'objectUri',
     'objectUris',
   ],
-  update_source: ['methodName', 'objectUri', 'objectUris'],
-  edit_method: ['objectUri', 'objectUris'],
+  // update_source and edit_method are governed by the exact key allowlists
+  // in WRITE_ACTION_ALLOWED_FIELDS, which subsume every irrelevant field.
+  update_source: [],
+  edit_method: [],
   delete_object: [
     // Creation/source-write fields are a different action's input.
     'description',
@@ -275,6 +312,9 @@ function validateWriteActionInput<Schema extends z.ZodType>(
     schema,
     args,
     irrelevantFields: WRITE_ACTION_IRRELEVANT_FIELDS[action],
+    ...(WRITE_ACTION_ALLOWED_FIELDS[action]
+      ? { allowedFields: WRITE_ACTION_ALLOWED_FIELDS[action] }
+      : {}),
   });
 }
 
