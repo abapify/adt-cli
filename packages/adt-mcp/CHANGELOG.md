@@ -1,3 +1,14 @@
+## 0.4.149 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin RFC facade action ([#518](https://github.com/abapify/adt-cli/pull/518))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.148 (2026-12-09)
 
 ### 🚀 Features
