@@ -394,6 +394,16 @@ describe('adt-mcp HTTP integration', () => {
             currentBranch: 'main',
           },
         ],
+        [
+          'gcts_create_repo',
+          'gcts_create_repo',
+          {
+            rid: 'new-repo',
+            url: 'https://example.com/git/new-repo',
+          },
+        ],
+        ['gcts_clone_repo', 'gcts_clone_repo', { rid: 'example-repo' }],
+        ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }],
       ] as const;
 
       for (const [fineName, action, args] of cases) {

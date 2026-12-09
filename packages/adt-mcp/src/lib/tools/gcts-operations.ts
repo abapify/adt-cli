@@ -92,6 +92,80 @@ export const executeGctsLogRead = createGctsReadOperation<GctsRepositoryInput>(
   },
 );
 
+export interface GctsCreateRepoInput extends LegacyConnectionArgs {
+  rid: string;
+  url: string;
+  vsid?: string;
+  role?: 'SOURCE' | 'TARGET';
+  type?: 'GITHUB' | 'GIT';
+  startingFolder?: string;
+  vcsToken?: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade create-repo. */
+export async function executeGctsCreateRepo(
+  ctx: ToolContext,
+  args: GctsCreateRepoInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const config: Array<{ key: string; value: string }> = [];
+    if (args.startingFolder)
+      config.push({ key: 'VCS_TARGET_DIR', value: args.startingFolder });
+    if (args.vcsToken)
+      config.push({ key: 'CLIENT_VCS_AUTH_TOKEN', value: args.vcsToken });
+
+    const body = {
+      repository: args.rid,
+      data: {
+        rid: args.rid,
+        name: args.rid,
+        vsid: args.vsid ?? '6IT',
+        url: args.url,
+        role: args.role ?? 'SOURCE',
+        type: args.type ?? 'GITHUB',
+        connection: 'ssl',
+        ...(config.length > 0 ? { config } : {}),
+      },
+    };
+    const res = await client.adt.gcts.repository.create(body);
+    return successResult(res.repository ?? res.result ?? res);
+  } catch (error) {
+    return operationError('gcts_create_repo failed', error);
+  }
+}
+
+/** Exact shared implementation behind fine-grained and facade clone-repo. */
+export async function executeGctsCloneRepo(
+  ctx: ToolContext,
+  args: GctsRepositoryInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const res = await client.adt.gcts.repository.clone(args.rid);
+    return successResult(res);
+  } catch (error) {
+    return operationError('gcts_clone_repo failed', error);
+  }
+}
+
+/** Exact shared implementation behind fine-grained and facade pull. */
+export async function executeGctsPull(
+  ctx: ToolContext,
+  args: GctsRepositoryInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const res = await client.adt.gcts.repository.pull(args.rid);
+    return successResult(res);
+  } catch (error) {
+    return operationError('gcts_pull failed', error);
+  }
+}
+
 export interface GctsCreateBranchInput extends LegacyConnectionArgs {
   rid: string;
   name: string;

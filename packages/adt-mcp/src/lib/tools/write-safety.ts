@@ -363,6 +363,25 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    // gCTS repository mutation input is ancillary-service invocation input.
+    // In particular vcsToken is secret-sensitive and must never enter input
+    // evidence. Generic control flags rejected later by facade validation are
+    // omitted before they can become effective policy evidence.
+    operation: 'sap_admin',
+    action: 'gcts_create_repo',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_clone_repo',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_pull',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     // RFC payload and module names are security-sensitive invocation detail,
     // not policy object evidence. Facade RFC input evidence is intentionally
     // empty; even irrelevant generic control flags are omitted because facade
@@ -609,6 +628,9 @@ const SAP_ADMIN_GCTS_ANCILLARY_MUTATION_ACTIONS = new Set([
   'gcts_create_branch',
   'gcts_checkout_branch',
   'gcts_switch_branch',
+  'gcts_create_repo',
+  'gcts_clone_repo',
+  'gcts_pull',
 ]);
 
 function sapAdminGctsMutationInvocationOverride({
@@ -624,7 +646,7 @@ function sapAdminGctsMutationInvocationOverride({
     return undefined;
   }
   // Facade gCTS mutation input is ancillary-service invocation input only.
-  // rid/config keys/values/branch names are never object, package, or
+  // rid/config keys/values/branch names/repository URLs/tokens are never object, package, or
   // transport selectors, and invalid generic facade fields rejected later
   // must not become effective policy evidence first.
   return {

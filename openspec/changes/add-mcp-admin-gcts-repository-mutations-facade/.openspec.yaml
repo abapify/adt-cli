@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly three typed transport-mutation-gated gCTS repository mutation actions in the opt-in sap_admin facade by extracting and reusing exact fine-grained operations while preserving compatibility behavior, write-safety and destination enforcement, ancillary/secret input evidence boundaries, and synthetic/mock-only parity evidence
