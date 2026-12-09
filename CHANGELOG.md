@@ -1,3 +1,13 @@
+## 0.4.144 (2026-12-09)
+
+### 🩹 Fixes
+
+- **client,flow:** retry transient bounded source reads and omit them from partial checkouts ([#476](https://github.com/abapify/adt-cli/pull/476))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.143 (2026-12-09)
 
 ### 🚀 Features
