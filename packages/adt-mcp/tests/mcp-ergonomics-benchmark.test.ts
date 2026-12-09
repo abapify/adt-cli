@@ -158,11 +158,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery slice/i,
+      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read slice/i,
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts, rfc, flp, certificates, and generic operation dispatch remain projection-only/i,
+      /gcts, rfc, certificates, and generic operation dispatch remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -198,7 +198,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery/i,
+      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery and typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -239,9 +239,12 @@ describe('MCP ergonomics benchmark', () => {
       'disconnect',
       'system_info',
       'discovery',
+      'flp_list_catalogs',
+      'flp_list_groups',
+      'flp_list_tiles',
+      'flp_get_tile',
       'gcts',
       'rfc',
-      'flp',
       'certificates',
     ]);
     const properties = admin.inputSchema.properties as Record<
@@ -250,6 +253,8 @@ describe('MCP ergonomics benchmark', () => {
     >;
     assert.deepEqual(properties.scope?.enum, ['session', 'system', 'both']);
     assert.equal(properties.filter?.type, 'string');
+    assert.equal(properties.catalogId?.type, 'string');
+    assert.equal(properties.tileId?.type, 'string');
     assert.match(
       String(properties.operation?.description),
       /not implemented by the partial production facade/i,

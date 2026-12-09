@@ -5,7 +5,9 @@
  * the MCP tool (`list_flp_*` / `get_flp_tile`). Both paths share the same
  * in-process mock ADT server, which serves the Page Builder OData
  * (`/sap/opu/odata/UI2/PAGE_BUILDER_PERS/…`) fixtures from
- * `@abapify/adt-fixtures/fixtures/flp/*.json`.
+ * `@abapify/adt-fixtures/fixtures/flp/*.json`. The final case verifies that
+ * the typed `sap_admin` FLP facade actions are exact aliases of those
+ * CLI-parity fine-grained MCP reads.
  */
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest';
@@ -39,7 +41,7 @@ describe('parity: flp', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -154,5 +156,26 @@ describe('parity: flp', () => {
     expect(mcp.isError).toBe(false);
     expect(mcp.json.id).toBe(cliTile!.id);
     expect(mcp.json.title).toBe(cliTile!.title);
+  });
+
+  it('facade FLP actions exactly match the CLI-parity fine-grained MCP reads', async () => {
+    const cases = [
+      ['list_flp_catalogs', 'flp_list_catalogs', {}],
+      ['list_flp_groups', 'flp_list_groups', {}],
+      ['list_flp_tiles', 'flp_list_tiles', {}],
+      ['list_flp_tiles', 'flp_list_tiles', { catalogId: CATALOG_ID }],
+      ['get_flp_tile', 'flp_get_tile', { tileId: TILE_ID }],
+    ] as const;
+
+    for (const [fineName, action, args] of cases) {
+      const fine = await callMcpTool<unknown>(harness, fineName, args);
+      const facade = await callMcpTool<unknown>(harness, 'sap_admin', {
+        ...args,
+        action,
+      });
+      expect(fine.isError).toBe(false);
+      expect(facade.isError).toBe(false);
+      expect(facade.json).toEqual(fine.json);
+    }
   });
 });

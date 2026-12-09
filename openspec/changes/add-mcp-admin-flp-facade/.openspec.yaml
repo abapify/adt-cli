@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-08
+goal: Implement exactly four typed read-only Fiori Launchpad administration actions in the opt-in sap_admin facade over the exact fine-grained MCP behavior while preserving fine-grained compatibility tools, write-safety, destination scope enforcement, and mock-only evidence boundaries

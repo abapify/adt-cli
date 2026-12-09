@@ -1,13 +1,14 @@
 /**
  * MCP tool: `get_flp_tile` — fetch a single FLP tile (CHIP) by ID.
+ *
+ * Thin compatibility adapter over the shared FLP operation implementation.
  */
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
-import { normalizeOdataEntity } from '@abapify/adt-contracts';
+import { executeGetFlpTileRead } from './flp-operations';
 
 export function registerGetFlpTileTool(
   server: McpServer,
@@ -22,29 +23,6 @@ export function registerGetFlpTileTool(
         .string()
         .describe('CHIP ID, e.g. X-SAP-UI2-CHIP:/UI2/STATIC_APPLAUNCHER'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.flp.tiles.get(args.tileId);
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(normalizeOdataEntity(res) ?? null, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `get_flp_tile failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeGetFlpTileRead(ctx, args, extra ?? {}),
   );
 }

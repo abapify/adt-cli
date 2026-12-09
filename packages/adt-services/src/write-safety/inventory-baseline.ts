@@ -113,12 +113,16 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
     {
       id: 'control.read.mcp_admin_facade',
       title:
-        'Read SAP system information and service discovery through the partial MCP administration facade',
+        'Read SAP system information, service discovery, and FLP content through the partial MCP administration facade',
       riskClass: 'read',
       mutationKind: 'none',
       surfaceBindings: [
         ...mcp(['sap_admin'], 'system_info'),
         ...mcp(['sap_admin'], 'discovery'),
+        ...mcp(['sap_admin'], 'flp_list_catalogs'),
+        ...mcp(['sap_admin'], 'flp_list_groups'),
+        ...mcp(['sap_admin'], 'flp_list_tiles'),
+        ...mcp(['sap_admin'], 'flp_get_tile'),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -140,10 +144,30 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'packages/adt-mcp/src/lib/tools/read-operations.ts',
           'executeDiscoveryRead',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/flp-operations.ts',
+          'executeListFlpCatalogsRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/flp-operations.ts',
+          'executeListFlpGroupsRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/flp-operations.ts',
+          'executeListFlpTilesRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/flp-operations.ts',
+          'executeGetFlpTileRead',
+        ),
       ],
       confidence: 'source-backed',
       notes:
-        'Exact mixed-action read controls for the implemented partial administration facade slice. connect and disconnect are separately inventoried as transport-control local-state mutations; gcts, rfc, flp, certificates, generic operation dispatch, and all other administration actions remain outside the inventory.',
+        'Exact mixed-action read controls for the implemented partial administration facade slice. connect and disconnect are separately inventoried as transport-control local-state mutations; gcts, rfc, certificates, generic operation dispatch, and all other administration actions remain outside the inventory. The four FLP bindings are read-only aliases over the shared FLP operation implementations and perform no repository mutation.',
     },
     {
       id: 'control.read.mcp_navigate_facade',

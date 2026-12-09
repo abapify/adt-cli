@@ -295,6 +295,51 @@ describe('adt-mcp HTTP integration', () => {
     }
   });
 
+  it('facade FLP reads exactly match fine-grained output over HTTP session reuse', async () => {
+    const { client, transport } = await connectClient();
+    try {
+      const connect = await callToolEvidence(client, 'sap_admin', {
+        action: 'connect',
+        systemId: 'MOCK',
+      });
+      assert.ok(!connect.result.isError, connect.text);
+
+      const cases = [
+        ['list_flp_catalogs', 'flp_list_catalogs', {}],
+        ['list_flp_groups', 'flp_list_groups', {}],
+        ['list_flp_tiles', 'flp_list_tiles', {}],
+        ['list_flp_tiles', 'flp_list_tiles', { catalogId: '/UI2/CATALOG_ALL' }],
+        [
+          'get_flp_tile',
+          'flp_get_tile',
+          { tileId: 'X-SAP-UI2-CHIP:/MOCK/TILE_1' },
+        ],
+      ] as const;
+
+      for (const [fineName, action, args] of cases) {
+        const fine = await callToolEvidence(client, fineName, args);
+        const facade = await callToolEvidence(client, 'sap_admin', {
+          ...args,
+          action,
+        });
+        assert.ok(!fine.result.isError, `${fineName}: ${fine.text}`);
+        assert.ok(!facade.result.isError, `${action}: ${facade.text}`);
+        assert.strictEqual(
+          facade.text,
+          fine.text,
+          `${action} must exactly match ${fineName}`,
+        );
+      }
+
+      const disconnect = await callToolEvidence(client, 'sap_admin', {
+        action: 'disconnect',
+      });
+      assert.strictEqual(disconnect.json?.hadSession, true);
+    } finally {
+      await transport.close();
+    }
+  });
+
   it('facade lifecycle success shapes match fine-grained behavior except dynamic session ids', async () => {
     async function lifecycle(facade: boolean): Promise<{
       connect?: Record<string, unknown>;

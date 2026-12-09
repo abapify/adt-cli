@@ -382,7 +382,16 @@ test('HTTP destination mode projects and admits read-class facade actions exactl
     assert.deepStrictEqual(
       (admin.inputSchema.properties?.action as { enum?: unknown[] } | undefined)
         ?.enum,
-      ['connect', 'disconnect', 'system_info', 'discovery'],
+      [
+        'connect',
+        'disconnect',
+        'system_info',
+        'discovery',
+        'flp_list_catalogs',
+        'flp_list_groups',
+        'flp_list_tiles',
+        'flp_get_tile',
+      ],
     );
     assert.equal(admin.inputSchema.properties?.objectUri, undefined);
     assert.equal(admin.inputSchema.properties?.objectUris, undefined);

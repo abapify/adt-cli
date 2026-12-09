@@ -522,7 +522,14 @@ describe('MCP write-safety enforcement', () => {
       );
     }
 
-    const adminActions = ['system_info', 'discovery'] as const;
+    const adminActions = [
+      'system_info',
+      'discovery',
+      'flp_list_catalogs',
+      'flp_list_groups',
+      'flp_list_tiles',
+      'flp_get_tile',
+    ] as const;
     for (const action of adminActions) {
       assertAllowedReadInventoryDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
@@ -531,7 +538,7 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
     }
-    for (const action of ['gcts', 'rfc', 'certificates'] as const) {
+    for (const action of ['gcts', 'rfc', 'flp', 'certificates'] as const) {
       assertDeniedUnknownDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
         `sap_admin/${action}`,
