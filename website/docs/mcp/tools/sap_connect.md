@@ -12,6 +12,8 @@ Open a SAP ADT session bound to the current MCP session. Subsequent tool calls o
 
 Defined in [`packages/adt-mcp/src/lib/tools/sap-connect.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/sap-connect.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

@@ -4,7 +4,7 @@
  * Delegates to the shared typed `UsageReferencesService` on
  * `@abapify/adt-client`, which runs the real SAP ADT where-used protocol
  * (2-step POST). Response shaping lives in `navigation-operations.ts` and is
- * shared with the opt-in navigation facade.
+ * shared with the canonical navigation facade.
  */
 
 import { z } from 'zod';

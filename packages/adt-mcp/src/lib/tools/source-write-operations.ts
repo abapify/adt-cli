@@ -1,7 +1,7 @@
 /**
  * Shared source-write operation implementation.
  *
- * The fine-grained `update_source` tool and the opt-in `sap_write` facade are
+ * The fine-grained `update_source` tool and the canonical `sap_write` facade are
  * thin adapters over this module so both surfaces preserve one behavior
  * implementation.
  */

@@ -117,7 +117,7 @@ function assertTransportLockUpdateUnlockOrder(transport: string): void {
   assert.equal(updateHandle, unlockHandle);
 }
 
-describe('sap_transport partial facade integration', () => {
+describe('sap_transport canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

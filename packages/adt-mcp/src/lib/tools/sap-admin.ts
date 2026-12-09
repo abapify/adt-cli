@@ -1,7 +1,7 @@
 /**
- * Tool: sap_admin – opt-in partial administration facade.
+ * Tool: sap_admin – canonical administration facade.
  *
- * This slice intentionally covers only exact MCP session lifecycle control and
+ * This facade intentionally covers only exact MCP session lifecycle control and
  * system-info/service-discovery reads, four read-only FLP queries, two read-only
  * STRUST inventory queries, two typed write-gated STRUST mutations, one typed
  * external-side-effects-gated RFC invocation, six typed read-only gCTS
@@ -1273,7 +1273,7 @@ const SAP_ADMIN_CONNECTION_SCHEMA_FIELDS = {
   action: z
     .enum(SAP_ADMIN_ACTIONS)
     .describe(
-      'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch.',
+      'Administration action to execute. The canonical facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch.',
     ),
   scope: systemInfoReadInputShape.scope.describe(
     'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
@@ -1502,7 +1502,7 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, invoke one RFC function module, run typed read-only gCTS queries, mutate gCTS repository configuration, mutate gCTS branches, create/clone/delete/pull/push gCTS repositories, commit gCTS repository state, or delete a gCTS branch through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch are implemented in this slice; coarse gcts, coarse certificates dispatch, generic operation dispatch, unlisted mutating gCTS actions, and all other administration actions are not implemented and fail closed. Certificate mutations, RFC invocation, and typed gCTS actions reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
+        'Canonical administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, invoke one RFC function module, run typed read-only gCTS queries, mutate gCTS repository configuration, mutate gCTS branches, create/clone/delete/pull/push gCTS repositories, commit gCTS repository state, or delete a gCTS branch through one explicit administration action. Exactly the typed actions listed in the action enum are implemented; coarse gcts, coarse certificates dispatch, coarse flp dispatch, generic operation/parameters dispatch, unlisted mutating gCTS actions, and all other administration actions are deliberately not implemented and fail closed. Certificate mutations, RFC invocation, and typed gCTS actions reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
       inputSchema: SAP_ADMIN_INPUT_SCHEMA,
     },
     async (args, extra) =>

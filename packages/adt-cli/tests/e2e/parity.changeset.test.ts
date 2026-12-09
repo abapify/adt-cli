@@ -83,6 +83,9 @@ describe('CLI + MCP parity (changeset)', () => {
       tlsCertContent: tlsMaterial.cert,
       tlsKeyContent: tlsMaterial.key,
       writeSafetyPolicy: WRITE_ENABLED_PARITY_POLICY,
+      // Changeset parity exercises fine-grained session/changeset tools
+      // through the explicit advanced full surface.
+      toolSurface: 'full',
     });
   }, 30_000);
 

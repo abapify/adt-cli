@@ -9,9 +9,9 @@ description: Wire the adt-mcp server into Claude Code, Cursor, VS Code, and gene
 `@abapify/adt-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that exposes the same typed contracts as the CLI to any MCP-aware AI client.
 
 - **stdio mode (`adt-mcp`)** is stateless and carries SAP connection parameters per tool call.
-- **Streamable HTTP mode (`adt-mcp-http`)** is session-scoped and uses `sap_connect` / `sap_disconnect` with `Mcp-Session-Id`.
+- **Streamable HTTP mode (`adt-mcp-http`)** is session-scoped and uses the exact `sap_admin` actions `connect` / `disconnect` in the default facade surface — or fine-grained `sap_connect` / `sap_disconnect` in the explicit `full`/`both` surfaces — with `Mcp-Session-Id`.
 
-See the [MCP overview](../mcp/overview.md) for architecture, or jump straight to the [tool reference](../mcp/tools/discovery.md).
+See the [MCP overview](../mcp/overview.md) for architecture, or jump straight to the canonical [tool reference](../mcp/tools/sap_read.md).
 
 ## Install
 
@@ -27,10 +27,16 @@ bunx @abapify/adt-mcp
 Verify it starts and speaks MCP:
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | npx -y @abapify/adt-mcp
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
+  npx -y @abapify/adt-mcp
 ```
 
-You should see a JSON-RPC response listing 100+ tools (`discovery`, `get_object`, `activate_object`, `cts_list_transports`, …).
+You should see a JSON-RPC response listing the canonical facade tools (`sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`).
+
+The default production surface is the intent-based facade. The fine-grained tools (`discovery`, `get_object`, `activate_object`, `cts_list_transports`, …) are the advanced surface: set `MCP_TOOL_SURFACE=full` in the server environment (or pass `--tool-surface full` to `adt-mcp-http`) to expose only fine-grained tools, or `both` for fine-grained plus facade during migration. Explicit server options win over the environment; invalid values fail startup. No fine-grained capability is removed — this is a pre-1.0 default-surface migration, and clients that rely on fine-grained tool names must opt in explicitly.
 
 ## Credentials model
 
@@ -53,9 +59,9 @@ Most MCP clients let you pin default values via `env` so the AI doesn't have to 
 In HTTP mode, clients should:
 
 1. initialize and retain `Mcp-Session-Id`
-2. call `sap_connect` once (explicit credentials, multi-system config, or local `~/.adt/sessions/<systemId>.json` fallback)
+2. call `sap_admin` action `connect` once in the default facade surface (or fine-grained `sap_connect` in `full`/`both`) with explicit credentials, multi-system config, or local `~/.adt/sessions/<systemId>.json` fallback
 3. run regular tools without re-sending credentials
-4. call `sap_disconnect` or close the session
+4. call `sap_admin` action `disconnect` (or fine-grained `sap_disconnect` in `full`/`both`) or close the session
 
 See the full deployment guide: [Deploying the adt-mcp HTTP server](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md).
 
@@ -88,7 +94,7 @@ Or edit `~/.claude/mcp_servers.json` manually:
 }
 ```
 
-Restart Claude Code. You should see `adt` in the MCP panel with all tools listed.
+Restart Claude Code. You should see `adt` in the MCP panel with the canonical facade tools listed.
 
 ## Claude Desktop
 
@@ -157,9 +163,10 @@ npx -y @abapify/adt-mcp
 Then send:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"discovery","arguments":{"baseUrl":"https://sap.example.com","username":"DEVELOPER","password":"...","client":"100"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sap_admin","arguments":{"action":"discovery","baseUrl":"https://sap.example.com","username":"DEVELOPER","password":"...","client":"100"}}}
 ```
 
 ## Running from source
@@ -171,7 +178,7 @@ Cloning the monorepo and pointing the client at the built binary is useful when 
   "mcpServers": {
     "adt": {
       "command": "node",
-      "args": ["/absolute/path/adt-cli/packages/adt-mcp/dist/bin/adt-mcp.js"]
+      "args": ["/absolute/path/adt-cli/packages/adt-mcp/dist/bin/adt-mcp.mjs"]
     }
   }
 }
@@ -183,11 +190,11 @@ Rebuild with `bunx nx build adt-mcp` after each pull.
 
 Once the server is connected, ask your assistant things like:
 
-- "Use the `discovery` tool against my DEV system and summarize the collections."
-- "Run `get_object` on `ZCL_MY_CLASS` and explain the public interface."
-- "List my open transports with `cts_list_transports`."
-- "Run ATC on package `$TMP` using `atc_run` and report only priority 1–2 findings."
-- "Call `check_syntax` on the current class source and tell me what to fix."
+- "Use `sap_admin` with action `discovery` against my DEV system and summarize the collections."
+- "Read `ZCL_MY_CLASS` with `sap_read` and explain the public interface."
+- "List my open transports with `sap_transport`."
+- "Run ATC on package `$TMP` using `sap_quality` action `atc_run` and report only priority 1–2 findings."
+- "Run `sap_quality` action `syntax_check` on the current class source and tell me what to fix."
 
 ## Troubleshooting
 

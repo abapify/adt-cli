@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, it } from 'vitest';
 import {
   buildArtifact,
+  facadeActionCoverageFailures,
+  FACADE_SCHEMA_BUDGETS,
+  facadeSchemaBudgetViolations,
   generateBenchmarkArtifact,
+  measureProductionFacadeActionEnums,
+  measureProductionFacadeSurface,
   measureToolList,
   renderJsonArtifact,
   renderMarkdownReport,
@@ -36,7 +41,7 @@ function benchmarkArtifact(): McpErgonomicsBenchmarkArtifact {
 }
 
 describe('MCP ergonomics benchmark', () => {
-  it('defines 10-15 canonical tasks with complete current-surface coverage', async () => {
+  it('defines 10-15 canonical tasks with complete baseline coverage', async () => {
     const current = await benchmarkArtifact();
     assert.ok(current.canonicalTasks.taskCount >= 10);
     assert.ok(current.canonicalTasks.taskCount <= 15);
@@ -94,26 +99,24 @@ describe('MCP ergonomics benchmark', () => {
     }
   });
 
-  it('measures the implemented partial facade while keeping the full facade projection-only', async () => {
+  it('measures the implemented production facade as the canonical default surface', async () => {
     const current = await benchmarkArtifact();
+    assert.equal(current.schemaVersion, 'mcp-ergonomics-benchmark/v4');
     assert.equal(
-      current.implementedPartialFacade.status,
-      'implemented_partial_experimental',
+      current.productionFacade.status,
+      'implemented_production_default',
     );
-    assert.deepEqual(
-      [...current.implementedPartialFacade.surface.toolNames].sort(),
-      [
-        'sap_activate',
-        'sap_admin',
-        'sap_navigate',
-        'sap_quality',
-        'sap_read',
-        'sap_search',
-        'sap_transport',
-        'sap_write',
-      ],
-    );
-    assert.deepEqual(current.implementedPartialFacade.implementedTools, [
+    assert.deepEqual([...current.productionFacade.surface.toolNames].sort(), [
+      'sap_activate',
+      'sap_admin',
+      'sap_navigate',
+      'sap_quality',
+      'sap_read',
+      'sap_search',
+      'sap_transport',
+      'sap_write',
+    ]);
+    assert.deepEqual(current.productionFacade.implementedTools, [
       'sap_admin',
       'sap_read',
       'sap_search',
@@ -124,134 +127,300 @@ describe('MCP ergonomics benchmark', () => {
       'sap_transport',
     ]);
     assert.equal(
-      current.projectedFacade.status,
-      'projection_only_as_complete_facade',
+      current.optimizedProjection.status,
+      'optimized_projection_target',
     );
-    const defaultNames = new Set(current.currentSurface.toolNames);
+    const facadeNames = new Set(current.productionFacade.surface.toolNames);
     for (const projected of PROJECTED_FACADE_TOOLS) {
       assert.equal(
-        defaultNames.has(projected.name),
-        false,
-        `${projected.name} unexpectedly exists in the default production surface`,
+        facadeNames.has(projected.name),
+        true,
+        `${projected.name} must exist in the implemented production facade surface`,
       );
     }
-    assert.equal(
-      current.implementedPartialFacade.surface.toolNames.includes('sap_admin'),
-      true,
-      'sap_admin partial slice must be implemented in facade mode',
+    // The full fine-grained baseline is the advanced escape hatch surface and
+    // must not advertise facade tools.
+    const baselineNames = new Set(current.fullFineGrainedBaseline.toolNames);
+    for (const projected of PROJECTED_FACADE_TOOLS) {
+      assert.equal(
+        baselineNames.has(projected.name),
+        false,
+        `${projected.name} unexpectedly exists in the full fine-grained baseline surface`,
+      );
+    }
+    assert.match(
+      current.evidenceBoundaries.productionFacade,
+      /canonical default MCP tool surface/i,
     );
     assert.match(
-      current.evidenceBoundaries.implementedFacade,
+      current.evidenceBoundaries.productionFacade,
+      /complete coverage for the currently modeled projection actions/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.productionFacade,
+      /deliberately unimplemented coarse gcts action/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.productionFacade,
+      /not a replacement for every fine-grained\/advanced tool/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.productionFacade,
+      /client-side references\+callers composite, not SAP-native transitive closure/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /compact end-state schema-cost target only/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /no implemented facade action is projection-only/i,
+    );
+    assert.doesNotMatch(
+      current.evidenceBoundaries.productionFacade,
       /partial and experimental/i,
     );
-    assert.match(
+    assert.doesNotMatch(
       current.evidenceBoundaries.projection,
       /projection data only/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /safe-execute atc_run/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /quality lint_and_fix and list_rules are implemented local lint helper actions/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /sap_admin is implemented as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read, STRUST-read, and typed STRUST certificate-mutation slice/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /implemented rfc action is an exact typed alias/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /canonical CLI adt rfc and gCTS commands already exist; this slice creates no CLI command/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /CLI has no direct repo get command/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get\/list\/set\/unset behavior/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, and gcts_push are exact typed aliases over the fine-grained repository mutation tools through shared operations/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /destructive-delete-gated gcts_delete_repo and gcts_delete_branch actions and the external-side-effects-gated gcts_commit and gcts_push actions/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.projection,
-      /coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed/i,
-    );
-    assert.doesNotMatch(
-      current.evidenceBoundaries.projection,
-      /lint_and_fix and list_rules remain projection-only/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /sap_activate implements only the mutating write-gated object\/objects\/package activation slice/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run/i,
-    );
-    assert.doesNotMatch(
-      current.implementedPartialFacade.boundary,
-      /lint_and_fix and list_rules remain projection-only/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /Activation implements only object\/objects\/package, mutates SAP repository state, and requires explicit write and activation policy enablement/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /write implements only the create_object_with_source composite plus update_source\/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run\/checkin_apply/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /transport implements the read-only inspect_current\/list\/inspect\/objects\/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /other task-management actions remain projection-only/i,
-    );
-    assert.match(
-      current.implementedPartialFacade.boundary,
-      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos\/gcts_get_repo\/gcts_list_branches\/gcts_log\/gcts_config_get\/gcts_config_list actions and typed write-gated gcts_config_set\/gcts_config_unset mutations and typed transport-mutation-gated gcts_create_branch\/gcts_checkout_branch\/gcts_switch_branch mutations/i,
-    );
-    assert.match(
-      current.evidenceBoundaries.implementedFacade,
-      /sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source\/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run\/checkin_apply local-checkin slice/i,
-    );
-    assert.doesNotMatch(
-      current.evidenceBoundaries.projection,
-      /sap_navigate[^\n]*not registered or implemented/i,
     );
     assert.match(
       current.evidenceBoundaries.toolSelectionErrorRate,
       /not measured/i,
     );
+  });
+
+  it('proves canonical projected step coverage against actual tools/list action enums', async () => {
+    const current = await benchmarkArtifact();
+    const coverage = current.facadeActionCoverage;
+    assert.ok(coverage.canonicalSteps.totalSteps > 0);
+    assert.equal(
+      coverage.canonicalSteps.coveredSteps,
+      coverage.canonicalSteps.totalSteps,
+      `uncovered canonical steps: ${JSON.stringify(coverage.canonicalSteps.uncovered)}`,
+    );
+    assert.deepEqual(coverage.canonicalSteps.uncovered, []);
+
+    // The artifact-implemented enums must come from the real tools/list
+    // registration payload, not hand-maintained copies.
+    const liveEnums = await measureProductionFacadeActionEnums();
+    assert.deepEqual(coverage.implementedActions, liveEnums);
+
+    // Every canonical projected step resolves mechanically against the enum.
+    for (const task of current.canonicalTasks.tasks) {
+      for (const step of task.projectedSequence) {
+        const enums = coverage.implementedActions[step.tool];
+        assert.ok(
+          enums,
+          `${task.id}: ${step.tool} missing from facade surface`,
+        );
+        assert.ok(
+          enums.includes(step.action),
+          `${task.id}: ${step.action} missing from ${step.tool} implemented enum`,
+        );
+      }
+    }
+  });
+
+  it('documents coarse gcts as intentionally unimplemented without counting it as missing coverage', async () => {
+    const current = await benchmarkArtifact();
+    const coverage = current.facadeActionCoverage;
+    assert.deepEqual(coverage.intentionallyUnimplemented.actions, {
+      sap_admin: ['gcts'],
+    });
+    assert.match(
+      coverage.intentionallyUnimplemented.note,
+      /intentionally excluded and unimplemented/i,
+    );
+    assert.match(
+      coverage.intentionallyUnimplemented.note,
+      /generic operation\/parameters dispatch is deliberately unimplemented/i,
+    );
+    const optimizedAdmin = current.optimizedProjection.tools.find(
+      (tool) => tool.name === 'sap_admin',
+    );
+    assert.ok(optimizedAdmin);
+    assert.equal(
+      'operation' in (optimizedAdmin.inputSchema.properties ?? {}),
+      false,
+      'optimized sap_admin projection must not carry a generic operation dispatch field',
+    );
+    assert.equal(
+      'parameters' in (optimizedAdmin.inputSchema.properties ?? {}),
+      true,
+      'optimized sap_admin projection retains object-valued RFC parameters',
+    );
+    // sap_admin implements every typed projection action except coarse gcts.
+    const admin = PROJECTED_FACADE_TOOLS.find(
+      (tool) => tool.name === 'sap_admin',
+    );
+    assert.ok(admin);
+    const implementedAdmin = new Set(
+      coverage.implementedActions.sap_admin ?? [],
+    );
+    for (const action of projectedFacadeToolActions(admin)) {
+      if (action === 'gcts') continue;
+      assert.ok(
+        implementedAdmin.has(action),
+        `sap_admin typed projection action ${action} is not implemented`,
+      );
+    }
+    const typedProjectedAdminActions = projectedFacadeToolActions(admin)
+      .filter((action) => action !== 'gcts')
+      .sort();
+    assert.deepEqual(
+      [...implementedAdmin].sort(),
+      typedProjectedAdminActions,
+      'sap_admin implemented typed actions must exactly match the projection after the intentional coarse gcts exclusion',
+    );
+    // Beyond intentional exclusions the projection models nothing the
+    // production facade lacks.
+    for (const [tool, actions] of Object.entries(
+      coverage.projectionOnlyActions,
+    )) {
+      assert.deepEqual(
+        actions,
+        [],
+        `${tool} projection-only actions beyond intentional exclusions: ${actions.join(', ')}`,
+      );
+    }
+    for (const [tool, actions] of Object.entries(
+      coverage.unmodeledImplementedActions,
+    )) {
+      assert.deepEqual(
+        actions,
+        [],
+        `${tool} implemented actions absent from the optimized projection model: ${actions.join(', ')}`,
+      );
+    }
+    assert.deepEqual(facadeActionCoverageFailures(coverage), []);
+  });
+
+  it('reports deterministic facade action coverage failures', () => {
+    const failures = facadeActionCoverageFailures({
+      semantics: 'test',
+      canonicalSteps: {
+        totalSteps: 1,
+        coveredSteps: 0,
+        uncovered: [
+          {
+            taskId: 'task',
+            tool: 'sap_write',
+            action: 'missing',
+            reason: 'missing is absent',
+          },
+        ],
+      },
+      implementedActions: {},
+      intentionallyUnimplemented: { actions: {}, note: 'test' },
+      projectionOnlyActions: { sap_write: ['projected_only'] },
+      unmodeledImplementedActions: { sap_write: ['implemented_only'] },
+    });
+    assert.deepEqual(failures, [
+      'canonical scripted step task → sap_write(missing) is uncovered: missing is absent',
+      'optimized projection actions for sap_write are missing from the production facade beyond documented intentional exclusions: projected_only',
+      'production facade actions for sap_write are absent from the optimized projection action model: implemented_only',
+    ]);
+  });
+
+  it('enforces the initial ratchet schema budgets for the production facade', async () => {
+    const current = await benchmarkArtifact();
+    const surface = current.productionFacade.surface;
+    assert.deepEqual(facadeSchemaBudgetViolations(surface), []);
+    assert.deepEqual(current.productionFacade.schemaBudget.violations, []);
+    assert.match(
+      current.productionFacade.schemaBudget.semantics,
+      /initial ratchet budgets, not proof of optimal ergonomics/i,
+    );
+    assert.ok(
+      surface.toolsListResultJson.utf8Bytes <=
+        FACADE_SCHEMA_BUDGETS.toolsListUtf8Bytes,
+      `tools/list ${surface.toolsListResultJson.utf8Bytes} bytes exceeds ${FACADE_SCHEMA_BUDGETS.toolsListUtf8Bytes}`,
+    );
+    assert.ok(
+      surface.toolsListResultJson.approximateTokens.tokens <=
+        FACADE_SCHEMA_BUDGETS.toolsListApproximateTokens,
+    );
+    assert.ok(
+      surface.inputSchemas.utf8Bytes <=
+        FACADE_SCHEMA_BUDGETS.aggregateInputSchemasUtf8Bytes,
+    );
+    assert.ok(
+      surface.inputSchemas.approximateTokens.tokens <=
+        FACADE_SCHEMA_BUDGETS.aggregateInputSchemasApproximateTokens,
+    );
+    for (const tool of surface.tools) {
+      assert.ok(
+        tool.inputSchema.utf8Bytes <=
+          FACADE_SCHEMA_BUDGETS.perToolInputSchemaUtf8Bytes,
+        `${tool.name} input schema ${tool.inputSchema.utf8Bytes} bytes exceeds ${FACADE_SCHEMA_BUDGETS.perToolInputSchemaUtf8Bytes}`,
+      );
+      assert.ok(
+        tool.inputSchema.approximateTokens.tokens <=
+          FACADE_SCHEMA_BUDGETS.perToolInputSchemaApproximateTokens,
+      );
+    }
+  });
+
+  it('compares the full fine-grained baseline against the implemented production facade', async () => {
+    const current = await benchmarkArtifact();
+    const comparison = current.comparison;
+    assert.match(
+      comparison.semantics,
+      /full fine-grained surface.*canonical implemented intent facade/is,
+    );
+    assert.equal(
+      comparison.toolCount.baseline,
+      current.fullFineGrainedBaseline.toolCount,
+    );
+    assert.equal(
+      comparison.toolCount.productionFacade,
+      current.productionFacade.surface.toolCount,
+    );
+    assert.equal(
+      comparison.toolsListResultJsonUtf8Bytes.baseline,
+      current.fullFineGrainedBaseline.toolsListResultJson.utf8Bytes,
+    );
+    assert.equal(
+      comparison.toolsListResultJsonUtf8Bytes.productionFacade,
+      current.productionFacade.surface.toolsListResultJson.utf8Bytes,
+    );
+    assert.equal(
+      comparison.inputSchemaUtf8Bytes.baseline,
+      current.fullFineGrainedBaseline.inputSchemas.utf8Bytes,
+    );
+    assert.equal(
+      comparison.inputSchemaUtf8Bytes.productionFacade,
+      current.productionFacade.surface.inputSchemas.utf8Bytes,
+    );
+    assert.ok(comparison.toolCount.reduction > 0);
+    assert.ok(comparison.canonicalRoundTrips.reduction >= 0);
+    // The facade surface is the production default and must stay compact
+    // relative to the fine-grained baseline for advertised tool count.
+    assert.ok(
+      comparison.toolCount.productionFacade < comparison.toolCount.baseline,
+    );
+  });
+
+  it('measures surfaces independently of the developer machine MCP_TOOL_SURFACE', async () => {
+    const previous = process.env.MCP_TOOL_SURFACE;
+    process.env.MCP_TOOL_SURFACE = 'full';
+    try {
+      const facade = await measureProductionFacadeSurface();
+      assert.deepEqual([...facade.toolNames].sort(), [
+        'sap_activate',
+        'sap_admin',
+        'sap_navigate',
+        'sap_quality',
+        'sap_read',
+        'sap_search',
+        'sap_transport',
+        'sap_write',
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_TOOL_SURFACE;
+      else process.env.MCP_TOOL_SURFACE = previous;
+    }
   });
 
   it('models the complete quality action set in the end-state projection', () => {
@@ -357,10 +526,32 @@ describe('MCP ergonomics benchmark', () => {
       String(properties.vcsToken?.description),
       /never copied into write-safety or audit evidence/i,
     );
-    assert.match(
-      String(properties.operation?.description),
-      /not implemented by the partial production facade/i,
+    assert.equal(
+      properties.operation,
+      undefined,
+      'generic operation dispatch input must stay out of the optimized projection',
     );
+  });
+
+  it('keeps production and optimized projection action sets aligned', async () => {
+    const current = await benchmarkArtifact();
+    const projectedByTool = new Map(
+      PROJECTED_FACADE_TOOLS.map((tool) => [
+        tool.name,
+        new Set(projectedFacadeToolActions(tool)),
+      ]),
+    );
+    for (const [tool, implemented] of Object.entries(
+      current.facadeActionCoverage.implementedActions,
+    )) {
+      const projected = new Set(projectedByTool.get(tool) ?? []);
+      if (tool === 'sap_admin') projected.delete('gcts');
+      assert.deepEqual(
+        [...implemented].sort(),
+        [...projected].sort(),
+        `${tool} implemented actions must exactly match the optimized projection after documented intentional exclusions`,
+      );
+    }
   });
 
   it('keeps every projected canonical action inside the facade projection', async () => {
@@ -411,8 +602,8 @@ describe('MCP ergonomics benchmark', () => {
       mutated.toolsListResultJson.sha256,
     );
     assert.notEqual(
-      renderJsonArtifact(buildArtifact(base, base)),
-      renderJsonArtifact(buildArtifact(mutated, mutated)),
+      renderJsonArtifact(buildArtifact(base, base, {})),
+      renderJsonArtifact(buildArtifact(mutated, mutated, {})),
     );
   });
 
@@ -436,8 +627,8 @@ describe('MCP ergonomics benchmark', () => {
       'Evidence boundaries — read before using these numbers',
       'No live SAP system was contacted or validated',
       'Tool-selection error rate is not measured',
-      'benchmark projection data only',
-      'partial and experimental',
+      'compact end-state schema-cost target only',
+      'canonical default MCP tool surface',
     ]) {
       const index = report.indexOf(required);
       assert.ok(index >= 0, `report missing ${required}`);
@@ -446,5 +637,10 @@ describe('MCP ergonomics benchmark', () => {
         `${required} must appear before headline measurements`,
       );
     }
+    assert.equal(
+      report.includes('partial and experimental'),
+      false,
+      'report must not describe the production facade as partial and experimental',
+    );
   });
 });

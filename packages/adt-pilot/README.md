@@ -27,7 +27,7 @@ try {
 
 ## Features
 
-- Deterministic ATC review pipeline for a package or transport (no LLM)
+- Deterministic ATC review pipeline for a package or transport (no LLM). Pilot currently calls exact fine-grained MCP tool names, so the backing `@abapify/adt-mcp` server must use the explicit advanced surface (`MCP_TOOL_SURFACE=full` or `both`) rather than the canonical facade-only default.
 - `createAbapifyPilot()` — Mastra agent harness for interactive review
 - Uses `@abapify/adt-mcp` as its only ADT integration
 

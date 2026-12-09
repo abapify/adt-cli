@@ -64,7 +64,7 @@ async function parity(
   return { fine: fine.json, facade: facade.json };
 }
 
-describe('sap_navigate partial facade integration', () => {
+describe('sap_navigate canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

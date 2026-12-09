@@ -29,7 +29,7 @@ Required environment:
 
 - Destination-aware sidecar: credentials stay in the broker, not the agent
 - Read-only REST API (`/v1/destinations/...`) with OpenAPI document
-- MCP endpoint for AI agents with deadlines and abort handling
+- MCP endpoint for AI agents with deadlines and abort handling; signed invocation constraints authorize exact fine-grained tool names, so the embedded endpoint intentionally uses the explicit advanced `full` MCP surface independent of the canonical facade default
 
 ## Documentation
 

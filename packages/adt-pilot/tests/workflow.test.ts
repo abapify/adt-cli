@@ -53,8 +53,11 @@ beforeAll(async () => {
   const info = await mockAdt.start();
   mockPort = info.port;
 
-  // 2. Create MCP server backed by the mock ADT server
+  // 2. Create MCP server backed by the mock ADT server. Pilot workflows
+  // still call exact fine-grained tool names, so select the advanced surface
+  // explicitly instead of relying on the canonical facade default.
   const server = createMcpServer({
+    toolSurface: 'full',
     clientFactory: (params) =>
       createAdtClient({
         baseUrl: params.baseUrl,

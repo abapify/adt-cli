@@ -1,7 +1,7 @@
 /**
  * Shared quality operation implementations.
  *
- * Fine-grained tools and the opt-in facade are thin adapters over these
+ * Fine-grained tools and the canonical facade are thin adapters over these
  * functions so both surfaces preserve one behavior implementation.
  */
 
@@ -135,7 +135,7 @@ export interface LintOperationInput {
 
 /**
  * Execute the exact local lint behavior shared by the fine-grained tool and
- * the partial facade. This operation deliberately has no client/context input:
+ * the canonical facade. This operation deliberately has no client/context input:
  * it cannot resolve credentials or perform SAP I/O.
  */
 export function executeLintOperation(args: LintOperationInput): TextToolResult {

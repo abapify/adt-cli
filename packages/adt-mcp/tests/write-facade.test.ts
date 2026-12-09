@@ -115,7 +115,7 @@ function instrumentedAdtClient(params: ConnectionParams): AdtClient {
   return adtClient;
 }
 
-describe('sap_write partial facade integration', () => {
+describe('sap_write canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

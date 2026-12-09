@@ -1,7 +1,7 @@
 /**
- * Tool: sap_read – opt-in partial read facade.
+ * Tool: sap_read – canonical read facade.
  *
- * This slice intentionally covers only repository/source/package/system reads.
+ * This facade intentionally covers only repository/source/package/system reads.
  * It delegates every action to the same operation implementation as the
  * corresponding fine-grained read tool.
  */
@@ -141,13 +141,13 @@ async function executeReadAction(
 export function registerSapReadTool(server: McpServer, ctx: ToolContext): void {
   server.tool(
     'sap_read',
-    'EXPERIMENTAL partial read facade: read SAP object source, object metadata, object structure, package overview, or system information through one explicit read action. Only read actions are implemented in this slice.',
+    'Canonical read facade: read SAP object source, object metadata, object structure, package overview, or system information through one explicit read action. Exactly the actions listed in the action enum are implemented; unlisted actions fail closed.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_READ_ACTIONS)
         .describe(
-          'Read action to execute. This partial facade implements read actions only.',
+          'Read action to execute. Exactly the read actions listed in the enum are implemented.',
         ),
       objectName: z
         .string()

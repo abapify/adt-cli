@@ -1,7 +1,7 @@
 /**
  * Shared AUnit operation implementation.
  *
- * Fine-grained `run_unit_tests` and the opt-in quality facade are thin
+ * Fine-grained `run_unit_tests` and the canonical quality facade are thin
  * adapters over this module so both surfaces preserve one behavior
  * implementation. The signed safe-execute operation identity remains
  * `run_unit_tests` even when invoked through the facade.

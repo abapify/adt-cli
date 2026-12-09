@@ -39,4 +39,4 @@ adt search 'ZCL_DEMO*' --json | jq -r '.[].name'
 
 - [`get`](./get) — resolve an exact name to object metadata
 - [`ls`](./ls) — list objects of a known package
-- MCP tools [`search_objects`](/mcp/tools/search_objects), [`grep_objects`](/mcp/tools/grep_objects)
+- Canonical MCP facade [`sap_search`](/mcp/tools/sap_search) (`objects`, `object_source`, `packages`)

@@ -1,7 +1,7 @@
 /**
- * Tool: sap_navigate – opt-in partial read-only navigation facade.
+ * Tool: sap_navigate – canonical read-only navigation facade.
  *
- * This slice intentionally covers only navigation behavior already implemented
+ * This facade intentionally covers only navigation behavior already implemented
  * by fine-grained MCP tools. It delegates every action to the same operation
  * implementation as the corresponding fine-grained tool. `impact` is a
  * deterministic client-side references+callers composite, not a SAP-native
@@ -184,13 +184,13 @@ export function registerSapNavigateTool(
 ): void {
   server.tool(
     'sap_navigate',
-    'EXPERIMENTAL partial read-only navigation facade: resolve definitions and analyze references, callers, callees, bounded impact evidence, or type hierarchy through one explicit navigation action. Only navigation actions backed by existing fine-grained tools are implemented.',
+    'Canonical read-only navigation facade: resolve definitions and analyze references, callers, callees, bounded impact evidence, or type hierarchy through one explicit navigation action. Exactly the actions listed in the action enum are implemented; impact is a deterministic client-side references+callers composite, not SAP-native transitive closure.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_NAVIGATE_ACTIONS)
         .describe(
-          'Navigation action to execute. This partial facade implements read-only navigation actions only.',
+          'Navigation action to execute. Exactly the read-only navigation actions listed in the enum are implemented.',
         ),
       objectName: z
         .string()

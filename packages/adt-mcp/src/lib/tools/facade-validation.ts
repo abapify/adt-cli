@@ -1,5 +1,5 @@
 /**
- * Shared validation helpers for opt-in intent facade tools.
+ * Shared validation helpers for canonical intent facade tools.
  */
 
 import { z } from 'zod';

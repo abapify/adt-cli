@@ -79,4 +79,4 @@ adt wb outline ZCL_DEMO --version inactive
 
 - [`get`](./get) — quick name → URI resolution
 - [`search`](./search) — fuzzy / wildcard search
-- MCP tools [`find_references`](/mcp/tools/find_references), [`get_object_structure`](/mcp/tools/get_object_structure)
+- Canonical MCP facade [`sap_navigate`](/mcp/tools/sap_navigate) (`references`, `callers`, `callees`, `definition`) and [`sap_read`](/mcp/tools/sap_read) (`object_structure`)

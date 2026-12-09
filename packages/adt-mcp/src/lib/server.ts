@@ -88,8 +88,9 @@ export interface McpServerOptions {
    */
   writeSafetyAuditLogPath?: string | null;
   /**
-   * Explicit tool surface. Defaults to `full`; when omitted,
-   * `MCP_TOOL_SURFACE` may select `facade` or `both`. Invalid values throw.
+   * Explicit tool surface. Defaults to the canonical `facade` surface when
+   * neither the option nor `MCP_TOOL_SURFACE` is set; `full` and `both`
+   * remain explicit escape hatches. Invalid values throw.
    */
   toolSurface?: McpToolSurface;
 }

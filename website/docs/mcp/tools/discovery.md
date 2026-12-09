@@ -12,6 +12,8 @@ Discover available ADT services on a SAP system
 
 Defined in [`packages/adt-mcp/src/lib/tools/discovery.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/discovery.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

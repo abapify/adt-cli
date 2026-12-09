@@ -1,7 +1,7 @@
 /**
- * Tool: sap_activate – opt-in partial activation facade.
+ * Tool: sap_activate – canonical activation facade.
  *
- * This slice intentionally covers only object, batch-object, and package
+ * This facade intentionally covers only object, batch-object, and package
  * activation backed by the current fine-grained tools. Activation mutates SAP
  * repository state and remains write-gated.
  */
@@ -133,13 +133,13 @@ export function registerSapActivateTool(
 ): void {
   server.tool(
     'sap_activate',
-    'EXPERIMENTAL partial activation facade: activate one object, an explicit batch of objects, or all inactive objects in a package through one explicit activation action. Only object, objects, and package are implemented in this slice. Activation mutates SAP repository state and requires explicit write and activation policy enablement.',
+    'Canonical activation facade: activate one object, an explicit batch of objects, or all inactive objects in a package through one explicit activation action. Exactly object, objects, and package are implemented; unlisted actions fail closed. Activation mutates SAP repository state and requires explicit write and activation policy enablement.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_ACTIVATE_ACTIONS)
         .describe(
-          'Activation action to execute. This partial facade implements object, objects, and package only.',
+          'Activation action to execute. Exactly object, objects, and package are implemented; unlisted actions fail closed.',
         ),
       objectName: z
         .string()

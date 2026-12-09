@@ -165,8 +165,10 @@ export interface HttpServerOptions {
    */
   writeSafetyAuditLogPath?: string;
   /**
-   * Explicit MCP tool surface. Defaults to `full`; `MCP_TOOL_SURFACE` is used
-   * when omitted. Invalid values throw before the HTTP listener starts.
+   * Explicit MCP tool surface. Defaults to the canonical `facade` surface
+   * when neither the option nor `MCP_TOOL_SURFACE` is set; `full` and
+   * `both` remain explicit escape hatches. Invalid values throw before the
+   * HTTP listener starts.
    */
   toolSurface?: McpToolSurface;
   /** Inject a logger that writes to stderr by default. */

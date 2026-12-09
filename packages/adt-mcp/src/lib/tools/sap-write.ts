@@ -1,7 +1,7 @@
 /**
- * Tool: sap_write – opt-in partial source-write facade.
+ * Tool: sap_write – canonical source-write facade.
  *
- * This slice intentionally covers object creation with initial source,
+ * This facade intentionally covers object creation with initial source,
  * full-source update, method-scoped source edit, destructive object
  * deletion, object cloning, and two-phase local checkin backed by the
  * fine-grained operation helpers. Object creation, source writing, object
@@ -690,7 +690,7 @@ const SAP_WRITE_INPUT_SHAPE = {
   action: z
     .enum(SAP_WRITE_ACTIONS)
     .describe(
-      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply only.',
+      'Write action to execute. Exactly create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply are implemented.',
     ),
   objectName: z
     .string()
@@ -808,7 +808,7 @@ export function registerSapWriteTool(
     'sap_write',
     {
       description:
-        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, delete an object, clone an object, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, object deletion, object cloning, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement; deletion additionally requires explicit destructive-delete enablement.',
+        'Canonical write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, delete an object, clone an object, or run a two-phase local checkin through explicit write actions. Exactly create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply are implemented; unlisted actions fail closed. Object creation, source writing, object deletion, object cloning, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement; deletion additionally requires explicit destructive-delete enablement. Composite creation and clone actions never activate; checkin_apply preserves the shared activation behavior controlled by activate (default true). Composites add no rollback beyond the shared fine-grained behavior.',
       inputSchema: z.looseObject(SAP_WRITE_INPUT_SHAPE),
     },
     async (args, extra) =>

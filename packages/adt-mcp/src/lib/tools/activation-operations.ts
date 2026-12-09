@@ -1,7 +1,7 @@
 /**
  * Shared activation operation implementations.
  *
- * Fine-grained tools and the opt-in facade are thin adapters over these
+ * Fine-grained tools and the canonical facade are thin adapters over these
  * functions so both surfaces preserve one behavior implementation.
  */
 

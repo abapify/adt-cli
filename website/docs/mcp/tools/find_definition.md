@@ -12,6 +12,8 @@ Resolve an ABAP symbol (class, interface, function, data element, …) to its AD
 
 Defined in [`packages/adt-mcp/src/lib/tools/find-definition.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/find-definition.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter          | Type     | Required         | Description                                                                                                                    |

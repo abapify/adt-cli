@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpServer } from '../src/lib/server';
+import { registerTools } from '../src/index';
 import {
   McpToolSurfaceConfigError,
   resolveMcpToolSurface,
@@ -47,7 +48,7 @@ async function closePair(server: McpServer, client: Client): Promise<void> {
 }
 
 describe('MCP tool surface configuration', () => {
-  it('keeps the default/full surface fine-grained and facade-free', async () => {
+  it('keeps the explicit full surface fine-grained and facade-free', async () => {
     const { names, server, client } = await listToolNames('full');
     try {
       assert.ok(names.includes('get_source'));
@@ -65,21 +66,28 @@ describe('MCP tool surface configuration', () => {
     }
   });
 
-  it('uses full mode when no option or environment value exists', async () => {
+  it('uses the canonical facade mode when no option or environment value exists', async () => {
     const previous = process.env.MCP_TOOL_SURFACE;
     delete process.env.MCP_TOOL_SURFACE;
     try {
-      assert.equal(resolveMcpToolSurface(), 'full');
+      assert.equal(resolveMcpToolSurface(), 'facade');
       const { names, server, client } = await listToolNames();
       try {
-        assert.ok(names.includes('get_source'));
-        assert.ok(!names.includes('sap_admin'));
-        assert.ok(!names.includes('sap_read'));
-        assert.ok(!names.includes('sap_navigate'));
-        assert.ok(!names.includes('sap_quality'));
-        assert.ok(!names.includes('sap_activate'));
-        assert.ok(!names.includes('sap_write'));
-        assert.ok(!names.includes('sap_transport'));
+        // The default production surface is exactly the canonical facade.
+        assert.deepEqual([...names].sort(), [
+          'sap_activate',
+          'sap_admin',
+          'sap_navigate',
+          'sap_quality',
+          'sap_read',
+          'sap_search',
+          'sap_transport',
+          'sap_write',
+        ]);
+        // Fine-grained tools are absent by default and remain available only
+        // through the explicit full/both escape hatches.
+        assert.ok(!names.includes('get_source'));
+        assert.ok(!names.includes('search_objects'));
       } finally {
         await closePair(server, client);
       }
@@ -89,10 +97,61 @@ describe('MCP tool surface configuration', () => {
     }
   });
 
-  it('registers exactly the implemented partial facade in facade mode', async () => {
+  it('honors MCP_TOOL_SURFACE=full for absent server options', async () => {
+    const previous = process.env.MCP_TOOL_SURFACE;
+    process.env.MCP_TOOL_SURFACE = 'full';
+    try {
+      const { names, server, client } = await listToolNames();
+      try {
+        assert.ok(names.includes('get_source'));
+        assert.ok(!names.includes('sap_read'));
+      } finally {
+        await closePair(server, client);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.MCP_TOOL_SURFACE;
+      else process.env.MCP_TOOL_SURFACE = previous;
+    }
+  });
+
+  it('resolves explicit full and both escape hatches over the facade default', () => {
+    assert.equal(resolveMcpToolSurface('full'), 'full');
+    assert.equal(resolveMcpToolSurface('both'), 'both');
+    assert.equal(resolveMcpToolSurface('full', 'facade'), 'full');
+  });
+
+  it('registers exactly the implemented canonical facade in facade mode', async () => {
     const { names, server, client } = await listToolNames('facade');
     try {
       assert.deepEqual([...names].sort(), [
+        'sap_activate',
+        'sap_admin',
+        'sap_navigate',
+        'sap_quality',
+        'sap_read',
+        'sap_search',
+        'sap_transport',
+        'sap_write',
+      ]);
+    } finally {
+      await closePair(server, client);
+    }
+  });
+
+  it('defaults direct registerTools composition to the canonical facade', async () => {
+    const server = new McpServer(
+      { name: 'direct-register-tools-test', version: '1' },
+      { capabilities: { tools: {} } },
+    );
+    registerTools(server, { getClient: offlineContext().getClient }, {});
+    const client = new Client({ name: 'tool-surface-test', version: '1' });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const listed = await client.listTools();
+      assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
         'sap_activate',
         'sap_admin',
         'sap_navigate',
@@ -273,6 +332,10 @@ describe('MCP tool surface configuration', () => {
   it('fails fast for invalid surface values', () => {
     assert.throws(
       () => resolveMcpToolSurface(undefined, 'compact'),
+      McpToolSurfaceConfigError,
+    );
+    assert.throws(
+      () => resolveMcpToolSurface(undefined, ''),
       McpToolSurfaceConfigError,
     );
     assert.throws(

@@ -64,7 +64,9 @@ export interface AdtHarnessOptions {
   workspaceRoots?: readonly string[];
   /** Deterministic flow configuration injected into the MCP server. */
   flowConfig?: FlowConfig;
-  /** Explicit MCP tool surface; defaults to the production full surface. */
+  /** Explicit MCP tool surface; defaults to the explicit advanced full
+   * surface because parity tests exercise fine-grained tools. The production
+   * default surface is the canonical facade. */
   toolSurface?: McpToolSurface;
   /** Strict class metadata behavior for canonical create/write lifecycle tests. */
   strictClassMetadata?: boolean;

@@ -12,6 +12,8 @@ Acquire an ADT edit lock on an ABAP object and return the lock handle needed for
 
 Defined in [`packages/adt-mcp/src/lib/tools/lock-object.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/lock-object.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

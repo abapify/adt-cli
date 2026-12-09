@@ -63,10 +63,18 @@ used by parity/integration tests — it is not a runtime dependency.
 
 This is a deliberate architectural choice, not an accident:
 
-- **Invariant**: every CLI subcommand has a matching MCP tool, and every MCP
-  tool has a matching CLI subcommand, except HTTP transport lifecycle tools
-  that are MCP-session specific (currently `sap_connect` / `sap_disconnect`).
-  Behaviour, flags, output shape, and error messages are expected to match.
+- **Invariant**: every CLI subcommand has a matching fine-grained MCP tool,
+  and every fine-grained CLI-backed MCP tool has matching behaviour, flags,
+  output shape, and error messages. The canonical intent facade is an
+  additional aggregation layer, not a one-tool-per-command map; facade parity
+  is proven through exact delegation to the fine-grained/shared-service
+  behavior plus the CLI↔fine-grained parity chain. MCP transport lifecycle
+  operations remain transport-specific (`sap_admin` actions
+  `connect`/`disconnect` in the default facade surface, or fine-grained
+  `sap_connect`/`sap_disconnect` in explicit `full`/`both`). Some ancillary
+  administration surfaces are intentionally MCP-first while reusing existing
+  fine-grained/shared behavior; do not claim CLI parity where no CLI command
+  exists.
 - **Enforcement**: the parity test suite in
   `packages/adt-cli/tests/e2e/parity.*.test.ts` is the source of truth. A
   feature is not "done" until both the CLI path and the MCP path hit the
@@ -80,8 +88,11 @@ This is a deliberate architectural choice, not an accident:
   forbidden (would create a cycle). Both transports point at
   `adt-services`: `adt-cli → adt-services` and `adt-mcp → adt-services`.
 
-When adding a new feature, add the CLI command **and** the MCP tool in the
-same change, and add a parity test that exercises both paths.
+When adding a new CLI-backed feature, add the CLI command **and** the
+fine-grained MCP tool in the same change, and add a parity test that exercises
+both paths. Facade actions are added only when the modeled canonical intent
+surface expands, and they must delegate to the shared/fine-grained behavior
+instead of forking logic.
 
 ## Type Flow (Core Architecture)
 

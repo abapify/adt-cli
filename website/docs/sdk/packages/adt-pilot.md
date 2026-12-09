@@ -14,6 +14,12 @@ description: Mastra-based ABAP code review agent on top of ADT MCP.
 bun add @abapify/adt-pilot
 ```
 
+Pilot currently calls exact fine-grained MCP tool names such as
+`list_package_objects`, `cts_get_transport`, and `atc_run`. Run the backing
+`@abapify/adt-mcp` server with the explicit advanced surface
+(`MCP_TOOL_SURFACE=full` or `both`); the canonical facade-only default does
+not expose those fine-grained tool names.
+
 ## Modes
 
 1. **Workflow** — deterministic pipeline: package or transport → ATC →

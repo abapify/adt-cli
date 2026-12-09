@@ -82,7 +82,9 @@ async function callOnce(
   policy: WriteSafetyPolicy | undefined,
   name: string,
   args: Record<string, unknown>,
-  toolSurface?: 'full' | 'facade' | 'both',
+  // Fine-grained write-safety inventory tests use the explicit advanced full
+  // surface; facade coverage passes 'facade' or 'both' explicitly per call.
+  toolSurface: 'full' | 'facade' | 'both' = 'full',
 ): Promise<{
   result: {
     isError?: boolean;
@@ -93,7 +95,7 @@ async function callOnce(
   let clientFactoryCalls = 0;
   const server = createMcpServer({
     ...(policy ? { writeSafetyPolicy: policy } : {}),
-    ...(toolSurface ? { toolSurface } : {}),
+    toolSurface,
     clientFactory: (params: ConnectionParams) => {
       clientFactoryCalls++;
       // Use the real factory path against the mock ADT server rather than a
@@ -129,7 +131,12 @@ async function callOnceWithDefaultClient(
   isError?: boolean;
   content: Array<{ type: string; text: string }>;
 }> {
-  const server = createMcpServer({ writeSafetyPolicy: policy });
+  // Write-safety inventory tests exercise fine-grained tools through the
+  // explicit advanced full surface.
+  const server = createMcpServer({
+    writeSafetyPolicy: policy,
+    toolSurface: 'full',
+  });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -472,7 +479,7 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(missingAction?.unknownOperation, true);
   });
 
-  it('uses exact read inventory bindings for every partial facade action', () => {
+  it('uses exact read inventory bindings for canonical read-only facade actions', () => {
     const readActions = [
       'source',
       'object',
@@ -3772,6 +3779,9 @@ describe('MCP write-safety enforcement', () => {
     });
     let consumes = 0;
     const server = createMcpServer({
+      // Write-safety inventory tests exercise fine-grained tools
+      // through the explicit advanced full surface.
+      toolSurface: 'full',
       writeSafetyPolicy: { readOnly: true, allowWrites: false },
       destinationRegistry: destinations,
       requestAccess: () => access,
@@ -4912,6 +4922,9 @@ describe('MCP write-safety environment configuration', () => {
     assert.throws(
       () =>
         createMcpServer({
+          // Write-safety inventory tests exercise fine-grained tools
+          // through the explicit advanced full surface.
+          toolSurface: 'full',
           writeSafetyPolicy: { allowPackagePatterns: ['Z**'] },
         }),
       /wildcard/i,

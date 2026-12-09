@@ -142,4 +142,4 @@ auth caching.
 - [`adt aunit` reference](/cli/aunit)
 - [`adt check`](/cli/check) — faster static syntax checks
 - [CI pipeline integration](./ci-pipeline)
-- [MCP `run_unit_tests`](/mcp/tools/activate_object) — see MCP tool catalog
+- [MCP `sap_quality`/`unit_tests`](/mcp/tools/sap_quality) — canonical facade action

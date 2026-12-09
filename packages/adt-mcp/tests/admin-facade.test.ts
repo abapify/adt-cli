@@ -170,7 +170,7 @@ async function assertRejectedBeforeResolution(
   assert.match(message, expected);
 }
 
-describe('sap_admin partial facade integration', () => {
+describe('sap_admin canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

@@ -8,7 +8,13 @@
  */
 
 import { describe, it, beforeAll, afterAll } from 'vitest';
-import { createTlsTransport, startTestServer } from './_tls-fixtures.js';
+import {
+  createTlsTransport,
+  startTestServer,
+  testTlsOptions,
+} from './_tls-fixtures.js';
+import { startHttpServer } from '../src/lib/http/server.js';
+import { WRITE_ENABLED_TEST_POLICY } from './write-policy.js';
 
 import assert from 'node:assert';
 import { randomBytes } from 'node:crypto';
@@ -549,6 +555,55 @@ describe('adt-mcp HTTP integration', () => {
       );
     } finally {
       await transport.close();
+    }
+  });
+});
+
+describe('adt-mcp HTTP default tool surface', () => {
+  it('starts with the canonical facade surface when no surface is configured', async () => {
+    // Intentionally constructed without startTestServer (whose explicit full
+    // default serves fine-grained integration tests): the production absent
+    // default must be the canonical facade. Clear the operator environment so
+    // this regression test is deterministic on developer machines.
+    const previousSurface = process.env.MCP_TOOL_SURFACE;
+    delete process.env.MCP_TOOL_SURFACE;
+    try {
+      const server = await startHttpServer({
+        ...testTlsOptions(),
+        port: 0,
+        host: '127.0.0.1',
+        multiSystem: { systems: {}, resolve: () => undefined },
+        log: () => undefined,
+        writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+      });
+      const transport = createTlsTransport(server.url);
+      const client = new Client({
+        name: 'http-default-surface',
+        version: '1',
+      });
+      try {
+        await client.connect(transport);
+        const listed = await client.listTools();
+        assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
+          'sap_activate',
+          'sap_admin',
+          'sap_navigate',
+          'sap_quality',
+          'sap_read',
+          'sap_search',
+          'sap_transport',
+          'sap_write',
+        ]);
+      } finally {
+        await client.close().catch(() => undefined);
+        await server.close().catch(() => undefined);
+      }
+    } finally {
+      if (previousSurface === undefined) {
+        delete process.env.MCP_TOOL_SURFACE;
+      } else {
+        process.env.MCP_TOOL_SURFACE = previousSurface;
+      }
     }
   });
 });

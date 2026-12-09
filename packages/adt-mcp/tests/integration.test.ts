@@ -95,9 +95,13 @@ describe('adt-mcp integration tests', () => {
     const info = await mockAdt.start();
     mockPort = info.port;
 
-    // 2. Create MCP server with a client factory that points at mock
+    // 2. Create MCP server with a client factory that points at mock.
+    // These integration tests exercise fine-grained tools, so they
+    // explicitly select the advanced full surface rather than the canonical
+    // facade default.
     const server = createMcpServer({
       writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+      toolSurface: 'full',
       clientFactory: (params: ConnectionParams): AdtClient => {
         const adtClient = createAdtClient({
           baseUrl: params.baseUrl,

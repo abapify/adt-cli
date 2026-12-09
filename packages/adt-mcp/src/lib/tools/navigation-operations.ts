@@ -1,7 +1,7 @@
 /**
  * Shared navigation operation implementations.
  *
- * Fine-grained navigation tools and the opt-in facade are thin adapters over
+ * Fine-grained navigation tools and the canonical facade are thin adapters over
  * these functions so both surfaces preserve one behavior implementation.
  */
 

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { registerTools } from '@abapify/adt-mcp';
+import { registerTools, type McpToolSurface } from '@abapify/adt-mcp';
 import { z } from 'zod';
 import {
   code,
@@ -76,8 +76,8 @@ function parseToolArgs(name: string, rest: unknown[]): ToolInfo {
   return info;
 }
 
-/** Registers every tool against a recording stand-in for `McpServer`. */
-function collectTools(): ToolInfo[] {
+/** Registers one explicit surface against a recording stand-in for `McpServer`. */
+function collectTools(surface: McpToolSurface): ToolInfo[] {
   const tools: ToolInfo[] = [];
   const recorder = {
     tool: (name: string, ...rest: unknown[]) => {
@@ -91,13 +91,13 @@ function collectTools(): ToolInfo[] {
     get: (target, prop) =>
       prop in target ? target[prop as keyof typeof target] : () => undefined,
   });
-  // Reference documentation covers every production tool, including the
-  // explicitly opt-in facade tools that are absent from the default surface.
+  // Reference documentation covers every production tool. Surface-specific
+  // availability is derived from the owning registry rather than duplicated here.
   registerTools(
     server as unknown as Parameters<typeof registerTools>[0],
     {} as Parameters<typeof registerTools>[1],
     undefined,
-    'both',
+    surface,
   );
   return tools.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -388,7 +388,16 @@ export function generateMcpPages(rootDir: string): McpPage[] {
     'the MCP tool registry; sections below "Input schema" are hand-written',
   );
 
-  return collectTools().map((tool) => ({
+  const tools = collectTools('both');
+  const facadeToolNames = new Set(
+    collectTools('facade').map((tool) => tool.name),
+  );
+  const surfaceNote = (tool: ToolInfo): string =>
+    facadeToolNames.has(tool.name)
+      ? '_Surface: canonical facade tool — available in the default facade surface and in explicit `both` mode; not part of the fine-grained-only `full` surface._'
+      : '_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._';
+
+  return tools.map((tool) => ({
     id: `mcp/tools/${tool.name}`,
     name: tool.name,
     render: (existing) => {
@@ -403,6 +412,7 @@ export function generateMcpPages(rootDir: string): McpPage[] {
         `# \`${tool.name}\``,
         escapeText(description),
         sourceLine(rootDir, findSource(tool.name, sources)),
+        surfaceNote(tool),
         inputSchemaSection(tool),
         annotationsSection(tool),
         handwrittenTail(existing),
