@@ -16,7 +16,7 @@ const basePath = '/sap/bc/adt/ddic/db/settings';
 export const tablesettingsContract = contract({
   /** GET /sap/bc/adt/ddic/db/settings/{name} - Retrieve table settings XML */
   get: (name: string) =>
-    http.get(`${basePath}/${name.toLowerCase()}`, {
+    http.get(`${basePath}/${encodeURIComponent(name.toLowerCase())}`, {
       responses: { 200: undefined as unknown as string },
       headers: {
         Accept: 'application/vnd.sap.adt.table.settings.v2+xml',

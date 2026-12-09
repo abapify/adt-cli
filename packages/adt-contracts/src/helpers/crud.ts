@@ -91,7 +91,12 @@ export interface CrudOptions<S extends Serializable<unknown>> {
   accept?: string;
   /** Accept header for POST/PUT. Falls back to accept when not provided. */
   writeAccept?: string;
-  /** Optional: Transform object name for URL (default: lowercase) */
+  /**
+   * Optional: Transform object name for URL. Default lowercases the name and
+   * percent-encodes it as ONE path segment so namespaced `/NS/CL_DEMO` names
+   * become `%2Fns%2Fcl_demo` instead of splitting the URL into extra
+   * segments (which SAP ADT answers with 404/400).
+   */
   nameTransform?: (name: string) => string;
   /** Optional: Source endpoints to generate (e.g., ['main']) */
   sources?: readonly string[];
@@ -358,7 +363,9 @@ export function crud<
     contentType,
     accept = contentType,
     writeAccept = accept,
-    nameTransform = (n) => n.toLowerCase(),
+    // Namespaced object names (`/NS/CL_DEMO`) must stay ONE path segment:
+    // percent-encode after lowercasing so `/ns/cl_demo` becomes `%2Fns%2Fcl_demo`.
+    nameTransform = (n) => encodeURIComponent(n.toLowerCase()),
     sources,
     includes,
   } = options;

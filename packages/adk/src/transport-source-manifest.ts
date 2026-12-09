@@ -1160,6 +1160,58 @@ function deriveScopeSelection(
   };
 }
 
+/** A component whose version feed was fetched and scope-selected in pass one. */
+interface DeferredComponentSelection {
+  publicComponent: TransportSourceManifestComponent;
+  versions: SourceVersionRef[];
+  selection: TransportSourceVersionSelection;
+}
+
+/**
+ * Resolve the manifest selection for one deferred component. Sibling
+ * components that proved in-scope boundaries (`derived`) bound a retry for
+ * scope-missing components of the same repository object. Returns undefined
+ * for an untouched empty companion include of a class: when siblings prove
+ * in-scope boundaries, an optional include whose immutable feed is empty has
+ * never been edited and carries no historical source — it is omitted instead
+ * of reported as a bogus scope-missing omission. The `main` component and
+ * non-class objects keep the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING`
+ * omission so the flow unavailable-main companion guard stays intact, and
+ * non-empty feeds that violate the derived bounds stay explicit omissions.
+ */
+function resolveComponentSelection(
+  candidate: DeferredComponentSelection,
+  repositoryType: string,
+  scopeTransportNumbers: readonly string[],
+  isDeleted: boolean,
+  derived: DerivedScopeBoundary | undefined,
+): TransportSourceVersionSelection | undefined {
+  if (
+    derived === undefined ||
+    repositoryType === 'PROG/PX' ||
+    candidate.selection.diagnostic?.code !==
+      'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
+  ) {
+    return candidate.selection;
+  }
+  // An empty feed with proven in-scope sibling boundaries is evidence the
+  // optional companion include was never edited — not a scope gap. `main`
+  // stays an explicit omission so a headless class can never materialize.
+  if (
+    repositoryType === 'CLAS' &&
+    candidate.publicComponent.id !== 'main' &&
+    candidate.versions.length === 0
+  ) {
+    return undefined;
+  }
+  return selectTransportSourceVersions(
+    candidate.versions,
+    scopeTransportNumbers,
+    isDeleted,
+    derived,
+  );
+}
+
 /**
  * Select immutable before/after references using SAP's observed feed ordinal.
  */
@@ -2581,11 +2633,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   }
 
   const entries: TransportSourceManifestEntry[] = [];
-  const deferred: Array<{
-    publicComponent: TransportSourceManifestComponent;
-    versions: SourceVersionRef[];
-    selection: TransportSourceVersionSelection;
-  }> = [];
+  const deferred: DeferredComponentSelection[] = [];
   for (const component of manifestComponents) {
     const publicComponent: TransportSourceManifestComponent = {
       id: component.id,
@@ -2702,19 +2750,16 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     if (newestId && oldestId) derived = { headId: newestId, baseId: oldestId };
   }
 
+  const repositoryType = repository.type.trim().toUpperCase();
   for (const candidate of deferred) {
-    const selection =
-      derived &&
-      repository.type.trim().toUpperCase() !== 'PROG/PX' &&
-      candidate.selection.diagnostic?.code ===
-        'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
-        ? selectTransportSourceVersions(
-            candidate.versions,
-            scopeTransportNumbers,
-            repository.isDeleted,
-            derived,
-          )
-        : candidate.selection;
+    const selection = resolveComponentSelection(
+      candidate,
+      repositoryType,
+      scopeTransportNumbers,
+      repository.isDeleted,
+      derived,
+    );
+    if (selection === undefined) continue;
     entries.push(
       withRepositoryOwner(
         {

@@ -31,6 +31,30 @@ describe('resolveClassComponentOwnerName', () => {
       name: `${'Z'.repeat(30)}CCIMP`,
       owner: 'Z'.repeat(30),
     },
+    {
+      type: 'METH',
+      wbtype: 'CLAS/OM',
+      name: 'ZCL_DEMO->DO_WORK',
+      owner: 'ZCL_DEMO',
+    },
+    {
+      type: 'METH',
+      wbtype: 'CLAS/OM',
+      name: `${'ZCL_DEMO'.padEnd(30)}DO_WORK`,
+      owner: 'ZCL_DEMO',
+    },
+    {
+      type: 'METH',
+      wbtype: 'CLAS/OM',
+      name: 'ZCL_DEMO'.padEnd(30),
+      owner: 'ZCL_DEMO',
+    },
+    {
+      type: 'METH',
+      wbtype: 'CLAS/OM',
+      name: `${'Z'.repeat(29)}->DO_WORK`,
+      owner: 'Z'.repeat(29),
+    },
   ])(
     'resolves URI-less $type/$wbtype owner from CTS identity',
     ({ type, wbtype, name, owner }) => {
@@ -94,6 +118,102 @@ describe('resolveClassComponentOwnerName', () => {
         uri: '/sap/bc/adt/oo/classes/zcl_owner/includes/zcl_owner======ccdef',
       }),
     ).toBe('ZCL_OWNER');
+  });
+
+  it('resolves a namespaced class owner from an encoded URI segment', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/%2fns%2fcl_demo',
+      }),
+    ).toBe('/NS/CL_DEMO');
+  });
+
+  it('rejects a class URI nested under a foreign ADT prefix instead of extracting its name', () => {
+    // `/oo/classes/` is owner evidence only directly under the ADT root:
+    // a deeper path (another resource family embedding the same suffix)
+    // attributes nothing rather than trusting the embedded name.
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/other/oo/classes/zcl_wrong',
+      }),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    'https://evil.example/sap/bc/adt/oo/classes/zcl_owner',
+    '/sap/bc/adt/oo/classes/zcl_owner/../../../etc/passwd',
+    '/sap/bc/adt/oo/classes/%2e%2e/zcl_owner',
+  ])(
+    'rejects the unsafe class URI %s instead of extracting an owner',
+    (uri) => {
+      expect(
+        resolveClassComponentOwnerName({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          wbtype: 'CLAS/INC',
+          uri,
+        }),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['..', 'METH'],
+    ['.', 'METH'],
+    ['../evil->DO_WORK', 'METH'],
+    ['..', 'CINC'],
+    ['ZCL_A->B', 'CINC'],
+    ['ZCL_A->B', 'CLSD'],
+  ])(
+    'rejects the malformed owner field %s on a %s class part',
+    (name, type) => {
+      expect(
+        resolveClassComponentOwnerName({
+          pgmid: 'LIMU',
+          type,
+          wbtype: type === 'METH' ? 'CLAS/OM' : 'CLAS/OCN',
+          name,
+        }),
+      ).toBeUndefined();
+    },
+  );
+
+  it('fails closed when an explicit class URI is unsafe instead of falling back to the name', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'METH',
+        wbtype: 'CLAS/OM',
+        name: `${'ZCL_SAFE'.padEnd(30)}DO_WORK`,
+        uri: 'https://evil.example/sap/bc/adt/oo/classes/zcl_owner',
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'METH',
+        wbtype: 'CLAS/OM',
+        name: `${'ZCL_SAFE'.padEnd(30)}DO_WORK`,
+        uri: '/sap/bc/adt/functions/groups/zfg/source/main',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('rejects a decoded class identifier that is not a SAP object name', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'REPS',
+        wbtype: 'CLAS/INC',
+        uri: '/sap/bc/adt/oo/classes/z%0Acl_owner',
+      }),
+    ).toBeUndefined();
   });
 });
 

@@ -1,9 +1,18 @@
+import { assertAdtUri } from '@abapify/adt-client';
+
 export interface TransportObjectOwnerReference {
   pgmid?: string;
   type?: string;
   wbtype?: string;
   name?: string;
   uri?: string;
+}
+
+/** Decoded SAP repository identifier: `/NS/NAME` or a plain `NAME`. */
+const SAP_IDENTIFIER = /^(?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+$/;
+
+function validSapIdentifier(name: string | undefined): name is string {
+  return name !== undefined && SAP_IDENTIFIER.test(name);
 }
 
 export type ProgramRepresentationType = 'PROG' | 'PROG/I';
@@ -57,14 +66,26 @@ function hasMatchingWorkbenchType(
   );
 }
 
+/** The OO class resource sits directly under the ADT root; a deeper prefix
+ * (`/sap/bc/adt/other/oo/classes/...`) is a different resource shape and
+ * carries no class-owner evidence. */
+const OO_CLASS_URI = /^\/sap\/bc\/adt\/oo\/classes\/([^/?#]+)(?:\/|$)/i;
+
 function classNameFromUri(uri: string | undefined): string | undefined {
   if (!uri) return undefined;
-  const path = uri.split(/[?#]/, 1)[0];
-  const encodedName = /\/oo\/classes\/([^/]+)/i.exec(path)?.[1];
+  let safeUri: string;
+  try {
+    safeUri = assertAdtUri(uri.trim());
+  } catch {
+    // An unsafe ADT URI carries no trustworthy owner evidence — fail closed.
+    return undefined;
+  }
+  const encodedName = OO_CLASS_URI.exec(safeUri.split('?', 1)[0])?.[1];
   if (!encodedName) return undefined;
 
   try {
-    return decodeURIComponent(encodedName).trim().toUpperCase() || undefined;
+    const decoded = decodeURIComponent(encodedName).trim().toUpperCase();
+    return validSapIdentifier(decoded) ? decoded : undefined;
   } catch {
     return undefined;
   }
@@ -131,9 +152,12 @@ export function resolveProgramRepresentationType(
   return undefined;
 }
 
-function trimCincOwnerPadding(
-  ownerField: string | undefined,
-): string | undefined {
+/** Class-part CTS owner fields carry the class name first: a 30-character
+ * padded field (`CLASS==============================CCIMP` or the padded
+ * `CLASS==============================METHOD` form) or the short
+ * `CLASS->METHOD` pair. Everything from the `->` separator onward is method
+ * identity, and trailing `=` padding is field filler, not owner identity. */
+function trimOwnerPadding(ownerField: string | undefined): string | undefined {
   if (ownerField === undefined) return undefined;
 
   let end = ownerField.length;
@@ -146,15 +170,35 @@ function trimCincOwnerPadding(
   return ownerField.slice(0, end);
 }
 
+/** Normalize one class-part owner field: optionally bound the padded field
+ * to its first 30 characters, strip trailing `=` padding and whitespace,
+ * uppercase, and accept only clean SAP identifiers of at most 30 characters
+ * — anything else is malformed evidence and fails closed. */
+function normalizeClassOwner(
+  ownerField: string | undefined,
+  bounded: boolean,
+): string | undefined {
+  const field = bounded ? ownerField?.slice(0, 30) : ownerField;
+  const candidate = normalizeReferenceValue(trimOwnerPadding(field));
+  return validSapIdentifier(candidate) && candidate.length <= 30
+    ? candidate
+    : undefined;
+}
+
 function classNameFromTransportName(
   name: string | undefined,
   type: string,
 ): string | undefined {
-  const ownerField =
-    type === 'METH' || type === 'CINC' ? name?.slice(0, 30) : name;
-  const normalizedOwnerField =
-    type === 'CINC' ? trimCincOwnerPadding(ownerField) : ownerField;
-  return normalizeReferenceValue(normalizedOwnerField);
+  if (type === 'METH') {
+    // The `->METHOD` tail is method identity: split it off BEFORE bounding
+    // the padded class field to 30 characters, so a 29-character class keeps
+    // its full `->` separator instead of a dangling `-`.
+    return normalizeClassOwner(name?.split('->', 1)[0], true);
+  }
+  // Non-METH class parts never carry a `->` separator: a malformed row fails
+  // closed instead of silently losing method identity.
+  if (name?.includes('->')) return undefined;
+  return normalizeClassOwner(name, type === 'CINC');
 }
 
 /** Resolve a LIMU class component to the complete CLAS repository owner. */
@@ -173,8 +217,9 @@ export function resolveClassComponentOwnerName(
     return undefined;
   }
 
-  return (
-    classNameFromUri(reference.uri) ??
-    classNameFromTransportName(reference.name, component.type)
-  );
+  // An explicit URI is authoritative: when it is present but unsafe or not a
+  // class URI, the row fails closed instead of falling back to the CTS name.
+  const uri = reference.uri?.trim();
+  if (uri) return classNameFromUri(uri);
+  return classNameFromTransportName(reference.name, component.type);
 }

@@ -6647,6 +6647,143 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
+  const classWithEmptyCompanionsMetadata = () => ({
+    ...rootSourceMetadata(),
+    include: [
+      {
+        includeType: 'macros',
+        sourceUri: 'includes/macros',
+        link: {
+          rel: VERSIONS_RELATION,
+          href: 'includes/macros/versions',
+        },
+      },
+      {
+        includeType: 'testclasses',
+        sourceUri: 'includes/testclasses',
+        link: {
+          rel: VERSIONS_RELATION,
+          href: 'includes/testclasses/versions',
+        },
+      },
+    ],
+  });
+
+  it('omits an untouched empty companion include when siblings prove scope bounds', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: classWithEmptyCompanionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('macros') || uri.includes('testclasses')
+        ? []
+        : [
+            version('00050', 0, ['DEVK900002']),
+            version('00048', 1, ['DEVK800001']),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'modified', exact: true });
+    // A never-edited companion include exposes a versions link with an empty
+    // feed — it carries no source and no history, so it must not surface as
+    // a scope-missing omission.
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'macros'),
+    ).toBeUndefined();
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'testclasses'),
+    ).toBeUndefined();
+    expect(manifest.entries).toHaveLength(1);
+  });
+
+  it('keeps the scope-missing omission for an empty feed without sibling in-scope provenance', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_NO_SCOPE',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_no_scope',
+      metadata: classWithEmptyCompanionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(3);
+    for (const entry of manifest.entries) {
+      expect(entry).toMatchObject({
+        changeKind: 'ambiguous',
+        exact: false,
+        diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+      });
+    }
+  });
+
+  it('keeps the scope-missing omission for an empty main feed so the companion guard holds', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_HEADLESS',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_headless',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('implementations')
+        ? [version('00050', 0, ['DEVK900002'])]
+        : [],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    // `main` is never omitted on an empty feed: an unavailable main must stay
+    // an explicit omission so the flow companion guard skips the whole class
+    // instead of materializing a headless class without `.clas.abap`.
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+    expect(
+      manifest.entries.find(
+        ({ component }) => component.id === 'implementations',
+      ),
+    ).toMatchObject({ changeKind: 'added', exact: true });
+  });
+
   it('returns deterministic ordering and bounds metadata/feed concurrency', async () => {
     let active = 0;
     let maximumActive = 0;

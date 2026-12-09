@@ -17,11 +17,14 @@ export const classrunContract = contract({
    * Execute a class implementing IF_OO_ADT_CLASSRUN
    */
   post: (classname: string, params?: { profilerId?: string }) =>
-    http.post(`/sap/bc/adt/oo/classrun/${classname.toLowerCase()}`, {
-      query: params,
-      responses: { 200: undefined as unknown as string },
-      headers: { Accept: 'text/plain' },
-    }),
+    http.post(
+      `/sap/bc/adt/oo/classrun/${encodeURIComponent(classname.toLowerCase())}`,
+      {
+        query: params,
+        responses: { 200: undefined as unknown as string },
+        headers: { Accept: 'text/plain' },
+      },
+    ),
 });
 
 export type ClassrunContract = typeof classrunContract;
