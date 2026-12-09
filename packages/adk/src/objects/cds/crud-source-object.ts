@@ -12,6 +12,15 @@ import {
 } from '../../base/loaded-metadata';
 
 /**
+ * A plain-object metadata envelope candidate: non-null, non-array object.
+ * A string `source` field on a flat projection (e.g. pending source text)
+ * is not an envelope object.
+ */
+function isEnvelopeObject(value: unknown): boolean {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
  * Shared implementation for standalone CDS/RAP source objects that support
  * full CRUD (get, source.main.get/put, post, delete) plus lock/unlock/activate.
  *
@@ -33,25 +42,24 @@ export abstract class AdkCrudSourceObject<
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
-    ).toUpperCase();
-
-    if (typeof nameOrData !== 'string') {
-      // Factory hydration (`getWithData`) passes a flat metadata projection
-      // rather than the ADT envelope returned by load(). Store it under the
-      // family-specific envelope key so the public metadata getters and
-      // format serializers observe the same representation in both flows.
-      const key = this.getMetadataKey();
-      const existing = nameOrData[key];
-      this.metadata = (
-        existing && typeof existing === 'object'
-          ? nameOrData
-          : { [key]: nameOrData }
-      ) as TMetadata;
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
     }
+    // Factory hydration (`getWithData`) passes either the ADT envelope
+    // returned by load() (one of this family's accepted metadata keys) or
+    // a flat metadata projection. Store flat projections under the family's
+    // primary envelope key so the public metadata getters and format
+    // serializers observe the same representation in both flows.
+    const envelopeKey = this.matchedEnvelopeKey(nameOrData);
+    const inner =
+      envelopeKey === undefined
+        ? undefined
+        : (nameOrData[envelopeKey] as Record<string, unknown>);
+    this.name = asText(nameOrData.name ?? inner?.name ?? '').toUpperCase();
+    this.metadata = (
+      inner !== undefined ? nameOrData : { [this.getMetadataKey()]: nameOrData }
+    ) as TMetadata;
   }
 
   get objectUri(): string {
@@ -63,6 +71,47 @@ export abstract class AdkCrudSourceObject<
   protected abstract getMetadataKey(): keyof TMetadata & string;
 
   /**
+   * Metadata envelope keys this family accepts, in preference order. The
+   * constructor resolves hydration against these before any instance state
+   * or subclass field exists, so implementations must return a static list
+   * and never read `this.metadata` or other subclass instance fields.
+   * Defaults to the family's single envelope key; families with several SAP
+   * root spellings (e.g. DDLS `ddlSource`/`source`) list them all.
+   */
+  protected getAcceptedMetadataKeys(): readonly (keyof TMetadata & string)[] {
+    return [this.getMetadataKey()];
+  }
+
+  /**
+   * The envelope key of the currently loaded metadata document: the first
+   * accepted key whose stored value is a plain object, else the family's
+   * primary key. Families accepting several SAP root spellings resolve
+   * whichever one the live response used.
+   */
+  protected resolvedMetadataKey(): keyof TMetadata & string {
+    for (const key of this.getAcceptedMetadataKeys()) {
+      if (isEnvelopeObject(this.metadata?.[key])) return key;
+    }
+    return this.getMetadataKey();
+  }
+
+  /** First accepted metadata key whose value in `candidate` is a plain object. */
+  private matchedEnvelopeKey(
+    candidate: Record<string, unknown>,
+  ): (keyof TMetadata & string) | undefined {
+    for (const key of this.getAcceptedMetadataKeys()) {
+      if (isEnvelopeObject(candidate[key])) return key;
+    }
+    return undefined;
+  }
+
+  /** The resolved inner metadata document, or undefined before load. */
+  private metadataInner(): Record<string, unknown> | undefined {
+    return this.metadata?.[this.resolvedMetadataKey()] as
+      Record<string, unknown> | undefined;
+  }
+
+  /**
    * Typed metadata contract shared with the schema-driven `AdkObject`
    * hierarchy: the loaded inner ADT metadata document (the object content
    * below this family's envelope key, e.g. `blueSource`/`ddlSource`), or
@@ -70,8 +119,7 @@ export abstract class AdkCrudSourceObject<
    * discovery consumers never need to know per-family envelope keys.
    */
   metadataSnapshot(): Record<string, unknown> | undefined {
-    const key = this.getMetadataKey();
-    return asLoadedMetadataDocument(this.metadata?.[key]);
+    return asLoadedMetadataDocument(this.metadataInner());
   }
 
   /**
@@ -90,29 +138,27 @@ export abstract class AdkCrudSourceObject<
   }
 
   get description(): string {
-    const key = this.getMetadataKey();
     return (
-      (this.metadata?.[key] as { description?: string })?.description ??
-      this.name
+      (this.metadataInner() as { description?: string } | undefined)
+        ?.description ?? this.name
     );
   }
 
   get originalLanguage(): string | undefined {
-    const key = this.getMetadataKey();
-    return (this.metadata?.[key] as { masterLanguage?: string })
+    return (this.metadataInner() as { masterLanguage?: string })
       ?.masterLanguage;
   }
 
   get abapLanguageVersion(): string | undefined {
-    const key = this.getMetadataKey();
-    return (this.metadata?.[key] as { abapLanguageVersion?: string })
-      ?.abapLanguageVersion;
+    return (
+      this.metadataInner() as { abapLanguageVersion?: string } | undefined
+    )?.abapLanguageVersion;
   }
 
   get package(): string | undefined {
-    const key = this.getMetadataKey();
-    return (this.metadata?.[key] as { packageRef?: { name?: string } })
-      ?.packageRef?.name;
+    return (
+      this.metadataInner() as { packageRef?: { name?: string } } | undefined
+    )?.packageRef?.name;
   }
 
   // ─── Source ────────────────────────────────────────────────────────────────
@@ -126,6 +172,18 @@ export abstract class AdkCrudSourceObject<
       () => this.contract.get(this.name),
       () => this.getSource(),
     );
+    this.metadata = metadata as TMetadata;
+    return this;
+  }
+
+  /**
+   * Load only the metadata document, skipping the redundant source/main
+   * read. Transport source-manifest discovery uses this so a failing
+   * source/main read cannot fail metadata-only discovery (and one HTTP
+   * request per object is saved); full load() keeps validating both reads.
+   */
+  async loadMetadata(): Promise<this> {
+    const metadata = await this.contract.get(this.name);
     this.metadata = metadata as TMetadata;
     return this;
   }

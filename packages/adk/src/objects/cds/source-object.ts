@@ -144,4 +144,14 @@ export abstract class AdkCdsSourceObject implements AdkLoadedMetadataProvider {
     this.metadata = metadata as AdkCdsSourceMetadataEnvelope;
     return this;
   }
+
+  /**
+   * Load only the metadata document, skipping the redundant source/main
+   * read (see AdkCrudSourceObject.loadMetadata).
+   */
+  async loadMetadata(): Promise<this> {
+    const metadata = await this.contract.get(this.name);
+    this.metadata = metadata as AdkCdsSourceMetadataEnvelope;
+    return this;
+  }
 }

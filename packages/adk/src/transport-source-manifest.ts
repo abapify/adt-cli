@@ -784,6 +784,14 @@ function ensureObjectLoadable(
   modelRecord: Record<string, unknown> | undefined,
   object: ObjectSourceHistoryIdentity,
 ): () => unknown {
+  // Metadata-only discovery: prefer a dedicated loadMetadata() when the
+  // model exposes one (CDS/RAP source objects). The full load() also reads
+  // source/main, which is redundant here and would fail the whole discovery
+  // on a source error even though only the metadata document is needed.
+  const loadMetadata = modelRecord?.['loadMetadata'];
+  if (typeof loadMetadata === 'function') {
+    return loadMetadata as () => unknown;
+  }
   const load = modelRecord?.['load'];
   if (typeof load !== 'function') {
     throw new ObjectSourceHistoryError(

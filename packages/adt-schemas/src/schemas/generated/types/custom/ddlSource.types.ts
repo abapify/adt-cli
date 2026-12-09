@@ -5,107 +5,212 @@
  * Mode: Flattened
  */
 
-export type DdlSourceSchema = {
-  ddlSource: {
-    containerRef?:
-      | undefined
-      | {
-          extension?:
-            | undefined
-            | {
-                [key: string]: unknown;
-              };
-          uri?: string | undefined;
-          parentUri?: string | undefined;
-          type?: string | undefined;
-          name?: string | undefined;
-          packageName?: string | undefined;
-          description?: string | undefined;
-        };
-    adtTemplate?:
-      | undefined
-      | {
-          adtProperty?:
-            | undefined
-            | {
-                $value?: string | undefined;
-                key?: string | undefined;
-              }[];
-          name?: string | undefined;
-        };
-    packageRef?:
-      | undefined
-      | {
-          extension?:
-            | undefined
-            | {
-                [key: string]: unknown;
-              };
-          uri?: string | undefined;
-          parentUri?: string | undefined;
-          type?: string | undefined;
-          name?: string | undefined;
-          packageName?: string | undefined;
-          description?: string | undefined;
-        };
-    template?:
-      | undefined
-      | {
-          property?:
-            | undefined
-            | {
-                $value?: string | undefined;
-                key?: string | undefined;
-              }[];
-          name?: string | undefined;
-        };
-    syntaxConfiguration?:
-      | undefined
-      | {
-          language?:
-            | undefined
-            | {
-                version?: string | undefined;
-                description?: string | undefined;
-              };
-          objectUsage?:
-            | undefined
-            | {
-                restricted?: boolean | undefined;
-              };
-        };
-    name: string;
-    type: string;
-    changedBy?: string | undefined;
-    changedAt?: string | undefined;
-    createdAt?: string | undefined;
-    createdBy?: string | undefined;
-    version?:
-      | undefined
-      | ''
-      | 'active'
-      | 'inactive'
-      | 'workingArea'
-      | 'new'
-      | 'partlyActive'
-      | 'activeWithInactiveVersion';
-    description?: string | undefined;
-    descriptionTextLimit?: number | undefined;
-    language?: string | undefined;
-    masterSystem?: string | undefined;
-    masterLanguage?: string | undefined;
-    responsible?: string | undefined;
-    abapLanguageVersion?: string | undefined;
-    sourceUri?: string | undefined;
-    sourceObjectStatus?:
-      | undefined
-      | 'SAPStandardProduction'
-      | 'customerProduction'
-      | 'system'
-      | 'test';
-    fixPointArithmetic?: boolean | undefined;
-    activeUnicodeCheck?: boolean | undefined;
-    source_origin?: string | undefined;
-    source_type?: string | undefined;
-  };
-};
+export type DdlSourceSchema =
+  | {
+      ddlSource: {
+        containerRef?:
+          | undefined
+          | {
+              extension?:
+                | undefined
+                | {
+                    [key: string]: unknown;
+                  };
+              uri?: string | undefined;
+              parentUri?: string | undefined;
+              type?: string | undefined;
+              name?: string | undefined;
+              packageName?: string | undefined;
+              description?: string | undefined;
+            };
+        adtTemplate?:
+          | undefined
+          | {
+              adtProperty?:
+                | undefined
+                | {
+                    $value?: string | undefined;
+                    key?: string | undefined;
+                  }[];
+              name?: string | undefined;
+            };
+        packageRef?:
+          | undefined
+          | {
+              extension?:
+                | undefined
+                | {
+                    [key: string]: unknown;
+                  };
+              uri?: string | undefined;
+              parentUri?: string | undefined;
+              type?: string | undefined;
+              name?: string | undefined;
+              packageName?: string | undefined;
+              description?: string | undefined;
+            };
+        template?:
+          | undefined
+          | {
+              property?:
+                | undefined
+                | {
+                    $value?: string | undefined;
+                    key?: string | undefined;
+                  }[];
+              name?: string | undefined;
+            };
+        syntaxConfiguration?:
+          | undefined
+          | {
+              language?:
+                | undefined
+                | {
+                    version?: string | undefined;
+                    description?: string | undefined;
+                  };
+              objectUsage?:
+                | undefined
+                | {
+                    restricted?: boolean | undefined;
+                  };
+            };
+        name: string;
+        type: string;
+        changedBy?: string | undefined;
+        changedAt?: string | undefined;
+        createdAt?: string | undefined;
+        createdBy?: string | undefined;
+        version?:
+          | undefined
+          | ''
+          | 'active'
+          | 'inactive'
+          | 'workingArea'
+          | 'new'
+          | 'partlyActive'
+          | 'activeWithInactiveVersion';
+        description?: string | undefined;
+        descriptionTextLimit?: number | undefined;
+        language?: string | undefined;
+        masterSystem?: string | undefined;
+        masterLanguage?: string | undefined;
+        responsible?: string | undefined;
+        abapLanguageVersion?: string | undefined;
+        sourceUri?: string | undefined;
+        sourceObjectStatus?:
+          | undefined
+          | 'SAPStandardProduction'
+          | 'customerProduction'
+          | 'system'
+          | 'test';
+        fixPointArithmetic?: boolean | undefined;
+        activeUnicodeCheck?: boolean | undefined;
+        source_origin?: string | undefined;
+        source_type?: string | undefined;
+      };
+    }
+  | {
+      source: {
+        containerRef?:
+          | undefined
+          | {
+              extension?:
+                | undefined
+                | {
+                    [key: string]: unknown;
+                  };
+              uri?: string | undefined;
+              parentUri?: string | undefined;
+              type?: string | undefined;
+              name?: string | undefined;
+              packageName?: string | undefined;
+              description?: string | undefined;
+            };
+        adtTemplate?:
+          | undefined
+          | {
+              adtProperty?:
+                | undefined
+                | {
+                    $value?: string | undefined;
+                    key?: string | undefined;
+                  }[];
+              name?: string | undefined;
+            };
+        packageRef?:
+          | undefined
+          | {
+              extension?:
+                | undefined
+                | {
+                    [key: string]: unknown;
+                  };
+              uri?: string | undefined;
+              parentUri?: string | undefined;
+              type?: string | undefined;
+              name?: string | undefined;
+              packageName?: string | undefined;
+              description?: string | undefined;
+            };
+        template?:
+          | undefined
+          | {
+              property?:
+                | undefined
+                | {
+                    $value?: string | undefined;
+                    key?: string | undefined;
+                  }[];
+              name?: string | undefined;
+            };
+        syntaxConfiguration?:
+          | undefined
+          | {
+              language?:
+                | undefined
+                | {
+                    version?: string | undefined;
+                    description?: string | undefined;
+                  };
+              objectUsage?:
+                | undefined
+                | {
+                    restricted?: boolean | undefined;
+                  };
+            };
+        name: string;
+        type: string;
+        changedBy?: string | undefined;
+        changedAt?: string | undefined;
+        createdAt?: string | undefined;
+        createdBy?: string | undefined;
+        version?:
+          | undefined
+          | ''
+          | 'active'
+          | 'inactive'
+          | 'workingArea'
+          | 'new'
+          | 'partlyActive'
+          | 'activeWithInactiveVersion';
+        description?: string | undefined;
+        descriptionTextLimit?: number | undefined;
+        language?: string | undefined;
+        masterSystem?: string | undefined;
+        masterLanguage?: string | undefined;
+        responsible?: string | undefined;
+        abapLanguageVersion?: string | undefined;
+        sourceUri?: string | undefined;
+        sourceObjectStatus?:
+          | undefined
+          | 'SAPStandardProduction'
+          | 'customerProduction'
+          | 'system'
+          | 'test';
+        fixPointArithmetic?: boolean | undefined;
+        activeUnicodeCheck?: boolean | undefined;
+        source_origin?: string | undefined;
+        source_type?: string | undefined;
+      };
+    };

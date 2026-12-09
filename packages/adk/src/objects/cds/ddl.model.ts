@@ -18,15 +18,24 @@ import { registerObjectType } from '../../base/registry';
 import type { AdkCrudSourceContract } from './source-object';
 import { AdkCrudSourceObject } from './crud-source-object';
 
+/**
+ * Inner metadata document of a DDLS GET response. SAP releases disagree on
+ * the root element of that document: some answer `<ddl:ddlSource>`, others
+ * `<ddl:source>` (same `DdlSource` content type). The envelope keeps both
+ * spellings so either response shape is recognized.
+ */
+interface DdlMetadataInner {
+  description?: string;
+  masterLanguage?: string;
+  abapLanguageVersion?: string;
+  packageRef?: { name?: string };
+  source_origin?: string;
+  source_type?: string;
+}
+
 interface DdlMetadata {
-  ddlSource?: {
-    description?: string;
-    masterLanguage?: string;
-    abapLanguageVersion?: string;
-    packageRef?: { name?: string };
-    source_origin?: string;
-    source_type?: string;
-  };
+  ddlSource?: DdlMetadataInner;
+  source?: DdlMetadataInner;
 }
 
 export class AdkDdlSource extends AdkCrudSourceObject<DdlMetadata> {
@@ -44,19 +53,28 @@ export class AdkDdlSource extends AdkCrudSourceObject<DdlMetadata> {
     return 'ddlSource';
   }
 
+  /**
+   * DDLS metadata answers use either SAP root spelling: some releases wrap
+   * the document in `<ddl:ddlSource>`, others in `<ddl:source>` (same
+   * DdlSource content). Both envelope keys are accepted in preference
+   * order; the list is static because the constructor resolves hydration
+   * against it before subclass instance fields exist.
+   */
+  protected override getAcceptedMetadataKeys(): readonly (
+    'ddlSource' | 'source'
+  )[] {
+    return ['ddlSource', 'source'];
+  }
+
   get sourceOrigin(): string | undefined {
-    return (
-      this.metadata?.ddlSource?.source_origin ??
-      (this.metadata?.ddlSource as { sourceOrigin?: string } | undefined)
-        ?.sourceOrigin
-    );
+    const inner = this.metadata?.[this.resolvedMetadataKey()] as
+      { source_origin?: string; sourceOrigin?: string } | undefined;
+    return inner?.source_origin ?? inner?.sourceOrigin;
   }
   get sourceType(): string | undefined {
-    return (
-      this.metadata?.ddlSource?.source_type ??
-      (this.metadata?.ddlSource as { sourceType?: string } | undefined)
-        ?.sourceType
-    );
+    const inner = this.metadata?.[this.resolvedMetadataKey()] as
+      { source_type?: string; sourceType?: string } | undefined;
+    return inner?.source_type ?? inner?.sourceType;
   }
 
   // ─── Static Factory Methods ─────────────────────────────────────────────────
