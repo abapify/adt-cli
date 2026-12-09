@@ -1188,6 +1188,246 @@ async function executeAdminAction(
   }
 }
 
+const SAP_ADMIN_CONNECTION_SCHEMA_FIELDS = {
+  baseUrl: sessionOrConnectionShape.baseUrl.describe(
+    'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
+  ),
+  client: sessionOrConnectionShape.client.describe(
+    'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; for rfc it is also the exact sap-client query override. Rejected by disconnect.',
+  ),
+  username: sessionOrConnectionShape.username.describe(
+    'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
+  ),
+  password: sessionOrConnectionShape.password.describe(
+    'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
+  ),
+  systemId: sessionOrConnectionShape.systemId.describe(
+    'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
+  ),
+  action: z
+    .enum(SAP_ADMIN_ACTIONS)
+    .describe(
+      'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit.',
+    ),
+  scope: systemInfoReadInputShape.scope.describe(
+    'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
+  ),
+  filter: z
+    .string()
+    .optional()
+    .describe(
+      'Optional only for discovery: filter workspaces by title substring. Rejected by every other action.',
+    ),
+  catalogId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional only for flp_list_tiles: non-empty catalog id selecting catalog-bound tiles. Empty strings are rejected as facade validation hardening; rejected by every other action.',
+    ),
+  tileId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is flp_get_tile. Full CHIP id. Rejected by every other action.',
+    ),
+};
+
+const SAP_ADMIN_CERTIFICATE_RFC_SCHEMA_FIELDS = {
+  context: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE context (for example SSLC). Rejected by every other action, including certificates_list_pses.',
+    ),
+  applic: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE application (for example DFAULT). Rejected by every other action, including certificates_list_pses.',
+    ),
+  pem: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_upload. PEM-encoded certificate text. Never copied into write-safety or audit evidence. Rejected by every other action.',
+    ),
+  certId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_delete. Certificate id. Rejected by every other action.',
+    ),
+  functionModule: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is rfc. RFC function module name. This non-empty requirement is facade-only validation hardening because fine-grained call_rfc only requires a string. Rejected by every other action.',
+    ),
+  parameters: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'Optional only for rfc: object-valued flat RFC parameter map. Malformed non-object values are rejected before client resolution. RFC payload values are never copied into write-safety or audit evidence. Rejected by every other action.',
+    ),
+};
+
+const SAP_ADMIN_GCTS_REPOSITORY_SCHEMA_FIELDS = {
+  rid: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, or gcts_commit. gCTS repository id. This non-empty requirement is facade-only validation hardening because the fine-grained schemas only require a string. Except for the exact gcts_commit package fallback documented on devc, it is ancillary-service routing input, not SAP object/package/transport policy evidence. Rejected by gcts_list_repos and every non-gCTS action.',
+    ),
+  url: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_create_repo. External Git URL for the gCTS repository. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  vsid: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_create_repo: virtual system id overriding the exact 6IT default. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  startingFolder: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_create_repo: repository start directory included as VCS_TARGET_DIR config only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  vcsToken: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_create_repo: VCS authentication token included as CLIENT_VCS_AUTH_TOKEN config only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. This secret-sensitive ancillary-service invocation input is never copied into write-safety or audit evidence. Rejected by every other action.',
+    ),
+  role: z
+    .enum(['SOURCE', 'TARGET'])
+    .optional()
+    .describe(
+      'Optional only for gcts_create_repo: repository role overriding the exact SOURCE default. Rejected by every other action.',
+    ),
+  type: z
+    .enum(['GITHUB', 'GIT'])
+    .optional()
+    .describe(
+      'Optional only for gcts_create_repo: repository type overriding the exact GITHUB default. Rejected by every other action.',
+    ),
+};
+
+const SAP_ADMIN_GCTS_COMMIT_CONFIG_BRANCH_SCHEMA_FIELDS = {
+  message: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_commit: exact commit message overriding the generated default. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
+    ),
+  description: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_commit: long commit description included only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
+    ),
+  corrnr: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_commit: transport number committed as the exact TRANSPORT object. Mutually exclusive with devc; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact transport policy evidence. Rejected by every other action.',
+    ),
+  devc: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_commit: ABAP package committed as FULL_PACKAGE when corrnr is absent; rid is the exact package fallback. Mutually exclusive with corrnr; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact package policy evidence only when corrnr is absent. Rejected by every other action.',
+    ),
+  key: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_config_get, gcts_config_set, or gcts_config_unset. gCTS repository configuration key. This non-empty requirement is facade-only validation hardening because the fine-grained gcts_config schema only requires a string when key is present or checks missing values later. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action, including gcts_config_list.',
+    ),
+  value: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_config_set and rejected by gcts_config_unset. gCTS repository configuration value. This non-empty requirement is facade-only validation hardening because the fine-grained gcts_config compatibility operation checks a missing or empty value later. It is ancillary-service invocation input, not SAP object/package/transport policy evidence, may be secret, and is never copied into write-safety or audit evidence. Rejected by every other action.',
+    ),
+  name: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_create_branch. New gCTS branch name. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  branch: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_checkout_branch. Target branch for checkout. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  target: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_switch_branch. Target branch for switch. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  currentBranch: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional non-empty only for gcts_checkout_branch and gcts_switch_branch: current branch overriding repository auto-detection. Empty strings are rejected as facade-only validation hardening because fine-grained compatibility behavior treats empty currentBranch as absent. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
+    ),
+  localOnly: z
+    .boolean()
+    .optional()
+    .describe(
+      'Optional only for gcts_create_branch: create a local branch only. Rejected by every other action.',
+    ),
+  symbolic: z
+    .boolean()
+    .optional()
+    .describe(
+      'Optional only for gcts_create_branch: create a symbolic branch reference. Rejected by every other action.',
+    ),
+  peeled: z
+    .boolean()
+    .optional()
+    .describe(
+      'Optional only for gcts_create_branch: create a peeled branch reference. Rejected by every other action.',
+    ),
+};
+
+const SAP_ADMIN_INPUT_SCHEMA = z.strictObject({
+  ...SAP_ADMIN_CONNECTION_SCHEMA_FIELDS,
+  ...SAP_ADMIN_CERTIFICATE_RFC_SCHEMA_FIELDS,
+  ...SAP_ADMIN_GCTS_REPOSITORY_SCHEMA_FIELDS,
+  ...SAP_ADMIN_GCTS_COMMIT_CONFIG_BRANCH_SCHEMA_FIELDS,
+  objectUri: z.never().optional(),
+  objectUris: z.never().optional(),
+});
+
 export function registerSapAdminTool(
   server: McpServer,
   ctx: ToolContext,
@@ -1197,229 +1437,7 @@ export function registerSapAdminTool(
     {
       description:
         'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, invoke one RFC function module, run typed read-only gCTS queries, mutate gCTS repository configuration, mutate gCTS branches, create/clone/delete/pull gCTS repositories, or commit gCTS repository state through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit are implemented in this slice; coarse gcts, branch delete, repository push, all other mutating gCTS actions, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations, RFC invocation, and typed gCTS actions reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
-      inputSchema: z.strictObject({
-        baseUrl: sessionOrConnectionShape.baseUrl.describe(
-          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
-        ),
-        client: sessionOrConnectionShape.client.describe(
-          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; for rfc it is also the exact sap-client query override. Rejected by disconnect.',
-        ),
-        username: sessionOrConnectionShape.username.describe(
-          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
-        ),
-        password: sessionOrConnectionShape.password.describe(
-          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
-        ),
-        systemId: sessionOrConnectionShape.systemId.describe(
-          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
-        ),
-        action: z
-          .enum(SAP_ADMIN_ACTIONS)
-          .describe(
-            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit.',
-          ),
-        scope: systemInfoReadInputShape.scope.describe(
-          'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
-        ),
-        filter: z
-          .string()
-          .optional()
-          .describe(
-            'Optional only for discovery: filter workspaces by title substring. Rejected by every other action.',
-          ),
-        catalogId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional only for flp_list_tiles: non-empty catalog id selecting catalog-bound tiles. Empty strings are rejected as facade validation hardening; rejected by every other action.',
-          ),
-        tileId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is flp_get_tile. Full CHIP id. Rejected by every other action.',
-          ),
-        context: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE context (for example SSLC). Rejected by every other action, including certificates_list_pses.',
-          ),
-        applic: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list, certificates_upload, or certificates_delete. STRUST PSE application (for example DFAULT). Rejected by every other action, including certificates_list_pses.',
-          ),
-        pem: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_upload. PEM-encoded certificate text. Never copied into write-safety or audit evidence. Rejected by every other action.',
-          ),
-        certId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_delete. Certificate id. Rejected by every other action.',
-          ),
-        functionModule: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is rfc. RFC function module name. This non-empty requirement is facade-only validation hardening because fine-grained call_rfc only requires a string. Rejected by every other action.',
-          ),
-        parameters: z
-          .record(z.string(), z.unknown())
-          .optional()
-          .describe(
-            'Optional only for rfc: object-valued flat RFC parameter map. Malformed non-object values are rejected before client resolution. RFC payload values are never copied into write-safety or audit evidence. Rejected by every other action.',
-          ),
-        rid: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, or gcts_commit. gCTS repository id. This non-empty requirement is facade-only validation hardening because the fine-grained schemas only require a string. Except for the exact gcts_commit package fallback documented on devc, it is ancillary-service routing input, not SAP object/package/transport policy evidence. Rejected by gcts_list_repos and every non-gCTS action.',
-          ),
-        url: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_create_repo. External Git URL for the gCTS repository. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        vsid: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_create_repo: virtual system id overriding the exact 6IT default. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        startingFolder: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_create_repo: repository start directory included as VCS_TARGET_DIR config only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        vcsToken: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_create_repo: VCS authentication token included as CLIENT_VCS_AUTH_TOKEN config only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. This secret-sensitive ancillary-service invocation input is never copied into write-safety or audit evidence. Rejected by every other action.',
-          ),
-        role: z
-          .enum(['SOURCE', 'TARGET'])
-          .optional()
-          .describe(
-            'Optional only for gcts_create_repo: repository role overriding the exact SOURCE default. Rejected by every other action.',
-          ),
-        type: z
-          .enum(['GITHUB', 'GIT'])
-          .optional()
-          .describe(
-            'Optional only for gcts_create_repo: repository type overriding the exact GITHUB default. Rejected by every other action.',
-          ),
-        message: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_commit: exact commit message overriding the generated default. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
-          ),
-        description: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_commit: long commit description included only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
-          ),
-        corrnr: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_commit: transport number committed as the exact TRANSPORT object. Mutually exclusive with devc; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact transport policy evidence. Rejected by every other action.',
-          ),
-        devc: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_commit: ABAP package committed as FULL_PACKAGE when corrnr is absent; rid is the exact package fallback. Mutually exclusive with corrnr; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact package policy evidence only when corrnr is absent. Rejected by every other action.',
-          ),
-        key: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_config_get, gcts_config_set, or gcts_config_unset. gCTS repository configuration key. This non-empty requirement is facade-only validation hardening because the fine-grained gcts_config schema only requires a string when key is present or checks missing values later. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action, including gcts_config_list.',
-          ),
-        value: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_config_set and rejected by gcts_config_unset. gCTS repository configuration value. This non-empty requirement is facade-only validation hardening because the fine-grained gcts_config compatibility operation checks a missing or empty value later. It is ancillary-service invocation input, not SAP object/package/transport policy evidence, may be secret, and is never copied into write-safety or audit evidence. Rejected by every other action.',
-          ),
-        name: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_create_branch. New gCTS branch name. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        branch: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_checkout_branch. Target branch for checkout. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        target: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_switch_branch. Target branch for switch. This non-empty requirement is facade-only validation hardening because the fine-grained schema only requires a string. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        currentBranch: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Optional non-empty only for gcts_checkout_branch and gcts_switch_branch: current branch overriding repository auto-detection. Empty strings are rejected as facade-only validation hardening because fine-grained compatibility behavior treats empty currentBranch as absent. It is ancillary-service invocation input, not SAP object/package/transport policy evidence. Rejected by every other action.',
-          ),
-        localOnly: z
-          .boolean()
-          .optional()
-          .describe(
-            'Optional only for gcts_create_branch: create a local branch only. Rejected by every other action.',
-          ),
-        symbolic: z
-          .boolean()
-          .optional()
-          .describe(
-            'Optional only for gcts_create_branch: create a symbolic branch reference. Rejected by every other action.',
-          ),
-        peeled: z
-          .boolean()
-          .optional()
-          .describe(
-            'Optional only for gcts_create_branch: create a peeled branch reference. Rejected by every other action.',
-          ),
-        objectUri: z.never().optional(),
-        objectUris: z.never().optional(),
-      }),
+      inputSchema: SAP_ADMIN_INPUT_SCHEMA,
     },
     async (args, extra) =>
       executeAdminAction(

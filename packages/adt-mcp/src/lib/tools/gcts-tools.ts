@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
+import type { TextToolResult, ToolExtra } from './read-operations';
 import {
   executeGctsCheckoutBranch,
   executeGctsCloneRepo,
@@ -30,8 +31,38 @@ import {
   executeGctsPull,
   executeGctsSwitchBranch,
 } from './gcts-operations';
+import type { GctsRepositoryInput } from './gcts-operations';
 
 // ── Individual tool registrations ──────────────────────────────────────────
+
+type GctsRidOperation = (
+  ctx: ToolContext,
+  args: GctsRepositoryInput,
+  extra: ToolExtra,
+) => Promise<TextToolResult>;
+
+interface GctsRidToolConfig {
+  server: McpServer;
+  ctx: ToolContext;
+  name: string;
+  description: string;
+  execute: GctsRidOperation;
+}
+
+function registerGctsRidTool({
+  server,
+  ctx,
+  name,
+  description,
+  execute,
+}: GctsRidToolConfig): void {
+  server.tool(
+    name,
+    description,
+    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
+    async (args, extra) => execute(ctx, args, extra ?? {}),
+  );
+}
 
 export function registerGctsListReposTool(
   server: McpServer,
@@ -49,12 +80,13 @@ export function registerGctsGetRepoTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
-    'gcts_get_repo',
-    'Get a single gCTS repository by RID',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsGetRepoRead(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_get_repo',
+    description: 'Get a single gCTS repository by RID',
+    execute: executeGctsGetRepoRead,
+  });
 }
 
 export function registerGctsCreateRepoTool(
@@ -94,36 +126,39 @@ export function registerGctsCloneRepoTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
-    'gcts_clone_repo',
-    'Clone an existing gCTS repository (POST /clone)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsCloneRepo(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_clone_repo',
+    description: 'Clone an existing gCTS repository (POST /clone)',
+    execute: executeGctsCloneRepo,
+  });
 }
 
 export function registerGctsDeleteRepoTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
-    'gcts_delete_repo',
-    'Delete a gCTS repository (DELETE /repository/<rid>)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsDeleteRepo(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_delete_repo',
+    description: 'Delete a gCTS repository (DELETE /repository/<rid>)',
+    execute: executeGctsDeleteRepo,
+  });
 }
 
 export function registerGctsPullTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
-    'gcts_pull',
-    'Pull a gCTS repository (GET /pullByCommit)',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsPull(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_pull',
+    description: 'Pull a gCTS repository (GET /pullByCommit)',
+    execute: executeGctsPull,
+  });
 }
 
 export function registerGctsCheckoutBranchTool(
@@ -150,12 +185,13 @@ export function registerGctsListBranchesTool(
   server: McpServer,
   ctx: ToolContext,
 ): void {
-  server.tool(
-    'gcts_list_branches',
-    'List branches of a gCTS repository',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsListBranchesRead(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_list_branches',
+    description: 'List branches of a gCTS repository',
+    execute: executeGctsListBranchesRead,
+  });
 }
 
 export function registerGctsCreateBranchTool(
@@ -220,12 +256,13 @@ export function registerGctsCommitTool(
 }
 
 export function registerGctsLogTool(server: McpServer, ctx: ToolContext): void {
-  server.tool(
-    'gcts_log',
-    'Show the commit history of a gCTS repository',
-    { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => executeGctsLogRead(ctx, args, extra ?? {}),
-  );
+  registerGctsRidTool({
+    server,
+    ctx,
+    name: 'gcts_log',
+    description: 'Show the commit history of a gCTS repository',
+    execute: executeGctsLogRead,
+  });
 }
 
 export function registerGctsConfigTool(
