@@ -39,16 +39,18 @@ For inputs valid under the stricter facade contract, the three typed gCTS branch
 - **THEN** it calls the same shared implementation as fine-grained `gcts_switch_branch`
 - **AND** output and endpoint/query behavior exactly match the fine-grained tool
 
-#### Scenario: Auto-detection compatibility is preserved
+#### Scenario: Auto-detection is fail-closed for repository-read errors
 
 - **WHEN** checkout or switch omits `currentBranch`
-- **THEN** the shared operation reads the repository first, uses `result.branch` when present, and falls back to `main` including when repository reading fails
+- **THEN** the shared operation reads the repository first, uses non-empty `result.branch` when present, and falls back to `main` only when the branch field is missing or empty
+- **WHEN** repository reading fails
+- **THEN** the error is propagated through the exact operation error prefix and no checkout or switch mutation endpoint is invoked
 - **WHEN** checkout or switch provides non-empty `currentBranch`
 - **THEN** the repository auto-detection read is avoided
 
 ### Requirement: Partial Administration Facade Strict Validation
 
-Create SHALL require non-empty `rid`/`name` and accept only optional booleans `localOnly`/`symbolic`/`peeled`. Checkout SHALL require non-empty `rid`/`branch`; switch SHALL require non-empty `rid`/`target`; both accept optional non-empty `currentBranch`. Malformed, unknown, cross-action, raw URI, unrelated mutation, and generic control fields SHALL be rejected before client resolution or SAP I/O without changing fine-grained behavior.
+Create SHALL require non-empty `rid`/`name`; checkout SHALL require non-empty `rid`/`branch`; switch SHALL require non-empty `rid`/`target`. Checkout/switch SHALL accept optional non-empty `currentBranch`. Malformed, unknown, cross-action, raw URI, unrelated mutation, and generic control fields SHALL be rejected before client resolution or SAP I/O. Fine-grained schemas remain compatibility schemas; both MCP surfaces share hardened execution.
 
 #### Scenario: Missing or empty required input is rejected before client resolution
 

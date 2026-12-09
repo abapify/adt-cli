@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'vitest';
+import type { AdtClient } from '@abapify/adt-client';
+import {
+  executeGctsCheckoutBranch,
+  executeGctsSwitchBranch,
+} from '../src/lib/tools/gcts-operations';
+import type { ToolContext } from '../src/lib/types';
+
+type BranchMutationCall = readonly [
+  rid: string,
+  current: string,
+  target: string,
+];
+
+interface FakeGctsClient {
+  client: AdtClient;
+  checkoutCalls: BranchMutationCall[];
+  switchCalls: BranchMutationCall[];
+}
+
+function fakeClient(input: {
+  branch?: string;
+  repositoryError?: Error;
+}): FakeGctsClient {
+  const checkoutCalls: BranchMutationCall[] = [];
+  const switchCalls: BranchMutationCall[] = [];
+  const client = {
+    adt: {
+      gcts: {
+        repository: {
+          async get() {
+            if (input.repositoryError) throw input.repositoryError;
+            return { result: { branch: input.branch } };
+          },
+          async checkout(rid: string, current: string, target: string) {
+            checkoutCalls.push([rid, current, target]);
+            return { result: 'checked-out' };
+          },
+        },
+        branches: {
+          async switch(rid: string, current: string, target: string) {
+            switchCalls.push([rid, current, target]);
+            return { result: 'switched' };
+          },
+        },
+      },
+    },
+  } as unknown as AdtClient;
+  return { client, checkoutCalls, switchCalls };
+}
+
+function context(client: AdtClient): ToolContext {
+  return { getClient: () => client };
+}
+
+function resultText(result: {
+  content: Array<{ type: 'text'; text: string }>;
+}): string {
+  return result.content[0]?.text ?? '';
+}
+
+describe('shared gCTS branch mutation operations', () => {
+  it('propagates checkout repository auto-detection failure before mutation', async () => {
+    const repositoryError = new Error('repository lookup failed');
+    const fake = fakeClient({ repositoryError });
+
+    const result = await executeGctsCheckoutBranch(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        branch: 'feature',
+      },
+      {},
+    );
+
+    assert.equal(result.isError, true);
+    assert.match(
+      resultText(result),
+      /^gcts_checkout_branch failed: repository lookup failed/,
+    );
+    assert.deepEqual(fake.checkoutCalls, []);
+  });
+
+  it('propagates switch repository auto-detection failure before mutation', async () => {
+    const repositoryError = new Error('repository lookup failed');
+    const fake = fakeClient({ repositoryError });
+
+    const result = await executeGctsSwitchBranch(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        target: 'feature',
+      },
+      {},
+    );
+
+    assert.equal(result.isError, true);
+    assert.match(
+      resultText(result),
+      /^gcts_switch_branch failed: repository lookup failed/,
+    );
+    assert.deepEqual(fake.switchCalls, []);
+  });
+
+  it('treats an empty auto-detected branch as missing and uses main', async () => {
+    const fake = fakeClient({ branch: '' });
+
+    const checkout = await executeGctsCheckoutBranch(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        branch: 'feature-checkout',
+      },
+      {},
+    );
+    const switched = await executeGctsSwitchBranch(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        target: 'feature-switch',
+      },
+      {},
+    );
+
+    assert.equal(checkout.isError, undefined);
+    assert.equal(switched.isError, undefined);
+    assert.deepEqual(fake.checkoutCalls, [
+      ['example-repo', 'main', 'feature-checkout'],
+    ]);
+    assert.deepEqual(fake.switchCalls, [
+      ['example-repo', 'main', 'feature-switch'],
+    ]);
+  });
+});

@@ -8,11 +8,11 @@
 
 ### Exact shared operation extraction
 
-The existing fine-grained implementations are extracted unchanged into `executeGctsCreateBranch`, `executeGctsCheckoutBranch`, and `executeGctsSwitchBranch` in `gcts-operations.ts`. Fine-grained tool registrations and facade executors become thin adapters over those exact operations. No endpoint is constructed in the facade, and no success/error serialization is reimplemented.
+The existing fine-grained implementations are extracted into `executeGctsCreateBranch`, `executeGctsCheckoutBranch`, and `executeGctsSwitchBranch` in `gcts-operations.ts`, with the bounded current-branch hardening described below applied consistently to fine-grained and facade callers. Fine-grained tool registrations and facade executors become thin adapters over those exact operations. No endpoint is constructed in the facade, and no success/error serialization is reimplemented.
 
 `gcts_create_branch` preserves exact body construction: `branch` from `name`, `type` is `local` only when `localOnly` is true and otherwise `global`, boolean `isSymbolic` from `symbolic`, and boolean `isPeeled` from `peeled`; output remains `res.branch ?? res`. `gcts_checkout_branch` preserves exact use of `client.adt.gcts.repository.checkout(rid,current,branch)`. `gcts_switch_branch` preserves exact use of `client.adt.gcts.branches.switch(rid,current,target)`. The contract endpoints intentionally have the same HTTP shape, but the distinct exact call paths/adapters remain truthful.
 
-Checkout/switch current-branch compatibility is preserved exactly: absent `currentBranch` causes `repository.get(rid)` first; `result.branch` is used when present; failure to read the repository or a missing branch falls back to `main`; explicit `currentBranch` avoids auto-detection. This slice does not fix or broaden that behavior.
+Checkout/switch current-branch auto-detection is hardened during extraction: absent `currentBranch` causes `repository.get(rid)` first; a non-empty `result.branch` is used when present; a missing or empty branch falls back to `main`; repository-read failure is propagated before any mutation endpoint is invoked; explicit `currentBranch` avoids auto-detection. The previous catch-all `main` fallback is intentionally not preserved because transient auth/network/server failures could otherwise mutate from the wrong current branch. The canonical CLI checkout/switch path uses the same hardened resolution semantics.
 
 ### Static typed dispatch only
 
@@ -22,7 +22,7 @@ The structural gCTS dispatch seam remains a static switch with one branch per fa
 
 `gcts_create_branch` accepts routing fields plus required non-empty `rid` and `name`, and optional booleans `localOnly`, `symbolic`, and `peeled`. `gcts_checkout_branch` accepts routing fields plus required non-empty `rid` and `branch`, and optional non-empty `currentBranch`. `gcts_switch_branch` accepts routing fields plus required non-empty `rid` and `target`, and optional non-empty `currentBranch`.
 
-Each action rejects unknown fields, cross-action fields (`name` versus `branch` versus `target`), raw URI fields, unrelated gCTS/mutation fields, malformed or empty required strings, empty optional `currentBranch`, and generic control fields before client resolution or SAP I/O. This hardens only the facade contract; fine-grained compatibility schemas and behavior remain unchanged.
+Each action rejects unknown fields, cross-action fields (`name` versus `branch` versus `target`), raw URI fields, unrelated gCTS/mutation fields, malformed or empty required strings, empty optional `currentBranch`, and generic control fields before client resolution or SAP I/O. This hardens only the facade contract; fine-grained compatibility schemas remain unchanged. Fine-grained and facade MCP execution stay behavior-identical because both call the same shared operation.
 
 ### Enforcement and evidence boundaries
 

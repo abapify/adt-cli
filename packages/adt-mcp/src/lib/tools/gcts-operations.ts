@@ -132,12 +132,8 @@ async function resolveGctsCurrentBranch(
 ): Promise<string> {
   let current = args.currentBranch;
   if (!current) {
-    try {
-      const repository = await client.adt.gcts.repository.get(args.rid);
-      current = repository.result?.branch ?? 'main';
-    } catch {
-      current = 'main';
-    }
+    const repository = await client.adt.gcts.repository.get(args.rid);
+    current = repository.result?.branch || 'main';
   }
   return current;
 }

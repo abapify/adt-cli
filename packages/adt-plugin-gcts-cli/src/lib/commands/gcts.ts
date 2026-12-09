@@ -29,6 +29,49 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+async function resolveCurrentBranch(
+  client: GctsClient,
+  rid: string,
+  current: string,
+): Promise<string> {
+  if (current) return current;
+  const repository = await client.adt.gcts.repository.get(rid);
+  return str(repository.result?.branch) || 'main';
+}
+
+interface BranchSwitchExecutionSpec {
+  readTarget: (args: Record<string, unknown>) => string;
+  readCurrent: (args: Record<string, unknown>) => string;
+  invoke: (
+    client: GctsClient,
+    rid: string,
+    current: string,
+    target: string,
+  ) => Promise<Record<string, unknown>>;
+  successMessage: (rid: string, current: string, target: string) => string;
+}
+
+function createBranchSwitchExecutor(
+  spec: BranchSwitchExecutionSpec,
+): NonNullable<CliCommandPlugin['execute']> {
+  return async (args, ctx) => {
+    const client = await getGctsClient(ctx);
+    const rid = str(args.rid);
+    const target = spec.readTarget(args);
+    const current = await resolveCurrentBranch(
+      client,
+      rid,
+      spec.readCurrent(args),
+    );
+    const res = await spec.invoke(client, rid, current, target);
+    if (args.json) {
+      console.log(json(res));
+      return;
+    }
+    ctx.logger.info(spec.successMessage(rid, current, target));
+  };
+}
+
 // ── repo subcommands ───────────────────────────────────────────────────────
 
 const repoList: CliCommandPlugin = {
@@ -205,34 +248,18 @@ const repoCheckout: CliCommandPlugin = {
     {
       name: '[currentBranch]',
       description:
-        'Current branch (optional — inferred from repo if omitted; defaults to "main")',
+        'Current branch (optional — inferred from repo if omitted; missing/empty repo branch uses "main")',
     },
   ],
   options: [{ flags: '--json', description: 'Output response as JSON' }],
-  async execute(args, ctx) {
-    const client = await getGctsClient(ctx);
-    const rid = str(args.rid);
-    const target = str(args.branch);
-    let current = str(args.currentBranch);
-
-    if (!current) {
-      // Discover current branch — mirrors sapcli's behaviour of reading
-      // the repo `branch` property before building the switch URL.
-      try {
-        const repoRes = await client.adt.gcts.repository.get(rid);
-        current = str(repoRes.result?.branch) || 'main';
-      } catch {
-        current = 'main';
-      }
-    }
-
-    const res = await client.adt.gcts.repository.checkout(rid, current, target);
-    if (args.json) {
-      console.log(json(res));
-      return;
-    }
-    ctx.logger.info(`✅ Switched "${rid}" from "${current}" to "${target}"`);
-  },
+  execute: createBranchSwitchExecutor({
+    readTarget: (args) => str(args.branch),
+    readCurrent: (args) => str(args.currentBranch),
+    invoke: (client, rid, current, target) =>
+      client.adt.gcts.repository.checkout(rid, current, target),
+    successMessage: (rid, current, target) =>
+      `✅ Switched "${rid}" from "${current}" to "${target}"`,
+  }),
 };
 
 const repoGroup: CliCommandPlugin = {
@@ -345,29 +372,21 @@ const branchSwitch: CliCommandPlugin = {
   arguments: [
     { name: '<rid>', description: 'Repository ID' },
     { name: '<target>', description: 'Target branch name' },
-    { name: '[current]', description: 'Current branch (defaults to "main")' },
+    {
+      name: '[current]',
+      description:
+        'Current branch (optional — inferred from repo if omitted; missing/empty repo branch uses "main")',
+    },
   ],
   options: [{ flags: '--json', description: 'Output response as JSON' }],
-  async execute(args, ctx) {
-    const client = await getGctsClient(ctx);
-    const rid = str(args.rid);
-    const target = str(args.target);
-    let current = str(args.current);
-    if (!current) {
-      try {
-        const r = await client.adt.gcts.repository.get(rid);
-        current = str(r.result?.branch) || 'main';
-      } catch {
-        current = 'main';
-      }
-    }
-    const res = await client.adt.gcts.branches.switch(rid, current, target);
-    if (args.json) {
-      console.log(json(res));
-      return;
-    }
-    ctx.logger.info(`✅ Switched to "${target}" in "${rid}"`);
-  },
+  execute: createBranchSwitchExecutor({
+    readTarget: (args) => str(args.target),
+    readCurrent: (args) => str(args.current),
+    invoke: (client, rid, current, target) =>
+      client.adt.gcts.branches.switch(rid, current, target),
+    successMessage: (rid, _current, target) =>
+      `✅ Switched to "${target}" in "${rid}"`,
+  }),
 };
 
 const branchGroup: CliCommandPlugin = {
