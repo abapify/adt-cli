@@ -1,3 +1,14 @@
+## 0.4.156 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** make canonical facade the default tool surface ([#525](https://github.com/abapify/adt-cli/pull/525))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.155 (2026-12-09)
 
 This was a version bump only for adt-pilot to align it with other projects, there were no code changes.

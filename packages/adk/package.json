@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adk",
-  "version": "0.4.155",
+  "version": "0.4.156",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -16,10 +16,10 @@
     "README.md"
   ],
   "dependencies": {
-    "@abapify/adt-client": "0.4.155",
-    "@abapify/adt-contracts": "0.4.155",
-    "@abapify/adt-locks": "0.4.155",
-    "@abapify/adt-schemas": "0.4.155"
+    "@abapify/adt-client": "0.4.156",
+    "@abapify/adt-contracts": "0.4.156",
+    "@abapify/adt-locks": "0.4.156",
+    "@abapify/adt-schemas": "0.4.156"
   },
   "repository": {
     "type": "git",
