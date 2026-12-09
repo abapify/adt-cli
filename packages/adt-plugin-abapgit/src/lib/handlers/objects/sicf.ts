@@ -7,6 +7,7 @@
 
 import { sicf } from '../../../schemas/generated';
 import { createHandler, normalizeItems, mapItems, unwrapData } from '../base';
+import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { sapLangToIso, isoToSapLang } from '../lang';
 
 type SicfOtrText = {
@@ -24,6 +25,11 @@ type SicfOtrText = {
 
 type IcfServiceLike = {
   name: string;
+  /**
+   * ADK-like wrappers carry the loaded payload under `dataSync`;
+   * `unwrapData` unwraps it before mapping. Plain data literals omit it.
+   */
+  dataSync?: IcfServiceLike | Record<string, unknown>;
   icfName?: string;
   description?: string;
   url?: string;
@@ -49,6 +55,26 @@ export const icfServiceHandler = createHandler<IcfServiceLike, typeof sicf>(
     version: 'v1.0.0',
     serializer: 'LCL_OBJECT_SICF',
     serializer_version: 'v1.0.0',
+
+    // Classic CTS `R3TR SICF` keys pad the ICF service name to 15 characters
+    // with internal ASCII spaces before the 25-character parent GUID;
+    // upstream `zcl_abapgit_filename_logic` escapes them as `%20` so the
+    // filename stays one clean segment.
+    xmlFileName: (obj, ctx) => {
+      const objectName = ctx.getObjectName(obj);
+      // A literal `%` would collide with the `%20` space encoding: a name
+      // spelled `ZSICF%20X` and a padded name would serialize to the same
+      // abapGit filename and parse back as the space form. Classic SICF
+      // keys (ICF name + hex GUID) never contain `%`, so an unsupported
+      // spelling fails closed instead of writing an ambiguous file.
+      if (objectName.includes('%')) {
+        throw new FormatMaterializationError(
+          'FORMAT_MATERIALIZATION_UNSUPPORTED',
+          `SICF key "${objectName}" contains a literal '%', which the %20 space encoding cannot represent unambiguously.`,
+        );
+      }
+      return `${objectName.replaceAll(' ', '%20')}.sicf.xml`;
+    },
 
     toAbapGit: (raw) => {
       const obj = unwrapData<IcfServiceLike>(raw);

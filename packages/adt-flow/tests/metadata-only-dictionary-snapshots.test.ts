@@ -215,6 +215,10 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
     };
   }
   if (type === 'SICF') {
+    // A classic CTS key pads the ICF service name to 15 characters with
+    // internal ASCII spaces before the 25-character parent GUID.
+    const icfName = name.includes(' ') ? name.slice(0, 15).trimEnd() : 'ZTEST';
+    const icfParentGuid = name.includes(' ') ? name.slice(15) : 'PARENTGUID';
     return {
       name,
       dataSync: {
@@ -224,10 +228,10 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         language: 'E',
         masterLanguage: 'EN',
         packageRef: { name: PACKAGE },
-        icfName: 'ZTEST',
-        icfParentGuid: 'PARENTGUID',
-        parent: 'PARENTGUID',
-        url: '/sap/bc/ztest',
+        icfName,
+        icfParentGuid,
+        parent: icfParentGuid,
+        url: `/sap/bc/${icfName.toLowerCase()}`,
         handlerClass: 'ZCL_TEST_HANDLER',
         handlerOrder: '7',
         handlers: [{ handler: 'ZCL_TEST_HANDLER', order: '7' }],
@@ -1204,6 +1208,79 @@ describe('metadata-only dictionary snapshots', () => {
     await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  it('materializes direct R3TR SICF with a padded classic CTS key through abapGit with owned files', async () => {
+    const root = await workspace();
+    const paddedName = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
+    const manifest = snapshotManifest([{ type: 'SICF', name: paddedName }]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: `SICF/${paddedName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+
+    // The padded ICF service name escapes internal ASCII spaces as %20 in
+    // the filename so it stays one clean repository segment.
+    const paddedPath =
+      'src/zmy_icf_svc%20%20%20%20005056aabbccddeeff0011223.sicf.xml';
+    const paddedContent = await readFile(join(root, paddedPath), 'utf8');
+    expect(paddedContent).toContain('LCL_OBJECT_SICF');
+    expect(paddedContent).toContain('<ICF_NAME>ZMY_ICF_SVC</ICF_NAME>');
+    expect(paddedContent).toContain(
+      '<ICF_PARENT>005056AABBCCDDEEFF0011223</ICF_PARENT>',
+    );
+    expect(paddedContent).toContain('<URL>/sap/bc/zmy_icf_svc</URL>');
+    expect(paddedContent).not.toContain('adtcore:');
+
+    const paddedDescriptorPath = join(
+      root,
+      '.adt/objects/SICF',
+      `~${Buffer.from(paddedName, 'utf8').toString('base64url')}.sicf.adt.json`,
+    );
+    const paddedDescriptor = JSON.parse(
+      await readFile(paddedDescriptorPath, 'utf8'),
+    ) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: { path: string }[];
+    };
+    expect(paddedDescriptor.selections).toEqual([]);
+    expect(paddedDescriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(paddedDescriptor.ownedFiles.map((file) => file.path)).toEqual([
+      paddedPath,
+    ]);
+
+    const second = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      config,
+    });
+    expect(second.fastPath).toBe('none');
+    expect(second.caveats).toEqual(result.caveats);
   });
 
   it('indexes metadata snapshots as explicit omissions rather than materialized state', async () => {

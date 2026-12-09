@@ -4,6 +4,7 @@ import { createAdtClient } from '../src/client';
 import {
   HttpServicesService,
   createHttpServicesService,
+  hasInvalidSicfServiceName,
   validateHttpServiceCollectionHref,
 } from '../src/services/sicf';
 
@@ -200,6 +201,51 @@ describe('HTTP service discovery service', () => {
       });
       expect(getDiscovery).not.toHaveBeenCalled();
       expect(get).not.toHaveBeenCalled();
+    },
+  );
+
+  const paddedIcfKey = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
+
+  it('encodes internal spaces of the 40-char padded CTS key into one path segment', async () => {
+    const { adt, get } = clientDouble([
+      { href: '/sap/bc/adt/ucon/httpservices/' },
+    ]);
+    const service = createHttpServicesService(adt);
+
+    const result = await service.get(paddedIcfKey);
+
+    expect(get).toHaveBeenCalledWith({
+      collectionUri: '/sap/bc/adt/ucon/httpservices',
+      name: paddedIcfKey,
+    });
+    expect(result.objectUri).toBe(
+      '/sap/bc/adt/ucon/httpservices/zmy_icf_svc%20%20%20%20005056aabbccddeeff0011223',
+    );
+  });
+
+  it.each([
+    '   ',
+    ' ZMY_ICF_SVC',
+    'ZMY_ICF_SVC ',
+    '.',
+    '..',
+    'foo/bar',
+    'foo\\bar',
+    'foo?bar',
+    'foo#bar',
+    '\u0007bell',
+    'ZMY\u00a0ICF',
+    'ZMY\u2000ICF',
+    'ZMY\u0085ICF',
+    'ZMY\u009fICF',
+  ])('rejects the invalid SICF name %s directly', (name) => {
+    expect(hasInvalidSicfServiceName(name)).toBe(true);
+  });
+
+  it.each(['ZMY_ICF_SVC', paddedIcfKey])(
+    'accepts the SICF name %j including internal spaces',
+    (name) => {
+      expect(hasInvalidSicfServiceName(name)).toBe(false);
     },
   );
 

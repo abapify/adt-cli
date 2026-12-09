@@ -3881,6 +3881,7 @@ describe('buildTransportSourceManifest', () => {
     { pgmid: 'R3TR', type: 'TABU', name: 'ZCUSTOMIZING_TABLE' },
     { pgmid: 'R3TR', type: 'CDAT', name: 'ZVIEW_CLUSTER' },
     { pgmid: 'LIMU', type: 'ADIR', name: 'R3TRPROGZPROGRAM' },
+    { pgmid: 'CORR', type: 'RELE', name: 'DEVK900001' },
   ] as const)(
     'excludes evidence-backed non-source $pgmid/$type rows before source discovery',
     async ({ pgmid, type, name }) => {
@@ -5194,7 +5195,7 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
-  it('does not apply LIMU DOCU subobject semantics to an unevidenced R3TR DOCU row', async () => {
+  it('keeps unevidenced R3TR DOCU rows typed unsupported like LIMU DOCU subobjects', async () => {
     const object = transportObject({
       name: 'ZDOCU_DIRECT',
       type: 'DOCU',
@@ -5211,35 +5212,163 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(manifest.entries).toHaveLength(1);
-    expect(manifest.entries[0]).toMatchObject({
-      object: {
-        pgmid: 'R3TR',
-        type: 'DOCU',
-        name: 'ZDOCU_DIRECT',
-      },
-      changeKind: 'unsupported',
-      exact: false,
-    });
-    expect(manifest.entries[0]?.diagnostic?.code).toBe(
-      'OBJECT_TYPE_UNSUPPORTED',
-    );
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: {
+          pgmid: 'R3TR',
+          type: 'DOCU',
+          name: 'ZDOCU_DIRECT',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'DOCU_SUBOBJECT_UNSUPPORTED',
+        }),
+      }),
+    ]);
+    expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
     expect(manifest.inventoryResolutions).toEqual([
       {
-        outcome: 'resolved',
+        outcome: 'unresolved',
         object: {
           pgmid: 'R3TR',
           type: 'DOCU',
           name: 'ZDOCU_DIRECT',
         },
         sourceTransport: 'DEVK900002',
-        repositoryObject: {
-          pgmid: 'R3TR',
-          type: 'DOCU',
-          name: 'ZDOCU_DIRECT',
-        },
+        diagnostic: expect.objectContaining({
+          code: 'DOCU_SUBOBJECT_UNSUPPORTED',
+        }),
       },
     ]);
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      type: 'RULE',
+      name: 'Z_MIG_RULE',
+      description: 'DMC migration rule',
+    },
+    {
+      type: 'TROB',
+      name: 'Z_MIG_TROBJ',
+      description: 'DMC translation object',
+    },
+    {
+      type: 'VRBL',
+      name: 'Z_MIG_VAR',
+      description: 'DMC migration variable',
+    },
+    {
+      type: 'CNTN',
+      name: 'Z_MIG_CONTAINER',
+      description: 'DMC sender/recipient container',
+    },
+    {
+      type: 'MC02',
+      name: 'Z_MIG_MC_OBJECT',
+      description: 'CNV_MC_TPM master entry',
+    },
+  ] as const)(
+    'reports R3TR $type migration cockpit rows with the dedicated DMC diagnostic without discovery',
+    async ({ type, name }) => {
+      const object = transportObject({ name, type });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({
+          object: {
+            pgmid: 'R3TR',
+            type,
+            name,
+          },
+          component: { id: 'object' },
+          changeKind: 'unsupported',
+          exact: false,
+          diagnostic: expect.objectContaining({
+            code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+          }),
+        }),
+      ]);
+      expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'unresolved',
+          object: {
+            pgmid: 'R3TR',
+            type,
+            name,
+          },
+          sourceTransport: 'DEVK900002',
+          diagnostic: expect.objectContaining({
+            code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+          }),
+        },
+      ]);
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps LIMU WAPP BSP subobjects typed unsupported without owner inference', async () => {
+    const object = transportObject({
+      name: 'Z_UI5_APP                     MANIFEST.JSON',
+      type: 'WAPP',
+      pgmid: 'LIMU',
+      wbtype: 'WAPA',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: {
+          pgmid: 'LIMU',
+          type: 'WAPP',
+          name: 'Z_UI5_APP                     MANIFEST.JSON',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+        }),
+      }),
+    ]);
+    expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+    expect(manifest.inventoryResolutions).toEqual([
+      {
+        outcome: 'unresolved',
+        object: {
+          pgmid: 'LIMU',
+          type: 'WAPP',
+          name: 'Z_UI5_APP                     MANIFEST.JSON',
+        },
+        sourceTransport: 'DEVK900002',
+        diagnostic: expect.objectContaining({
+          code: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+        }),
+      },
+    ]);
+    expect(factoryGet).not.toHaveBeenCalled();
     expect(listVersions).not.toHaveBeenCalled();
   });
 

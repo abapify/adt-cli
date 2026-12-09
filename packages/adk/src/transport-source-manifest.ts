@@ -59,6 +59,8 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'DOCU_SUBOBJECT_UNSUPPORTED'
+  | 'DMC_MIGRATION_OBJECT_UNSUPPORTED'
+  | 'WAPP_BSP_SUBOBJECT_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'FUNC_SOURCE_OWNER_UNRESOLVED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
@@ -239,6 +241,9 @@ const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'R3TR/TABU',
   'R3TR/CDAT',
   'LIMU/ADIR',
+  // CORR/RELE marks the release of a transport request itself, never a
+  // repository object row.
+  'CORR/RELE',
 ]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -2223,11 +2228,62 @@ function resolveDocuReference(
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  if (pgmid !== 'LIMU' || rawType !== 'DOCU') return undefined;
+  if ((pgmid !== 'LIMU' && pgmid !== 'R3TR') || rawType !== 'DOCU') {
+    return undefined;
+  }
   return unresolvedRepsReference(reference, {
     code: 'DOCU_SUBOBJECT_UNSUPPORTED',
     message:
-      'The LIMU/DOCU row is a documentation subobject key, not an independent repository object. No owner-independent ADT DOCU source endpoint or generic owner mapping is evidenced, and owner documentation is not exposed by the supported serializers; ownership is never inferred from the composite object name.',
+      'The DOCU row is a documentation key, not an independent repository object. No owner-independent ADT DOCU source endpoint or generic owner mapping is evidenced, and owner documentation is not exposed by the supported serializers; ownership is never inferred from the composite object name.',
+  });
+}
+
+/**
+ * Fail closed: SAP S/4HANA migration cockpit (DMC) rows have no evidenced
+ * source boundary. Neither SAP ADT nor `SAP/abap-file-formats` exposes a REST
+ * resource or serialization for migration-object rules, translation objects,
+ * variables, sender/recipient containers, or the CNV_MC_TPM master entry, so
+ * they must never fall through to the generic object model.
+ */
+const DMC_MIGRATION_OBJECT_TYPES = new Set([
+  'RULE',
+  'TROB',
+  'VRBL',
+  'CNTN',
+  'MC02',
+]);
+
+function resolveDmcMigrationReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || !DMC_MIGRATION_OBJECT_TYPES.has(rawType)) {
+    return undefined;
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
+  });
+}
+
+/**
+ * Fail closed: LIMU/WAPP rows name a BSP page or UI5 repository file inside
+ * an R3TR WAPA BSP application. No ADT REST resource exposes WAPA
+ * applications or their page subobjects, so the subobject is typed
+ * unsupported instead of guessing an owner boundary.
+ */
+function resolveWappSubobjectReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'WAPP') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+    message:
+      'The LIMU/WAPP row is a BSP page or UI5 repository file subobject of an R3TR WAPA BSP application. SAP ADT exposes no WAPA workbench resource for the owner application or its pages, so the subobject has no evidenced source boundary and cannot be materialized from source history.',
   });
 }
 
@@ -2320,6 +2376,8 @@ async function repositoryObjectReference(
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
     resolveReptReference(reference, pgmid, rawType) ??
     resolveDocuReference(reference, pgmid, rawType) ??
+    resolveDmcMigrationReference(reference, pgmid, rawType) ??
+    resolveWappSubobjectReference(reference, pgmid, rawType) ??
     (await resolveLimuReference(
       reference,
       pgmid,

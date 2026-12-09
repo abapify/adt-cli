@@ -5,6 +5,7 @@ import {
   type AuthorizationDefaultResponse,
 } from '@abapify/adt-contracts';
 import {
+  isControlCharacter,
   resolveDiscoveryObjectCollectionUri,
   validateDiscoveryObjectCollectionHref,
 } from './discovery-object';
@@ -57,20 +58,6 @@ function unsupportedObjectName(): never {
     code: 'SUSH_OBJECT_NAME_INVALID',
     message:
       'Authorization default name must be a non-empty object name without leading/trailing whitespace, control characters, path separators, or dot segments.',
-  });
-}
-
-function isControlCharacter(name: string): boolean {
-  return [...name].some((character) => {
-    const codePoint = character.codePointAt(0);
-    if (codePoint === undefined) return false;
-    if (codePoint <= 0x1f) return true;
-    // C1 controls (0x7f..0x9f) are never valid CTS key bytes.
-    if (codePoint >= 0x7f && codePoint <= 0x9f) return true;
-    // Only the ASCII space 0x20 is a legal internal whitespace: classic CTS
-    // keys pad the service name to 30 characters with 0x20 bytes. Every
-    // other Unicode whitespace (NBSP, en quad, ...) is rejected.
-    return /\s/u.test(character) && character !== ' ';
   });
 }
 

@@ -41,6 +41,25 @@ export function hasWhitespaceOrControl(value: string): boolean {
   return false;
 }
 
+/**
+ * C0/C1 controls and Unicode whitespace are never valid CTS key bytes; only
+ * the ASCII space 0x20 is a legal internal whitespace for classic padded
+ * composite CTS keys (SUSH service names, SICF service keys).
+ */
+export function isControlCharacter(name: string): boolean {
+  return [...name].some((character) => {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined) return false;
+    if (codePoint <= 0x1f) return true;
+    // C1 controls (0x7f..0x9f) are never valid CTS key bytes.
+    if (codePoint >= 0x7f && codePoint <= 0x9f) return true;
+    // Only the ASCII space 0x20 is a legal internal whitespace: classic CTS
+    // keys pad composite keys with 0x20 bytes. Every other Unicode
+    // whitespace (NBSP, en quad, ...) is rejected.
+    return /\s/u.test(character) && character !== ' ';
+  });
+}
+
 interface HrefEvidence {
   raw: string;
 }

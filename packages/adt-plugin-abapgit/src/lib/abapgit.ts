@@ -57,7 +57,7 @@ function getObjectFilePrefix(filePath: string): string | undefined {
   const second = fname.indexOf('.', first + 1);
   if (second === -1) return undefined;
   // Decode the same name bytes `parseAbapGitFilename` decodes so the
-  // `%20`-escaped SUSH filenames index under their real object names.
+  // `%20`-escaped SUSH and SICF filenames index under their real object names.
   const type = fname.substring(first + 1, second);
   const name = decodeAbapGitObjectName(fname.substring(0, first), type);
   return `${name}.${type}.`;

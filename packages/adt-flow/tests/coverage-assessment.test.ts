@@ -594,6 +594,68 @@ describe('flow checkout coverage assessment', () => {
     ]);
   });
 
+  it.each([
+    {
+      pgmid: 'R3TR',
+      type: 'RULE',
+      name: 'Z_MIG_RULE',
+      diagnostic: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    },
+    {
+      pgmid: 'R3TR',
+      type: 'MC02',
+      name: 'Z_MIG_MC_OBJECT',
+      diagnostic: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    },
+    {
+      pgmid: 'LIMU',
+      type: 'WAPP',
+      name: 'Z_UI5_APP                     MANIFEST.JSON',
+      diagnostic: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+    },
+  ] as const)(
+    'classifies an unresolved $pgmid/$type row as a typed $diagnostic omission',
+    ({ pgmid, type, name, diagnostic }) => {
+      const assessment = assess(
+        report({
+          inventory: [
+            {
+              pgmid,
+              type,
+              name,
+              objFunc: 'K',
+              sourceTransport: 'DEVK900001',
+            },
+          ],
+          inventoryResolutions: [
+            {
+              outcome: 'unresolved',
+              object: { pgmid, type, name },
+              sourceTransport: 'DEVK900001',
+              diagnostic: {
+                code: diagnostic,
+                message: 'The row has no evidenced source boundary.',
+              },
+            },
+          ],
+        }),
+        [],
+        evidence({}),
+      );
+
+      expect(assessment.status).toBe('partial');
+      expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+      expect(assessment.omissions).toEqual([
+        {
+          object: `${pgmid}/${type}/${name}`,
+          component: 'object',
+          diagnostic,
+          sourceTransport: 'DEVK900001',
+        },
+      ]);
+    },
+  );
+
   it('maps an owner-resolved LIMU FUNC row onto its R3TR/FUGR descriptor identity', () => {
     // A LIMU FUNC leaf resolved through inventoryResolutions to its R3TR FUGR
     // owner is covered as soon as the owner descriptor materializes: the

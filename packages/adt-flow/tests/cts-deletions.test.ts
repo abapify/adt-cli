@@ -297,6 +297,15 @@ describe('locked deletion reconciliation', () => {
     expect(result.removed).toEqual([file]);
     expect(result.operations[0].outcome).toBe('removed');
   });
+  it('matches a %20-escaped padded SICF key filename to its R3TR/SICF identity', async () => {
+    const paddedKey = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
+    const file =
+      'src/demo/zmy_icf_svc%20%20%20%20005056aabbccddeeff0011223.sicf.xml';
+    const f = await fixture({ [file]: '<sicf/>' });
+    const result = await f.apply(evidence([row('SICF', paddedKey)]));
+    expect(result.removed).toEqual([file]);
+    expect(result.operations[0].outcome).toBe('removed');
+  });
   it('does not claim unsupported unobserved objects are already absent', async () => {
     const f = await fixture({ 'src/demo/keep.prog.abap': 'keep' });
     const result = await f.apply(evidence([row('UNKN')]));
