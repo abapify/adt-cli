@@ -76,15 +76,19 @@ async function assertAdminParity(
 async function assertRejectedBeforeResolution(
   args: Record<string, unknown>,
   expected: RegExp,
+  includeConnection = true,
 ): Promise<void> {
   const callsBefore = clientFactoryCalls;
-  const result = await callTool('sap_admin', { ...connArgs(), ...args });
+  const result = await callTool('sap_admin', {
+    ...(includeConnection ? connArgs() : {}),
+    ...args,
+  });
   assert.equal(clientFactoryCalls, callsBefore);
   const message = result.thrown ?? String(result.json ?? '');
   assert.match(message, expected);
 }
 
-describe('sap_admin partial read-only facade integration', () => {
+describe('sap_admin partial facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;
@@ -174,6 +178,99 @@ describe('sap_admin partial read-only facade integration', () => {
     assert.ok(
       Array.isArray(whitespace.json),
       'whitespace remains truthy legacy input and keeps the filtered array shape',
+    );
+  });
+
+  it('preserves exact stdio connect and no-session disconnect behavior through shared operations', async () => {
+    const connectCallsBefore = clientFactoryCalls;
+    const fineConnect = await callTool('sap_connect', connArgs());
+    const facadeConnect = await callTool('sap_admin', {
+      ...connArgs(),
+      action: 'connect',
+    });
+    assert.equal(clientFactoryCalls, connectCallsBefore);
+    assert.equal(fineConnect.raw?.isError, true);
+    assert.equal(facadeConnect.raw?.isError, true);
+    assert.equal(facadeConnect.json, fineConnect.json);
+    assert.match(
+      String(fineConnect.json),
+      /sap_connect requires HTTP transport \(Mcp-Session-Id\)/u,
+    );
+
+    const fineDisconnect = await callTool('sap_disconnect', {});
+    const facadeDisconnect = await callTool('sap_admin', {
+      action: 'disconnect',
+    });
+    assert.equal(facadeDisconnect.raw?.isError, fineDisconnect.raw?.isError);
+    assert.deepEqual(facadeDisconnect.json, fineDisconnect.json);
+    assert.deepEqual(facadeDisconnect.json, { ok: true, hadSession: false });
+  });
+
+  it('rejects connect cross-action, raw URI, and unknown fields before client resolution', async () => {
+    await assertRejectedBeforeResolution(
+      { action: 'connect', scope: 'system' },
+      /does not accept scope|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'connect', filter: 'CTS' },
+      /does not accept filter|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'connect', objectUri: '/sap/bc/adt/discovery' },
+      /objectUri|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'connect', unexpected: true },
+      /unexpected|Invalid arguments/u,
+    );
+  });
+
+  it('rejects disconnect connection-selection and cross-action fields before client resolution', async () => {
+    for (const field of [
+      'baseUrl',
+      'client',
+      'username',
+      'password',
+      'systemId',
+    ] as const) {
+      await assertRejectedBeforeResolution(
+        { action: 'disconnect', [field]: 'irrelevant' },
+        new RegExp(`does not accept .*${field}|Invalid arguments`, 'u'),
+        false,
+      );
+    }
+    await assertRejectedBeforeResolution(
+      { action: 'disconnect', scope: 'system' },
+      /does not accept scope|Invalid arguments/u,
+      false,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'disconnect', filter: 'CTS' },
+      /does not accept filter|Invalid arguments/u,
+      false,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'disconnect', objectUris: ['/sap/bc/adt/discovery'] },
+      /objectUris|Invalid arguments/u,
+      false,
+    );
+  });
+
+  it('rejects connect baseUrl/systemId ambiguity through the exact shared operation boundary', async () => {
+    const args = {
+      baseUrl: connArgs().baseUrl,
+      systemId: 'MOCK',
+      username: 'DEVELOPER',
+      password,
+    };
+    const fine = await callTool('sap_connect', args);
+    const facade = await callTool('sap_admin', { ...args, action: 'connect' });
+    assert.equal(fine.raw?.isError, true);
+    assert.equal(facade.raw?.isError, true);
+    assert.equal(facade.json, fine.json);
+    assert.match(
+      String(fine.json),
+      /`baseUrl` and `systemId` are mutually exclusive/u,
     );
   });
 

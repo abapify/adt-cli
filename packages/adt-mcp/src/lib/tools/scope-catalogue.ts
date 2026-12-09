@@ -239,6 +239,11 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
     },
     sap_admin: {
       actionClasses: {
+        // Session bind/release is transport control-plane lifecycle access,
+        // consistently classified with sap_connect/sap_disconnect. The
+        // write-safety inventory still truthfully records local-state mutation.
+        connect: 'read',
+        disconnect: 'read',
         system_info: 'read',
         discovery: 'read',
       },

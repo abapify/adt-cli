@@ -349,7 +349,7 @@ test('HTTP destination mode rejects a session used by another authenticated prin
   }
 });
 
-test('HTTP destination mode projects and admits read-only facade actions exactly', async () => {
+test('HTTP destination mode projects and admits read-class facade actions exactly', async () => {
   const { registry: destinations, stats } = testDestinationRegistry();
   const server = await startTestServer({
     toolSurface: 'facade',
@@ -382,7 +382,7 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
     assert.deepStrictEqual(
       (admin.inputSchema.properties?.action as { enum?: unknown[] } | undefined)
         ?.enum,
-      ['system_info', 'discovery'],
+      ['connect', 'disconnect', 'system_info', 'discovery'],
     );
     assert.equal(admin.inputSchema.properties?.objectUri, undefined);
     assert.equal(admin.inputSchema.properties?.objectUris, undefined);
@@ -455,6 +455,25 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
     });
     assert.notStrictEqual(
       (lint.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+    assert.strictEqual(stats.leases, 1);
+    assert.strictEqual(stats.contexts, 1);
+
+    const connect = await client.callTool({
+      name: 'sap_admin',
+      arguments: { destination: 'dev', action: 'connect' },
+    });
+    assert.notStrictEqual(
+      (connect.content as Array<{ type: 'text'; text: string }>)[0]?.text,
+      'mcp_scope_denied',
+    );
+    const disconnect = await client.callTool({
+      name: 'sap_admin',
+      arguments: { destination: 'dev', action: 'disconnect' },
+    });
+    assert.notStrictEqual(
+      (disconnect.content as Array<{ type: 'text'; text: string }>)[0]?.text,
       'mcp_scope_denied',
     );
     assert.strictEqual(stats.leases, 1);

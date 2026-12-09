@@ -406,6 +406,13 @@ describe('MCP write-safety enforcement', () => {
     for (const operation of ['sap_connect', 'sap_disconnect']) {
       assert.equal(evaluateMcpWriteSafety(operation, {}, {}), undefined);
     }
+    for (const action of ['connect', 'disconnect'] as const) {
+      assert.equal(
+        evaluateMcpWriteSafety('sap_admin', { action }, {}),
+        undefined,
+        `sap_admin/${action} uses the exact transport-control carveout`,
+      );
+    }
 
     const changeset = evaluateMcpWriteSafety('changeset_begin', {}, {});
     assert.equal(changeset?.decision, 'deny');
@@ -524,7 +531,7 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
     }
-    for (const action of ['connect', 'disconnect', 'gcts'] as const) {
+    for (const action of ['gcts', 'rfc', 'certificates'] as const) {
       assertDeniedUnknownDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
         `sap_admin/${action}`,

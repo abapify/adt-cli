@@ -752,12 +752,16 @@ function connectionUsernameEstablishesClient(
   // In HTTP session mode most tools resolve the cached `sap_connect` client
   // and silently ignore per-tool username/password arguments. Because this
   // admission hook runs before session resolution, conservatively record only
-  // stateless calls and the connect operation rather than mislabeling input
+  // stateless calls and exact connect operations rather than mislabeling input
   // that the cached session may ignore.
   if (typeof args.destination === 'string' && args.destination.trim() !== '') {
     return false;
   }
-  return extra.sessionId === undefined || operation === 'sap_connect';
+  return (
+    extra.sessionId === undefined ||
+    operation === 'sap_connect' ||
+    (operation === 'sap_admin' && args.action === 'connect')
+  );
 }
 
 function mcpWriteSafetyAuditPrincipal(
@@ -809,8 +813,18 @@ function createMcpAuditRuntime(
   };
 }
 
-function bypassInitialMcpEvaluation(operation: string): boolean {
-  return MCP_TRANSPORT_CONTROL_TOOLS.has(operation);
+function bypassInitialMcpEvaluation(
+  operation: string,
+  args: ToolArguments,
+): boolean {
+  if (MCP_TRANSPORT_CONTROL_TOOLS.has(operation)) return true;
+  // Facade session lifecycle aliases are the same transport control-plane
+  // infrastructure. This intentionally is not a whole-tool sap_admin bypass:
+  // reads, unknown actions, and future mutating actions evaluate normally.
+  return (
+    operation === 'sap_admin' &&
+    (args.action === 'connect' || args.action === 'disconnect')
+  );
 }
 
 /**
@@ -826,7 +840,7 @@ function evaluateMcpWriteSafetyDetailed(
   audit?: WriteSafetyAuditRuntimeContext,
 ): McpSurfaceEvaluation {
   const invocations = writeSafetyInvocations(operation, args);
-  if (bypassInitialMcpEvaluation(operation)) {
+  if (bypassInitialMcpEvaluation(operation, args)) {
     return { invocations };
   }
 
