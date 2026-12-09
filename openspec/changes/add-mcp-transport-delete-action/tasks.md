@@ -5,6 +5,7 @@
 - [x] 1.1 Add `CtsTransportLifecycleService.delete` as the single shared mutation implementation and export its input/result types.
 - [x] 1.2 Normalize transport identifiers exactly like adjacent lifecycle mutations, delegate through the existing typed contract path, propagate errors, and return exactly `{status:'deleted', transport}`.
 - [x] 1.3 Add shared service unit coverage for normalization, delegation, and error propagation without introducing lock semantics.
+- [x] 1.4 Encode typed transport document path parameters as exactly one URI path segment and reject blank or exact dot-only identifiers before dispatch.
 
 ## 2. CLI and MCP adapters
 

@@ -173,6 +173,44 @@ describe('CTS (Change and Transport System) Contract Scenarios', () => {
     expect(xml).toContain('tm:cts_project="CTS_PROJECT"');
   });
 
+  it('encodes transport identifiers as exactly one path segment', () => {
+    for (const transport of ['../systeminformation', '%2e%2e']) {
+      const endpoints = [
+        transportrequests.get(transport),
+        transportrequests.post(transport),
+        transportrequests.put(transport, {}),
+        transportrequests.delete(transport),
+        transportrequests.useraction.release(transport),
+        transportrequests.useraction.reassign(transport, {
+          targetUser: 'DEVELOPER',
+        }),
+        transportrequests.useraction.addTask(transport, { owner: 'DEVELOPER' }),
+      ];
+
+      for (const endpoint of endpoints) {
+        expect(endpoint.path).toContain(encodeURIComponent(transport));
+        expect(endpoint.path).not.toContain('../');
+        expect(new URL(endpoint.path, 'https://example.com').pathname).toBe(
+          endpoint.path,
+        );
+      }
+    }
+  });
+
+  it('rejects blank and exact dot-only transport identifiers', () => {
+    for (const transport of ['.', '..']) {
+      expect(() => transportrequests.delete(transport)).toThrow(
+        'Transport identifier must not be a dot path segment',
+      );
+    }
+    expect(() => transportrequests.delete('')).toThrow(
+      'Transport identifier is required',
+    );
+    expect(() => transportrequests.delete('   ')).toThrow(
+      'Transport identifier is required',
+    );
+  });
+
   describe('CTS Transports', () => {
     const scenario = new TransportsScenario();
     for (const op of scenario.operations) {

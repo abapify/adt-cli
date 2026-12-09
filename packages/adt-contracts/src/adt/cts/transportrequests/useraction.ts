@@ -18,6 +18,7 @@ import {
 } from '../../../schemas';
 import { changeOwnerBodySchema } from './change-owner-schema';
 import { addTaskBodySchema } from './add-task-schema';
+import { transportRequestPath } from './transport-path';
 
 export { changeOwnerBodySchema } from './change-owner-schema';
 export type { ChangeOwnerBody } from './change-owner-schema';
@@ -58,7 +59,7 @@ export const useraction = {
    * Start and synchronously report a transport/task release job.
    */
   release: (trkorr: string) =>
-    http.post(`/sap/bc/adt/cts/transportrequests/${trkorr}/newreleasejobs`, {
+    http.post(`${transportRequestPath(trkorr)}/newreleasejobs`, {
       responses: { 200: transportmanagment },
       headers: { Accept: CONTENT_TYPE },
     }),
@@ -67,7 +68,7 @@ export const useraction = {
    * PUT /{trkorr} with useraction="changeowner".
    */
   reassign: (trkorr: string, _options: ReassignOptions) =>
-    http.put(`/sap/bc/adt/cts/transportrequests/${trkorr}`, {
+    http.put(transportRequestPath(trkorr), {
       body: changeOwnerBodySchema,
       responses: { 200: transportmanagmentSingle },
       headers: {
@@ -78,7 +79,7 @@ export const useraction = {
 
   /** Create a modifiable task below an existing request. */
   addTask: (trkorr: string, _options: AddTaskOptions) =>
-    http.post(`/sap/bc/adt/cts/transportrequests/${trkorr}/tasks`, {
+    http.post(`${transportRequestPath(trkorr)}/tasks`, {
       body: addTaskBodySchema,
       responses: { 200: transportmanagment },
       headers: {
