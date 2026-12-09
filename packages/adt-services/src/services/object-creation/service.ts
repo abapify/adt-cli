@@ -17,11 +17,16 @@
  * Migrating to AdkClass.create / AdkProgram.create / AdkInterface.create
  * / AdkPackage.create remains blocked until the mock server gains coverage
  * for the full ADK save flow (see packages/adk/AGENTS.md). Do not claim the
- * ADK migration in evidence; this module is the exact pre-existing typed
- * contract behavior.
+ * ADK migration in evidence. Apart from schema-corrected DDLS/DCLS/SRVD
+ * wrapper keys exposed by strict typing, this module preserves the
+ * pre-existing typed-contract endpoint and payload behavior.
  */
 
 import type { AdtClient } from '@abapify/adt-client';
+import type {
+  DomainResponse,
+  ServiceBindingResponse,
+} from '@abapify/adt-contracts';
 
 export const CREATE_OBJECT_TYPES = [
   'PROG',
@@ -82,10 +87,9 @@ export function isSourceBackedObjectType(
   );
 }
 
-// The `as any` casts below are inherited verbatim from the pre-extraction MCP
-// implementation: several typed contracts predate strict body typing, while the
-// payload shapes are schema-verified. They are intentionally preserved so the
-// extraction is behavior- and type-identical.
+function legacyCreationPayload<T>(body: unknown): T {
+  return body as T;
+}
 
 interface ObjectCreationContext {
   queryOptions: { corrNr?: string };
@@ -119,7 +123,7 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
     async (client, { queryOptions, commonFields }) => {
       await client.adt.programs.includes.post(queryOptions, {
         abapInclude: { ...commonFields, type: 'PROG/I' },
-      } as any);
+      });
     },
   ],
   [
@@ -173,9 +177,16 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
   [
     'DOMA',
     async (client, { queryOptions, commonFields }) => {
-      await client.adt.ddic.domains.post(queryOptions, {
-        domain: { ...commonFields, type: 'DOMA/DD' },
-      } as any);
+      // The full domain metadata schema requires semantic type/value content
+      // that this generic creation input cannot truthfully fabricate. Preserve
+      // the legacy minimal shell payload at the typed boundary until
+      // creation-specific contract bodies are modelled (adt-fm7).
+      await client.adt.ddic.domains.post(
+        queryOptions,
+        legacyCreationPayload<DomainResponse>({
+          domain: { ...commonFields, type: 'DOMA/DD' },
+        }),
+      );
     },
   ],
   [
@@ -183,7 +194,7 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.dataelements.post(queryOptions, {
         wbobj: { ...commonFields, type: 'DTEL/DE' },
-      } as any);
+      });
     },
   ],
   [
@@ -191,7 +202,7 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.tables.post(queryOptions, {
         blueSource: { ...commonFields, type: 'TABL/DT' },
-      } as any);
+      });
     },
   ],
   [
@@ -199,23 +210,23 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.structures.post(queryOptions, {
         blueSource: { ...commonFields, type: 'TABL/DS' },
-      } as any);
+      });
     },
   ],
   [
     'DDLS',
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.ddl.sources.post(queryOptions, {
-        source: { ...commonFields, type: 'DDLS/DF' },
-      } as any);
+        ddlSource: { ...commonFields, type: 'DDLS/DF' },
+      });
     },
   ],
   [
     'DCLS',
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.dcl.sources.post(queryOptions, {
-        source: { ...commonFields, type: 'DCLS/DL' },
-      } as any);
+        dclSource: { ...commonFields, type: 'DCLS/DL' },
+      });
     },
   ],
   [
@@ -223,23 +234,30 @@ const CREATE_OBJECT_CREATORS = new Map<CreateObjectType, CreateObjectHandler>([
     async (client, { queryOptions, commonFields }) => {
       await client.adt.bo.behaviordefinitions.post(queryOptions, {
         blueSource: { ...commonFields, type: 'BDEF/BDO' },
-      } as any);
+      });
     },
   ],
   [
     'SRVD',
     async (client, { queryOptions, commonFields }) => {
       await client.adt.ddic.srvd.sources.post(queryOptions, {
-        source: { ...commonFields, type: 'SRVD/SRV' },
-      } as any);
+        srvdSource: { ...commonFields, type: 'SRVD/SRV' },
+      });
     },
   ],
   [
     'SRVB',
     async (client, { queryOptions, commonFields }) => {
-      await client.adt.businessservices.bindings.post(queryOptions, {
-        serviceBinding: { ...commonFields, type: 'SRVB/SVB' },
-      } as any);
+      // The full service-binding schema requires a referenced service
+      // definition, services, and binding metadata. This generic creation
+      // input has no truthful values for those semantic fields; preserve the
+      // legacy minimal shell payload at the typed boundary (adt-fm7).
+      await client.adt.businessservices.bindings.post(
+        queryOptions,
+        legacyCreationPayload<ServiceBindingResponse>({
+          serviceBinding: { ...commonFields, type: 'SRVB/SVB' },
+        }),
+      );
     },
   ],
 ]);

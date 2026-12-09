@@ -144,6 +144,24 @@ describe('object creation service', () => {
     expect(posts[0]?.query).toEqual({});
   });
 
+  it.each([
+    ['DDLS', 'ddlSource'],
+    ['DCLS', 'dclSource'],
+    ['SRVD', 'srvdSource'],
+  ] as const)(
+    'uses the typed %s wrapper root expected by the schema',
+    async (type, rootKey) => {
+      const { client, posts } = createClientDouble();
+      await createAdtObject(client, {
+        objectType: type,
+        objectName: 'ZTEST',
+        description: 'Test object',
+      });
+      expect(posts).toHaveLength(1);
+      expect(Object.keys(posts[0]?.body as object)).toEqual([rootKey]);
+    },
+  );
+
   it('propagates SAP creation failures to the caller', async () => {
     const { client, posts } = createClientDouble();
     const failure = new Error('creation rejected');

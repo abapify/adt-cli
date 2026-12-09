@@ -2443,15 +2443,33 @@ function matchObjectMetadataRoutes(
   return undefined;
 }
 
-/** Activation and object lifecycle (create/delete/check) routes. */
-function matchActivationAndLifecycleRoutes(
+const OBJECT_CREATE_ROOTS = [
+  '/sap/bc/adt/programs/programs',
+  '/sap/bc/adt/programs/includes',
+  '/sap/bc/adt/oo/classes',
+  '/sap/bc/adt/oo/interfaces',
+  '/sap/bc/adt/functions/groups',
+  '/sap/bc/adt/packages',
+] as const;
+
+const OBJECT_DELETE_ROOTS = [
+  '/sap/bc/adt/programs/programs/',
+  '/sap/bc/adt/programs/includes/',
+  '/sap/bc/adt/oo/classes/',
+  '/sap/bc/adt/oo/interfaces/',
+  '/sap/bc/adt/functions/groups/',
+  '/sap/bc/adt/packages/',
+] as const;
+
+function matchesAnyRoot(url: string, roots: readonly string[]): boolean {
+  return roots.some((root) => url.startsWith(root));
+}
+
+function matchActivationRoutes(
   m: string,
   url: string,
-  pathname: string,
-  requestBody: string,
   f: LoadedFixtures,
 ): RouteResult | undefined {
-  // Inactive objects
   if (
     m === 'GET' &&
     url.startsWith('/sap/bc/adt/activation/inactive_objects')
@@ -2463,7 +2481,6 @@ function matchActivationAndLifecycleRoutes(
     };
   }
 
-  // Activation
   if (m === 'POST' && url.startsWith('/sap/bc/adt/activation')) {
     return {
       status: 200,
@@ -2472,6 +2489,16 @@ function matchActivationAndLifecycleRoutes(
     };
   }
 
+  return undefined;
+}
+
+function matchObjectLifecycleRoutes(
+  m: string,
+  url: string,
+  pathname: string,
+  requestBody: string,
+  f: LoadedFixtures,
+): RouteResult | undefined {
   // Class create — record a metadata view derived from the real class GET
   // fixture so the canonical CLI existence check and subsequent ADK class
   // write observe the created object under its requested name rather than
@@ -2490,16 +2517,7 @@ function matchActivationAndLifecycleRoutes(
     return { status: 200, body: '', contentType: 'text/plain' };
   }
 
-  // Object create — POST to object-type paths
-  if (
-    m === 'POST' &&
-    (url.startsWith('/sap/bc/adt/programs/programs') ||
-      url.startsWith('/sap/bc/adt/programs/includes') ||
-      url.startsWith('/sap/bc/adt/oo/classes') ||
-      url.startsWith('/sap/bc/adt/oo/interfaces') ||
-      url.startsWith('/sap/bc/adt/functions/groups') ||
-      url.startsWith('/sap/bc/adt/packages'))
-  ) {
+  if (m === 'POST' && matchesAnyRoot(url, OBJECT_CREATE_ROOTS)) {
     return { status: 200, body: '', contentType: 'text/plain' };
   }
 
@@ -2514,20 +2532,18 @@ function matchActivationAndLifecycleRoutes(
     return { status: 204, body: '', contentType: 'text/plain' };
   }
 
-  // Object delete
-  if (
-    m === 'DELETE' &&
-    (url.startsWith('/sap/bc/adt/programs/programs/') ||
-      url.startsWith('/sap/bc/adt/programs/includes/') ||
-      url.startsWith('/sap/bc/adt/oo/classes/') ||
-      url.startsWith('/sap/bc/adt/oo/interfaces/') ||
-      url.startsWith('/sap/bc/adt/functions/groups/') ||
-      url.startsWith('/sap/bc/adt/packages/'))
-  ) {
+  if (m === 'DELETE' && matchesAnyRoot(url, OBJECT_DELETE_ROOTS)) {
     return { status: 204, body: '', contentType: 'text/plain' };
   }
 
-  // Syntax check
+  return undefined;
+}
+
+function matchExecutionFixtureRoutes(
+  m: string,
+  url: string,
+  f: LoadedFixtures,
+): RouteResult | undefined {
   if (m === 'POST' && url.startsWith('/sap/bc/adt/checkruns')) {
     return {
       status: 200,
@@ -2536,7 +2552,6 @@ function matchActivationAndLifecycleRoutes(
     };
   }
 
-  // AUnit test run
   if (m === 'POST' && url.startsWith('/sap/bc/adt/abapunit/testruns')) {
     return {
       status: 200,
@@ -2546,6 +2561,21 @@ function matchActivationAndLifecycleRoutes(
   }
 
   return undefined;
+}
+
+/** Activation and object lifecycle (create/delete/check) routes. */
+function matchActivationAndLifecycleRoutes(
+  m: string,
+  url: string,
+  pathname: string,
+  requestBody: string,
+  f: LoadedFixtures,
+): RouteResult | undefined {
+  return (
+    matchActivationRoutes(m, url, f) ??
+    matchObjectLifecycleRoutes(m, url, pathname, requestBody, f) ??
+    matchExecutionFixtureRoutes(m, url, f)
+  );
 }
 
 /** Function module / function group routes. */

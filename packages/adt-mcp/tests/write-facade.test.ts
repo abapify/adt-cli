@@ -595,6 +595,14 @@ describe('sap_write partial facade integration', () => {
     assert.match(String(parsed.writeError), /not found/u);
     assert.match(String(parsed.partialOutcome), /shell may already exist/u);
     assert.match(String(parsed.partialOutcome), /never rolls back or deletes/u);
+    const ddlCreate = mockAdt.requests.find(
+      (r) =>
+        r.method === 'POST' &&
+        r.url.split('?')[0] === '/sap/bc/adt/ddic/ddl/sources',
+    );
+    assert.ok(ddlCreate, 'expected a DDLS creation POST');
+    assert.match(ddlCreate.body, /<ddl:ddlSource/u);
+    assert.match(ddlCreate.body, /adtcore:name="ZDDLS_PARTIAL"/u);
     assert.equal(
       mockAdt.requests.some(
         (r) => r.method === 'DELETE' && r.url.includes('zddls_partial'),

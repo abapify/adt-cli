@@ -1,6 +1,6 @@
 ## Implementation
 
-- [x] Extract the typed-contract object creation dispatch into transport-agnostic `@abapify/adt-services` (`services/object-creation`) with unchanged semantics, supported type sets, and type guards; MCP `object-creation.ts` re-exports the shared implementation.
+- [x] Extract the typed-contract object creation dispatch into transport-agnostic `@abapify/adt-services` (`services/object-creation`) with unchanged semantics, supported type sets, and type guards; MCP `object-creation.ts` re-exports the shared implementation. Schema-driven DDLS/DCLS/SRVD wrapper keys are corrected where the legacy payload was schema-foreign and serialized empty roots; DOMA/SRVB legacy minimal shells remain explicit typed-boundary compatibility pending `adt-fm7`.
 - [x] Add shared MCP operation helper `executeCreateObjectOperation` owning the exact creation success projection; fine-grained `create_object` uses it with unchanged output.
 - [x] Refactor source-write execution into `executeSourceWriteWithClient` so a caller with an already resolved client executes the exact same full-source write behavior without resolving a second client; `executeSourceWrite` remains the thin resolving wrapper.
 - [x] Extend `SAP_WRITE_ACTIONS` exactly to `create_object_with_source`, `update_source`, `edit_method`, `checkin_dry_run`, `checkin_apply` in that order.
