@@ -32,7 +32,27 @@ export interface AdtAdapterConfig extends AdtConnectionConfig {
 export interface BoundedTextRequestOptions {
   url: string;
   headers?: Record<string, string>;
+  /**
+   * Bounded transient-retry tuning. Production callers omit it and get the
+   * defaults (3 attempts, 250ms/750ms backoff); tests inject `sleep` to stay
+   * deterministic.
+   */
+  retry?: BoundedTextRetryOptions;
 }
+
+/** Tunables for the bounded-read transient retry loop. */
+export interface BoundedTextRetryOptions {
+  /** Total attempts including the initial request (default: 3). */
+  maxAttempts?: number;
+  /** Delay before the first retry in milliseconds (default: 250). */
+  delayMs?: number;
+  /** Sleep override for deterministic tests; must reject when aborted. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/** How one bounded GET attempt settles: final text, or a retry delay. */
+type BoundedGetAttemptOutcome =
+  { kind: 'done'; text: string } | { kind: 'retry'; delayMs: number };
 
 /**
  * A response exceeded an explicit byte cap before its body was retained.
@@ -126,12 +146,39 @@ async function readResponseTextBounded(
   return new TextDecoder().decode(combined);
 }
 
-function executionAbortController(): {
+/** HTTP statuses of an idempotent read-only GET worth one bounded retry. */
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+/** Transport-level failure codes worth one bounded retry. */
+const RETRYABLE_NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+const DEFAULT_RETRY_MAX_ATTEMPTS = 3;
+const DEFAULT_RETRY_DELAY_MS = 250;
+/** Upper bound for both exponential backoff and honored Retry-After. */
+const RETRY_DELAY_CAP_MS = 5_000;
+/** Error responses keep at most this much body for diagnostics. */
+const ERROR_BODY_SNIPPET_BYTES = 64 * 1024;
+
+/**
+ * An attempt-scoped abort controller linked to the caller's execution signal.
+ * A fresh controller per attempt keeps one aborted attempt from poisoning the
+ * next retry, while execution cancellation still reaches every attempt.
+ */
+function linkedAbortController(executionSignal: AbortSignal | undefined): {
   abortController: AbortController;
   dispose: () => void;
 } {
   const abortController = new AbortController();
-  const executionSignal = activeAdtAbortSignal();
   if (!executionSignal) {
     return { abortController, dispose: () => undefined };
   }
@@ -150,6 +197,167 @@ function executionAbortController(): {
     dispose: () =>
       executionSignal.removeEventListener('abort', abortFromExecution),
   };
+}
+
+/**
+ * An always-`AbortError`-shaped error for an aborted execution signal: a
+ * custom deadline reason keeps its message (and travels as `cause`) so
+ * message-based handling still matches while `name` is reliably
+ * `AbortError` across arbitrary deadline reasons.
+ */
+function executionAbortError(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error && reason.name === 'AbortError') return reason;
+  const message =
+    reason instanceof Error ? reason.message : 'This operation was aborted.';
+  const error = new Error(message, { cause: reason });
+  error.name = 'AbortError';
+  return error;
+}
+
+/** Reject as soon as `signal` aborts; otherwise resolve after `ms`. */
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(executionAbortError(signal));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(executionAbortError(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Resolve, validate, and default the bounded-read retry tunables. */
+function resolveBoundedRetryOptions(
+  retry: BoundedTextRetryOptions | undefined,
+): {
+  maxAttempts: number;
+  delayMs: number;
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+} {
+  const maxAttempts = retry?.maxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS;
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+    throw new RangeError('retry.maxAttempts must be a positive safe integer.');
+  }
+  const delayMs = retry?.delayMs ?? DEFAULT_RETRY_DELAY_MS;
+  if (!Number.isInteger(delayMs) || delayMs < 0) {
+    throw new RangeError('retry.delayMs must be a non-negative integer.');
+  }
+  return { maxAttempts, delayMs, sleep: retry?.sleep ?? abortableDelay };
+}
+
+/** The `code` of an error or of its undici-style `cause` chain head. */
+function networkErrorCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const record = error as { code?: unknown; cause?: unknown };
+  // Empty-string codes are treated as absent so a real code on the cause
+  // chain head is never shadowed.
+  if (typeof record.code === 'string' && record.code.length > 0) {
+    return record.code;
+  }
+  if (typeof record.cause === 'object' && record.cause !== null) {
+    const causeCode = (record.cause as { code?: unknown }).code;
+    if (typeof causeCode === 'string' && causeCode.length > 0) {
+      return causeCode;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether one thrown transport failure is a bounded-retry candidate: only
+ * well-known transient socket/timeout codes (on the error or its `cause`),
+ * or undici's bare `TypeError: fetch failed` marker. Everything else —
+ * including an error carrying a non-retryable code — fails on that attempt.
+ */
+function isTransientNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error) || error.name === 'AbortError') return false;
+  const code = networkErrorCodeOf(error);
+  if (code !== undefined) return RETRYABLE_NETWORK_CODES.has(code);
+  return error instanceof TypeError && /fetch failed/i.test(error.message);
+}
+
+/** Numeric `Retry-After` seconds of a 429, capped; undefined otherwise. */
+function retryAfterMs(response: Response): number | undefined {
+  if (response.status !== 429) return undefined;
+  const raw = response.headers.get('retry-after');
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+  return Math.min(seconds * 1000, RETRY_DELAY_CAP_MS);
+}
+
+/** Bounded exponential backoff for the retry at `retryIndex` (0-based). */
+function backoffDelayMs(delayMs: number, retryIndex: number): number {
+  return Math.min(delayMs * 3 ** retryIndex, RETRY_DELAY_CAP_MS);
+}
+
+/**
+ * Read at most `limit` bytes of an HTTP error body, truncating cleanly. HTTP
+ * failures must surface as AdtError diagnostics — never as
+ * AdtResponseTooLargeError, which is reserved for oversized successful
+ * source bodies.
+ */
+async function readErrorBodySnippet(
+  response: Response,
+  limit: number,
+): Promise<string> {
+  const declaredBytes = contentLengthExceedsLimit(
+    response.headers.get('content-length'),
+    limit,
+  );
+  if (declaredBytes !== undefined) {
+    try {
+      await response.body?.cancel();
+    } catch {
+      // The stream may already be consumed; cancellation is best-effort.
+    }
+    return '';
+  }
+  if (!response.body) return '';
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    while (received < limit) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = limit - received;
+      const take =
+        value.byteLength <= remaining ? value : value.subarray(0, remaining);
+      chunks.push(take);
+      received += take.byteLength;
+      if (take.byteLength < value.byteLength) break;
+    }
+  } finally {
+    // Truncated or complete, release the body without aborting the attempt:
+    // a retryable status must keep its next attempt usable.
+    try {
+      await reader.cancel();
+    } catch {
+      // Stream already closed or errored; nothing further to release.
+    }
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
 }
 
 /** Decide whether a response schema is a custom JSON parser. */
@@ -594,6 +802,106 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     sessionManager.injectCookie(cookieHeader);
   }
 
+  /**
+   * Run one bounded GET attempt. Resolves with the decoded text when the
+   * response is OK, or with the delay to wait before the next attempt when
+   * the failure is retryable; throws when the attempt settles (final HTTP
+   * error, cancellation, or a non-retryable transport failure).
+   */
+  async function attemptBoundedGet(
+    options: BoundedTextRequestOptions,
+    url: URL,
+    executionSignal: AbortSignal | undefined,
+    maxBytes: number,
+    attempt: number,
+    maxAttempts: number,
+    delayMs: number,
+  ): Promise<BoundedGetAttemptOutcome> {
+    // Rebuild headers per attempt so session state updated by a previous
+    // attempt's response processing (e.g. rotated cookies) is picked up.
+    const headers: Record<string, string> = {
+      'X-sap-adt-sessiontype': sessionManager.getSessionTypeHeader(),
+      ...sessionManager.getRequestHeaders('GET', url.pathname),
+      ...options.headers,
+    };
+    if (authHeader) headers.Authorization = authHeader;
+
+    const { abortController, dispose } = linkedAbortController(executionSignal);
+    try {
+      const response = await requestFetch(
+        url.toString(), // nosemgrep — origin validated by resolveAdtUrl above
+        withDispatcher({
+          method: 'GET',
+          headers,
+          signal: abortController.signal,
+        }),
+      );
+      sessionManager.processResponse(response, url.pathname);
+
+      if (!response.ok) {
+        // Error bodies are best-effort diagnostics: a body read failure
+        // must not bypass the received status's retry policy (a terminal
+        // 404 stays terminal even when its body read fails).
+        let snippet = '';
+        try {
+          snippet = await readErrorBodySnippet(
+            response,
+            Math.min(maxBytes, ERROR_BODY_SNIPPET_BYTES),
+          );
+        } catch {
+          snippet = '';
+        }
+        // An abort that lands before the HTTP error is thrown wins:
+        // cancellation must surface as cancellation, never as an SAP
+        // HTTP failure.
+        if (executionSignal?.aborted) {
+          throw executionAbortError(executionSignal);
+        }
+        if (
+          attempt >= maxAttempts ||
+          !RETRYABLE_HTTP_STATUSES.has(response.status)
+        ) {
+          throw createAdtError(
+            response.status,
+            response.statusText,
+            url.toString(),
+            'GET',
+            snippet,
+          );
+        }
+        return {
+          kind: 'retry',
+          delayMs:
+            retryAfterMs(response) ?? backoffDelayMs(delayMs, attempt - 1),
+        };
+      }
+
+      return {
+        kind: 'done',
+        text: await readResponseTextBounded(
+          response,
+          maxBytes,
+          abortController,
+        ),
+      };
+    } catch (error) {
+      // Cancellation always surfaces as cancellation.
+      if (executionSignal?.aborted) {
+        throw executionAbortError(executionSignal);
+      }
+      if (
+        attempt >= maxAttempts ||
+        abortController.signal.aborted ||
+        !isTransientNetworkError(error)
+      ) {
+        throw error;
+      }
+      return { kind: 'retry', delayMs: backoffDelayMs(delayMs, attempt - 1) };
+    } finally {
+      dispose();
+    }
+  }
+
   return {
     async request<TResponse = unknown>(
       options: HttpRequestOptions,
@@ -737,45 +1045,36 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       if (client) url.searchParams.append('sap-client', client);
       if (language) url.searchParams.append('sap-language', language);
 
-      const headers: Record<string, string> = {
-        'X-sap-adt-sessiontype': sessionManager.getSessionTypeHeader(),
-        ...sessionManager.getRequestHeaders('GET', url.pathname),
-        ...options.headers,
-      };
-      if (authHeader) headers.Authorization = authHeader;
+      const executionSignal = activeAdtAbortSignal();
+      const { maxAttempts, delayMs, sleep } = resolveBoundedRetryOptions(
+        options.retry,
+      );
+      let retryDelayMs = 0;
 
-      const { abortController, dispose } = executionAbortController();
-      try {
-        const response = await requestFetch(
-          url.toString(), // nosemgrep — origin validated by resolveAdtUrl above
-          withDispatcher({
-            method: 'GET',
-            headers,
-            signal: abortController.signal,
-          }),
-        );
-        sessionManager.processResponse(response, url.pathname);
-
-        const text = await readResponseTextBounded(
-          response,
-          maxBytes,
-          abortController,
-        );
-
-        if (!response.ok) {
-          throw createAdtError(
-            response.status,
-            response.statusText,
-            url.toString(),
-            'GET',
-            text,
-          );
+      // Immutable source versions are read with an idempotent GET, so a
+      // single transient status or socket blip must not abort the read.
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        // Cancellation wins before any new network work, matching request().
+        if (executionSignal?.aborted) {
+          throw executionAbortError(executionSignal);
         }
-
-        return text;
-      } finally {
-        dispose();
+        if (attempt > 1) {
+          await sleep(retryDelayMs, executionSignal);
+        }
+        const outcome = await attemptBoundedGet(
+          options,
+          url,
+          executionSignal,
+          maxBytes,
+          attempt,
+          maxAttempts,
+          delayMs,
+        );
+        if (outcome.kind === 'done') return outcome.text;
+        retryDelayMs = outcome.delayMs;
       }
+      /* Every settled attempt above returns or throws; the loop cannot end. */
+      throw new Error('Bounded read retry loop did not settle.');
     },
   };
 }

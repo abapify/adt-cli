@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type { AdkFactory, TransportSourceManifest } from '@abapify/adk';
+import { SourceHistoryProtocolError } from '@abapify/adt-client';
 import type { AdtClient, SourceVersionRef } from '@abapify/adt-client';
 import type { FormatPlugin } from '@abapify/adt-plugin';
 import {
@@ -200,6 +202,178 @@ describe('ADT client adapter', () => {
       code: 'sap_operation_failed',
       message: 'SAP ADT transport source-manifest construction failed.',
     });
+  });
+});
+
+describe('readSource diagnostics', () => {
+  const selected = {
+    id: 'v42',
+    sourceUri: '/sap/bc/adt/source/v42',
+    transports: ['DEVK900001'],
+    contentType: 'text/plain',
+  } as SourceVersionRef;
+
+  function readDependencies(
+    read: Mock<() => Promise<string>>,
+  ): FlowCheckoutDependencies {
+    return createAdtFlowDependencies(client(read), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get: vi.fn() }) as unknown as AdkFactory),
+    });
+  }
+
+  async function caughtOf(promise: Promise<unknown>): Promise<AdtFlowError> {
+    return (await promise.catch((error: unknown) => error)) as AdtFlowError;
+  }
+
+  it('keeps passing only the bounded read triple to the client service', async () => {
+    const read = vi.fn(async () => 'source');
+    const dependencies = readDependencies(read);
+
+    await expect(
+      dependencies.readSource(selected, 1024, {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'main',
+      }),
+    ).resolves.toBe('source');
+
+    expect(read).toHaveBeenCalledWith(
+      '/sap/bc/adt/source/v42',
+      1024,
+      'text/plain',
+    );
+  });
+
+  it('classifies too-large reads with structured safe details', async () => {
+    const read = vi.fn(async () => {
+      throw Object.assign(new Error('Source version exceeds the limit.'), {
+        code: 'SOURCE_VERSION_TOO_LARGE',
+      });
+    });
+    const failure = await caughtOf(
+      readDependencies(read).readSource(selected, 1024, {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'main',
+      }),
+    );
+
+    expect(failure).toBeInstanceOf(AdtFlowError);
+    expect(failure.code).toBe('sap_operation_failed');
+    expect(failure.message).toBe(
+      'SAP ADT immutable source retrieval failed (code=SOURCE_VERSION_TOO_LARGE).',
+    );
+    expect(failure.details).toEqual({
+      diagnostic: 'SOURCE_VERSION_TOO_LARGE',
+      versionId: 'v42',
+      object: 'R3TR/CLAS/ZCL_SAMPLE',
+      component: 'main',
+    });
+  });
+
+  it('classifies generic read failures and stays safe without a context', async () => {
+    const read = vi.fn(async () => {
+      throw new Error('secret host https://secret.example.internal down');
+    });
+    const failure = await caughtOf(
+      readDependencies(read).readSource(selected, 1024),
+    );
+
+    expect(failure.message).toBe('SAP ADT immutable source retrieval failed.');
+    expect(failure.details).toEqual({
+      diagnostic: 'SOURCE_VERSION_READ_FAILED',
+      versionId: 'v42',
+    });
+  });
+
+  it('surfaces safe transport codes from the error cause chain', async () => {
+    const read = vi.fn(async () => {
+      throw Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('connection reset'), {
+          code: 'ECONNRESET',
+        }),
+      });
+    });
+    const failure = await caughtOf(
+      readDependencies(read).readSource(selected, 1024, {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+      }),
+    );
+
+    expect(failure.message).toBe(
+      'SAP ADT immutable source retrieval failed (code=ECONNRESET).',
+    );
+    expect(failure.message).not.toContain('secret');
+    expect(failure.details).toEqual({
+      diagnostic: 'SOURCE_VERSION_READ_FAILED',
+      versionId: 'v42',
+      object: 'R3TR/CLAS/ZCL_SAMPLE',
+    });
+  });
+
+  it('classifies the adapter-level response-too-large twin as too-large', async () => {
+    const read = vi.fn(async () => {
+      throw Object.assign(new Error('response too large'), {
+        code: 'ADT_RESPONSE_TOO_LARGE',
+      });
+    });
+    const failure = await caughtOf(
+      readDependencies(read).readSource(selected, 1024),
+    );
+
+    expect(failure.details).toMatchObject({
+      diagnostic: 'SOURCE_VERSION_TOO_LARGE',
+    });
+  });
+
+  it('rethrows execution aborts unchanged instead of wrapping them', async () => {
+    const read = vi.fn(async () => {
+      throw Object.assign(new Error('operation aborted'), {
+        name: 'AbortError',
+      });
+    });
+    const failure = (await readDependencies(read)
+      .readSource(selected, 1024, {
+        object: 'R3TR/CLAS/ZCL_SAMPLE',
+        component: 'main',
+      })
+      .catch((error: unknown) => error)) as Error;
+
+    expect(failure).not.toBeInstanceOf(AdtFlowError);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.name).toBe('AbortError');
+    expect(failure.message).toBe('operation aborted');
+  });
+
+  it('rethrows unsafe-URI protocol errors unchanged', async () => {
+    const read = vi.fn(async () => {
+      throw new SourceHistoryProtocolError(
+        'SOURCE_HISTORY_URI_UNSAFE',
+        'Source URI escaped the ADT prefix.',
+      );
+    });
+    const failure = (await readDependencies(read)
+      .readSource(selected, 1024)
+      .catch((error: unknown) => error)) as SourceHistoryProtocolError;
+
+    expect(failure).not.toBeInstanceOf(AdtFlowError);
+    expect(failure).toBeInstanceOf(SourceHistoryProtocolError);
+    expect(failure.code).toBe('SOURCE_HISTORY_URI_UNSAFE');
+    expect(failure.message).toBe('Source URI escaped the ADT prefix.');
+  });
+
+  it('rethrows RangeError invalid-argument bugs unchanged', async () => {
+    const read = vi.fn(async () => {
+      throw new RangeError('maxBytes must be a non-negative safe integer.');
+    });
+    const failure = (await readDependencies(read)
+      .readSource(selected, 1024)
+      .catch((error: unknown) => error)) as RangeError;
+
+    expect(failure).not.toBeInstanceOf(AdtFlowError);
+    expect(failure).toBeInstanceOf(RangeError);
+    expect(failure.message).toBe(
+      'maxBytes must be a non-negative safe integer.',
+    );
   });
 });
 
@@ -700,5 +874,54 @@ describe('summarizeSafeSapError', () => {
     expect(summarizeSafeSapError(new Error('boom'))).toBeUndefined();
     expect(summarizeSafeSapError('plain string failure')).toBeUndefined();
     expect(summarizeSafeSapError(null)).toBeUndefined();
+  });
+
+  it('walks the cause chain for transport codes without leaking unsafe text', () => {
+    expect(
+      summarizeSafeSapError({
+        status: 500,
+        statusText: 'Internal Server Error',
+        cause: { code: 'UND_ERR_SOCKET' },
+        url: 'https://secret.example.com/sap/bc/adt',
+      }),
+    ).toBe('HTTP 500 Internal Server Error code=UND_ERR_SOCKET');
+    expect(
+      summarizeSafeSapError(
+        Object.assign(new TypeError('fetch failed'), {
+          cause: Object.assign(new Error('dns'), { code: 'EAI_AGAIN' }),
+        }),
+      ),
+    ).toBe('code=EAI_AGAIN');
+    expect(
+      summarizeSafeSapError({
+        status: 503,
+        statusText: 'Service Unavailable',
+        cause: { statusText: 'Bearer secret123', code: 'ECONNRESET' },
+      }),
+    ).toBe('HTTP 503 Service Unavailable code=ECONNRESET');
+  });
+
+  it('bounds the cause walk at four levels and tolerates cycles', () => {
+    const level4 = { code: 'EAI_AGAIN' };
+    const level3 = { code: 'EPIPE', cause: level4 };
+    const level2 = { code: 'ECONNREFUSED', cause: level3 };
+    const level1 = { code: 'UND_ERR_SOCKET', cause: level2 };
+    const level0 = { code: 'ECONNRESET', cause: level1 };
+    expect(summarizeSafeSapError(level0)).toBe(
+      'code=ECONNRESET code=UND_ERR_SOCKET code=ECONNREFUSED code=EPIPE',
+    );
+
+    const cyclic: Record<string, unknown> = { code: 'ECONNRESET' };
+    cyclic['cause'] = cyclic;
+    expect(summarizeSafeSapError(cyclic)).toBe('code=ECONNRESET');
+  });
+
+  it('drops duplicate parts repeated across cause levels', () => {
+    expect(
+      summarizeSafeSapError({
+        code: 'UND_ERR_SOCKET',
+        cause: { code: 'UND_ERR_SOCKET' },
+      }),
+    ).toBe('code=UND_ERR_SOCKET');
   });
 });

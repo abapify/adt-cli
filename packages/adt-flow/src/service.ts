@@ -252,6 +252,49 @@ function toFormatUnsupportedSkipped(
   };
 }
 
+/** The readSource diagnostics a partial checkout may degrade on. */
+const SOURCE_READ_OMISSION_DIAGNOSTICS = new Set([
+  'SOURCE_VERSION_READ_FAILED',
+  'SOURCE_VERSION_TOO_LARGE',
+]);
+
+/** Whether the error is the enriched immutable-source retrieval failure. */
+function isSourceRetrievalFailure(error: unknown): error is AdtFlowError {
+  return (
+    error instanceof AdtFlowError &&
+    error.code === 'sap_operation_failed' &&
+    SOURCE_READ_OMISSION_DIAGNOSTICS.has(
+      String(error.details?.['diagnostic'] ?? ''),
+    )
+  );
+}
+
+/** The omission diagnostic recorded for a failed immutable source read. */
+function sourceOmissionDiagnostic(error: AdtFlowError): string {
+  return error.details?.['diagnostic'] === 'SOURCE_VERSION_TOO_LARGE'
+    ? 'SOURCE_VERSION_TOO_LARGE'
+    : 'SOURCE_VERSION_READ_FAILED';
+}
+
+/**
+ * A failed immutable source read is reportable: a partial checkout records
+ * the omission with the stage that failed instead of failing the checkout.
+ */
+function toSourceReadSkipped(
+  entry: TransportSourceManifestEntry,
+  diagnostic: string,
+): FlowSkippedObject {
+  return {
+    object: `${entry.object.type}/${entry.object.name}`,
+    component: entry.component.id,
+    diagnostic,
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+    stage: 'source',
+  };
+}
+
 function isMetadataSnapshotEntry(entry: TransportSourceManifestEntry): boolean {
   // Owner-resolved entries (e.g. an explicit-evidence LIMU/MESS row resolved
   // to its R3TR/MSAG owner) must be classified by the materialized repository
@@ -885,12 +928,13 @@ interface GroupResult {
   caveats?: FlowSkippedObject[];
   /** Materialization failed with a deterministic format limitation. */
   formatUnsupported?: boolean;
-  /**
-   * The materialization folded a hash-validated orphaned AFF text-pool
+  /** The materialization folded a hash-validated orphaned AFF text-pool
    * family into the legacy sources, so its `.prog.xml` replacement carries
    * the `<TPOOL>` evidence and the orphan can be reconciled.
    */
   injectedOrphanTextPool?: boolean;
+  /** Immutable source retrieval failed for the selected components. */
+  sourceReadOmitted?: boolean;
 }
 
 function emptyGroupResult(): GroupResult {
@@ -1039,7 +1083,7 @@ async function loadObjectSources(
   const { previous } = pending;
   const sources: Record<string, string> = {};
   let reusedIndexedSource = false;
-  await Promise.all(
+  const outcomes = await Promise.allSettled(
     presentSelections.map(async ({ entry, version }) => {
       if (
         previous &&
@@ -1054,10 +1098,25 @@ async function loadObjectSources(
       }
       calls.source += 1;
       sources[entry.component.id] = await limiters.source.run(() =>
-        dependencies.readSource(version, maxSourceBytes),
+        dependencies.readSource(version, maxSourceBytes, {
+          object: ctx.group.identity.canonical,
+          component: entry.component.id,
+        }),
       );
     }),
   );
+  const rejections = outcomes.filter(
+    (outcome): outcome is PromiseRejectedResult =>
+      outcome.status === 'rejected',
+  );
+  // Concurrent reads reject independently: a recoverable source-read
+  // failure must never mask a fail-closed one (cancellation, protocol,
+  // invalid argument), so the fail-closed classification wins.
+  const failClosedRejection = rejections.find(
+    (rejection) => !isSourceRetrievalFailure(rejection.reason),
+  );
+  if (failClosedRejection !== undefined) throw failClosedRejection.reason;
+  if (rejections.length > 0) throw rejections[0].reason;
   return { sources, reusedIndexedSource };
 }
 
@@ -1597,6 +1656,10 @@ function isProgPxReconciliationCandidate(
     // (FORMAT_SOURCE_COMPONENT_UNSUPPORTED) kept the previous object: its
     // AFF text-pool files must survive until a replacement is written.
     result.formatUnsupported !== true &&
+    // Same for a failed immutable source read: no replacement was written,
+    // so folding away the orphaned AFF family would destroy the only local
+    // copy of its text pool.
+    result.sourceReadOmitted !== true &&
     supersedesOrphanedProgPx(ctx, result)
   );
 }
@@ -1876,19 +1939,36 @@ async function processGroup(ctx: ProcessGroupContext): Promise<GroupResult> {
     return reuseGroupIfExact(ctx, identity, descriptorPath);
   }
 
-  const { sources, reusedIndexedSource } = await loadObjectSources(
-    ctx,
-    presentSelections,
-  );
+  const sourceReadEntries = presentSelections.map(({ entry }) => entry);
+  let loadedSources: LoadedSources;
+  try {
+    loadedSources = await loadObjectSources(ctx, presentSelections);
+  } catch (error) {
+    // A failed immutable source read is a reportable omission for partial
+    // checkouts, while non-partial callers keep the fail-closed contract.
+    if (!ctx.partial || !isSourceRetrievalFailure(error)) throw error;
+    const diagnostic = sourceOmissionDiagnostic(error);
+    return {
+      ...emptyGroupResult(),
+      // Empty ownedPaths preserves a previously materialized object's
+      // files: owned-but-not-desired paths are removal candidates, and the
+      // present descriptor stays the authoritative file map for the next
+      // checkout.
+      skippedUnowned: sourceReadEntries.map((entry) =>
+        toSourceReadSkipped(entry, diagnostic),
+      ),
+      sourceReadOmitted: true,
+    };
+  }
 
   return buildMaterializedResult(ctx, {
     model,
     sources: withAbsentTextPoolSources(ctx, {
-      ...sources,
+      ...loadedSources.sources,
       ...(orphanFold ?? {}),
     }),
     presentSelections,
-    reusedIndexedSource,
+    reusedIndexedSource: loadedSources.reusedIndexedSource,
     injectedOrphanTextPool: orphanFold !== undefined,
   });
 }
@@ -2715,7 +2795,8 @@ function isBaseAbsentCandidate(
     ) &&
     result.excludedByApplicationComponent !== true &&
     result.hasPresentObject !== true &&
-    result.formatUnsupported !== true
+    result.formatUnsupported !== true &&
+    result.sourceReadOmitted !== true
   );
 }
 
@@ -2859,7 +2940,8 @@ function matchedSkippedEntry(
       item.component === entry.component.id &&
       item.sourceTransport === entry.sourceTransport &&
       (item.diagnostic === omissionDiagnostic(entry) ||
-        item.diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'),
+        item.diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED' ||
+        SOURCE_READ_OMISSION_DIAGNOSTICS.has(item.diagnostic)),
   );
 }
 
