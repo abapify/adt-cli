@@ -1,3 +1,14 @@
+## 0.4.152 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin gCTS branch mutation facade actions ([#521](https://github.com/abapify/adt-cli/pull/521))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.151 (2026-12-09)
 
 ### 🚀 Features
