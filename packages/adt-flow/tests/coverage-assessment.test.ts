@@ -549,6 +549,103 @@ describe('flow checkout coverage assessment', () => {
     ]);
   });
 
+  it('accepts unresolved FUNC owner resolutions and classifies them as typed omissions', () => {
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'FUNC',
+            name: 'ZFM_CLEAN_CORE_CALC',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'FUNC',
+              name: 'ZFM_CLEAN_CORE_CALC',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic: {
+              code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+              message:
+                'Neither the function-module URI nor the ADT quick search identifies the owning function group for the FUNC row; the function module may be deleted from its group.',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'LIMU/FUNC/ZFM_CLEAN_CORE_CALC',
+        component: 'object',
+        diagnostic: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('maps an owner-resolved LIMU FUNC row onto its R3TR/FUGR descriptor identity', () => {
+    // A LIMU FUNC leaf resolved through inventoryResolutions to its R3TR FUGR
+    // owner is covered as soon as the owner descriptor materializes: the
+    // function-module leaf is not an independent repository object.
+    const fugrMetadata = 'src/zfg_clean_core.fugr.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'FUNC',
+            name: 'ZFM_CLEAN_CORE_CALC',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: {
+              pgmid: 'LIMU',
+              type: 'FUNC',
+              name: 'ZFM_CLEAN_CORE_CALC',
+            },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'FUGR',
+              name: 'ZFG_CLEAN_CORE',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/FUGR/ZFG_CLEAN_CORE',
+            pgmid: 'R3TR',
+            type: 'FUGR',
+            name: 'ZFG_CLEAN_CORE',
+          },
+          ownedFiles: [{ path: fugrMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [fugrMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+  });
+
   it.each([
     { pgmid: 'R3TR', type: 'TABU', name: 'ZCUSTOMIZING_TABLE' },
     { pgmid: 'R3TR', type: 'CDAT', name: 'ZVIEW_CLUSTER' },

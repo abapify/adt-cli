@@ -2796,16 +2796,18 @@ describe('buildTransportSourceManifest', () => {
       pgmid: 'LIMU',
       wbtype: 'FUGR',
       includeReferenceUri: false,
-      factoryName: 'ZDEMO_NAME',
+      // A distinct factory key keeps the group's own model intact: a
+      // same-named FUNC model would overwrite it and let the group entry
+      // read module history from a program-shaped URI vacuously.
+      factoryName: 'ZDEMO_FUNC',
       metadata: rootSourceMetadata(),
     });
     functionModuleObject('ZDEMO_NAME', 'ZDEMO_NAME');
     mockResolution([group, func], ['DEVK900101', 'DEVK900101']);
     const head = version('00002', 0, ['DEVK900101']);
     const base = version('00001', 1, ['DEVK800001']);
-    const { ctx, quickSearch } = contextWithVersions(
-      vi.fn().mockResolvedValue([head, base]),
-    );
+    const listVersions = vi.fn().mockResolvedValue([head, base]);
+    const { ctx, quickSearch } = contextWithVersions(listVersions);
     quickSearch.mockResolvedValue({
       objectReferences: {
         objectReference: [
@@ -2841,6 +2843,15 @@ describe('buildTransportSourceManifest', () => {
       name: 'ZDEMO_NAME',
       packageName: 'ZPACKAGE',
     });
+    // The group entry reads the group's own source history; the function
+    // module reads its /fmodules/ module history — both must reach the
+    // versions feed reader instead of one shape masking the other.
+    expect(listVersions).toHaveBeenCalledWith(
+      '/sap/bc/adt/functions/groups/zdemo_name/source/main/versions',
+    );
+    expect(listVersions).toHaveBeenCalledWith(
+      '/sap/bc/adt/functions/groups/zdemo_name/fmodules/zdemo_name/source/main/versions',
+    );
   });
 
   it.each([401, 403, 500])(
@@ -3209,7 +3220,11 @@ describe('buildTransportSourceManifest', () => {
       'CPUB',
       'FUNC',
     ]);
-    expect(factoryGet).toHaveBeenCalledWith('/ESOURC/SVIM_IVALUA', 'FUGR');
+    // The group-only FUNC URI supplies the owning group; the module leaf
+    // itself is resolved under it (module history), so the function group
+    // is never loaded as a stand-in repository object — while the public
+    // manifest keeps reporting the owning group as the repository object.
+    expect(factoryGet).not.toHaveBeenCalledWith('/ESOURC/SVIM_IVALUA', 'FUGR');
     expect(factoryGet).toHaveBeenCalledWith('/ESOURC/CL_SVIM_IVALUA', 'CLAS');
     expect(manifest.entries).toHaveLength(2);
     expect(manifest.entries.map((entry) => entry.repositoryObject)).toEqual(
@@ -3235,6 +3250,7 @@ describe('buildTransportSourceManifest', () => {
       factoryName: 'ZFG_PY_LEAN',
       metadata: rootSourceMetadata(),
     });
+    functionModuleObject('ZFG_PY_LEAN', 'ZFM_PY_LEAN_PAYMEDIUM_EVENT_21');
     mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
     const { ctx } = contextWithVersions(
       vi
@@ -3311,7 +3327,7 @@ describe('buildTransportSourceManifest', () => {
     );
     expect(quickSearch).toHaveBeenCalledWith({
       query: 'ZFM_PY_LEAN_PAYMEDIUM_EVENT_21',
-      maxResults: 10,
+      maxResults: 50,
     });
     expect(functionModuleGetMock).toHaveBeenCalledWith(
       'ZFG_PY_LEAN',
@@ -3390,6 +3406,418 @@ describe('buildTransportSourceManifest', () => {
           `/sap/bc/adt/functions/groups/zfg_py_lean/fmodules/${name.toLowerCase()}/source/main`,
       ),
     );
+  });
+
+  it('resolves a FUNC row with a function-module URI to its own version feed', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUNC',
+      objectUri:
+        '/sap/bc/adt/functions/groups/zfg_py_lean/fmodules/zfm_clean_core_calc',
+      factoryName: 'ZFG_PY_LEAN',
+      metadata: rootSourceMetadata(),
+    });
+    functionModuleObject('ZFG_PY_LEAN', 'ZFM_CLEAN_CORE_CALC');
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(
+      vi
+        .fn()
+        .mockResolvedValue([
+          version('00002', 0, ['DEVK900003']),
+          version('00001', 1, ['DEVK800001']),
+        ]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    // The function-module URI carries both identities, so no search is
+    // needed and the module's own feed — not the group main program — is
+    // inspected for source history.
+    expect(quickSearch).not.toHaveBeenCalled();
+    expect(functionModuleGetMock).toHaveBeenCalledWith(
+      'ZFG_PY_LEAN',
+      'ZFM_CLEAN_CORE_CALC',
+      ctx,
+    );
+    expect(factoryGet).toHaveBeenCalledWith('ZFG_PY_LEAN', 'FUGR');
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'ZFM_CLEAN_CORE_CALC',
+          packageName: 'ZPACKAGE',
+        }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: 'ZFG_PY_LEAN',
+          packageName: 'ZPACKAGE',
+        },
+        component: expect.objectContaining({
+          id: 'zfm_clean_core_calc',
+          sourceUri:
+            '/sap/bc/adt/functions/groups/zfg_py_lean/fmodules/zfm_clean_core_calc/source/main',
+        }),
+        exact: true,
+      }),
+    ]);
+  });
+
+  it('resolves FUNC rows without a wbtype through quick search', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: '',
+      objectUri: '',
+      factoryName: 'ZFG_PY_LEAN',
+      metadata: rootSourceMetadata(),
+    });
+    functionModuleObject('ZFG_PY_LEAN', 'ZFM_CLEAN_CORE_CALC');
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(
+      vi
+        .fn()
+        .mockResolvedValue([
+          version('00002', 0, ['DEVK900003']),
+          version('00001', 1, ['DEVK800001']),
+        ]),
+    );
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'ZFM_CLEAN_CORE_CALC',
+            uri: '/sap/bc/adt/functions/groups/zfg_py_lean/fmodules/zfm_clean_core_calc',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: 'ZFM_CLEAN_CORE_CALC',
+      maxResults: 50,
+    });
+    expect(functionModuleGetMock).toHaveBeenCalledWith(
+      'ZFG_PY_LEAN',
+      'ZFM_CLEAN_CORE_CALC',
+      ctx,
+    );
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'ZFM_CLEAN_CORE_CALC',
+        }),
+        repositoryObject: expect.objectContaining({
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: 'ZFG_PY_LEAN',
+        }),
+        component: expect.objectContaining({
+          id: 'zfm_clean_core_calc',
+        }),
+        exact: true,
+      }),
+    ]);
+  });
+
+  it('fails a FUNC row closed when quick search resolves no function-group owner', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUNC',
+      objectUri: '',
+      factoryName: 'ZFM_CLEAN_CORE_CALC',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'ZFM_CLEAN_CORE_CALC',
+            uri: '/sap/bc/adt/programs/zfm_clean_core_calc',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    // Without a function-group owner the row is typed as unresolvable
+    // instead of degrading to a generic FUNC model.
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'ZFM_CLEAN_CORE_CALC',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('rethrows cancellation from the function-group quick search', async () => {
+    const abortError = new Error('The operation was aborted');
+    abortError.name = 'AbortError';
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: '',
+      objectUri: '',
+      factoryName: 'ZFM_CLEAN_CORE_CALC',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockRejectedValue(abortError);
+
+    const failure = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    // Cancellation propagates unwrapped, not as an unresolvable-owner row.
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).toBe('AbortError');
+    expect((failure as { cause?: unknown }).cause).toBeUndefined();
+  });
+
+  it('does not search for FUNC rows with an unrelated wbtype', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'MSAG',
+      objectUri: '',
+      factoryName: 'ZFM_CLEAN_CORE_CALC',
+      metadata: rootSourceMetadata(),
+    });
+    factoryObjects.set('ZFM_CLEAN_CORE_CALC', {
+      objectUri: '/sap/bc/adt/unknown/object',
+    });
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    expect(quickSearch).not.toHaveBeenCalled();
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+  });
+
+  it('resolves namespaced function-module URIs with their namespace intact', async () => {
+    const functionModule = transportObject({
+      name: '/NS/FM',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUNC',
+      objectUri: '/sap/bc/adt/functions/groups/%2fns%2fgrp/fmodules/%2fns%2ffm',
+      factoryName: '/NS/GRP',
+      metadata: rootSourceMetadata(),
+    });
+    functionModuleObject('/NS/GRP', '/NS/FM');
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(
+      vi
+        .fn()
+        .mockResolvedValue([
+          version('00002', 0, ['DEVK900003']),
+          version('00001', 1, ['DEVK800001']),
+        ]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    expect(quickSearch).not.toHaveBeenCalled();
+    expect(functionModuleGetMock).toHaveBeenCalledWith(
+      '/NS/GRP',
+      '/NS/FM',
+      ctx,
+    );
+    expect(manifest.entries[0]).toMatchObject({
+      object: expect.objectContaining({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: '/NS/FM',
+      }),
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'FUGR',
+        name: '/NS/GRP',
+        packageName: 'ZPACKAGE',
+      },
+      exact: true,
+    });
+  });
+
+  it.each([
+    '/sap/bc/adt/functions/groups/zfg/../evil',
+    '/sap/bc/adt/functions/groups/%2e%2e/evil',
+    '/sap/bc/adt/functions/groups/.',
+    '/sap/bc/adt/functions/groups/zfg#frag',
+    '/sap/bc/adt/functions/groups/zfg\\evil',
+    '/sap/bc/adt/functions/groups/zfg/fmodules/zfm/../../evil',
+  ])(
+    'fails a FUNC row closed on the unsafe URI %s instead of weaker evidence',
+    async (unsafeUri) => {
+      const functionModule = transportObject({
+        name: 'ZFM_CLEAN_CORE_CALC',
+        type: 'FUNC',
+        pgmid: 'LIMU',
+        wbtype: 'FUNC',
+        objectUri: unsafeUri,
+        factoryName: 'ZFM_CLEAN_CORE_CALC',
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+      const { ctx, quickSearch } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900003'],
+        {},
+        ctx,
+      );
+
+      // An unsafe explicit URI is contradictory evidence: neither the group
+      // main program nor a quick search may be consulted for it.
+      expect(quickSearch).not.toHaveBeenCalled();
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(manifest.entries[0]).toMatchObject({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'ZFM_CLEAN_CORE_CALC',
+        }),
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+        }),
+      });
+    },
+  );
+
+  it('fails a FUNC row closed when its URI module name contradicts the leaf name', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_A',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUNC',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/fmodules/zfm_b',
+      factoryName: 'ZFM_A',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    // The /fmodules/ URI is authoritative: a contradicting module name must
+    // never fall back to the group main program (SAPLZFG) or a quick search.
+    expect(quickSearch).not.toHaveBeenCalled();
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: expect.objectContaining({
+        code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+      }),
+    });
+  });
+
+  it('keeps a deleted LIMU FUNC leaf from tombstoning its living function group', async () => {
+    const functionModule = transportObject({
+      name: 'ZFM_CLEAN_CORE_CALC',
+      type: 'FUNC',
+      pgmid: 'LIMU',
+      wbtype: 'FUNC',
+      deleted: true,
+      objectUri:
+        '/sap/bc/adt/functions/groups/zfg_clean_core/fmodules/zfm_clean_core_calc',
+      factoryName: 'ZFG_CLEAN_CORE',
+      metadata: rootSourceMetadata(),
+    });
+    functionModuleObject('ZFG_CLEAN_CORE', 'ZFM_CLEAN_CORE_CALC');
+    mockResolution([functionModule], ['DEVK900003'], ['DEVK900003']);
+    const { ctx } = contextWithVersions(
+      vi
+        .fn()
+        .mockResolvedValue([
+          version('00002', 0, ['DEVK900003']),
+          version('00001', 1, ['DEVK800001']),
+        ]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900003'],
+      {},
+      ctx,
+    );
+
+    // The function group stays alive: the leaf's deletion flag never reaches
+    // the resolved owner, and the entry selects living source versions.
+    expect(manifest.entries[0]).toMatchObject({
+      object: expect.objectContaining({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'ZFM_CLEAN_CORE_CALC',
+      }),
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'FUGR',
+        name: 'ZFG_CLEAN_CORE',
+      },
+      changeKind: 'modified',
+      exact: true,
+    });
   });
 
   it('ignores R3TR SUSK authorization-maintenance assignments as non-source entries', async () => {
@@ -5247,6 +5675,50 @@ describe('buildTransportSourceManifest', () => {
       includeReferenceUri: false,
       factoryName: 'ZMSAG_MESSAGES',
       metadata: { name: 'ZMSAG_OTHER', packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions, vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'MESS_SOURCE_OWNER_UNRESOLVED' },
+    });
+    expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('treats a loader-rejected mismatched MSAG response as unverified ownership', async () => {
+    const object = transportObject({
+      name: 'ZMSAG_MESSAGES001',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MESS',
+      includeReferenceUri: false,
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      // The real AdkMessageClass loader rejects a response naming a
+      // different class with its typed marker before any data is stored;
+      // classification maps the marker to OBJECT_METADATA_INVALID, which
+      // stays unverified ownership instead of an operational fault.
+      load: vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(
+            new Error(
+              'ADT message class returned incomplete or mismatched metadata',
+            ),
+            { code: 'MSAG_METADATA_MISMATCH' },
+          ),
+        ),
     });
     mockResolution([object], ['DEVK900002']);
     const listVersions = vi.fn();
