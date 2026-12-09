@@ -130,40 +130,50 @@ async function resolveCloneDescription(
   }
 }
 
+interface CloneSourceCopyInput {
+  targetUri: string;
+  sourceCode: string;
+  targetName: string;
+  sourceType: CloneObjectType;
+  transport?: string;
+}
+
 async function copySourceToClone(
   client: AdtClient,
-  targetUri: string,
-  sourceCode: string,
-  targetName: string,
-  sourceType: CloneObjectType,
-  transport?: string,
+  input: CloneSourceCopyInput,
 ): Promise<void> {
   const lockService = createLockService(client);
   let lockHandle: string | undefined;
 
   try {
-    const lockResult = await lockService.lock(targetUri, {
-      transport,
-      objectName: targetName,
-      objectType: sourceType,
+    const lockResult = await lockService.lock(input.targetUri, {
+      transport: input.transport,
+      objectName: input.targetName,
+      objectType: input.sourceType,
     });
     lockHandle = lockResult.handle;
-    const effectiveTransport = resolveLockCorrelation(lockResult, transport);
+    const effectiveTransport = resolveLockCorrelation(
+      lockResult,
+      input.transport,
+    );
 
     const putParams = new URLSearchParams({
       lockHandle,
       ...(effectiveTransport ? { corrNr: effectiveTransport } : {}),
     });
 
-    await client.fetch(`${targetUri}/source/main?${putParams.toString()}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'text/plain' },
-      body: sourceCode,
-    });
+    await client.fetch(
+      `${input.targetUri}/source/main?${putParams.toString()}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'text/plain' },
+        body: input.sourceCode,
+      },
+    );
   } finally {
     if (lockHandle) {
       try {
-        await lockService.unlock(targetUri, { lockHandle });
+        await lockService.unlock(input.targetUri, { lockHandle });
       } catch {
         // Preserve the pre-extraction behavior: unlock errors in error paths are ignored.
       }
@@ -210,14 +220,13 @@ export async function cloneAdtObject(
     input.targetObjectName,
   );
 
-  await copySourceToClone(
-    client,
+  await copySourceToClone(client, {
     targetUri,
     sourceCode,
-    input.targetObjectName,
-    input.sourceObjectType,
-    input.transport,
-  );
+    targetName: input.targetObjectName,
+    sourceType: input.sourceObjectType,
+    ...(input.transport !== undefined ? { transport: input.transport } : {}),
+  });
 
   return { description, targetUri };
 }
