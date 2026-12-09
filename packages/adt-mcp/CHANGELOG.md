@@ -1,3 +1,14 @@
+## 0.4.157 (2026-12-09)
+
+### 🩹 Fixes
+
+- **mcp:** enforce strict sap_write source action input ([#526](https://github.com/abapify/adt-cli/pull/526))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.156 (2026-12-09)
 
 ### 🚀 Features
