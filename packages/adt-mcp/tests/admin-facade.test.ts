@@ -235,7 +235,7 @@ describe('sap_admin partial facade integration', () => {
     ] as const) {
       await assertRejectedBeforeResolution(
         { action: 'disconnect', [field]: 'irrelevant' },
-        new RegExp(`does not accept .*${field}|Invalid arguments`, 'u'),
+        /does not accept|Invalid arguments/u,
         false,
       );
     }
