@@ -12,8 +12,8 @@
     "scriptedRoundTrips": "Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.",
     "toolSelectionErrorRate": "Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.",
     "serializedJson": "Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.",
-    "implementedFacade": "sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_admin implements exact MCP transport-control connect/disconnect session lifecycle aliases plus the read-only system_info/discovery slice and the four typed read-only FLP actions flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile, sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run/checkin_apply local-checkin slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, and the surface does not include other ancillary-service administration or broader transport management.",
-    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is implemented only as the partial connect/disconnect/system_info/discovery plus typed FLP-read slice; connect and disconnect are MCP transport-control lifecycle aliases rather than CLI or repository operations, while gcts, rfc, certificates, and generic operation dispatch remain projection-only. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while clone_object is implemented in the partial facade without activation or rollback (create_object_with_source is implemented without activation or rollback, and destructive delete_object is implemented without confirmation, activation, or rollback semantics), activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented while other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
+    "implementedFacade": "sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_admin implements exact MCP transport-control connect/disconnect session lifecycle aliases plus the read-only system_info/discovery slice and the four typed read-only FLP actions flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile plus the two typed read-only STRUST actions certificates_list_pses and certificates_list, sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run/checkin_apply local-checkin slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, and the surface does not include gCTS/RFC administration, certificate mutations, or broader transport management.",
+    "projection": "The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is implemented only as the partial connect/disconnect/system_info/discovery plus typed FLP-read and STRUST-read slice; connect and disconnect are MCP transport-control lifecycle aliases rather than CLI or repository operations, while gcts, rfc, certificates_upload, and certificates_delete remain projection-only, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while clone_object is implemented in the partial facade without activation or rollback (create_object_with_source is implemented without activation or rollback, and destructive delete_object is implemented without confirmation, activation, or rollback semantics), activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented while other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact."
   },
   "methodology": {
     "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.",
@@ -1714,7 +1714,7 @@
       "sap_write",
       "sap_transport"
     ],
-    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: sap_admin implements only connect/disconnect/session lifecycle control plus read-only system_info/discovery and typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile, while gcts, rfc, certificates, and generic operation dispatch remain projection-only; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, while other task-management actions remain projection-only; write implements only the create_object_with_source composite plus update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
+    "boundary": "Measured through the real registration path in facade mode. This is not the full projected facade: sap_admin implements only connect/disconnect/session lifecycle control plus read-only system_info/discovery and typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list, while gcts, rfc, certificates_upload, and certificates_delete remain projection-only, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, while other task-management actions remain projection-only; write implements only the create_object_with_source composite plus update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.",
     "surface": {
       "toolCount": 8,
       "toolNames": [
@@ -1728,22 +1728,22 @@
         "sap_transport"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 23437,
-        "characters": 23433,
+        "utf8Bytes": 24327,
+        "characters": 24323,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 5859,
+          "tokens": 6081,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "84ba81528ac2ae69f7d29715d5fe478ea3db68fa757b38d854c291c828bde8c7",
+        "sha256": "81ff5472331d8e913571399ddb0a4864319de3ea29cac3579f4d8bc3fbe5e678",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 19634,
-        "characters": 19630,
+        "utf8Bytes": 20405,
+        "characters": 20401,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 4908,
+          "tokens": 5101,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1751,13 +1751,13 @@
       "tools": [
         {
           "name": "sap_admin",
-          "descriptionCharacters": 495,
+          "descriptionCharacters": 614,
           "inputSchema": {
-            "utf8Bytes": 2073,
-            "characters": 2073,
+            "utf8Bytes": 2844,
+            "characters": 2844,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 519,
+              "tokens": 711,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -2669,22 +2669,22 @@
         "sap_admin"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 13404,
-        "characters": 13404,
+        "utf8Bytes": 14295,
+        "characters": 14295,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 3351,
+          "tokens": 3574,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "dafd3a979b3359ea5d435ae42020356871ec258f24495c2ae166071a7183d18f",
+        "sha256": "bddb9c61e0740b0bbf44a946af30d9e8cbda820f4c4a2636b5a58150450bc7fe",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 11327,
-        "characters": 11327,
+        "utf8Bytes": 12083,
+        "characters": 12083,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 2832,
+          "tokens": 3021,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -2783,13 +2783,13 @@
         },
         {
           "name": "sap_admin",
-          "descriptionCharacters": 336,
+          "descriptionCharacters": 471,
           "inputSchema": {
-            "utf8Bytes": 1621,
-            "characters": 1621,
+            "utf8Bytes": 2377,
+            "characters": 2377,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 406,
+              "tokens": 595,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -3408,7 +3408,7 @@
       },
       {
         "name": "sap_admin",
-        "description": "End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile actions.",
+        "description": "End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list actions; certificates_upload and certificates_delete are unimplemented end-state projection actions.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3455,6 +3455,24 @@
               "type": "string",
               "minLength": 1
             },
+            "context": {
+              "description": "Required non-empty STRUST PSE context for the implemented typed certificates_list action and the unimplemented certificate mutation projection actions",
+              "type": "string",
+              "minLength": 1
+            },
+            "applic": {
+              "description": "Required non-empty STRUST PSE application for the implemented typed certificates_list action and the unimplemented certificate mutation projection actions",
+              "type": "string",
+              "minLength": 1
+            },
+            "pem": {
+              "description": "PEM certificate text for the unimplemented typed certificates_upload projection action only",
+              "type": "string"
+            },
+            "certId": {
+              "description": "Certificate id for the unimplemented typed certificates_delete projection action only",
+              "type": "string"
+            },
             "operation": {
               "description": "Ancillary service operation when an end-state projection action requires one; not implemented by the partial production facade",
               "type": "string"
@@ -3475,9 +3493,12 @@
                 "flp_list_groups",
                 "flp_list_tiles",
                 "flp_get_tile",
+                "certificates_list_pses",
+                "certificates_list",
+                "certificates_upload",
+                "certificates_delete",
                 "gcts",
-                "rfc",
-                "certificates"
+                "rfc"
               ]
             }
           },
@@ -3501,21 +3522,21 @@
     },
     "toolsListResultJsonUtf8Bytes": {
       "current": 114028,
-      "projected": 13404,
-      "reduction": 100624,
-      "reductionPercent": 88.24
+      "projected": 14295,
+      "reduction": 99733,
+      "reductionPercent": 87.46
     },
     "inputSchemaUtf8Bytes": {
       "current": 92070,
-      "projected": 11327,
-      "reduction": 80743,
-      "reductionPercent": 87.7
+      "projected": 12083,
+      "reduction": 79987,
+      "reductionPercent": 86.88
     },
     "approximateToolsListTokens": {
       "current": 28501,
-      "projected": 3351,
-      "reduction": 25150,
-      "reductionPercent": 88.24,
+      "projected": 3574,
+      "reduction": 24927,
+      "reductionPercent": 87.46,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {

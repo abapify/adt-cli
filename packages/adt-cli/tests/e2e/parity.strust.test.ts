@@ -29,7 +29,7 @@ describe('parity: strust', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -42,6 +42,12 @@ describe('parity: strust', () => {
 
     const mcp = await callMcpTool(harness, 'list_pses', {});
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'certificates_list_pses',
+    });
+    expect(facade.isError, JSON.stringify(facade.json)).toBe(false);
+    expect(facade.json).toEqual(mcp.json);
   });
 
   it('get PSE (list certs): CLI `strust get` + MCP `list_certs`', async () => {
@@ -59,6 +65,14 @@ describe('parity: strust', () => {
       applic: 'DFAULT',
     });
     expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'certificates_list',
+      context: 'SSLC',
+      applic: 'DFAULT',
+    });
+    expect(facade.isError, JSON.stringify(facade.json)).toBe(false);
+    expect(facade.json).toEqual(mcp.json);
   });
 
   it('upload cert: CLI `strust put <pem-file>` + MCP `upload_cert`', async () => {

@@ -122,13 +122,22 @@ test('session lifecycle mutations remain visible even when the coarse catalogue 
   assert.strictEqual(disconnect.mutationKind, 'local_state');
 });
 
-test('sap_admin FLP actions use exact read inventory with shared implementation evidence', () => {
-  for (const action of [
-    'flp_list_catalogs',
-    'flp_list_groups',
-    'flp_list_tiles',
-    'flp_get_tile',
-  ] as const) {
+test('sap_admin FLP and certificate actions use exact read inventory with shared implementation evidence', () => {
+  const cases = [
+    ['flp_list_catalogs', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
+    ['flp_list_groups', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
+    ['flp_list_tiles', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
+    ['flp_get_tile', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
+    [
+      'certificates_list_pses',
+      'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
+    ],
+    [
+      'certificates_list',
+      'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
+    ],
+  ] as const;
+  for (const [action, implementationFile] of cases) {
     const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
     assert.ok(entry, `sap_admin/${action} must have exact inventory evidence`);
     assert.strictEqual(entry.id, 'control.read.mcp_admin_facade');
@@ -137,11 +146,10 @@ test('sap_admin FLP actions use exact read inventory with shared implementation 
     assert.ok(
       entry.evidence.some(
         (evidence) =>
-          evidence.file ===
-            'packages/adt-mcp/src/lib/tools/flp-operations.ts' &&
+          evidence.file === implementationFile &&
           evidence.symbol.startsWith('execute'),
       ),
-      `sap_admin/${action} inventory must evidence the shared FLP operations`,
+      `sap_admin/${action} inventory must evidence the shared operation implementation`,
     );
   }
 });

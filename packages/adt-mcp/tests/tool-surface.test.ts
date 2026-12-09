@@ -163,6 +163,8 @@ describe('MCP tool surface configuration', () => {
           'flp_list_groups',
           'flp_list_tiles',
           'flp_get_tile',
+          'certificates_list_pses',
+          'certificates_list',
         ],
       );
       assert.deepEqual(

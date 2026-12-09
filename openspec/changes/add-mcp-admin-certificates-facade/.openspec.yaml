@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly two typed read-only STRUST certificate/PSE administration actions in the opt-in sap_admin facade over exact fine-grained MCP behavior while preserving fine-grained compatibility tools, write-safety, destination scope enforcement, and synthetic mock-only evidence boundaries

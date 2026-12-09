@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
+import { executeListCertificatesRead } from './certificate-operations';
 
 export function registerListCertsTool(
   server: McpServer,
@@ -22,29 +22,6 @@ export function registerListCertsTool(
       context: z.string().describe('PSE context (e.g. SSLC, SSLS)'),
       applic: z.string().describe('PSE application (e.g. DFAULT, ANONYM)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const result = await client.adt.system.security.pses.listCertificates(
-          args.context,
-          args.applic,
-        );
-        return {
-          content: [
-            { type: 'text' as const, text: JSON.stringify(result, null, 2) },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `list_certs failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeListCertificatesRead(ctx, args, extra ?? {}),
   );
 }

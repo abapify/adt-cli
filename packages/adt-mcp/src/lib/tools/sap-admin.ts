@@ -2,9 +2,9 @@
  * Tool: sap_admin – opt-in partial administration facade.
  *
  * This slice intentionally covers only exact MCP session lifecycle control and
- * system-info/service-discovery reads, and four read-only FLP queries. It delegates
- * every action to the same operation implementation as the corresponding
- * fine-grained tool.
+ * system-info/service-discovery reads, four read-only FLP queries, and two
+ * read-only STRUST inventory queries. It delegates every action to the same
+ * operation implementation as the corresponding fine-grained tool.
  */
 
 import { z } from 'zod';
@@ -33,6 +33,10 @@ import {
   executeListFlpGroupsRead,
   executeListFlpTilesRead,
 } from './flp-operations';
+import {
+  executeListCertificatesRead,
+  executeListPsesRead,
+} from './certificate-operations';
 
 export const SAP_ADMIN_ACTIONS = [
   'connect',
@@ -43,6 +47,8 @@ export const SAP_ADMIN_ACTIONS = [
   'flp_list_groups',
   'flp_list_tiles',
   'flp_get_tile',
+  'certificates_list_pses',
+  'certificates_list',
 ] as const;
 
 export type SapAdminAction = (typeof SAP_ADMIN_ACTIONS)[number];
@@ -77,6 +83,12 @@ const ADMIN_ACTION_INPUT_SCHEMAS = {
     ...ADMIN_CONNECTION_INPUT_SHAPE,
     tileId: z.string().min(1),
   }),
+  certificates_list_pses: z.looseObject(ADMIN_CONNECTION_INPUT_SHAPE),
+  certificates_list: z.looseObject({
+    ...ADMIN_CONNECTION_INPUT_SHAPE,
+    context: z.string().min(1),
+    applic: z.string().min(1),
+  }),
 } as const;
 
 const ADMIN_ROUTING_FIELDS = [
@@ -98,19 +110,26 @@ const ADMIN_ACTION_ALLOWED_FIELDS: Record<SapAdminAction, readonly string[]> = {
   flp_list_groups: ADMIN_ROUTING_FIELDS,
   flp_list_tiles: [...ADMIN_ROUTING_FIELDS, 'catalogId'],
   flp_get_tile: [...ADMIN_ROUTING_FIELDS, 'tileId'],
+  certificates_list_pses: ADMIN_ROUTING_FIELDS,
+  certificates_list: [...ADMIN_ROUTING_FIELDS, 'context', 'applic'],
 };
+
+const ADMIN_SYSTEM_DISCOVERY_FIELDS = ['scope', 'filter'] as const;
+const ADMIN_FLP_INPUT_FIELDS = ['catalogId', 'tileId'] as const;
+const ADMIN_CERTIFICATE_INPUT_FIELDS = ['context', 'applic'] as const;
+const ADMIN_CERTIFICATE_MUTATION_FIELDS = ['certId', 'pem'] as const;
+const ADMIN_RAW_URI_FIELDS = ['objectUri', 'objectUris'] as const;
 
 const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
   SapAdminAction,
   readonly string[]
 > = {
   connect: [
-    'scope',
-    'filter',
-    'catalogId',
-    'tileId',
-    'objectUri',
-    'objectUris',
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
   ],
   disconnect: [
     'baseUrl',
@@ -118,33 +137,67 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     'username',
     'password',
     'systemId',
-    'scope',
-    'filter',
-    'catalogId',
-    'tileId',
-    'objectUri',
-    'objectUris',
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
   ],
-  system_info: ['filter', 'catalogId', 'tileId', 'objectUri', 'objectUris'],
-  discovery: ['scope', 'catalogId', 'tileId', 'objectUri', 'objectUris'],
-  flp_list_catalogs: [
-    'scope',
+  system_info: [
     'filter',
-    'catalogId',
-    'tileId',
-    'objectUri',
-    'objectUris',
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  discovery: [
+    'scope',
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  flp_list_catalogs: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
   ],
   flp_list_groups: [
-    'scope',
-    'filter',
-    'catalogId',
-    'tileId',
-    'objectUri',
-    'objectUris',
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
   ],
-  flp_list_tiles: ['scope', 'filter', 'tileId', 'objectUri', 'objectUris'],
-  flp_get_tile: ['scope', 'filter', 'catalogId', 'objectUri', 'objectUris'],
+  flp_list_tiles: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    'tileId',
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  flp_get_tile: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    'catalogId',
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  certificates_list_pses: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  certificates_list: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
 };
 
 function validateAdminActionInput<Schema extends z.ZodType>(
@@ -276,6 +329,28 @@ const executeAdminFlpGetTile = createAdminAction(
     ),
 );
 
+const executeAdminCertificatesListPses = createAdminAction(
+  'certificates_list_pses',
+  ADMIN_ACTION_INPUT_SCHEMAS.certificates_list_pses,
+  (ctx, args, extra) =>
+    executeListPsesRead(ctx, facadeConnectionArgs(args), extra),
+);
+
+const executeAdminCertificatesList = createAdminAction(
+  'certificates_list',
+  ADMIN_ACTION_INPUT_SCHEMAS.certificates_list,
+  (ctx, args, extra, input) =>
+    executeListCertificatesRead(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        context: input.context,
+        applic: input.applic,
+      },
+      extra,
+    ),
+);
+
 async function executeAdminAction(
   ctx: ToolContext,
   args: AdminActionArgs,
@@ -298,6 +373,10 @@ async function executeAdminAction(
       return executeAdminFlpListTiles(ctx, args, extra);
     case 'flp_get_tile':
       return executeAdminFlpGetTile(ctx, args, extra);
+    case 'certificates_list_pses':
+      return executeAdminCertificatesListPses(ctx, args, extra);
+    case 'certificates_list':
+      return executeAdminCertificatesList(ctx, args, extra);
     default:
       return errorResult(`Unknown sap_admin action: ${String(args.action)}`);
   }
@@ -311,36 +390,36 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, or read Fiori Launchpad catalogs, groups, and tiles through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile are implemented in this slice; gcts, rfc, certificates, generic operation dispatch, and all other administration actions are not implemented.',
+        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, or read STRUST PSE/certificate inventory through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list are implemented in this slice; gcts, rfc, coarse certificates dispatch, certificate upload/delete, generic operation dispatch, and all other administration actions are not implemented.',
       inputSchema: z.strictObject({
         baseUrl: sessionOrConnectionShape.baseUrl.describe(
-          'SAP system base URL. Accepted for connect/system_info/discovery/FLP-read routing; rejected by disconnect.',
+          'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
         ),
         client: sessionOrConnectionShape.client.describe(
-          'SAP client number. Accepted for connect/system_info/discovery/FLP-read routing; rejected by disconnect.',
+          'SAP client number. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
         ),
         username: sessionOrConnectionShape.username.describe(
-          'Username for basic auth. Accepted for connect/system_info/discovery/FLP-read routing; rejected by disconnect.',
+          'Username for basic auth. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
         ),
         password: sessionOrConnectionShape.password.describe(
-          'Password for basic auth. Accepted for connect/system_info/discovery/FLP-read routing; rejected by disconnect.',
+          'Password for basic auth. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
         ),
         systemId: sessionOrConnectionShape.systemId.describe(
-          'Logical system id. Accepted for connect/system_info/discovery/FLP-read routing; rejected by disconnect.',
+          'Logical system id. Accepted for connect/system_info/discovery/FLP/certificate-read routing; rejected by disconnect.',
         ),
         action: z
           .enum(SAP_ADMIN_ACTIONS)
           .describe(
-            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile.',
+            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, and certificates_list.',
           ),
         scope: systemInfoReadInputShape.scope.describe(
-          'Optional only for system_info: what to retrieve (default: both). Rejected by connect, disconnect, discovery, and the FLP read actions.',
+          'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
         ),
         filter: z
           .string()
           .optional()
           .describe(
-            'Optional only for discovery: filter workspaces by title substring. Rejected by connect, disconnect, system_info, and the FLP read actions.',
+            'Optional only for discovery: filter workspaces by title substring. Rejected by every other action.',
           ),
         catalogId: z
           .string()
@@ -354,7 +433,21 @@ export function registerSapAdminTool(
           .min(1)
           .optional()
           .describe(
-            'Required non-empty only for flp_get_tile: full CHIP id. Rejected by every other action.',
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is flp_get_tile. Full CHIP id. Rejected by every other action.',
+          ),
+        context: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list. STRUST PSE context (for example SSLC). Rejected by every other action, including certificates_list_pses.',
+          ),
+        applic: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is certificates_list. STRUST PSE application (for example DFAULT). Rejected by every other action, including certificates_list_pses.',
           ),
         objectUri: z.never().optional(),
         objectUris: z.never().optional(),

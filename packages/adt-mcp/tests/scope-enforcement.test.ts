@@ -77,13 +77,23 @@ test('admin facade action classes separate implemented access from fail-closed u
     'flp_list_groups',
     'flp_list_tiles',
     'flp_get_tile',
+    'certificates_list_pses',
+    'certificates_list',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'read',
     );
   }
-  for (const action of ['gcts', 'rfc', 'flp', 'certificates'] as const) {
+  for (const action of [
+    'gcts',
+    'rfc',
+    'flp',
+    'certificates',
+    'certificates_upload',
+    'certificates_delete',
+    'operation',
+  ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
@@ -626,6 +636,8 @@ test('destination mode lists the exact partial facade without raw URI fields and
         'flp_list_groups',
         'flp_list_tiles',
         'flp_get_tile',
+        'certificates_list_pses',
+        'certificates_list',
       ],
     );
     assert.deepEqual(
@@ -723,6 +735,8 @@ test('destination mode lists the exact partial facade without raw URI fields and
       ['flp_list_groups', {}],
       ['flp_list_tiles', { catalogId: '/UI2/CATALOG_ALL' }],
       ['flp_get_tile', { tileId: 'X-SAP-UI2-CHIP:/MOCK/TILE_1' }],
+      ['certificates_list_pses', {}],
+      ['certificates_list', { context: 'SSLC', applic: 'DFAULT' }],
     ] as const) {
       const admittedFlpAdmin = await client.callTool({
         name: 'sap_admin',

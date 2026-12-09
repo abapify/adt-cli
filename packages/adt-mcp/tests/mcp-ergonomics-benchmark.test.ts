@@ -158,11 +158,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read slice/i,
+      /sap_admin is implemented only as the partial connect\/disconnect\/system_info\/discovery plus typed FLP-read and STRUST-read slice/i,
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts, rfc, certificates, and generic operation dispatch remain projection-only/i,
+      /gcts, rfc, certificates_upload, and certificates_delete remain projection-only/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -198,7 +198,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery and typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile/i,
+      /sap_admin implements only connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery and typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -243,10 +243,18 @@ describe('MCP ergonomics benchmark', () => {
       'flp_list_groups',
       'flp_list_tiles',
       'flp_get_tile',
+      'certificates_list_pses',
+      'certificates_list',
+      'certificates_upload',
+      'certificates_delete',
       'gcts',
       'rfc',
-      'certificates',
     ]);
+    assert.equal(
+      projectedFacadeToolActions(admin).includes('certificates'),
+      false,
+      'coarse certificates dispatch must not remain in the projection',
+    );
     const properties = admin.inputSchema.properties as Record<
       string,
       { enum?: string[]; type?: string; description?: string }
@@ -255,6 +263,12 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.filter?.type, 'string');
     assert.equal(properties.catalogId?.type, 'string');
     assert.equal(properties.tileId?.type, 'string');
+    assert.equal(properties.context?.type, 'string');
+    assert.equal(properties.applic?.type, 'string');
+    assert.match(
+      String(properties.pem?.description),
+      /unimplemented typed certificates_upload projection action only/i,
+    );
     assert.match(
       String(properties.operation?.description),
       /not implemented by the partial production facade/i,
