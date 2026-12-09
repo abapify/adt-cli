@@ -295,7 +295,7 @@ describe('adt-mcp HTTP integration', () => {
     }
   });
 
-  it('facade FLP, STRUST, RFC, and read-only gCTS actions exactly match fine-grained output over HTTP session reuse', async () => {
+  it('facade FLP, STRUST, RFC, and typed gCTS actions exactly match fine-grained output over HTTP session reuse', async () => {
     const { client, transport } = await connectClient();
     try {
       const connect = await callToolEvidence(client, 'sap_admin', {
@@ -355,6 +355,21 @@ describe('adt-mcp HTTP integration', () => {
           'gcts_config',
           'gcts_config_list',
           { rid: 'example-repo', action: 'list' },
+        ],
+        [
+          'gcts_config',
+          'gcts_config_set',
+          {
+            rid: 'example-repo',
+            action: 'set',
+            key: 'MY_KEY',
+            value: 'my-value',
+          },
+        ],
+        [
+          'gcts_config',
+          'gcts_config_unset',
+          { rid: 'example-repo', action: 'unset', key: 'MY_KEY' },
         ],
       ] as const;
 

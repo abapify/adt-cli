@@ -218,6 +218,72 @@ test('sap_admin gCTS config reads use the existing mixed-action read inventory w
   );
 });
 
+test('sap_admin gCTS config mutations use the existing exact write inventory with shared operation and facade evidence', () => {
+  const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'gcts_config_set');
+  assert.ok(
+    entry,
+    'sap_admin/gcts_config_set must have exact inventory evidence',
+  );
+  assert.strictEqual(entry.id, 'sap.gcts.config.write');
+  assert.strictEqual(entry.riskClass, 'write');
+  assert.strictEqual(entry.mutationKind, 'configure');
+
+  for (const action of ['gcts_config_set', 'gcts_config_unset'] as const) {
+    const exact = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(exact, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(exact.id, 'sap.gcts.config.write');
+    assert.ok(
+      exact.surfaceBindings.some(
+        (binding) =>
+          binding.surface === 'mcp' &&
+          binding.operation === 'sap_admin' &&
+          binding.action === action,
+      ),
+      `sap_admin/${action} must be an exact facade binding`,
+    );
+  }
+
+  for (const action of ['set', 'unset'] as const) {
+    const fine = findWriteSafetyBinding('mcp', 'gcts_config', action);
+    assert.strictEqual(
+      fine?.id,
+      'sap.gcts.config.write',
+      `fine-grained gcts_config/${action} must remain on the same write identity`,
+    );
+  }
+
+  for (const cliAction of ['set', 'unset', 'delete'] as const) {
+    const cli = findWriteSafetyBinding('cli', 'gcts config', cliAction);
+    assert.strictEqual(
+      cli?.id,
+      'sap.gcts.config.write',
+      `CLI gcts config/${cliAction} must remain on the same write identity`,
+    );
+  }
+
+  assert.ok(
+    entry.evidence.some(
+      (evidence) =>
+        evidence.file === 'packages/adt-mcp/src/lib/tools/gcts-operations.ts' &&
+        evidence.symbol === 'executeGctsConfig',
+    ),
+    'sap.gcts.config.write inventory must evidence the shared mixed-action implementation',
+  );
+  for (const symbol of [
+    'executeAdminGctsConfigSet',
+    'executeAdminGctsConfigUnset',
+  ] as const) {
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file === 'packages/adt-mcp/src/lib/tools/sap-admin.ts' &&
+          evidence.symbol === symbol,
+      ),
+      `sap.gcts.config.write inventory must evidence facade adapter ${symbol}`,
+    );
+  }
+});
+
 test('sap_admin rfc uses the existing exact external invocation inventory with shared implementation evidence', () => {
   const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'rfc');
   assert.ok(entry, 'sap_admin/rfc must have exact inventory evidence');

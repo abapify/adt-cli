@@ -1,10 +1,10 @@
 /**
  * Shared gCTS operation implementations.
  *
- * Fine-grained gCTS tools and the explicit typed sap_admin read-only facade
- * actions are thin adapters over these functions. Keeping endpoint selection,
- * success serialization, validation ordering, and compatibility error prefixes
- * here prevents semantic drift between the two MCP surfaces.
+ * Fine-grained gCTS tools and the explicit typed sap_admin facade actions are
+ * thin adapters over these functions. Keeping endpoint selection, success
+ * serialization, validation ordering, and compatibility error prefixes here
+ * prevents semantic drift between the two MCP surfaces.
  */
 
 import type { ToolContext } from '../types';
@@ -101,8 +101,8 @@ export interface GctsConfigInput extends LegacyConnectionArgs {
 
 /**
  * Exact mixed-action gcts_config operation. The administration facade exposes
- * only the get/list read branches; set/unset remain available only through the
- * write-gated fine-grained compatibility tool.
+ * typed get/list read aliases and write-gated set/unset aliases; it does not
+ * expose the coarse mixed-action compatibility shape.
  */
 export async function executeGctsConfig(
   ctx: ToolContext,

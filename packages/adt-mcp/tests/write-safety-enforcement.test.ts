@@ -566,8 +566,6 @@ describe('MCP write-safety enforcement', () => {
       'gcts_create_branch',
       'gcts_switch_branch',
       'gcts_commit',
-      'gcts_config_set',
-      'gcts_config_unset',
     ] as const) {
       assertDeniedUnknownDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
@@ -591,6 +589,24 @@ describe('MCP write-safety enforcement', () => {
         key: 'VCS_TARGET_DIR',
       },
       { action: 'gcts_config_list', rid: 'example-repo' },
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: 'CLIENT_VCS_AUTH_TOKEN',
+        value: 'redacted-config-value-marker',
+        activate: true,
+        transport: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_config_unset',
+        rid: 'example-repo',
+        key: 'CLIENT_VCS_AUTH_TOKEN',
+        dryRun: true,
+        transportNumber: 'DEVK900001',
+      },
     ] as const) {
       const invocation = mcpWriteSafetyInvocation('sap_admin', args);
       assert.equal(invocation.objectType, undefined, args.action);
@@ -705,6 +721,54 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(externalRfc?.decision, 'allow');
     assert.equal(externalRfc?.matchedEntry?.id, 'sap.execution.rfc_call');
     assert.equal(externalRfc?.matchedBinding?.action, 'rfc');
+
+    for (const [action, args] of [
+      [
+        'gcts_config_set',
+        {
+          action: 'gcts_config_set',
+          rid: 'example-repo',
+          key: 'MY_KEY',
+          value: 'my-value',
+        },
+      ],
+      [
+        'gcts_config_unset',
+        {
+          action: 'gcts_config_unset',
+          rid: 'example-repo',
+          key: 'MY_KEY',
+        },
+      ],
+    ] as const) {
+      const defaultConfig = evaluateMcpWriteSafety('sap_admin', args, {});
+      assert.equal(defaultConfig?.decision, 'deny', action);
+      assert.equal(
+        defaultConfig?.reasonCode,
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+      assert.equal(
+        defaultConfig?.matchedEntry?.id,
+        'sap.gcts.config.write',
+        action,
+      );
+      assert.equal(defaultConfig?.matchedBinding?.action, action, action);
+      assert.equal(defaultConfig?.unknownOperation, false, action);
+
+      const writeEnabledConfig = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeEnabledConfig?.decision, 'allow', action);
+      assert.equal(
+        writeEnabledConfig?.matchedEntry?.id,
+        'sap.gcts.config.write',
+        action,
+      );
+      assert.equal(writeEnabledConfig?.matchedBinding?.action, action, action);
+    }
   });
 
   it('uses exact quality external execution facade inventory bindings', () => {
@@ -1971,6 +2035,120 @@ describe('MCP write-safety enforcement', () => {
       ECHOTEXT: 'hello',
       RESPTEXT: 'MOCK SAP SYSTEM Sysid: MCK',
     });
+    await mockAdt.reset();
+  });
+
+  it('keeps gCTS config mutation invocation and audit evidence free of rid key and sensitive values', () => {
+    const sensitiveConfigValue = 'redacted-config-value-marker';
+    const invocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_config_set',
+      rid: 'example-repo',
+      key: 'CLIENT_VCS_AUTH_TOKEN',
+      value: sensitiveConfigValue,
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+      transport: 'DEVK900001',
+      objectType: 'CLAS',
+      objectName: 'ZCL_WRONG',
+      packageName: 'ZWRONG',
+    });
+    assert.equal(invocation.operation, 'sap_admin');
+    assert.equal(invocation.action, 'gcts_config_set');
+    assert.deepEqual(invocation.input, {});
+    assert.equal(invocation.objectType, undefined);
+    assert.equal(invocation.objectName, undefined);
+    assert.equal(invocation.packageName, undefined);
+    assert.equal(invocation.transportRequest, undefined);
+
+    const unsetInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_config_unset',
+      rid: 'example-repo',
+      key: 'CLIENT_VCS_AUTH_TOKEN',
+      transportRequest: 'DEVK900001',
+    });
+    assert.deepEqual(unsetInvocation.input, {});
+    assert.equal(unsetInvocation.objectType, undefined);
+    assert.equal(unsetInvocation.objectName, undefined);
+    assert.equal(unsetInvocation.packageName, undefined);
+    assert.equal(unsetInvocation.transportRequest, undefined);
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: 'CLIENT_VCS_AUTH_TOKEN',
+        value: sensitiveConfigValue,
+      },
+      WRITE_OPT_IN,
+    );
+    assert.ok(decision);
+    const auditEvent = writeSafetyAuditEventForDecision({
+      invocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: 'gcts-config-set-test',
+    });
+    const serializedAudit = JSON.stringify(auditEvent);
+    for (const forbidden of [
+      sensitiveConfigValue,
+      'CLIENT_VCS_AUTH_TOKEN',
+      'example-repo',
+      '"rid"',
+      '"key"',
+      '"value"',
+    ]) {
+      assert.equal(serializedAudit.includes(forbidden), false, forbidden);
+    }
+  });
+
+  it('denies facade gCTS config mutations before client resolution by default and admits them with writes enabled', async () => {
+    const setArgs = {
+      ...connArgs(),
+      action: 'gcts_config_set',
+      rid: 'example-repo',
+      key: 'MY_KEY',
+      value: 'my-value',
+    };
+    const unsetArgs = {
+      ...connArgs(),
+      action: 'gcts_config_unset',
+      rid: 'example-repo',
+      key: 'MY_KEY',
+    };
+
+    for (const args of [setArgs, unsetArgs]) {
+      const denied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(denied.result.isError, true);
+      assert.equal(denied.clientFactoryCalls, 0);
+      assert.equal(denialCode(denied.result), 'WRITE_SAFETY_READ_ONLY_MODE');
+    }
+
+    await mockAdt.reset();
+    for (const args of [setArgs, unsetArgs]) {
+      const admitted = await callOnce(
+        WRITE_OPT_IN,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1);
+    }
+    assert.deepEqual(
+      mockAdt.requests
+        .filter((request) => request.url.includes('/sap/bc/cts_abapvcs/'))
+        .map((request) => [
+          request.method,
+          request.url.replace('?sap-client=100', ''),
+        ]),
+      [
+        ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/config'],
+        ['DELETE', '/sap/bc/cts_abapvcs/repository/example-repo/config/MY_KEY'],
+      ],
+    );
     await mockAdt.reset();
   });
 

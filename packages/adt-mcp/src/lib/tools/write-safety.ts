@@ -330,6 +330,20 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     stringKeys: ['context', 'applic', 'certId'],
   },
   {
+    // gCTS repository ids, configuration keys, and especially configuration
+    // values are ancillary-service invocation input, not repository policy
+    // evidence. Values may be secrets. Facade validation rejects generic
+    // control flags later, so none of them may surface as input evidence.
+    operation: 'sap_admin',
+    action: 'gcts_config_set',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_config_unset',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     // RFC payload and module names are security-sensitive invocation detail,
     // not policy object evidence. Facade RFC input evidence is intentionally
     // empty; even irrelevant generic control flags are omitted because facade
@@ -527,6 +541,128 @@ function invocationTransportRequest(
   );
 }
 
+interface InvocationOverrideContext {
+  readonly operation: string;
+  readonly args: ToolArguments;
+  readonly nested: InvocationObjectContext;
+  readonly invocation: WriteSafetyOperationInvocation;
+}
+
+function sapWriteInvocationOverride({
+  operation,
+  args,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (operation === 'sap_write' && args.action === 'clone_object') {
+    // Facade clone has no generic objectName/objectType/packageName input.
+    // Its exact policy evidence is the clone-specific target object plus the
+    // runtime-normalized source type and target package. Qualified source
+    // aliases are additionally evaluated by runtimeTypeInvocations below.
+    return {
+      ...invocation,
+      objectType: normalizedRuntimeObjectType(
+        stringArgument(args, 'sourceObjectType'),
+      ),
+      objectName: stringArgument(args, 'targetObjectName'),
+      packageName: stringArgument(args, 'targetPackage'),
+    };
+  }
+  if (
+    operation === 'sap_write' &&
+    (args.action === 'checkin_dry_run' || args.action === 'checkin_apply')
+  ) {
+    // Checkin target packages/objects are derived from serialized source, so
+    // irrelevant source-write union fields are never policy evidence. The
+    // optional transport remains exact user input evidence.
+    return {
+      ...invocation,
+      objectType: undefined,
+      objectName: undefined,
+      packageName: undefined,
+    };
+  }
+  return undefined;
+}
+
+function sapAdminGctsConfigInvocationOverride({
+  operation,
+  args,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (
+    operation !== 'sap_admin' ||
+    (args.action !== 'gcts_config_set' && args.action !== 'gcts_config_unset')
+  ) {
+    return undefined;
+  }
+  // Facade gCTS config input is ancillary-service invocation input only.
+  // rid/key/value are never object, package, or transport selectors, and
+  // invalid generic facade fields rejected later must not become effective
+  // policy evidence first.
+  return {
+    ...invocation,
+    objectType: undefined,
+    objectName: undefined,
+    packageName: undefined,
+    transportRequest: undefined,
+  };
+}
+
+function sapTransportInvocationOverride({
+  operation,
+  args,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (
+    operation !== 'sap_transport' ||
+    (args.action !== 'list' &&
+      args.action !== 'inspect_current' &&
+      args.action !== 'create_request_with_task')
+  ) {
+    return undefined;
+  }
+  // Server-generated transports cannot be policy evidence before dispatch;
+  // likewise irrelevant object/package union fields are never evidence for
+  // these transport-facade actions.
+  return {
+    ...invocation,
+    objectType: undefined,
+    objectName: undefined,
+    packageName: undefined,
+    transportRequest: undefined,
+  };
+}
+
+function atcRunInvocationOverride({
+  operation,
+  args,
+  nested,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (!isAtcRunInvocation(operation, args)) return undefined;
+  // ATC's canonical nested scope is the only admissible target evidence.
+  // Irrelevant facade union fields must never substitute for a missing or
+  // intentionally non-singular nested scope.
+  return {
+    ...invocation,
+    objectType: nested.objectType,
+    objectName: nested.objectName,
+    packageName: nested.packageName,
+    transportRequest: nested.transportRequest,
+  };
+}
+
+function exactInvocationOverride(
+  context: InvocationOverrideContext,
+): WriteSafetyOperationInvocation | undefined {
+  return (
+    sapWriteInvocationOverride(context) ??
+    sapAdminGctsConfigInvocationOverride(context) ??
+    sapTransportInvocationOverride(context) ??
+    atcRunInvocationOverride(context)
+  );
+}
+
 /**
  * Build the transport-neutral invocation. Only exact known argument names are
  * copied; multi-object selectors remain absent rather than being reduced to a
@@ -559,64 +695,10 @@ export function mcpWriteSafetyInvocation(
     transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
-  if (operation === 'sap_write' && args.action === 'clone_object') {
-    // Facade clone has no generic objectName/objectType/packageName input.
-    // Its exact policy evidence is the clone-specific target object plus the
-    // runtime-normalized source type and target package. Qualified source
-    // aliases are additionally evaluated by runtimeTypeInvocations below.
-    return {
-      ...invocation,
-      objectType: normalizedRuntimeObjectType(
-        stringArgument(args, 'sourceObjectType'),
-      ),
-      objectName: stringArgument(args, 'targetObjectName'),
-      packageName: stringArgument(args, 'targetPackage'),
-    };
-  }
-  if (
-    operation === 'sap_write' &&
-    (args.action === 'checkin_dry_run' || args.action === 'checkin_apply')
-  ) {
-    // Checkin target packages/objects are derived from serialized source, so
-    // irrelevant source-write union fields are never policy evidence. The
-    // optional transport remains exact user input evidence.
-    return {
-      ...invocation,
-      objectType: undefined,
-      objectName: undefined,
-      packageName: undefined,
-    };
-  }
-  if (
-    operation === 'sap_transport' &&
-    (args.action === 'list' ||
-      args.action === 'inspect_current' ||
-      args.action === 'create_request_with_task')
-  ) {
-    // Server-generated transports cannot be policy evidence before dispatch;
-    // likewise irrelevant object/package union fields are never evidence for
-    // these transport-facade actions.
-    return {
-      ...invocation,
-      objectType: undefined,
-      objectName: undefined,
-      packageName: undefined,
-      transportRequest: undefined,
-    };
-  }
-  if (isAtcRunInvocation(operation, args)) {
-    // ATC's canonical nested scope is the only admissible target evidence.
-    // Irrelevant facade union fields must never substitute for a missing or
-    // intentionally non-singular nested scope.
-    return {
-      ...invocation,
-      objectType: nested.objectType,
-      objectName: nested.objectName,
-      packageName: nested.packageName,
-      transportRequest: nested.transportRequest,
-    };
-  }
-  return invocation;
+  return (
+    exactInvocationOverride({ operation, args, nested, invocation }) ??
+    invocation
+  );
 }
 
 function activationObjectTypeInvocations(

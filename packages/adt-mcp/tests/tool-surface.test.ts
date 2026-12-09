@@ -174,6 +174,8 @@ describe('MCP tool surface configuration', () => {
           'gcts_log',
           'gcts_config_get',
           'gcts_config_list',
+          'gcts_config_set',
+          'gcts_config_unset',
         ],
       );
       assert.deepEqual(

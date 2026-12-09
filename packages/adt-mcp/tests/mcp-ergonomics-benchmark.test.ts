@@ -170,7 +170,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /canonical CLI adt rfc and read-only gCTS commands already exist; this slice creates no CLI command/i,
+      /canonical CLI adt rfc and gCTS commands already exist; this slice creates no CLI command/i,
     );
     assert.match(
       current.evidenceBoundaries.projection,
@@ -178,7 +178,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.evidenceBoundaries.projection,
-      /gcts_config_get and gcts_config_list are exact typed aliases over fine-grained gcts_config get\/list behavior/i,
+      /gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get\/list\/set\/unset behavior/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
@@ -214,7 +214,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos\/gcts_get_repo\/gcts_list_branches\/gcts_log\/gcts_config_get\/gcts_config_list actions/i,
+      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos\/gcts_get_repo\/gcts_list_branches\/gcts_log\/gcts_config_get\/gcts_config_list actions and typed write-gated gcts_config_set\/gcts_config_unset mutations/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -270,6 +270,8 @@ describe('MCP ergonomics benchmark', () => {
       'gcts_log',
       'gcts_config_get',
       'gcts_config_list',
+      'gcts_config_set',
+      'gcts_config_unset',
       'gcts',
     ]);
     assert.equal(
@@ -290,10 +292,19 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.functionModule?.type, 'string');
     assert.equal(properties.rid?.type, 'string');
     assert.equal(properties.key?.type, 'string');
+    assert.equal(properties.value?.type, 'string');
     assert.equal(properties.parameters?.type, 'object');
     assert.match(
       String(properties.pem?.description),
       /implemented typed certificates_upload action only/i,
+    );
+    assert.match(
+      String(properties.value?.description),
+      /implemented typed gcts_config_set action only/i,
+    );
+    assert.match(
+      String(properties.value?.description),
+      /never copied into write-safety or audit evidence/i,
     );
     assert.match(
       String(properties.operation?.description),
