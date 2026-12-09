@@ -1,3 +1,14 @@
+## 0.4.148 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin certificate mutation facade actions ([#517](https://github.com/abapify/adt-cli/pull/517))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.147 (2026-12-09)
 
 ### 🚀 Features
