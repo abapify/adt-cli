@@ -6,15 +6,15 @@ description: Model Context Protocol server exposing SAP ADT tooling to AI assist
 
 # MCP Overview
 
-`@abapify/adt-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that bridges MCP-aware clients — Claude Code, Cursor, VS Code Copilot, and others — to SAP ABAP Development Tools (ADT). It uses the same typed contracts as the [`adt` CLI](../cli/overview.md), so every tool call goes through `@abapify/adt-client` and the XSD-driven schema pipeline. No manual XML, no ad-hoc HTTP.
+`@abapify/adt-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that bridges MCP-aware clients — Claude Code, Cursor, VS Code Copilot, and others — to SAP ABAP Development Tools (ADT). SAP-facing ADT tools use the same typed contracts as the [`adt` CLI](../cli/overview.md) and the XSD-driven schema pipeline, without manual ADT XML or ad-hoc ADT HTTP. Explicit exceptions are MCP transport-session lifecycle actions and local-only facade actions such as `lint`, `lint_and_fix`, and `list_rules`, which do not perform SAP I/O. The RFC ancillary surface uses a documented SOAP-over-HTTP transport outside the ADT contract pipeline.
 
-The server is a **thin MCP adapter**. All business logic lives in `@abapify/adt-client`, `@abapify/adt-contracts`, and the domain packages.
+The server is a **thin MCP adapter**. SAP-facing business logic lives in `@abapify/adt-client`, `@abapify/adt-contracts`, `@abapify/adt-services`, and the domain packages.
 
 ## Why an MCP server?
 
-- **Agentic ABAP workflows.** An AI assistant can search objects, read source, run syntax checks, execute ATC, create transports, and commit to gCTS — all inside the same conversation.
-- **Type safety end-to-end.** Every tool is backed by a typed contract; responses are parsed against the schemas in `@abapify/adt-schemas`.
-- **Same guarantees as the CLI.** CSRF sessions and security-session semantics are handled by `@abapify/adt-client`; lock protocol and ETag refresh are handled by `@abapify/adk` and `@abapify/adt-locks` — see [`@abapify/adt-client`](../sdk/packages/adt-client.md).
+- **Agentic ABAP workflows.** When the applicable write-safety gates allow them, an AI assistant can search objects, read source, run syntax checks, execute ATC, create transports, and commit to gCTS — all inside the same conversation.
+- **Type safety for SAP-facing ADT contracts.** SAP-facing ADT tool responses are parsed against the schemas in `@abapify/adt-schemas`; local-only, session-lifecycle, and RFC SOAP actions are explicit exceptions.
+- **Shared SAP session mechanics.** For SAP-facing calls, CSRF sessions and security-session semantics are handled by `@abapify/adt-client`; lock protocol and ETag refresh are handled by `@abapify/adk` and `@abapify/adt-locks` — see [`@abapify/adt-client`](../sdk/packages/adt-client.md).
 
 ## Installing and running
 
@@ -125,7 +125,7 @@ Errors are returned with `isError: true` and a human-readable message.
 
 ## Tool catalog
 
-The available tools grouped by category. Each page documents the input schema (Zod), the underlying contract, an example invocation, and whether it belongs to the default facade surface or the explicit advanced `full`/`both` surface. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
+The available tools grouped by category. Each page documents the input schema (Zod), implementation source, action-specific behavior or examples where present, and whether it belongs to the default facade surface or the explicit advanced `full`/`both` surface. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
 
 ### Canonical intent facade (default production surface)
 
@@ -277,8 +277,8 @@ These eight tools form the default production surface (`facade`). The fine-grain
 
 - **Dual state model.** stdio is stateless; Streamable HTTP is session-scoped and caches `AdtClient` per MCP session.
 - **Session lifecycle (HTTP).** The session-connect operation binds a SAP client to an MCP session — `sap_admin` action `connect` in the default facade surface, or fine-grained `sap_connect` in explicit `full`/`both`. Disconnect uses the corresponding alias (`sap_admin` action `disconnect` or fine-grained `sap_disconnect`); transport close / TTL also releases locks and tears down the SAP session.
-- **Schema-driven.** All request bodies and response parsing go through schemas in `@abapify/adt-schemas` — never a manual XML parser.
-- **Contract-backed.** Each tool calls exactly one typed contract from `@abapify/adt-contracts`. If an endpoint has no contract yet, a contract is added before the tool.
+- **Schema-driven.** ADT request bodies and response parsing go through schemas in `@abapify/adt-schemas` — never a manual ADT XML parser. The RFC SOAP transport is a separate explicit exception outside `/sap/bc/adt/*`.
+- **Contract-backed.** SAP-facing fine-grained tools delegate to typed contracts and shared services. Canonical facade composite actions may orchestrate multiple underlying typed paths; local-only quality actions and MCP session-lifecycle actions are explicit exceptions. Raw object or transport URI escape hatches are rejected.
 - **Mock server for testing.** `createMockAdtServer()` starts an in-process HTTP server backed by fixtures; see `packages/adt-mcp/tests/integration.test.ts` for examples.
 
 ## Known limitations

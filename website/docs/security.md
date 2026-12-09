@@ -412,10 +412,14 @@ around them today rather than assuming undocumented controls exist.
    SDK/service callers outside those adapters, arbitrary plugin internals, and
    future REST write behavior do not yet flow through one universal control
    plane.
-2. **No ARC-style operator policy ceiling yet.** There is no documented
-   server-wide ceiling combining allow flags, package/transport allowlists,
-   deny actions, role scopes, rate limits, and dynamic tool pruning comparable
-   to ARC-1's model.
+2. **No ARC-style hosted operator control plane yet.** The shared evaluator
+   can express write/risk gates plus object, package, and transport scopes, and
+   MCP tool registration applies it across the registered tool surface. There
+   is still no ARC-1-style hosted governance layer combining server ceilings,
+   identity-aware user role scopes, per-user rate limiting, dynamic tool
+   pruning, centralized audit, and validated BTP operation. Existing OAuth and
+   destination-aware scoped-invocation machinery is narrower and
+   deployment-specific.
 3. **No validated BTP principal-propagation or enterprise deployment proof.**
    Service-key authentication and BTP-related test evidence exist, but the
    repository does not yet prove a Destination Service / Cloud Connector /

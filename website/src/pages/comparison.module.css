@@ -114,6 +114,14 @@
   color: var(--ifm-color-emphasis-800);
 }
 
+.scorecardTable tbody td {
+  width: auto;
+}
+
+.scorecardTable tbody td:first-of-type {
+  white-space: nowrap;
+}
+
 .evidenceLine {
   display: flex;
   flex-wrap: wrap;
