@@ -1,3 +1,14 @@
+## 0.4.146 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin FLP facade actions ([#492](https://github.com/abapify/adt-cli/pull/492))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.145 (2026-12-09)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
