@@ -112,79 +112,74 @@ type AdminActionArgs = Record<string, unknown> & {
   action: SapAdminAction;
 };
 
-async function executeAdminConnect(
+type AdminActionExecutor<Schema extends z.ZodType> = (
   ctx: ToolContext,
   args: AdminActionArgs,
   extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'connect',
-    ADMIN_ACTION_INPUT_SCHEMAS.connect,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeSessionConnect(ctx, facadeConnectionArgs(args), extra);
+  input: z.output<Schema>,
+) => Promise<TextToolResult>;
+
+/**
+ * Shared validation seam for facade actions. The public dispatch below stays
+ * explicit and static; this helper only removes repeated validation plumbing.
+ */
+function createAdminAction<Schema extends z.ZodType>(
+  action: SapAdminAction,
+  schema: Schema,
+  execute: AdminActionExecutor<Schema>,
+) {
+  return async (
+    ctx: ToolContext,
+    args: AdminActionArgs,
+    extra: ToolExtra,
+  ): Promise<TextToolResult> => {
+    const validated = validateAdminActionInput(action, schema, args);
+    if (!validated.ok) return validated.result;
+    return execute(ctx, args, extra, validated.input);
+  };
 }
 
-async function executeAdminDisconnect(
-  ctx: ToolContext,
-  args: AdminActionArgs,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'disconnect',
-    ADMIN_ACTION_INPUT_SCHEMAS.disconnect,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeSessionDisconnect(ctx, facadeConnectionArgs(args), extra);
-}
+const executeAdminConnect = createAdminAction(
+  'connect',
+  ADMIN_ACTION_INPUT_SCHEMAS.connect,
+  (ctx, args, extra) =>
+    executeSessionConnect(ctx, facadeConnectionArgs(args), extra),
+);
 
-async function executeAdminSystemInfo(
-  ctx: ToolContext,
-  args: AdminActionArgs,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'system_info',
-    ADMIN_ACTION_INPUT_SCHEMAS.system_info,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeSystemInfoRead(
-    ctx,
-    {
-      ...facadeConnectionArgs(args),
-      ...(validated.input.scope !== undefined
-        ? { scope: validated.input.scope }
-        : {}),
-    },
-    extra,
-  );
-}
+const executeAdminDisconnect = createAdminAction(
+  'disconnect',
+  ADMIN_ACTION_INPUT_SCHEMAS.disconnect,
+  (ctx, args, extra) =>
+    executeSessionDisconnect(ctx, facadeConnectionArgs(args), extra),
+);
 
-async function executeAdminDiscovery(
-  ctx: ToolContext,
-  args: AdminActionArgs,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  const validated = validateAdminActionInput(
-    'discovery',
-    ADMIN_ACTION_INPUT_SCHEMAS.discovery,
-    args,
-  );
-  if (!validated.ok) return validated.result;
-  return executeDiscoveryRead(
-    ctx,
-    {
-      ...facadeConnectionArgs(args),
-      ...(validated.input.filter !== undefined
-        ? { filter: validated.input.filter }
-        : {}),
-    },
-    extra,
-  );
-}
+const executeAdminSystemInfo = createAdminAction(
+  'system_info',
+  ADMIN_ACTION_INPUT_SCHEMAS.system_info,
+  (ctx, args, extra, input) =>
+    executeSystemInfoRead(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      },
+      extra,
+    ),
+);
+
+const executeAdminDiscovery = createAdminAction(
+  'discovery',
+  ADMIN_ACTION_INPUT_SCHEMAS.discovery,
+  (ctx, args, extra, input) =>
+    executeDiscoveryRead(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        ...(input.filter !== undefined ? { filter: input.filter } : {}),
+      },
+      extra,
+    ),
+);
 
 async function executeAdminAction(
   ctx: ToolContext,
