@@ -401,7 +401,12 @@ describe('MCP write-safety enforcement', () => {
         const args = action ? { action } : {};
         const decision = evaluateMcpWriteSafety(name, args, {});
         checked.push(action ? `${name}/${action}` : name);
-        assert.equal(decision?.decision, 'deny', `${name}/${action}`);
+        if (name === 'sap_write' && action === 'checkin_dry_run') {
+          assert.equal(decision?.decision, 'allow', `${name}/${action}`);
+          assert.equal(decision?.mutationSuppressed, true);
+        } else {
+          assert.equal(decision?.decision, 'deny', `${name}/${action}`);
+        }
         assert.equal(
           decision?.unknownOperation,
           false,
@@ -2199,7 +2204,7 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(unknown?.unknownOperation, true);
   });
 
-  it('uses exact object source-write inventory bindings for every sap_write action', () => {
+  it('uses exact object source-write inventory bindings for every sap_write source action', () => {
     for (const action of ['update_source', 'edit_method'] as const) {
       const decision = evaluateMcpWriteSafety('sap_write', { action }, {});
       assert.equal(decision?.decision, 'deny', `sap_write/${action}`);
@@ -2228,6 +2233,111 @@ describe('MCP write-safety enforcement', () => {
     );
     assert.equal(unimplemented?.decision, 'deny');
     assert.equal(unimplemented?.unknownOperation, true);
+  });
+
+  it('uses the shared checkin inventory binding for both facade checkin actions', () => {
+    for (const [action, dryRun] of [
+      ['checkin_dry_run', true],
+      ['checkin_apply', false],
+    ] as const) {
+      const decision = evaluateMcpWriteSafety('sap_write', { action }, {});
+      assert.equal(decision?.unknownOperation, false);
+      assert.equal(decision?.matchedEntry?.id, 'sap.repository.checkin');
+      assert.equal(decision?.matchedBinding?.action, action);
+      assert.equal(
+        mcpWriteSafetyInvocation('sap_write', { action }).input.dryRun,
+        dryRun,
+      );
+      assert.equal(
+        mcpWriteSafetyInvocation('sap_write', { action, activate: false }).input
+          .activate,
+        false,
+      );
+      const invocation = mcpWriteSafetyInvocation('sap_write', {
+        action,
+        objectType: 'CLAS',
+        objectName: 'ZCL_IRRELEVANT',
+        packageName: 'ZIRRELEVANT',
+        rootPackage: 'ZROOT',
+        transport: 'DEVK900001',
+      });
+      assert.equal(invocation.objectType, undefined);
+      assert.equal(invocation.objectName, undefined);
+      assert.equal(invocation.packageName, undefined);
+      assert.equal(invocation.transportRequest, 'DEVK900001');
+    }
+
+    const dryRun = evaluateMcpWriteSafety(
+      'sap_write',
+      { action: 'checkin_dry_run', activate: true },
+      {},
+    );
+    assert.equal(dryRun?.decision, 'allow');
+    assert.equal(dryRun?.mutationSuppressed, true);
+    assert.deepEqual(dryRun?.effectiveRiskClasses, ['read']);
+
+    const readOnlyApply = evaluateMcpWriteSafety(
+      'sap_write',
+      { action: 'checkin_apply' },
+      {},
+    );
+    assert.equal(readOnlyApply?.decision, 'deny');
+    assert.equal(readOnlyApply?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+
+    const activating = evaluateMcpWriteSafety(
+      'sap_write',
+      { action: 'checkin_apply' },
+      WRITE_OPT_IN,
+    );
+    assert.equal(activating?.decision, 'deny');
+    assert.equal(activating?.reasonCode, 'WRITE_SAFETY_ACTIVATION_NOT_ENABLED');
+
+    const writeOnly = evaluateMcpWriteSafety(
+      'sap_write',
+      { action: 'checkin_apply', activate: false },
+      WRITE_OPT_IN,
+    );
+    assert.equal(writeOnly?.decision, 'allow');
+    assert.deepEqual(writeOnly?.effectiveRiskClasses, ['write']);
+  });
+
+  it('preserves positive and negative transport scope evidence for facade checkin actions', () => {
+    for (const action of ['checkin_dry_run', 'checkin_apply'] as const) {
+      const denied = evaluateMcpWriteSafety(
+        'sap_write',
+        {
+          action,
+          transport: 'DEVK900002',
+          activate: false,
+        },
+        { ...WRITE_OPT_IN, allowTransports: ['DEVK900001'] },
+      );
+      if (action === 'checkin_dry_run') {
+        // Mutation suppression happens before transport scope admission, exactly
+        // as it does for fine-grained checkin dryRun=true.
+        assert.equal(denied?.decision, 'allow', action);
+        assert.equal(denied?.mutationSuppressed, true);
+      } else {
+        assert.equal(denied?.decision, 'deny', action);
+        assert.equal(denied?.reasonCode, 'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
+      }
+
+      const allowed = evaluateMcpWriteSafety(
+        'sap_write',
+        {
+          action,
+          transport: 'DEVK900001',
+          activate: false,
+        },
+        { ...WRITE_OPT_IN, allowTransports: ['DEVK900001'] },
+      );
+      assert.equal(allowed?.decision, 'allow');
+      if (action === 'checkin_dry_run') {
+        assert.equal(allowed?.mutationSuppressed, true);
+      } else {
+        assert.deepEqual(allowed?.effectiveRiskClasses, ['write']);
+      }
+    }
   });
 
   it('applies object policy evidence to facade source writes', () => {

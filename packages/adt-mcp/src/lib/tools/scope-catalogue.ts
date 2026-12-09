@@ -284,6 +284,11 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
       actionClasses: {
         update_source: 'write',
         edit_method: 'write',
+        // Both checkin facade phases remain conservatively write-class for
+        // destination admission even when write-safety admits a dry run as
+        // documented non-mutating behavior.
+        checkin_dry_run: 'write',
+        checkin_apply: 'write',
       },
     },
     sap_transport: {

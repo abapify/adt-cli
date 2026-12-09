@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMockAdtServer, type MockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
-import type { WriteSafetyPolicy } from '@abapify/adt-services';
+import {
+  CheckinService,
+  type CheckinResult,
+  type WriteSafetyPolicy,
+} from '@abapify/adt-services';
 import { createMcpServer } from '../src/lib/server';
 import type { ConnectionParams } from '../src/lib/types';
 import { WRITE_ENABLED_TEST_POLICY } from './write-policy';
@@ -71,6 +78,7 @@ async function parity(
 
 const sourceWriteEvents: string[] = [];
 const sourcePutBodies: string[] = [];
+const createdAdtClients: AdtClient[] = [];
 let forceCrlfSourceReads = false;
 
 function instrumentedAdtClient(params: ConnectionParams): AdtClient {
@@ -80,6 +88,7 @@ function instrumentedAdtClient(params: ConnectionParams): AdtClient {
     password: params.password ?? '',
     client: params.client,
   });
+  createdAdtClients.push(adtClient);
   const originalFetch = adtClient.fetch.bind(adtClient);
   adtClient.fetch = async (url, options) => {
     const method = (options?.method ?? 'GET').toUpperCase();
@@ -260,14 +269,145 @@ describe('sap_write partial facade integration', () => {
     const write = tools.tools.find((tool) => tool.name === 'sap_write');
     assert.deepEqual(
       (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['update_source', 'edit_method'],
+      ['update_source', 'edit_method', 'checkin_dry_run', 'checkin_apply'],
     );
+  });
+
+  it('dispatches checkin_dry_run with exact output parity to fine-grained checkin', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sap-write-checkin-empty-'));
+    const fine = await callTool('checkin', {
+      ...connArgs(),
+      sourceDir: dir,
+      dryRun: true,
+    });
+    const facade = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'checkin_dry_run',
+      sourceDir: dir,
+    });
+    assert.equal(fine.raw.isError, undefined);
+    assert.equal(facade.raw.isError, undefined);
+    assert.deepEqual(facade.json, fine.json);
+    assert.equal((facade.json as { discovered?: number }).discovered, 0);
+    assert.deepEqual((facade.json as { totals?: unknown }).totals, {
+      saved: 0,
+      failed: 0,
+      unchanged: 0,
+      activated: 0,
+    });
+  });
+
+  it('maps checkin_apply to CheckinService with dryRun=false', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sap-write-checkin-apply-'));
+    const prototype = CheckinService.prototype as CheckinService;
+    const original = prototype.checkin;
+    const observedInputs: Array<Parameters<CheckinService['checkin']>[0]> = [];
+    prototype.checkin = function (input) {
+      observedInputs.push(input);
+      return original.call(this, input);
+    };
+    try {
+      const facade = await callTool('sap_write', {
+        ...connArgs(),
+        action: 'checkin_apply',
+        sourceDir: dir,
+        format: 'abapgit',
+        rootPackage: 'ZCHECKIN',
+        transport: 'DEVK900001',
+        objectTypes: ['CLAS', 'INTF'],
+        activate: false,
+        unlock: true,
+        abapLanguageVersion: '5',
+      });
+      assert.equal(facade.raw.isError, undefined);
+      assert.equal((facade.json as { discovered?: number }).discovered, 0);
+      assert.equal(observedInputs.length, 1);
+      const { adkContext, ...serviceInput } = observedInputs[0];
+      assert.deepEqual(serviceInput, {
+        sourceDir: dir,
+        format: 'abapgit',
+        rootPackage: 'ZCHECKIN',
+        transport: 'DEVK900001',
+        objectTypes: ['CLAS', 'INTF'],
+        dryRun: false,
+        activate: false,
+        unlock: true,
+        abapLanguageVersion: '5',
+      });
+      assert.ok(adkContext, 'checkin must use a request-scoped ADK context');
+      assert.equal(adkContext.client, createdAdtClients.at(-1));
+      assert.ok(adkContext.lockStore);
+      assert.ok(adkContext.lockService);
+    } finally {
+      prototype.checkin = original;
+    }
+  });
+
+  it('marks incomplete checkin apply as a tool error on fine and facade surfaces', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sap-write-checkin-failed-'));
+    const failedResult: CheckinResult = {
+      sourceDir: dir,
+      format: 'abapgit',
+      discovered: 1,
+      actions: { update: 1 },
+      apply: {
+        tiers: [
+          {
+            tier: 'app',
+            size: 1,
+            saved: 0,
+            failed: 1,
+            unchanged: 0,
+            activated: 0,
+            errors: [
+              { name: 'ZCL_EXAMPLE', type: 'CLAS', error: 'save failed' },
+            ],
+          },
+        ],
+        totals: { saved: 0, failed: 1, unchanged: 0, activated: 0 },
+        aborted: false,
+      },
+      groups: [
+        {
+          tier: 'app',
+          entries: [{ name: 'ZCL_EXAMPLE', type: 'CLAS', action: 'update' }],
+        },
+      ],
+      aborted: false,
+      summary: '1 object failed to save',
+    };
+    const prototype = CheckinService.prototype as CheckinService;
+    const original = prototype.checkin;
+    prototype.checkin = async () => failedResult;
+    try {
+      const fine = await callTool('checkin', {
+        ...connArgs(),
+        sourceDir: dir,
+      });
+      const facade = await callTool('sap_write', {
+        ...connArgs(),
+        action: 'checkin_apply',
+        sourceDir: dir,
+      });
+      assert.equal(fine.raw.isError, true);
+      assert.equal(facade.raw.isError, true);
+      assert.deepEqual(facade.json, fine.json);
+      assert.equal(
+        (facade.json as { totals?: { failed?: number } }).totals?.failed,
+        1,
+      );
+    } finally {
+      prototype.checkin = original;
+    }
   });
 });
 
 async function callFacadeWithoutClientResolution(
   args: Record<string, unknown>,
-  writeSafetyPolicy: WriteSafetyPolicy = WRITE_SOURCE_TEST_POLICY,
+  writeSafetyPolicy: WriteSafetyPolicy = {
+    ...WRITE_SOURCE_TEST_POLICY,
+    allowActivation: true,
+  },
 ): Promise<{
   result: { json: unknown; raw: { isError?: boolean; content: unknown } };
   clientFactoryCalls: number;
@@ -462,6 +602,79 @@ describe('sap_write validation ordering', () => {
   });
 });
 
+describe('sap_write checkin validation ordering', () => {
+  it('rejects missing and blank sourceDir before client resolution', async () => {
+    for (const args of [
+      { action: 'checkin_dry_run' },
+      { action: 'checkin_apply', sourceDir: '   ' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /sourceDir/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects raw dryRun because the facade action encodes the phase', async () => {
+    for (const [action, dryRun] of [
+      ['checkin_dry_run', true],
+      ['checkin_apply', false],
+    ] as const) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action,
+          sourceDir: '/tmp/checkin-fixture',
+          dryRun,
+        });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /dryRun/u);
+      assert.equal(clientFactoryCalls, 0);
+    }
+  });
+
+  it('rejects source-write-only, raw URI, and unknown fields before client resolution', async () => {
+    for (const extra of [
+      { objectName: 'ZCL_EXAMPLE' },
+      { objectType: 'CLAS' },
+      { methodName: 'run' },
+      { sourceCode: 'REPORT ztest.' },
+      { lintBeforeWrite: true },
+      { lintPreset: 'btp' },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_example' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_example'] },
+      { unexpectedField: true },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'checkin_dry_run',
+          sourceDir: '/tmp/checkin-fixture',
+          ...extra,
+        });
+      assert.equal(result.raw.isError, true, JSON.stringify(extra));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
+    }
+  });
+
+  it('rejects invalid optional checkin fields before client resolution', async () => {
+    for (const extra of [
+      { objectTypes: ['CLAS', ''] },
+      { objectTypes: [' CLAS '] },
+      { activate: 'false' },
+      { unlock: 1 },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({
+          action: 'checkin_apply',
+          sourceDir: '/tmp/checkin-fixture',
+          ...extra,
+        });
+      assert.equal(result.raw.isError, true, JSON.stringify(extra));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
+    }
+  });
+});
+
 describe('sap_write write-safety ordering', () => {
   it('denies valid source writes in default read-only mode before client resolution', async () => {
     for (const args of [
@@ -504,5 +717,69 @@ describe('sap_write write-safety ordering', () => {
     assert.equal(result.raw.isError, true);
     assert.match(resultText(result), /client resolution must not happen/u);
     assert.equal(clientFactoryCalls, 1);
+  });
+
+  it('allows facade checkin dry-run as documented read behavior in default read-only mode', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution(
+        {
+          action: 'checkin_dry_run',
+          sourceDir: '/tmp/checkin-fixture',
+          activate: true,
+        },
+        {},
+      );
+    assert.equal(result.raw.isError, true);
+    assert.match(resultText(result), /client resolution must not happen/u);
+    assert.doesNotMatch(resultText(result), /WRITE_SAFETY_/u);
+    assert.equal(clientFactoryCalls, 1);
+  });
+
+  it('denies facade checkin apply in default read-only mode before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution(
+        {
+          action: 'checkin_apply',
+          sourceDir: '/tmp/checkin-fixture',
+        },
+        {},
+      );
+    assert.equal(result.raw.isError, true);
+    assert.equal(
+      (result.json as { error?: { code?: string } }).error?.code,
+      'WRITE_SAFETY_READ_ONLY_MODE',
+    );
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('preserves activation/write risk replacement for facade checkin apply', async () => {
+    const activating = await callFacadeWithoutClientResolution(
+      {
+        action: 'checkin_apply',
+        sourceDir: '/tmp/checkin-fixture',
+      },
+      WRITE_SOURCE_TEST_POLICY,
+    );
+    assert.equal(activating.result.raw.isError, true);
+    assert.equal(
+      (activating.result.json as { error?: { code?: string } }).error?.code,
+      'WRITE_SAFETY_ACTIVATION_NOT_ENABLED',
+    );
+    assert.equal(activating.clientFactoryCalls, 0);
+
+    const writeOnly = await callFacadeWithoutClientResolution(
+      {
+        action: 'checkin_apply',
+        sourceDir: '/tmp/checkin-fixture',
+        activate: false,
+      },
+      WRITE_SOURCE_TEST_POLICY,
+    );
+    assert.equal(writeOnly.result.raw.isError, true);
+    assert.match(
+      resultText(writeOnly.result),
+      /client resolution must not happen/u,
+    );
+    assert.equal(writeOnly.clientFactoryCalls, 1);
   });
 });

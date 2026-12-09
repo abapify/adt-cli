@@ -36,7 +36,7 @@ _In destination mode every call additionally requires a `destination` key and re
 
 ## Output
 
-The tool returns a single text content item whose body is a JSON-serialised object (`content[0].text`). On error, the response has `isError: true` and a human-readable message.
+The tool returns a single text content item whose body is a JSON-serialised object (`content[0].text`). On error, the response has `isError: true` and a human-readable message. A completed-but-incomplete apply (aborted or reporting failed saves) also has `isError: true` while preserving the structured JSON outcome for partial-result inspection.
 
 ```json
 {

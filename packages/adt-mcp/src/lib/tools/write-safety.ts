@@ -293,37 +293,90 @@ function inputFlags(args: ToolArguments): Record<string, unknown> {
   return input;
 }
 
+interface InputProjectionRule {
+  readonly operation: string;
+  readonly action?: string;
+  readonly constants?: Record<string, unknown>;
+  readonly stringKeys?: readonly string[];
+  readonly includeKeepClass?: boolean;
+}
+
+const TRANSPORT_UPDATE_INPUT_KEYS = ['description', 'target', 'project'];
+
+const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
+  {
+    operation: 'sap_write',
+    action: 'checkin_dry_run',
+    constants: { dryRun: true },
+  },
+  {
+    operation: 'sap_write',
+    action: 'checkin_apply',
+    constants: { dryRun: false },
+  },
+  {
+    operation: 'sap_transport',
+    action: 'reassign',
+    stringKeys: ['newOwner'],
+  },
+  {
+    operation: 'sap_transport',
+    action: 'update',
+    stringKeys: TRANSPORT_UPDATE_INPUT_KEYS,
+  },
+  { operation: 'run_abap', includeKeepClass: true },
+  {
+    operation: 'cts_reassign_transport',
+    stringKeys: ['targetUser'],
+  },
+  {
+    operation: 'cts_update_transport',
+    stringKeys: TRANSPORT_UPDATE_INPUT_KEYS,
+  },
+];
+
+function inputProjectionRuleMatches(
+  rule: InputProjectionRule,
+  operation: string,
+  args: ToolArguments,
+): boolean {
+  if (rule.operation !== operation) return false;
+  return rule.action === undefined || rule.action === args.action;
+}
+
+function copyStringInputArguments(
+  input: Record<string, unknown>,
+  args: ToolArguments,
+  keys: readonly string[] = [],
+): void {
+  for (const key of keys) {
+    if (typeof args[key] === 'string') input[key] = args[key];
+  }
+}
+
+function projectInputFlags(
+  operation: string,
+  args: ToolArguments,
+  input: Record<string, unknown>,
+): void {
+  for (const rule of INPUT_PROJECTION_RULES) {
+    if (!inputProjectionRuleMatches(rule, operation, args)) continue;
+    Object.assign(input, rule.constants ?? {});
+    copyStringInputArguments(input, args, rule.stringKeys);
+    if (rule.includeKeepClass) {
+      // The runtime default is cleanup-enabled (`keepClass=false`), so an
+      // absent flag must still expose the conditional deletion capability.
+      input.keepClass = args.keepClass === true;
+    }
+  }
+}
+
 function writeSafetyInputFlags(
   operation: string,
   args: ToolArguments,
 ): Record<string, unknown> {
   const input = inputFlags(args);
-  if (operation === 'run_abap') {
-    // The runtime default is cleanup-enabled (`keepClass=false`), so an
-    // absent flag must still expose the conditional deletion capability.
-    input.keepClass = args.keepClass === true;
-  }
-  if (
-    operation === 'sap_transport' &&
-    args.action === 'reassign' &&
-    typeof args.newOwner === 'string'
-  ) {
-    input.newOwner = args.newOwner;
-  }
-  if (
-    operation === 'cts_reassign_transport' &&
-    typeof args.targetUser === 'string'
-  ) {
-    input.targetUser = args.targetUser;
-  }
-  if (
-    operation === 'cts_update_transport' ||
-    (operation === 'sap_transport' && args.action === 'update')
-  ) {
-    for (const key of ['description', 'target', 'project'] as const) {
-      if (typeof args[key] === 'string') input[key] = args[key];
-    }
-  }
+  projectInputFlags(operation, args, input);
   return input;
 }
 
@@ -451,6 +504,20 @@ export function mcpWriteSafetyInvocation(
     transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
+  if (
+    operation === 'sap_write' &&
+    (args.action === 'checkin_dry_run' || args.action === 'checkin_apply')
+  ) {
+    // Checkin target packages/objects are derived from serialized source, so
+    // irrelevant source-write union fields are never policy evidence. The
+    // optional transport remains exact user input evidence.
+    return {
+      ...invocation,
+      objectType: undefined,
+      objectName: undefined,
+      packageName: undefined,
+    };
+  }
   if (
     operation === 'sap_transport' &&
     (args.action === 'list' ||

@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly the checkin_dry_run and checkin_apply actions in the opt-in sap_write facade over the shared CheckinService behavior while preserving write-safety, destination admission, CLI/MCP compatibility, and mock-only evidence boundaries

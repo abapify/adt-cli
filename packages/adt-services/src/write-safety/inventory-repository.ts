@@ -199,6 +199,8 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       mutationKind: 'upsert',
       surfaceBindings: [
         ...mcp(['checkin']),
+        ...mcp(['sap_write'], 'checkin_dry_run'),
+        ...mcp(['sap_write'], 'checkin_apply'),
         ...cli(['checkin']),
         {
           surface: 'cli',
@@ -239,6 +241,16 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/checkin.ts',
           'registerCheckinTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/checkin-operations.ts',
+          'executeCheckinOperation',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-write.ts',
+          'executeCheckinFacadeAction',
         ),
         ev(
           'cli',

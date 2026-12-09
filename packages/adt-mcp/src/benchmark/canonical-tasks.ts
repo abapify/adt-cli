@@ -530,8 +530,8 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
           'Run with dryRun=true to build the plan without modifying SAP.',
         evidence: [
           implementation(
-            'checkin.ts',
-            'Tool exposes dryRun and delegates to the shared CheckinService.',
+            'checkin-operations.ts',
+            'Shared operation exposes dryRun and delegates to the shared CheckinService.',
           ),
         ],
       },
@@ -540,8 +540,8 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
         purpose: 'Run the accepted plan with dryRun=false.',
         evidence: [
           implementation(
-            'checkin.ts',
-            'The same tool applies the plan when dryRun is false.',
+            'checkin-operations.ts',
+            'The same shared operation applies the plan when dryRun is false.',
           ),
         ],
       },
@@ -559,7 +559,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips.',
+      'The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips. Both checkin facade actions are now implemented in the partial production facade; create/delete/clone object write actions remain projection-only.',
   },
   {
     id: 'resolve-definition',
