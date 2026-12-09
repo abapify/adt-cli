@@ -113,6 +113,9 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'gcts_checkout_branch',
         'gcts_switch_branch',
       ]),
+      ...mcp(['sap_admin'], 'gcts_create_branch'),
+      ...mcp(['sap_admin'], 'gcts_checkout_branch'),
+      ...mcp(['sap_admin'], 'gcts_switch_branch'),
       ...cli([
         'gcts branch create',
         'gcts branch switch',
@@ -135,12 +138,49 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsCheckoutBranchTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-tools.ts',
+        'registerGctsSwitchBranchTool',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsCreateBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsCheckoutBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsSwitchBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsCreateBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsCheckoutBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsSwitchBranch',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_create_branch/gcts_checkout_branch/gcts_switch_branch facade bindings are exact typed aliases over the same shared branch operations and do not create a divergent identity. Repository ids, branch names, and currentBranch are ancillary-service invocation input, not SAP object/package/transport policy evidence; they are suppressed from write-safety selector and input evidence while audit recording remains active.',
   },
   {
     id: 'sap.gcts.branch.delete',

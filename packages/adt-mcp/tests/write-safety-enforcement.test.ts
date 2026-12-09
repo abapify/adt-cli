@@ -562,9 +562,9 @@ describe('MCP write-safety enforcement', () => {
       'gcts_clone_repo',
       'gcts_delete_repo',
       'gcts_pull',
-      'gcts_checkout_branch',
-      'gcts_create_branch',
-      'gcts_switch_branch',
+      'gcts_push',
+      'gcts_delete_branch',
+      'gcts_branch_delete',
       'gcts_commit',
     ] as const) {
       assertDeniedUnknownDecision(
@@ -607,6 +607,34 @@ describe('MCP write-safety enforcement', () => {
         dryRun: true,
         transportNumber: 'DEVK900001',
       },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/policy',
+        activate: true,
+        transport: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/policy',
+        currentBranch: 'main',
+        dryRun: true,
+        transportNumber: 'DEVK900001',
+        objectName: 'ZCL_WRONG',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/policy',
+        currentBranch: 'main',
+        releaseAll: true,
+        transportRequest: 'DEVK900001',
+        packageName: 'ZWRONG',
+      },
     ] as const) {
       const invocation = mcpWriteSafetyInvocation('sap_admin', args);
       assert.equal(invocation.objectType, undefined, args.action);
@@ -617,7 +645,7 @@ describe('MCP write-safety enforcement', () => {
     }
   });
 
-  it('uses exact admin mutation and RFC inventory bindings', () => {
+  it('uses exact admin certificate mutation inventory bindings', () => {
     const defaultUpload = evaluateMcpWriteSafety(
       'sap_admin',
       {
@@ -690,7 +718,9 @@ describe('MCP write-safety enforcement', () => {
       destructiveDelete?.matchedBinding?.action,
       'certificates_delete',
     );
+  });
 
+  it('uses exact admin RFC inventory binding', () => {
     const rfcArgs = {
       action: 'rfc',
       functionModule: 'STFC_CONNECTION',
@@ -721,7 +751,9 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(externalRfc?.decision, 'allow');
     assert.equal(externalRfc?.matchedEntry?.id, 'sap.execution.rfc_call');
     assert.equal(externalRfc?.matchedBinding?.action, 'rfc');
+  });
 
+  it('uses exact admin gCTS config mutation inventory bindings', () => {
     for (const [action, args] of [
       [
         'gcts_config_set',
@@ -768,6 +800,90 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
       assert.equal(writeEnabledConfig?.matchedBinding?.action, action, action);
+    }
+  });
+
+  it('uses exact admin gCTS branch mutation inventory bindings', () => {
+    for (const [action, args] of [
+      [
+        'gcts_create_branch',
+        {
+          action: 'gcts_create_branch',
+          rid: 'example-repo',
+          name: 'feature/policy',
+        },
+      ],
+      [
+        'gcts_checkout_branch',
+        {
+          action: 'gcts_checkout_branch',
+          rid: 'example-repo',
+          branch: 'feature/policy',
+          currentBranch: 'main',
+        },
+      ],
+      [
+        'gcts_switch_branch',
+        {
+          action: 'gcts_switch_branch',
+          rid: 'example-repo',
+          target: 'feature/policy',
+          currentBranch: 'main',
+        },
+      ],
+    ] as const) {
+      const defaultBranch = evaluateMcpWriteSafety('sap_admin', args, {});
+      assert.equal(defaultBranch?.decision, 'deny', action);
+      assert.equal(
+        defaultBranch?.reasonCode,
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+      assert.equal(
+        defaultBranch?.matchedEntry?.id,
+        'sap.gcts.branch.write',
+        action,
+      );
+      assert.equal(defaultBranch?.matchedBinding?.action, action, action);
+      assert.equal(defaultBranch?.unknownOperation, false, action);
+
+      const writeOnlyBranch = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeOnlyBranch?.decision, 'deny', action);
+      assert.equal(
+        writeOnlyBranch?.reasonCode,
+        'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+        action,
+      );
+      assert.equal(
+        writeOnlyBranch?.matchedEntry?.id,
+        'sap.gcts.branch.write',
+        action,
+      );
+
+      const transportEnabledBranch = evaluateMcpWriteSafety('sap_admin', args, {
+        ...WRITE_OPT_IN,
+        allowTransportMutation: true,
+      });
+      assert.equal(transportEnabledBranch?.decision, 'allow', action);
+      assert.equal(
+        transportEnabledBranch?.matchedEntry?.id,
+        'sap.gcts.branch.write',
+        action,
+      );
+      assert.equal(
+        transportEnabledBranch?.matchedBinding?.action,
+        action,
+        action,
+      );
+      assert.equal(
+        transportEnabledBranch?.matchedEntry?.riskClass,
+        'transport_mutation',
+        action,
+      );
     }
   });
 
@@ -2148,6 +2264,115 @@ describe('MCP write-safety enforcement', () => {
         ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/config'],
         ['DELETE', '/sap/bc/cts_abapvcs/repository/example-repo/config/MY_KEY'],
       ],
+    );
+    await mockAdt.reset();
+  });
+
+  it('denies facade gCTS branch mutations before client resolution until write and transport-mutation opt-in', async () => {
+    const cases = [
+      [
+        'gcts_create_branch',
+        {
+          ...connArgs(),
+          action: 'gcts_create_branch',
+          rid: 'example-repo',
+          name: 'feature/policy',
+        },
+      ],
+      [
+        'gcts_checkout_branch',
+        {
+          ...connArgs(),
+          action: 'gcts_checkout_branch',
+          rid: 'example-repo',
+          branch: 'feature/policy',
+          currentBranch: 'main',
+        },
+      ],
+      [
+        'gcts_switch_branch',
+        {
+          ...connArgs(),
+          action: 'gcts_switch_branch',
+          rid: 'example-repo',
+          target: 'feature/policy',
+          currentBranch: 'main',
+        },
+      ],
+    ] as const;
+
+    for (const [action, args] of cases) {
+      const readOnlyDenied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(readOnlyDenied.result.isError, true, action);
+      assert.equal(readOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(readOnlyDenied.result),
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+
+      const writeOnlyDenied = await callOnce(
+        WRITE_OPT_IN,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.equal(writeOnlyDenied.result.isError, true, action);
+      assert.equal(writeOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(writeOnlyDenied.result),
+        'WRITE_SAFETY_TRANSPORT_MUTATION_NOT_ENABLED',
+        action,
+      );
+    }
+
+    await mockAdt.reset();
+    for (const [action, args] of cases) {
+      const admitted = await callOnce(
+        { ...WRITE_OPT_IN, allowTransportMutation: true },
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1, action);
+    }
+    assert.deepEqual(
+      mockAdt.requests
+        .filter(
+          (request) =>
+            request.method !== 'HEAD' &&
+            request.url.includes('/sap/bc/cts_abapvcs/'),
+        )
+        .map((request) => [
+          request.method,
+          request.url.split('?')[0],
+          request.url.includes('branch=feature%2Fpolicy') ||
+          request.url.includes('branch=feature/policy')
+            ? 'branch=feature/policy'
+            : '',
+        ]),
+      [
+        ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/branches', ''],
+        [
+          'GET',
+          '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+          'branch=feature/policy',
+        ],
+        [
+          'GET',
+          '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+          'branch=feature/policy',
+        ],
+      ],
+    );
+    assert.ok(
+      !mockAdt.requests.some(
+        (request) =>
+          request.url.split('?')[0] ===
+          '/sap/bc/cts_abapvcs/repository/example-repo',
+      ),
+      'explicit currentBranch admissions must not perform repository auto-detection',
     );
     await mockAdt.reset();
   });

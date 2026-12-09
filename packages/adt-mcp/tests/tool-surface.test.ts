@@ -176,6 +176,9 @@ describe('MCP tool surface configuration', () => {
           'gcts_config_list',
           'gcts_config_set',
           'gcts_config_unset',
+          'gcts_create_branch',
+          'gcts_checkout_branch',
+          'gcts_switch_branch',
         ],
       );
       assert.deepEqual(

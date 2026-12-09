@@ -92,6 +92,101 @@ export const executeGctsLogRead = createGctsReadOperation<GctsRepositoryInput>(
   },
 );
 
+export interface GctsCreateBranchInput extends LegacyConnectionArgs {
+  rid: string;
+  name: string;
+  localOnly?: boolean;
+  symbolic?: boolean;
+  peeled?: boolean;
+}
+
+/** Exact shared implementation behind fine-grained and facade create-branch. */
+export async function executeGctsCreateBranch(
+  ctx: ToolContext,
+  args: GctsCreateBranchInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const body = {
+      branch: args.name,
+      type: args.localOnly ? ('local' as const) : ('global' as const),
+      isSymbolic: Boolean(args.symbolic),
+      isPeeled: Boolean(args.peeled),
+    };
+    const res = await client.adt.gcts.branches.create(args.rid, body);
+    return successResult(res.branch ?? res);
+  } catch (error) {
+    return operationError('gcts_create_branch failed', error);
+  }
+}
+
+interface GctsCurrentBranchInput extends LegacyConnectionArgs {
+  rid: string;
+  currentBranch?: string;
+}
+
+async function resolveGctsCurrentBranch(
+  client: ResolvedClient['client'],
+  args: GctsCurrentBranchInput,
+): Promise<string> {
+  let current = args.currentBranch;
+  if (!current) {
+    try {
+      const repository = await client.adt.gcts.repository.get(args.rid);
+      current = repository.result?.branch ?? 'main';
+    } catch {
+      current = 'main';
+    }
+  }
+  return current;
+}
+
+type GctsBranchSwitchInvoker<Args extends GctsCurrentBranchInput> = (
+  client: ResolvedClient['client'],
+  args: Args,
+  current: string,
+) => Promise<unknown>;
+
+function createGctsBranchSwitchOperation<Args extends GctsCurrentBranchInput>(
+  errorPrefix: string,
+  invoke: GctsBranchSwitchInvoker<Args>,
+): (ctx: ToolContext, args: Args, extra: ToolExtra) => Promise<TextToolResult> {
+  return async (ctx, args, extra) => {
+    try {
+      const { client } = await resolveClient(ctx, args, extra);
+      const current = await resolveGctsCurrentBranch(client, args);
+      return successResult(await invoke(client, args, current));
+    } catch (error) {
+      return operationError(errorPrefix, error);
+    }
+  };
+}
+
+export interface GctsCheckoutBranchInput extends GctsCurrentBranchInput {
+  branch: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade checkout. */
+export const executeGctsCheckoutBranch =
+  createGctsBranchSwitchOperation<GctsCheckoutBranchInput>(
+    'gcts_checkout_branch failed',
+    (client, input, current) =>
+      client.adt.gcts.repository.checkout(input.rid, current, input.branch),
+  );
+
+export interface GctsSwitchBranchInput extends GctsCurrentBranchInput {
+  target: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade switch. */
+export const executeGctsSwitchBranch =
+  createGctsBranchSwitchOperation<GctsSwitchBranchInput>(
+    'gcts_switch_branch failed',
+    (client, input, current) =>
+      client.adt.gcts.branches.switch(input.rid, current, input.target),
+  );
+
 export interface GctsConfigInput extends LegacyConnectionArgs {
   rid: string;
   action: 'get' | 'set' | 'unset' | 'list';
