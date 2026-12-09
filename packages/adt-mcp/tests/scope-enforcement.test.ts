@@ -897,6 +897,7 @@ test('destination mode projects sap_write only to write authority with exact act
         'update_source',
         'edit_method',
         'delete_object',
+        'clone_object',
         'checkin_dry_run',
         'checkin_apply',
       ],
@@ -906,6 +907,7 @@ test('destination mode projects sap_write only to write authority with exact act
       'update_source',
       'edit_method',
       'delete_object',
+      'clone_object',
       'checkin_dry_run',
       'checkin_apply',
     ] as const) {
@@ -913,7 +915,7 @@ test('destination mode projects sap_write only to write authority with exact act
     }
     // Unimplemented facade actions still fail closed as write-class unknowns.
     assert.equal(
-      operationClassForMcpTool('sap_write', { action: 'clone_object' }),
+      operationClassForMcpTool('sap_write', { action: 'rename_object' }),
       'write',
     );
     const properties = write?.inputSchema.properties as Record<string, unknown>;

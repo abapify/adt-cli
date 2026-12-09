@@ -2228,7 +2228,7 @@ describe('MCP write-safety enforcement', () => {
 
     const unknown = evaluateMcpWriteSafety(
       'sap_write',
-      { action: 'clone_object' },
+      { action: 'rename_object' },
       { unknownOperations: 'deny' },
     );
     assert.equal(unknown?.decision, 'deny');
@@ -2506,6 +2506,120 @@ describe('MCP write-safety enforcement', () => {
     });
     assert.equal(invocation.objectType, 'CLAS');
     assert.equal(invocation.objectName, 'ZCL_TARGET');
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+    assert.equal('activate' in invocation.input, false);
+    assert.equal('dryRun' in invocation.input, false);
+    assert.equal('releaseAll' in invocation.input, false);
+    assert.equal('recursive' in invocation.input, false);
+  });
+
+  it('evaluates facade clone_object against the canonical clone identity and exact evidence', () => {
+    const args = {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'CLAS',
+      targetObjectName: 'ZCL_TARGET',
+      targetPackage: 'ZPKG',
+      transport: 'DEVK900001',
+    };
+
+    const readOnly = evaluateMcpWriteSafety('sap_write', args, {});
+    assert.equal(readOnly?.decision, 'deny');
+    assert.equal(readOnly?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(readOnly?.unknownOperation, false);
+    assert.equal(readOnly?.matchedEntry?.id, 'sap.repository.object.clone');
+    assert.equal(readOnly?.matchedBinding?.action, 'clone_object');
+
+    const explicitWrite = evaluateMcpWriteSafety(
+      'sap_write',
+      args,
+      WRITE_OPT_IN,
+    );
+    assert.equal(explicitWrite?.decision, 'allow');
+    assert.equal(explicitWrite?.unknownOperation, false);
+    assert.deepEqual(explicitWrite?.effectiveRiskClasses, ['write']);
+
+    const typeDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      denyObjectTypes: ['CLAS'],
+    });
+    assert.equal(typeDenied?.decision, 'deny');
+    assert.equal(typeDenied?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+
+    const packageDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      denyPackagePatterns: ['ZPKG'],
+    });
+    assert.equal(packageDenied?.decision, 'deny');
+    assert.match(String(packageDenied?.reasonCode), /PACKAGE/u);
+
+    const transportDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowTransports: ['DEVK900002'],
+    });
+    assert.equal(transportDenied?.decision, 'deny');
+    assert.equal(
+      transportDenied?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    const fineGrained = evaluateMcpWriteSafety(
+      'clone_object',
+      {
+        sourceObjectName: 'ZCL_SOURCE',
+        sourceObjectType: 'CLAS',
+        targetObjectName: 'ZCL_TARGET',
+        targetPackage: 'ZPKG',
+        transport: 'DEVK900001',
+      },
+      WRITE_OPT_IN,
+    );
+    assert.equal(fineGrained?.decision, 'allow');
+    assert.equal(fineGrained?.matchedEntry?.id, 'sap.repository.object.clone');
+  });
+
+  it('preserves normalized and exact qualified clone type evidence fail-closed', () => {
+    const qualifiedArgs = {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'CLAS/OC',
+      targetObjectName: 'ZCL_TARGET',
+    };
+
+    for (const deniedType of ['CLAS', 'CLAS/OC']) {
+      const decision = evaluateMcpWriteSafety('sap_write', qualifiedArgs, {
+        ...WRITE_OPT_IN,
+        denyObjectTypes: [deniedType],
+      });
+      assert.equal(decision?.decision, 'deny', deniedType);
+      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+    }
+
+    const lowercaseInvocation = mcpWriteSafetyInvocation('sap_write', {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'clas/oc',
+      targetObjectName: 'ZCL_TARGET',
+    });
+    assert.equal(lowercaseInvocation.objectType, 'CLAS');
+  });
+
+  it('keeps exact clone object/package/transport evidence and omits action-rejected control flags', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_write', {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'CLAS/OC',
+      targetObjectName: 'ZCL_TARGET',
+      targetPackage: 'ZPKG',
+      transport: 'DEVK900001',
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+    });
+    assert.equal(invocation.objectType, 'CLAS');
+    assert.equal(invocation.objectName, 'ZCL_TARGET');
+    assert.equal(invocation.packageName, 'ZPKG');
     assert.equal(invocation.transportRequest, 'DEVK900001');
     assert.equal('activate' in invocation.input, false);
     assert.equal('dryRun' in invocation.input, false);

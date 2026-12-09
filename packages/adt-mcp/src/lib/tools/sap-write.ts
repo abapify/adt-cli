@@ -3,10 +3,11 @@
  *
  * This slice intentionally covers object creation with initial source,
  * full-source update, method-scoped source edit, destructive object
- * deletion, and two-phase local checkin backed by the fine-grained operation
- * helpers. Object creation, source writing, object deletion, and checkin
- * apply mutate SAP repository state and remain write-gated; deletion
- * additionally requires explicit destructive-delete enablement.
+ * deletion, object cloning, and two-phase local checkin backed by the
+ * fine-grained operation helpers. Object creation, source writing, object
+ * deletion, object cloning, and checkin apply mutate SAP repository state
+ * and remain write-gated; deletion additionally requires explicit
+ * destructive-delete enablement.
  */
 
 import { z } from 'zod';
@@ -35,6 +36,12 @@ import { mcpErrorResult } from './utils';
 import { executeCheckinOperation } from './checkin-operations';
 import { executeDeleteObjectOperation } from './object-deletion-operations';
 import {
+  executeCloneObjectOperation,
+  normalizeCloneObjectType,
+  unsupportedCloneTypeError,
+} from './clone-object-operations';
+import { isCloneObjectType } from '@abapify/adt-services';
+import {
   facadeConnectionArgs,
   validateFacadeActionInput,
 } from './facade-validation';
@@ -44,6 +51,7 @@ export const SAP_WRITE_ACTIONS = [
   'update_source',
   'edit_method',
   'delete_object',
+  'clone_object',
   'checkin_dry_run',
   'checkin_apply',
 ] as const;
@@ -120,9 +128,24 @@ const deleteObjectInputSchema = z.strictObject({
   transport: nonPaddedNonBlankString.optional(),
 });
 
+const cloneObjectInputSchema = z.strictObject({
+  ...facadeConnectionValidationShape,
+  sourceObjectName: nonPaddedNonBlankString,
+  // Lowercase and qualified aliases remain valid input because uppercase plus
+  // runtime-base normalization is adapter behavior. Unsupported base types
+  // are checked after shape validation so the facade can return the exact
+  // fine-grained compatibility text before client resolution.
+  sourceObjectType: nonPaddedNonBlankString,
+  targetObjectName: nonPaddedNonBlankString,
+  targetDescription: z.string().optional(),
+  targetPackage: nonPaddedNonBlankString.optional(),
+  transport: nonPaddedNonBlankString.optional(),
+});
+
 const WRITE_ACTION_INPUT_SCHEMAS = {
   create_object_with_source: createObjectWithSourceInputSchema,
   delete_object: deleteObjectInputSchema,
+  clone_object: cloneObjectInputSchema,
   update_source: z.looseObject({
     objectName: z.string().min(1),
     objectType: z.string().min(1).optional(),
@@ -183,6 +206,36 @@ const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
     'abapLanguageVersion',
     // The two-phase checkin dry-run flag is never a raw input here.
     'dryRun',
+    // Raw object URI escape hatches are rejected on every write action.
+    'objectUri',
+    'objectUris',
+  ],
+  clone_object: [
+    // Generic object/creation/source-write/deletion fields are different
+    // actions' input; clone evidence uses the clone-specific fields only.
+    'objectName',
+    'objectType',
+    'packageName',
+    'description',
+    'sourceCode',
+    'lintBeforeWrite',
+    'lintPreset',
+    // Method-scoped edit fields are a different action's input.
+    'methodName',
+    // Activation intentionally remains a separate explicit facade step.
+    'activate',
+    // Checkin-only fields do not apply to single-object cloning.
+    'sourceDir',
+    'format',
+    'rootPackage',
+    'objectTypes',
+    'unlock',
+    'abapLanguageVersion',
+    // The two-phase checkin dry-run flag is never a raw input here.
+    'dryRun',
+    // Other write-control flags are not effective input for clone.
+    'releaseAll',
+    'recursive',
     // Raw object URI escape hatches are rejected on every write action.
     'objectUri',
     'objectUris',
@@ -510,6 +563,62 @@ async function executeDeleteObjectFacadeAction(
   }
 }
 
+/**
+ * Execute the `clone_object` facade action as one request-scoped operation:
+ * strict validation first, one client resolution, then the exact shared
+ * clone behavior. The composite performs no activation and never rolls back
+ * or deletes the target shell if copying fails. Success and SAP/client
+ * failure projections match fine-grained `clone_object` for the same input.
+ */
+async function executeCloneObjectFacadeAction(
+  ctx: ToolContext,
+  args: Record<string, unknown>,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const validated = validateWriteActionInput(
+    'clone_object',
+    WRITE_ACTION_INPUT_SCHEMAS.clone_object,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  const input = validated.input;
+
+  const sourceType = normalizeCloneObjectType(input.sourceObjectType);
+  if (!isCloneObjectType(sourceType)) {
+    return errorResult(unsupportedCloneTypeError(sourceType));
+  }
+
+  let client: AdtClient;
+  try {
+    ({ client } = await resolveClient(ctx, facadeConnectionArgs(args), extra));
+  } catch (error) {
+    return errorResult(
+      `Clone object failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  try {
+    const outcome = await executeCloneObjectOperation(client, {
+      sourceObjectName: input.sourceObjectName,
+      sourceObjectType: input.sourceObjectType,
+      targetObjectName: input.targetObjectName,
+      ...(input.targetDescription !== undefined
+        ? { targetDescription: input.targetDescription }
+        : {}),
+      ...(input.targetPackage !== undefined
+        ? { targetPackage: input.targetPackage }
+        : {}),
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+    });
+    if (!outcome.ok) return errorResult(outcome.errorText);
+    return successResult(outcome.payload);
+  } catch (error) {
+    return errorResult(
+      `Clone object failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 async function executeWriteAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapWriteAction },
@@ -565,6 +674,8 @@ async function executeWriteAction(
     }
     case 'delete_object':
       return executeDeleteObjectFacadeAction(ctx, args, extra);
+    case 'clone_object':
+      return executeCloneObjectFacadeAction(ctx, args, extra);
     case 'checkin_dry_run':
       return executeCheckinFacadeAction(ctx, args, 'checkin_dry_run', extra);
     case 'checkin_apply':
@@ -579,7 +690,7 @@ const SAP_WRITE_INPUT_SHAPE = {
   action: z
     .enum(SAP_WRITE_ACTIONS)
     .describe(
-      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, delete_object, checkin_dry_run, and checkin_apply only.',
+      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply only.',
     ),
   objectName: z
     .string()
@@ -661,6 +772,30 @@ const SAP_WRITE_INPUT_SHAPE = {
     .string()
     .optional()
     .describe("ABAP language version — e.g. '5' for Cloud"),
+  sourceObjectName: z
+    .string()
+    .optional()
+    .describe('Source object name required by clone_object'),
+  sourceObjectType: z
+    .string()
+    .optional()
+    .describe(
+      'Source object type required by clone_object; lowercase and qualified aliases normalize to supported base types PROG, CLAS, or INTF',
+    ),
+  targetObjectName: z
+    .string()
+    .optional()
+    .describe('Target object name required by clone_object'),
+  targetDescription: z
+    .string()
+    .optional()
+    .describe(
+      'Optional clone description; empty or missing input uses the exact fine-grained metadata/Copy of fallback',
+    ),
+  targetPackage: z
+    .string()
+    .optional()
+    .describe('Optional package assignment for clone_object'),
   objectUri: z.never().optional(),
   objectUris: z.never().optional(),
 } as const;
@@ -673,7 +808,7 @@ export function registerSapWriteTool(
     'sap_write',
     {
       description:
-        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, delete an object, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, delete_object, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, object deletion, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement; deletion additionally requires explicit destructive-delete enablement.',
+        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, delete an object, clone an object, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, delete_object, clone_object, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, object deletion, object cloning, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement; deletion additionally requires explicit destructive-delete enablement.',
       inputSchema: z.looseObject(SAP_WRITE_INPUT_SHAPE),
     },
     async (args, extra) =>

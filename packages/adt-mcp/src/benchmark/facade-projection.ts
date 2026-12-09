@@ -212,6 +212,26 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
         description: 'Method name for a method-scoped edit',
         type: 'string',
       },
+      sourceObjectName: {
+        description: 'Source object name for clone_object',
+        type: 'string',
+      },
+      sourceObjectType: {
+        description: 'Source object type for clone_object',
+        type: 'string',
+      },
+      targetObjectName: {
+        description: 'Target object name for clone_object',
+        type: 'string',
+      },
+      targetDescription: {
+        description: 'Optional target description for clone_object',
+        type: 'string',
+      },
+      targetPackage: {
+        description: 'Optional target package for clone_object',
+        type: 'string',
+      },
       sourceDir: {
         description: 'Local serialized source directory for checkin',
         type: 'string',

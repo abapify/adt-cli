@@ -274,6 +274,7 @@ describe('sap_write partial facade integration', () => {
         'update_source',
         'edit_method',
         'delete_object',
+        'clone_object',
         'checkin_dry_run',
         'checkin_apply',
       ],
@@ -698,6 +699,152 @@ describe('sap_write partial facade integration', () => {
     }
   });
 
+  it('clones a CLAS through source read, creation, deterministic URI, and lock/PUT/unlock ordering', async () => {
+    await mockAdt.reset();
+    sourceWriteEvents.length = 0;
+    sourcePutBodies.length = 0;
+    const clientsBefore = createdAdtClients.length;
+
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'clone_object',
+      sourceObjectName: 'zcl_example',
+      sourceObjectType: 'clas/oc',
+      targetObjectName: 'zcl_example_copy',
+      targetDescription: 'Copy of ZCL_EXAMPLE',
+      targetPackage: 'ZPKG',
+      transport: 'DEVK900001',
+    });
+
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    assert.deepEqual(result.json, {
+      status: 'cloned',
+      sourceObject: { name: 'ZCL_EXAMPLE', type: 'CLAS' },
+      targetObject: {
+        name: 'ZCL_EXAMPLE_COPY',
+        type: 'CLAS',
+        description: 'Copy of ZCL_EXAMPLE',
+        uri: '/sap/bc/adt/oo/classes/zcl_example_copy',
+      },
+    });
+    assert.deepEqual(sourceWriteEvents, ['lock', 'write', 'unlock']);
+    assert.equal(sourcePutBodies.length, 1);
+    assert.ok(
+      sourcePutBodies[0]?.includes(
+        'CLASS zcl_example DEFINITION PUBLIC FINAL CREATE PUBLIC.',
+      ),
+    );
+
+    const requests = mockAdt.requests;
+    const sourceReadIndex = requests.findIndex(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.startsWith('/sap/bc/adt/oo/classes/zcl_example/source/main'),
+    );
+    const createIndex = requests.findIndex(
+      (r) =>
+        r.method === 'POST' && r.url.split('?')[0] === '/sap/bc/adt/oo/classes',
+    );
+    const lockIndex = requests.findIndex(
+      (r) =>
+        r.method === 'POST' &&
+        r.url.startsWith('/sap/bc/adt/oo/classes/zcl_example_copy?') &&
+        r.url.includes('_action=LOCK'),
+    );
+    const putIndex = requests.findIndex(
+      (r) =>
+        r.method === 'PUT' &&
+        r.url.startsWith(
+          '/sap/bc/adt/oo/classes/zcl_example_copy/source/main?',
+        ),
+    );
+    const unlockIndex = requests.findIndex(
+      (r) =>
+        r.method === 'POST' &&
+        r.url.startsWith('/sap/bc/adt/oo/classes/zcl_example_copy?') &&
+        r.url.includes('_action=UNLOCK'),
+    );
+    for (const index of [
+      sourceReadIndex,
+      createIndex,
+      lockIndex,
+      putIndex,
+      unlockIndex,
+    ]) {
+      assert.ok(index >= 0, 'missing expected clone request');
+    }
+    assert.ok(sourceReadIndex < createIndex, 'source read precedes creation');
+    assert.ok(createIndex < lockIndex, 'creation precedes lock');
+    assert.ok(lockIndex < putIndex, 'lock precedes PUT');
+    assert.ok(putIndex < unlockIndex, 'PUT precedes unlock');
+
+    const createRequest = requests[createIndex];
+    assert.match(createRequest.url, /corrNr=DEVK900001/u);
+    assert.match(createRequest.body, /adtcore:name="ZCL_EXAMPLE_COPY"/u);
+    const putRequest = requests[putIndex];
+    assert.match(putRequest.url, /lockHandle=/u);
+    assert.match(putRequest.url, /corrNr=DEVK900001/u);
+    assert.equal(
+      mockAdt.locks.get('/sap/bc/adt/oo/classes/zcl_example_copy'),
+      undefined,
+      'successful facade clone must release the SAP object lock',
+    );
+    assert.equal(
+      requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+      false,
+      'clone must not activate the target',
+    );
+    assert.equal(
+      requests.some(
+        (r) => r.method === 'DELETE' && r.url.includes('zcl_example_copy'),
+      ),
+      false,
+      'clone must not roll back or delete the target shell',
+    );
+    assert.equal(
+      createdAdtClients.length - clientsBefore,
+      1,
+      'facade clone must resolve exactly one client',
+    );
+  });
+
+  it('matches fine-grained clone_object output exactly for the same input', async () => {
+    const input = {
+      sourceObjectName: 'zcl_example',
+      sourceObjectType: 'clas/oc',
+      targetObjectName: 'zcl_parity_copy',
+      targetDescription: 'Copy of ZCL_EXAMPLE',
+      targetPackage: 'ZPKG',
+      transport: 'DEVK900001',
+    };
+
+    await mockAdt.reset();
+    const fine = await callTool('clone_object', {
+      ...connArgs(),
+      ...input,
+    });
+    await mockAdt.reset();
+    const facade = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'clone_object',
+      ...input,
+    });
+
+    assert.equal(fine.raw.isError, undefined, resultText(fine));
+    assert.equal(facade.raw.isError, undefined, resultText(facade));
+    assert.deepEqual(facade.json, fine.json);
+    assert.deepEqual(facade.json, {
+      status: 'cloned',
+      sourceObject: { name: 'ZCL_EXAMPLE', type: 'CLAS' },
+      targetObject: {
+        name: 'ZCL_PARITY_COPY',
+        type: 'CLAS',
+        description: 'Copy of ZCL_EXAMPLE',
+        uri: '/sap/bc/adt/oo/classes/zcl_parity_copy',
+      },
+    });
+  });
+
   it('never activates the object in the composite', async () => {
     await mockAdt.reset();
     const result = await callTool('sap_write', {
@@ -789,7 +936,7 @@ describe('sap_write validation ordering', () => {
           name: 'sap_write',
           arguments: {
             baseUrl: 'http://offline.invalid',
-            action: 'clone_object',
+            action: 'rename_object',
           },
         })
         .then(
@@ -1033,6 +1180,84 @@ describe('sap_write validation ordering', () => {
       assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
     }
   });
+
+  it('rejects invalid clone_object input before client resolution', async () => {
+    const valid = {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'CLAS',
+      targetObjectName: 'ZCL_TARGET',
+    };
+    for (const args of [
+      { action: 'clone_object' },
+      { ...valid, sourceObjectName: '' },
+      { ...valid, sourceObjectName: ' ZCL_SOURCE ' },
+      { ...valid, sourceObjectType: '  ' },
+      { ...valid, sourceObjectType: ' CLAS ' },
+      { ...valid, targetObjectName: '' },
+      { ...valid, targetObjectName: ' ZCL_TARGET ' },
+      { ...valid, targetPackage: ' ZPKG ' },
+      { ...valid, transport: '' },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true, JSON.stringify(args));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(args));
+    }
+  });
+
+  it('rejects clone_object cross-action, activation, raw dryRun, raw URI, and unknown fields before client resolution', async () => {
+    const base = {
+      action: 'clone_object',
+      sourceObjectName: 'ZCL_SOURCE',
+      sourceObjectType: 'CLAS',
+      targetObjectName: 'ZCL_TARGET',
+    };
+    for (const extra of [
+      { objectName: 'ZCL_TARGET' },
+      { objectType: 'CLAS' },
+      { packageName: 'ZPKG' },
+      { description: 'generic' },
+      { sourceCode: 'CLASS x.' },
+      { lintBeforeWrite: true },
+      { lintPreset: 'btp' },
+      { methodName: 'run' },
+      { activate: true },
+      { sourceDir: '/tmp/x' },
+      { format: 'abapgit' },
+      { rootPackage: 'ZROOT' },
+      { objectTypes: ['CLAS'] },
+      { unlock: true },
+      { abapLanguageVersion: '5' },
+      { dryRun: true },
+      { releaseAll: true },
+      { recursive: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_target' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_target'] },
+      { unexpectedField: true },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({ ...base, ...extra });
+      assert.equal(result.raw.isError, true, JSON.stringify(extra));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
+    }
+  });
+
+  it('fails unsupported clone base types before client resolution with exact compatibility text', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution({
+        action: 'clone_object',
+        sourceObjectName: 'Z_SOURCE',
+        sourceObjectType: 'ddls/df',
+        targetObjectName: 'Z_TARGET',
+      });
+    assert.equal(result.raw.isError, true);
+    assert.equal(
+      result.json,
+      "Object type 'DDLS' is not supported for cloning. Supported types: PROG, CLAS, INTF",
+    );
+    assert.equal(clientFactoryCalls, 0);
+  });
 });
 
 describe('sap_write checkin validation ordering', () => {
@@ -1131,6 +1356,12 @@ describe('sap_write write-safety ordering', () => {
         methodName: 'do_something',
         sourceCode: 'WRITE: / 1.',
       },
+      {
+        action: 'clone_object',
+        sourceObjectName: 'ZCL_EXAMPLE',
+        sourceObjectType: 'CLAS',
+        targetObjectName: 'ZCL_EXAMPLE_COPY',
+      },
     ]) {
       const { result, clientFactoryCalls } =
         await callFacadeWithoutClientResolution(args, {});
@@ -1156,6 +1387,25 @@ describe('sap_write write-safety ordering', () => {
       );
     assert.equal(result.raw.isError, true);
     assert.match(resultText(result), /client resolution must not happen/u);
+    assert.equal(clientFactoryCalls, 1);
+  });
+
+  it('allows facade clone to reach exactly one client resolution with explicit write opt-in', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution(
+        {
+          action: 'clone_object',
+          sourceObjectName: 'ZCL_EXAMPLE',
+          sourceObjectType: 'CLAS',
+          targetObjectName: 'ZCL_EXAMPLE_COPY',
+        },
+        WRITE_SOURCE_TEST_POLICY,
+      );
+    assert.equal(result.raw.isError, true);
+    assert.match(
+      resultText(result),
+      /Clone object failed: client resolution must not happen/u,
+    );
     assert.equal(clientFactoryCalls, 1);
   });
 

@@ -194,6 +194,7 @@ describe('MCP tool surface configuration', () => {
           'update_source',
           'edit_method',
           'delete_object',
+          'clone_object',
           'checkin_dry_run',
           'checkin_apply',
         ],
