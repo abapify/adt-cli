@@ -98,23 +98,46 @@ async function resolveVerifiedClient(
   }
 }
 
+/**
+ * Exact connect-target identity used only for rebind safety. Explicit URLs
+ * intentionally compare as exact caller-supplied strings: when equivalence is
+ * uncertain, the safe behavior is to require disconnect before rebinding.
+ */
+function connectTargetKey(args: SessionConnectArgs): string | undefined {
+  if (args.baseUrl) return `baseUrl:${args.baseUrl}`;
+  if (args.systemId) return `systemId:${args.systemId}`;
+  return undefined;
+}
+
+function differentTargetResult(): TextToolResult {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text' as const,
+        text:
+          'sap_connect: this MCP session is already bound to a different ' +
+          'SAP target; refusing to rebind. Call sap_disconnect first, ' +
+          'then reconnect.',
+      },
+    ],
+  };
+}
+
 /** Result for a re-connect while this MCP session is already bound. */
 function existingSessionResult(
-  existing: { systemId?: string },
-  systemId: string | undefined,
+  existing: { systemId?: string; connectTargetKey?: string },
+  args: SessionConnectArgs,
   mcpSessionId: string,
 ): TextToolResult {
-  // Idempotent when the caller re-requests the SAME system (or makes
-  // a bare re-connect with no target). Reject a mismatching systemId
-  // explicitly — silently binding the caller's PROD request to an
-  // already-open DEV session would risk writing to the wrong SAP.
-  // baseUrl-vs-systemId mismatch is harder to detect here since the
-  // SapSessionContext doesn't record baseUrl; relying on systemId is
-  // enough for the multi-system config case that motivates this rule.
+  // Idempotent only when the caller re-requests the exact same target (or
+  // makes a bare re-connect with no target). Reject mismatches explicitly —
+  // silently binding a PROD request to an already-open DEV session would
+  // risk writing to the wrong SAP.
   if (
-    systemId !== undefined &&
+    args.systemId !== undefined &&
     existing.systemId !== undefined &&
-    systemId !== existing.systemId
+    args.systemId !== existing.systemId
   ) {
     return {
       isError: true,
@@ -124,11 +147,20 @@ function existingSessionResult(
           text:
             `sap_connect: this MCP session is already bound to ` +
             `systemId=${existing.systemId}; refusing to rebind to ` +
-            `${systemId}. Call sap_disconnect first, then reconnect.`,
+            `${args.systemId}. Call sap_disconnect first, then reconnect.`,
         },
       ],
     };
   }
+
+  const requestedTargetKey = connectTargetKey(args);
+  if (
+    requestedTargetKey !== undefined &&
+    existing.connectTargetKey !== requestedTargetKey
+  ) {
+    return differentTargetResult();
+  }
+
   return {
     content: [
       {
@@ -252,7 +284,7 @@ export async function executeSessionConnect(
   // a bare re-connect with no target).
   const existing = ctx.registry.get(mcpSessionId);
   if (existing) {
-    return existingSessionResult(existing, args.systemId, mcpSessionId);
+    return existingSessionResult(existing, args, mcpSessionId);
   }
 
   const verification = await resolveVerifiedClient(ctx, args);
@@ -269,6 +301,15 @@ export async function executeSessionConnect(
   }
   const { resolved, serverInfo } = verification;
 
+  // Verification is asynchronous, so a concurrent connect may have won the
+  // registration race while this call awaited discovery. Re-check before the
+  // synchronous create; there is intentionally no await between this check
+  // and registration, which makes the check/create pair atomic in Node.js.
+  const concurrentExisting = ctx.registry.get(mcpSessionId);
+  if (concurrentExisting) {
+    return existingSessionResult(concurrentExisting, args, mcpSessionId);
+  }
+
   // Capture the session via a forward-ref so the close handler can
   // look at the current changeset state *after* registry.delete()
   // has already removed it from the map.
@@ -277,6 +318,7 @@ export async function executeSessionConnect(
     mcpSessionId,
     {
       systemId: resolved.systemId,
+      connectTargetKey: connectTargetKey(args),
       client: resolved.client,
       locks: new Set<string>(),
     },

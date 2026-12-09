@@ -20,6 +20,11 @@ export interface SapSessionContext {
   lastUsedAt: number;
   /** Optional logical system identifier (from multi-system config). */
   systemId?: string;
+  /**
+   * Internal exact connect-target identity used to prevent accidental rebinding.
+   * It is never serialized into tool output.
+   */
+  connectTargetKey?: string;
   /** Authenticated ADT client scoped to this session. */
   client: AdtClient;
   /** Object URIs currently locked by this session. */

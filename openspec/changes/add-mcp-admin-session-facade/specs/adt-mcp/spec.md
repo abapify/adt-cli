@@ -45,6 +45,18 @@ Fine-grained `sap_connect` and `sap_disconnect` SHALL be thin registration adapt
 - **WHEN** facade `sap_admin/connect` attempts to rebind an active MCP session to a mismatching systemId
 - **THEN** it returns the same refusal semantics as fine-grained `sap_connect` and does not rebind the session
 
+#### Scenario: Cross-target rebind fails closed
+
+- **WHEN** facade or fine-grained connect attempts to rebind an active MCP session across explicit-baseUrl and systemId target modes, or to a different explicit baseUrl
+- **THEN** the connect is rejected before rebinding
+- **AND** an exact same-target reconnect remains idempotent
+
+#### Scenario: Concurrent connects do not overwrite an active session
+
+- **WHEN** two connect calls for the same MCP session pass the initial empty-registry check and both await asynchronous verification
+- **THEN** the operation re-checks the registry after verification before synchronous registration
+- **AND** a losing same-target call returns the idempotent already-connected result instead of overwriting the winning session or losing its cleanup handler
+
 #### Scenario: Disconnect active and empty sessions
 
 - **WHEN** facade `sap_admin/disconnect` runs after a successful facade connect

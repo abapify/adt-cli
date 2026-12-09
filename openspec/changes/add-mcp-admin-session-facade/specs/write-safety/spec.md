@@ -36,6 +36,20 @@ Exactly `sap_admin/connect` and `sap_admin/disconnect` SHALL have the same initi
 - **WHEN** `sap_admin` receives an action other than exact `connect` or `disconnect`
 - **THEN** the transport-control carveout does not apply
 
+### Requirement: Transport-control carveout preserves mutation audit evidence
+
+The transport-control carveout SHALL exempt exact session lifecycle operations only from initial write-safety denial. It SHALL NOT exempt them from audit recording when write-safety audit logging is configured. The audit event SHALL be bounded, use the exact local-state inventory identity, omit connection secrets and raw connection input, and fail closed before lifecycle dispatch when a selected allowance cannot be written.
+
+#### Scenario: Lifecycle allowance is audited
+
+- **WHEN** write-safety audit logging is configured and exact facade or fine-grained session lifecycle connect/disconnect is admitted through the transport-control carveout
+- **THEN** one bounded surface audit event records an allowed local-state mutation with the exact `sap.session.*` inventory identity
+
+#### Scenario: Lifecycle audit failure fails closed
+
+- **WHEN** the audit sink cannot write that selected lifecycle allowance
+- **THEN** the lifecycle operation fails closed with the bounded audit failure result before session mutation dispatch
+
 ### Requirement: Destination operation classification matches session lifecycle access treatment
 
 Destination/scope classification SHALL classify exactly `sap_admin` actions `connect` and `disconnect` as `read`, consistent with fine-grained lifecycle access treatment. This SHALL NOT contradict truthful local-state inventory. Missing, unknown, or unimplemented actions SHALL fail closed as `write`. Existing destination admission and write-safety ordering SHALL remain unchanged.

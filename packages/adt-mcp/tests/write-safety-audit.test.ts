@@ -143,6 +143,43 @@ describe('MCP write-safety audit wrapper', () => {
     });
   });
 
+  it('audits the facade lifecycle carveout as a bounded local-state mutation allowance', () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const result = writeSafetyInterceptionWithRuntimeContext(
+      'sap_admin',
+      { action: 'connect', username: 'DEVELOPER' },
+      STRICT_POLICY,
+      { sink: memorySink(events) },
+    );
+
+    expect(result).toBeUndefined();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      surface: 'mcp',
+      operation: 'sap_admin',
+      action: 'connect',
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED',
+      inventoryEntryId: 'sap.session.connect',
+      effectiveRiskClasses: ['write'],
+      unknownOperation: false,
+      evaluationPoint: 'surface',
+      principal: { kind: 'connection-username', id: 'DEVELOPER' },
+    });
+  });
+
+  it('fails closed when a lifecycle carveout allowance cannot be audited', () => {
+    const result = writeSafetyInterceptionWithRuntimeContext(
+      'sap_disconnect',
+      {},
+      STRICT_POLICY,
+      { sink: failingSink() },
+    );
+
+    expect(resultText(result)).toContain('WRITE_SAFETY_AUDIT_FAILED');
+    expect(resultText(result)).not.toContain('private filesystem detail');
+  });
+
   it('does not audit an ordinary successful read', async () => {
     const events: WriteSafetyAuditEvent[] = [];
     const { server, handlers } = captureServer();

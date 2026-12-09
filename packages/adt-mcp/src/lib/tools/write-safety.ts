@@ -11,6 +11,9 @@ import type {
 import {
   createWriteSafetyRuntimeScope,
   evaluateWriteSafetyInvocationsWithAudit,
+  findWriteSafetyBinding,
+  recordWriteSafetyAuditDecision,
+  WRITE_SAFETY_POLICY_SCHEMA_VERSION,
   WriteSafetyAuditError,
   WriteSafetyEffectiveTransportDenialError,
   runWithWriteSafetyRuntimeScope,
@@ -20,6 +23,7 @@ import {
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
   type WriteSafetyPolicyDecision,
+  type WriteSafetyRiskClass,
 } from '@abapify/adt-services';
 import { operationClassForMcpTool } from './scope-catalogue';
 
@@ -828,6 +832,65 @@ function bypassInitialMcpEvaluation(
 }
 
 /**
+ * The transport-control carveout exempts lifecycle operations from denial,
+ * not from audit evidence. Build the bounded allow decision explicitly from
+ * the truthful local-state inventory binding instead of evaluating it as an
+ * ordinary write (which the read-only-safe posture would deny).
+ */
+function transportControlAuditDecision(
+  invocation: WriteSafetyOperationInvocation,
+): WriteSafetyPolicyDecision {
+  const action =
+    typeof invocation.action === 'string' ? invocation.action : undefined;
+  const entry = findWriteSafetyBinding(
+    invocation.surface,
+    invocation.operation,
+    action,
+  );
+  const binding = entry?.surfaceBindings.find(
+    (candidate) =>
+      candidate.surface === invocation.surface &&
+      candidate.operation === invocation.operation &&
+      candidate.action === action,
+  );
+  const effectiveRiskClasses: readonly WriteSafetyRiskClass[] = entry
+    ? [
+        ...new Set<WriteSafetyRiskClass>([
+          entry.riskClass,
+          ...(binding?.additionalRiskClasses ?? []),
+        ]),
+      ]
+    : ['write'];
+  return {
+    decision: 'allow',
+    reasonCode: 'WRITE_SAFETY_ALLOWED',
+    reason:
+      'MCP transport-control session lifecycle is admitted as control-plane infrastructure.',
+    policyVersion: WRITE_SAFETY_POLICY_SCHEMA_VERSION,
+    ...(entry ? { matchedEntry: entry } : {}),
+    ...(binding ? { matchedBinding: binding } : {}),
+    effectiveRiskClasses,
+    unknownOperation: entry === undefined,
+    inputDependent: entry?.inputDependent !== undefined,
+    mutationSuppressed: false,
+  };
+}
+
+function auditTransportControlBypass(
+  invocations: readonly WriteSafetyOperationInvocation[],
+  audit?: WriteSafetyAuditRuntimeContext,
+): void {
+  const invocation = invocations[0];
+  if (!invocation) return;
+  recordWriteSafetyAuditDecision({
+    invocation,
+    decision: transportControlAuditDecision(invocation),
+    evaluationPoint: 'surface',
+    ...(audit ? { audit } : {}),
+  });
+}
+
+/**
  * Evaluate the exact inventoried operation. Sparse uninventoryed reads use
  * the MCP scope catalogue as trusted surface-specific read evidence, but still
  * flow through shared evaluation so unknown/ambiguous allows are audited.
@@ -841,6 +904,7 @@ function evaluateMcpWriteSafetyDetailed(
 ): McpSurfaceEvaluation {
   const invocations = writeSafetyInvocations(operation, args);
   if (bypassInitialMcpEvaluation(operation, args)) {
+    auditTransportControlBypass(invocations, audit);
     return { invocations };
   }
 
