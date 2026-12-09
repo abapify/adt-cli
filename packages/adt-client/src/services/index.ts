@@ -67,6 +67,14 @@ export {
   type AuthorizationObjectUnsupportedErrorCode,
 } from './suso';
 export {
+  AuthorizationDefaultsService,
+  AuthorizationDefaultUnsupportedError,
+  createAuthorizationDefaultsService,
+  validateAuthorizationDefaultCollectionHref,
+  type AuthorizationDefaultReadResult,
+  type AuthorizationDefaultUnsupportedErrorCode,
+} from './sush';
+export {
   HttpServicesService,
   HttpServiceUnsupportedError,
   createHttpServicesService,

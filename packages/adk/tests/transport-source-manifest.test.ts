@@ -4295,6 +4295,73 @@ describe('buildTransportSourceManifest', () => {
     expect(manifest.entries[0]?.changeKind).not.toBe('metadata-snapshot');
   });
 
+  it('fails direct SUSH closed with typed unsupported evidence when discovery resolution is unsupported', async () => {
+    const discoveryFailure = Object.assign(
+      new Error('discovery collection missing'),
+      {
+        code: 'SUSH_DISCOVERY_COLLECTION_MISSING',
+      },
+    );
+    const object = transportObject({
+      name: 'ZSUSH_NO_DISCOVERY',
+      type: 'SUSH',
+      objectUri: '/sap/bc/adt/discovered/sush/zsush_no_discovery',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(discoveryFailure),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SUSH', name: 'ZSUSH_NO_DISCOVERY' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain(
+      'SUSH_DISCOVERY_COLLECTION_MISSING',
+    );
+    expect(manifest.entries[0]?.changeKind).not.toBe('metadata-snapshot');
+  });
+
+  it('fails direct SUSH closed with typed unsupported evidence for invalid object names', async () => {
+    const nameFailure = Object.assign(new Error('invalid object name'), {
+      code: 'SUSH_OBJECT_NAME_INVALID',
+    });
+    const object = transportObject({
+      name: 'ZSUSH_BAD_NAME',
+      type: 'SUSH',
+      objectUri: '/sap/bc/adt/discovered/sush/zsush_bad_name',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(nameFailure),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SUSH', name: 'ZSUSH_BAD_NAME' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+    });
+    expect(manifest.entries[0]?.diagnostic?.message).toContain(
+      'SUSH_OBJECT_NAME_INVALID',
+    );
+    expect(manifest.entries[0]?.changeKind).not.toBe('metadata-snapshot');
+  });
+
   it('represents direct PARA with a versionless source-like component as an active-head snapshot', async () => {
     const object = transportObject({
       name: 'ZPARA_VERSIONLESS',
@@ -4464,6 +4531,98 @@ describe('buildTransportSourceManifest', () => {
 
     expect(manifest.entries[0]).toMatchObject({
       object: { type: 'SUSO', name: 'ZSUSO_DELETED' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+    });
+  });
+
+  it('represents direct R3TR SUSH as an explicit inexact active-head snapshot', async () => {
+    // Classic SUSH CTS keys pad the service name to 30 characters with
+    // internal ASCII spaces before the two-character type suffix.
+    const paddedName = 'ZFM_DEMO_AUTH                 RF';
+    const object = transportObject({
+      name: paddedName,
+      type: 'SUSH',
+      objectUri: '/sap/bc/adt/discovered/sush/zfm_demo_auth%20rf',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'SUSH',
+        name: paddedName,
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(manifest.entries[0]?.object.name).toContain('  ');
+    expect(factoryGet).toHaveBeenCalledWith(paddedName, 'SUSH');
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('keeps non-direct SUSH rows outside the metadata snapshot policy', async () => {
+    const object = transportObject({
+      name: 'ZSUSH_INDIRECT',
+      type: 'SUSH',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/discovered/sush/zsush_indirect',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+    expect(manifest.entries[0]?.component.id).toBe('object');
+    expect(manifest.entries[0]?.diagnostic?.code).toBe(
+      'SOURCE_COMPONENTS_UNAVAILABLE',
+    );
+    expect(manifest.entries[0]?.diagnostic?.code).not.toBe(
+      'METADATA_SNAPSHOT_ACTIVE_HEAD',
+    );
+  });
+
+  it('does not materialize a deleted direct SUSH object as an active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZSUSH_DELETED',
+      type: 'SUSH',
+      deleted: true,
+      objectUri: '/sap/bc/adt/discovered/sush/zsush_deleted',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'SUSH', name: 'ZSUSH_DELETED' },
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
@@ -6163,6 +6322,7 @@ describe('buildTransportSourceManifest', () => {
       'MSAG',
       'PARA',
       'SICF',
+      'SUSH',
       'SUSO',
       'TRAN',
       'TTYP',

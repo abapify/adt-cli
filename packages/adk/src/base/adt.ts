@@ -47,6 +47,8 @@ export type {
   SetGetParameterResponse,
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  AuthorizationDefaultResponse,
+  AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
   BadiResponse,

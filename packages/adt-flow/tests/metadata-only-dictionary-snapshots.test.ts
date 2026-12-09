@@ -36,6 +36,7 @@ type MetadataSnapshotType =
   | 'MSAG'
   | 'PARA'
   | 'SICF'
+  | 'SUSH'
   | 'SUSO'
   | 'TRAN'
   | 'TTYP';
@@ -166,6 +167,37 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         packageRef: { name: PACKAGE },
         authClass: 'ZCLS',
         fields: ['ACTVT', 'OBJECT'],
+      },
+    };
+  }
+  if (type === 'SUSH') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'SUSH',
+        description: 'Authorization default snapshot',
+        language: 'EN',
+        masterLanguage: 'EN',
+        packageRef: { name: PACKAGE },
+        displayName: 'Demo authorization default',
+        usobx: [
+          {
+            name: 'ZFM_DEMO_AUTH',
+            type: 'RF',
+            object: 'S_DEMO_A',
+            okFlag: 'X',
+          },
+        ],
+        usobt: [
+          {
+            name: 'ZFM_DEMO_AUTH',
+            type: 'RF',
+            object: 'S_DEMO_A',
+            field: 'ACTVT',
+            low: '01',
+          },
+        ],
       },
     };
   }
@@ -1019,6 +1051,150 @@ describe('metadata-only dictionary snapshots', () => {
     expect(partial.skipped).toEqual([
       {
         object: 'PARA/ZPARA_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(partial.caveats).toBeUndefined();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('materializes direct R3TR SUSH with padded and hash keys through abapGit with owned files', async () => {
+    const root = await workspace();
+    const paddedName = 'ZFM_DEMO_AUTH                 RF';
+    const hashName = '00112233445566778899AABBCCDDEEHT';
+    const manifest = snapshotManifest([
+      { type: 'SUSH', name: paddedName },
+      { type: 'SUSH', name: hashName },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: `SUSH/${hashName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+      {
+        object: `SUSH/${paddedName}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+
+    // Classic padded keys escape internal ASCII spaces as %20 in the
+    // filename; hash keys stay one clean alphanumeric segment.
+    const paddedContent = await readFile(
+      join(
+        root,
+        'src/zfm_demo_auth%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rf.sush.xml',
+      ),
+      'utf8',
+    );
+    expect(paddedContent).toContain('LCL_OBJECT_SUSH');
+    expect(paddedContent).toContain(
+      '<DISPLAY_NAME>Demo authorization default</DISPLAY_NAME>',
+    );
+    expect(paddedContent).toContain('<NAME>ZFM_DEMO_AUTH</NAME>');
+    expect(paddedContent).toContain('<OBJECT>S_DEMO_A</OBJECT>');
+    expect(paddedContent).toContain('<OKFLAG>X</OKFLAG>');
+    expect(paddedContent).toContain('<FIELD>ACTVT</FIELD>');
+    expect(paddedContent).toContain('<LOW>01</LOW>');
+    expect(paddedContent).not.toContain('adtcore:');
+
+    const paddedDescriptorPath = join(
+      root,
+      '.adt/objects/SUSH',
+      `~${Buffer.from(paddedName, 'utf8').toString('base64url')}.sush.adt.json`,
+    );
+    const paddedDescriptor = JSON.parse(
+      await readFile(paddedDescriptorPath, 'utf8'),
+    ) as {
+      selections: unknown[];
+      caveats?: unknown[];
+      ownedFiles: { path: string }[];
+    };
+    expect(paddedDescriptor.selections).toEqual([]);
+    expect(paddedDescriptor.caveats).toEqual([
+      {
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(paddedDescriptor.ownedFiles.map((file) => file.path)).toEqual([
+      'src/zfm_demo_auth%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rf.sush.xml',
+    ]);
+
+    const hashContent = await readFile(
+      join(root, 'src/00112233445566778899aabbccddeeht.sush.xml'),
+      'utf8',
+    );
+    expect(hashContent).toContain('LCL_OBJECT_SUSH');
+    expect(hashContent).toContain('<OBJECT>S_DEMO_A</OBJECT>');
+
+    const hashDescriptor = JSON.parse(
+      await readFile(
+        join(
+          root,
+          '.adt/objects/SUSH/00112233445566778899aabbccddeeht.sush.adt.json',
+        ),
+        'utf8',
+      ),
+    ) as { ownedFiles: { path: string }[] };
+    expect(hashDescriptor.ownedFiles.map((file) => file.path)).toEqual([
+      'src/00112233445566778899aabbccddeeht.sush.xml',
+    ]);
+  });
+
+  it('fails SUSH base mode closed and reports a precise omission only with partial opt-in', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'SUSH', name: 'ZFM_DEMO_AUTH                 RF' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT],
+        mode: 'base',
+        verifyInventory: true,
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'manifest_inexact' });
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    const partial = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'base',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+    expect(partial.skipped).toEqual([
+      {
+        object: 'SUSH/ZFM_DEMO_AUTH                 RF',
         component: 'metadata',
         diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
         sourceTransport: TRANSPORT,

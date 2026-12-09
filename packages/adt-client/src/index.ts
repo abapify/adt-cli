@@ -100,6 +100,8 @@ export type {
 export type {
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  AuthorizationDefaultResponse,
+  AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
 } from '@abapify/adt-contracts';
@@ -159,6 +161,12 @@ export {
   validateAuthorizationObjectCollectionHref,
   type AuthorizationObjectReadResult,
   type AuthorizationObjectUnsupportedErrorCode,
+  AuthorizationDefaultsService,
+  AuthorizationDefaultUnsupportedError,
+  createAuthorizationDefaultsService,
+  validateAuthorizationDefaultCollectionHref,
+  type AuthorizationDefaultReadResult,
+  type AuthorizationDefaultUnsupportedErrorCode,
   type HttpServiceReadResult,
   type HttpServiceUnsupportedErrorCode,
   TransactionsService,
