@@ -136,35 +136,40 @@ export async function executeGctsCreateRepo(
   }
 }
 
-/** Exact shared implementation behind fine-grained and facade clone-repo. */
-export async function executeGctsCloneRepo(
-  ctx: ToolContext,
-  args: GctsRepositoryInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const res = await client.adt.gcts.repository.clone(args.rid);
-    return successResult(res);
-  } catch (error) {
-    return operationError('gcts_clone_repo failed', error);
-  }
+type GctsRepositoryMutationInvoker<Args extends GctsRepositoryInput> = (
+  client: ResolvedClient['client'],
+  args: Args,
+) => Promise<unknown>;
+
+function createGctsRepositoryMutationOperation<
+  Args extends GctsRepositoryInput,
+>(
+  errorPrefix: string,
+  invoke: GctsRepositoryMutationInvoker<Args>,
+): (ctx: ToolContext, args: Args, extra: ToolExtra) => Promise<TextToolResult> {
+  return async (ctx, args, extra) => {
+    try {
+      const { client } = await resolveClient(ctx, args, extra);
+      return successResult(await invoke(client, args));
+    } catch (error) {
+      return operationError(errorPrefix, error);
+    }
+  };
 }
 
+/** Exact shared implementation behind fine-grained and facade clone-repo. */
+export const executeGctsCloneRepo =
+  createGctsRepositoryMutationOperation<GctsRepositoryInput>(
+    'gcts_clone_repo failed',
+    (client, args) => client.adt.gcts.repository.clone(args.rid),
+  );
+
 /** Exact shared implementation behind fine-grained and facade pull. */
-export async function executeGctsPull(
-  ctx: ToolContext,
-  args: GctsRepositoryInput,
-  extra: ToolExtra,
-): Promise<TextToolResult> {
-  try {
-    const { client } = await resolveClient(ctx, args, extra);
-    const res = await client.adt.gcts.repository.pull(args.rid);
-    return successResult(res);
-  } catch (error) {
-    return operationError('gcts_pull failed', error);
-  }
-}
+export const executeGctsPull =
+  createGctsRepositoryMutationOperation<GctsRepositoryInput>(
+    'gcts_pull failed',
+    (client, args) => client.adt.gcts.repository.pull(args.rid),
+  );
 
 export interface GctsCreateBranchInput extends LegacyConnectionArgs {
   rid: string;
