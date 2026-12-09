@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-mcp",
-  "version": "0.4.149",
+  "version": "0.4.150",
   "description": "MCP server for SAP ADT operations – exposes adt-cli features as MCP tools",
   "license": "MIT",
   "publishConfig": {
@@ -30,20 +30,20 @@
     "model-context-protocol"
   ],
   "dependencies": {
-    "@abapify/adk": "0.4.149",
-    "@abapify/adt-aunit": "0.4.149",
-    "@abapify/adt-atc": "0.4.149",
-    "@abapify/adt-client": "0.4.149",
-    "@abapify/adt-config": "0.4.149",
-    "@abapify/adt-contracts": "0.4.149",
-    "@abapify/adt-flow": "0.4.149",
-    "@abapify/adt-lint": "0.4.149",
-    "@abapify/adt-locks": "0.4.149",
-    "@abapify/adt-plugin": "0.4.149",
-    "@abapify/adt-plugin-abapgit": "0.4.149",
-    "@abapify/adt-rfc": "0.4.149",
-    "@abapify/adt-schemas": "0.4.149",
-    "@abapify/adt-services": "0.4.149",
+    "@abapify/adk": "0.4.150",
+    "@abapify/adt-aunit": "0.4.150",
+    "@abapify/adt-atc": "0.4.150",
+    "@abapify/adt-client": "0.4.150",
+    "@abapify/adt-config": "0.4.150",
+    "@abapify/adt-contracts": "0.4.150",
+    "@abapify/adt-flow": "0.4.150",
+    "@abapify/adt-lint": "0.4.150",
+    "@abapify/adt-locks": "0.4.150",
+    "@abapify/adt-plugin": "0.4.150",
+    "@abapify/adt-plugin-abapgit": "0.4.150",
+    "@abapify/adt-rfc": "0.4.150",
+    "@abapify/adt-schemas": "0.4.150",
+    "@abapify/adt-services": "0.4.150",
     "@modelcontextprotocol/sdk": "^1.27.0",
     "jose": "^6.2.1",
     "zod": "^4.6.7"
@@ -58,6 +58,6 @@
     "url": "https://github.com/abapify/adt-cli/issues"
   },
   "devDependencies": {
-    "@abapify/adt-fixtures": "0.4.149"
+    "@abapify/adt-fixtures": "0.4.150"
   }
 }

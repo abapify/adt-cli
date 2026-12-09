@@ -1,3 +1,14 @@
+## 0.4.150 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add admin gCTS read facade actions ([#519](https://github.com/abapify/adt-cli/pull/519))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.149 (2026-12-09)
 
 ### 🚀 Features
