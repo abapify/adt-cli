@@ -686,6 +686,17 @@ test('destination mode lists the exact partial facade without raw URI fields and
         'gcts_config_list',
       ],
     );
+    const readOnlyAdminActions = (
+      tools.tools.find((tool) => tool.name === 'sap_admin')?.inputSchema
+        .properties?.action as { enum?: string[] }
+    ).enum;
+    for (const action of ['gcts_push', 'gcts_delete_branch'] as const) {
+      assert.ok(
+        !readOnlyAdminActions?.includes(action),
+        `read-only authority must not project ${action}`,
+      );
+    }
+
     assert.deepEqual(
       (
         tools.tools.find((tool) => tool.name === 'sap_read')?.inputSchema
@@ -855,8 +866,7 @@ test('destination mode lists the exact partial facade without raw URI fields and
     }
     for (const action of [
       'gcts',
-      'gcts_push',
-      'gcts_delete_branch',
+      'gcts_repo_push',
       'gcts_branch_delete',
       'operation',
     ] as const) {
@@ -877,6 +887,8 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'gcts_delete_repo',
       'gcts_pull',
       'gcts_commit',
+      'gcts_push',
+      'gcts_delete_branch',
     ] as const) {
       assert.strictEqual(
         operationClassForMcpTool('sap_admin', { action }),
@@ -1067,6 +1079,8 @@ test('destination mode projects sap_activate only to write authority with exact 
         'gcts_delete_repo',
         'gcts_pull',
         'gcts_commit',
+        'gcts_push',
+        'gcts_delete_branch',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1189,6 +1203,8 @@ test('destination mode projects sap_activate only to write authority with exact 
       ['gcts_delete_repo', { rid: 'example-repo' }],
       ['gcts_pull', { rid: 'example-repo' }],
       ['gcts_commit', { rid: 'example-repo', corrnr: 'DEVK900001' }],
+      ['gcts_push', { rid: 'example-repo' }],
+      ['gcts_delete_branch', { rid: 'example-repo', name: 'feature-delete' }],
     ] as const) {
       const wrongDestinationConfig = await client.callTool({
         name: 'sap_admin',

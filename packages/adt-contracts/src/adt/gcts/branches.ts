@@ -11,8 +11,9 @@ import {
   gctsCreateBranchResponseSchema,
   gctsGenericOkSchema,
 } from './schema';
+import { encodeGctsBranchPathName, gctsRepositoryPath } from './path';
 
-const base = (rid: string) => `/sap/bc/cts_abapvcs/repository/${rid}/branches`;
+const base = (rid: string) => `${gctsRepositoryPath(rid)}/branches`;
 
 const list = (rid: string) =>
   http.get(base(rid), {
@@ -31,7 +32,7 @@ const create = (rid: string) =>
   });
 
 const del = (rid: string, name: string) =>
-  http.delete(`${base(rid)}/${name}`, {
+  http.delete(`${base(rid)}/${encodeGctsBranchPathName(name)}`, {
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
   });
@@ -42,7 +43,7 @@ const del = (rid: string, name: string) =>
  * working with the `branches` sub-surface.
  */
 const switchBranch = (rid: string, currentBranch: string, target: string) =>
-  http.get(`${base(rid)}/${currentBranch}/switch`, {
+  http.get(`${base(rid)}/${encodeGctsBranchPathName(currentBranch)}/switch`, {
     query: { branch: target },
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },

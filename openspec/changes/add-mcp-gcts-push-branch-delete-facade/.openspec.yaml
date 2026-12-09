@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-22
+goal: Implement exactly the typed fine-grained MCP and sap_admin facade aliases for gCTS repository push and branch delete through shared exact operations while preserving exact typed contracts, distinct granular write-safety gates, ancillary input evidence boundaries, and synthetic/mock-only parity evidence

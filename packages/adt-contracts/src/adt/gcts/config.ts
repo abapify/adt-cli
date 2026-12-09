@@ -10,12 +10,13 @@ import {
   gctsSetConfigBodySchema,
   gctsGenericOkSchema,
 } from './schema';
+import { encodeGctsPathSegment, gctsRepositoryPath } from './path';
 
-const base = (rid: string) => `/sap/bc/cts_abapvcs/repository/${rid}/config`;
+const base = (rid: string) => `${gctsRepositoryPath(rid)}/config`;
 
 /** GET single config value: /repository/<rid>/config/<key>. */
 const get = (rid: string, key: string) =>
-  http.get(`${base(rid)}/${key}`, {
+  http.get(`${base(rid)}/${encodeGctsPathSegment('gCTS config key', key)}`, {
     responses: { 200: gctsConfigSchema },
     headers: { Accept: 'application/json' },
   });
@@ -33,7 +34,7 @@ const set = (rid: string) =>
 
 /** DELETE /repository/<rid>/config/<key>. */
 const del = (rid: string, key: string) =>
-  http.delete(`${base(rid)}/${key}`, {
+  http.delete(`${base(rid)}/${encodeGctsPathSegment('gCTS config key', key)}`, {
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
   });

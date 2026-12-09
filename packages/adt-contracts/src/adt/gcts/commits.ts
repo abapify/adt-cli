@@ -7,9 +7,10 @@
 
 import { http } from '../../base';
 import { gctsCommitBodySchema, gctsCommitResponseSchema } from './schema';
+import { gctsRepositoryPath } from './path';
 
 const commit = (rid: string) =>
-  http.post(`/sap/bc/cts_abapvcs/repository/${rid}/commit`, {
+  http.post(`${gctsRepositoryPath(rid)}/commit`, {
     body: gctsCommitBodySchema,
     responses: { 200: gctsCommitResponseSchema },
     headers: {

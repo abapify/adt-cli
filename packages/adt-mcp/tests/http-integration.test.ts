@@ -405,6 +405,12 @@ describe('adt-mcp HTTP integration', () => {
         ['gcts_clone_repo', 'gcts_clone_repo', { rid: 'example-repo' }],
         ['gcts_delete_repo', 'gcts_delete_repo', { rid: 'example-repo' }],
         ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }],
+        ['gcts_push', 'gcts_push', { rid: 'example-repo' }],
+        [
+          'gcts_delete_branch',
+          'gcts_delete_branch',
+          { rid: 'example-repo', name: 'feature-http-delete' },
+        ],
         [
           'gcts_commit',
           'gcts_commit',

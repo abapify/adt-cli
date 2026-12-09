@@ -7,6 +7,10 @@
  * prevents semantic drift between the two MCP surfaces.
  */
 
+import {
+  assertSafeGctsBranchName,
+  assertSafeGctsRepositoryId,
+} from '@abapify/adt-contracts';
 import type { ToolContext } from '../types';
 import {
   errorResult,
@@ -36,9 +40,11 @@ type GctsClientOperationInvoker<Args extends LegacyConnectionArgs> = (
 function createGctsClientOperation<Args extends LegacyConnectionArgs>(
   errorPrefix: string,
   invoke: GctsClientOperationInvoker<Args>,
+  validate?: (args: Args) => void,
 ): (ctx: ToolContext, args: Args, extra: ToolExtra) => Promise<TextToolResult> {
   return async (ctx, args, extra) => {
     try {
+      validate?.(args);
       const { client } = await resolveClient(ctx, args, extra);
       return successResult(await invoke(client, args));
     } catch (error) {
@@ -150,6 +156,29 @@ export const executeGctsPull = createGctsClientOperation<GctsRepositoryInput>(
   'gcts_pull failed',
   (client, args) => client.adt.gcts.repository.pull(args.rid),
 );
+
+/** Exact shared implementation behind fine-grained and facade push. */
+export const executeGctsPush = createGctsClientOperation<GctsRepositoryInput>(
+  'gcts_push failed',
+  (client, args) => client.adt.gcts.repository.push(args.rid),
+  (args) => assertSafeGctsRepositoryId(args.rid),
+);
+
+export interface GctsDeleteBranchInput extends LegacyConnectionArgs {
+  rid: string;
+  name: string;
+}
+
+/** Exact shared implementation behind fine-grained and facade branch delete. */
+export const executeGctsDeleteBranch =
+  createGctsClientOperation<GctsDeleteBranchInput>(
+    'gcts_delete_branch failed',
+    (client, args) => client.adt.gcts.branches.delete(args.rid, args.name),
+    (args) => {
+      assertSafeGctsRepositoryId(args.rid);
+      assertSafeGctsBranchName(args.name);
+    },
+  );
 
 export interface GctsCommitInput extends GctsRepositoryInput {
   message?: string;

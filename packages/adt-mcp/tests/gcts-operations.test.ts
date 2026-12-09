@@ -3,6 +3,8 @@ import { describe, it } from 'vitest';
 import type { AdtClient } from '@abapify/adt-client';
 import {
   executeGctsCheckoutBranch,
+  executeGctsDeleteBranch,
+  executeGctsPush,
   executeGctsSwitchBranch,
 } from '../src/lib/tools/gcts-operations';
 import type { ToolContext } from '../src/lib/types';
@@ -17,6 +19,8 @@ interface FakeGctsClient {
   client: AdtClient;
   checkoutCalls: BranchMutationCall[];
   switchCalls: BranchMutationCall[];
+  pushCalls: string[];
+  deleteBranchCalls: readonly [string, string][];
 }
 
 function fakeClient(input: {
@@ -25,6 +29,8 @@ function fakeClient(input: {
 }): FakeGctsClient {
   const checkoutCalls: BranchMutationCall[] = [];
   const switchCalls: BranchMutationCall[] = [];
+  const pushCalls: string[] = [];
+  const deleteBranchCalls: [string, string][] = [];
   const client = {
     adt: {
       gcts: {
@@ -37,17 +43,25 @@ function fakeClient(input: {
             checkoutCalls.push([rid, current, target]);
             return { result: 'checked-out' };
           },
+          async push(rid: string) {
+            pushCalls.push(rid);
+            return { result: 'pushed' };
+          },
         },
         branches: {
           async switch(rid: string, current: string, target: string) {
             switchCalls.push([rid, current, target]);
             return { result: 'switched' };
           },
+          async delete(rid: string, name: string) {
+            deleteBranchCalls.push([rid, name]);
+            return { result: 'deleted' };
+          },
         },
       },
     },
   } as unknown as AdtClient;
-  return { client, checkoutCalls, switchCalls };
+  return { client, checkoutCalls, switchCalls, pushCalls, deleteBranchCalls };
 }
 
 function context(client: AdtClient): ToolContext {
@@ -135,5 +149,97 @@ describe('shared gCTS branch mutation operations', () => {
     assert.deepEqual(fake.switchCalls, [
       ['example-repo', 'main', 'feature-switch'],
     ]);
+  });
+
+  it.each(['', '..', '%2e%2e', 'example/repo', 'example\\repo'])(
+    'rejects traversal-like push repository id %j before client resolution',
+    async (rid) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
+
+      const result = await executeGctsPush(
+        ctx,
+        { baseUrl: 'http://example.test', rid },
+        {},
+      );
+
+      assert.equal(result.isError, true);
+      assert.ok(
+        resultText(result).startsWith('gcts_push failed: gCTS repository id'),
+      );
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.pushCalls, []);
+    },
+  );
+
+  it.each([
+    '',
+    '..',
+    '../../victim',
+    '%2e%2e',
+    '..\\..\\victim',
+    'feature/../victim',
+    'feature//victim',
+  ])(
+    'rejects traversal-like delete branch name %j before client resolution',
+    async (name) => {
+      const fake = fakeClient({});
+      let clientResolutions = 0;
+      const ctx: ToolContext = {
+        getClient: () => {
+          clientResolutions += 1;
+          return fake.client;
+        },
+      };
+
+      const result = await executeGctsDeleteBranch(
+        ctx,
+        { baseUrl: 'http://example.test', rid: 'example-repo', name },
+        {},
+      );
+
+      assert.equal(result.isError, true);
+      assert.ok(
+        resultText(result).startsWith(
+          'gcts_delete_branch failed: gCTS branch name',
+        ),
+      );
+      assert.equal(clientResolutions, 0);
+      assert.deepEqual(fake.deleteBranchCalls, []);
+    },
+  );
+
+  it('invokes exact repository push and branch delete contract methods with full result serialization', async () => {
+    const fake = fakeClient({});
+
+    const pushed = await executeGctsPush(
+      context(fake.client),
+      { baseUrl: 'http://example.test', rid: 'example-repo' },
+      {},
+    );
+    const deleted = await executeGctsDeleteBranch(
+      context(fake.client),
+      {
+        baseUrl: 'http://example.test',
+        rid: 'example-repo',
+        name: 'feature-delete',
+      },
+      {},
+    );
+
+    assert.equal(pushed.isError, undefined);
+    assert.equal(deleted.isError, undefined);
+    assert.deepEqual(fake.pushCalls, ['example-repo']);
+    assert.deepEqual(fake.deleteBranchCalls, [
+      ['example-repo', 'feature-delete'],
+    ]);
+    assert.deepEqual(JSON.parse(resultText(pushed)), { result: 'pushed' });
+    assert.deepEqual(JSON.parse(resultText(deleted)), { result: 'deleted' });
   });
 });

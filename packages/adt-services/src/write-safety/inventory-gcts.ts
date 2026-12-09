@@ -132,12 +132,31 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     title: 'Push a gCTS repository to external Git',
     riskClass: 'external_side_effects',
     mutationKind: 'repository_sync',
-    surfaceBindings: [...cli(['gcts repo push'])],
+    surfaceBindings: [
+      ...mcp(['gcts_push']),
+      ...mcp(['sap_admin'], 'gcts_push'),
+      ...cli(['gcts repo push']),
+    ],
     objectRelevance: 'none',
     packageRelevance: 'none',
     transportRelevance: 'derived',
     sideEffects: ['external_git', 'external_network'],
     evidence: [
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-tools.ts',
+        'registerGctsPushTool',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsPush',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsPush',
+      ),
       ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
@@ -145,7 +164,8 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
       ),
     ],
     confidence: 'source-backed',
-    notes: 'Currently CLI-only in the built-in/static surface inventory.',
+    notes:
+      'The sap_admin gcts_push facade binding is an exact typed alias over the same shared repository-push operation and does not create a divergent identity. rid is ancillary-service invocation input, not SAP object/package/transport policy evidence.',
   },
   {
     id: 'sap.gcts.branch.write',
@@ -232,12 +252,31 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     title: 'Delete a gCTS branch',
     riskClass: 'destructive_delete',
     mutationKind: 'delete',
-    surfaceBindings: [...cli(['gcts branch delete'])],
+    surfaceBindings: [
+      ...mcp(['gcts_delete_branch']),
+      ...mcp(['sap_admin'], 'gcts_delete_branch'),
+      ...cli(['gcts branch delete']),
+    ],
     objectRelevance: 'none',
     packageRelevance: 'none',
     transportRelevance: 'derived',
     sideEffects: ['sap_transport', 'external_git'],
     evidence: [
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-tools.ts',
+        'registerGctsDeleteBranchTool',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsDeleteBranch',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsDeleteBranch',
+      ),
       ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
@@ -245,7 +284,8 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
       ),
     ],
     confidence: 'source-backed',
-    notes: 'Currently CLI-only in the built-in/static surface inventory.',
+    notes:
+      'The sap_admin gcts_delete_branch facade binding is an exact typed alias over the same shared branch-delete operation and does not create a divergent identity. rid and branch name are ancillary-service invocation input, not SAP object/package/transport policy evidence.',
   },
   {
     id: 'sap.gcts.commit',

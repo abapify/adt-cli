@@ -16,6 +16,7 @@ import {
   gctsPullSchema,
   gctsObjectsSchema,
 } from './schema';
+import { encodeGctsBranchPathName, gctsRepositoryPath } from './path';
 
 const BASE = '/sap/bc/cts_abapvcs/repository';
 
@@ -28,7 +29,7 @@ const list = () =>
 
 /** Get a single repository (GET /repository/<rid>). */
 const get = (rid: string) =>
-  http.get(`${BASE}/${rid}`, {
+  http.get(gctsRepositoryPath(rid), {
     responses: { 200: gctsRepositorySchema },
     headers: { Accept: 'application/json' },
   });
@@ -46,28 +47,28 @@ const create = () =>
 
 /** Delete a repository (DELETE /repository/<rid>). */
 const del = (rid: string) =>
-  http.delete(`${BASE}/${rid}`, {
+  http.delete(gctsRepositoryPath(rid), {
     responses: { 200: gctsGenericOkSchema, 204: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
   });
 
 /** Clone (POST /repository/<rid>/clone). */
 const clone = (rid: string) =>
-  http.post(`${BASE}/${rid}/clone`, {
+  http.post(`${gctsRepositoryPath(rid)}/clone`, {
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
   });
 
 /** Pull (GET /repository/<rid>/pullByCommit). */
 const pull = (rid: string) =>
-  http.get(`${BASE}/${rid}/pullByCommit`, {
+  http.get(`${gctsRepositoryPath(rid)}/pullByCommit`, {
     responses: { 200: gctsPullSchema },
     headers: { Accept: 'application/json' },
   });
 
 /** Push (GET /repository/<rid>/push) — gCTS uses GET, not POST. */
 const push = (rid: string) =>
-  http.get(`${BASE}/${rid}/push`, {
+  http.get(`${gctsRepositoryPath(rid)}/push`, {
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
   });
@@ -78,22 +79,25 @@ const push = (rid: string) =>
  * (query) — mirrors sapcli's `Repository.checkout`.
  */
 const checkout = (rid: string, currentBranch: string, targetBranch: string) =>
-  http.get(`${BASE}/${rid}/branches/${currentBranch}/switch`, {
-    query: { branch: targetBranch },
-    responses: { 200: gctsGenericOkSchema },
-    headers: { Accept: 'application/json' },
-  });
+  http.get(
+    `${gctsRepositoryPath(rid)}/branches/${encodeGctsBranchPathName(currentBranch)}/switch`,
+    {
+      query: { branch: targetBranch },
+      responses: { 200: gctsGenericOkSchema },
+      headers: { Accept: 'application/json' },
+    },
+  );
 
 /** Commit history (GET /repository/<rid>/getCommit). */
 const log = (rid: string) =>
-  http.get(`${BASE}/${rid}/getCommit`, {
+  http.get(`${gctsRepositoryPath(rid)}/getCommit`, {
     responses: { 200: gctsLogSchema },
     headers: { Accept: 'application/json' },
   });
 
 /** Object list (GET /repository/<rid>/getObjects). */
 const objects = (rid: string) =>
-  http.get(`${BASE}/${rid}/getObjects`, {
+  http.get(`${gctsRepositoryPath(rid)}/getObjects`, {
     responses: { 200: gctsObjectsSchema },
     headers: { Accept: 'application/json' },
   });
@@ -104,7 +108,7 @@ const objects = (rid: string) =>
  * `{ url: 'https://…' }`.
  */
 const setItem = (rid: string) =>
-  http.post(`${BASE}/${rid}`, {
+  http.post(gctsRepositoryPath(rid), {
     body: gctsSetItemBodySchema,
     responses: { 200: gctsGenericOkSchema },
     headers: {

@@ -126,47 +126,32 @@ describe('parity: gcts', () => {
     expect(cliJson?.repository).toEqual(mcp.json);
   });
 
-  it('clone repo: CLI `gcts repo clone` and MCP `gcts_clone_repo` exact public output equality', async () => {
-    const cli = await runCliCommand(harness, [
-      'gcts',
-      'repo',
-      'clone',
-      RID,
-      '--json',
-    ]);
-    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<Record<string, unknown>>(cli);
+  it.each([
+    { label: 'clone repo', operation: 'clone', tool: 'gcts_clone_repo' },
+    { label: 'delete repo', operation: 'delete', tool: 'gcts_delete_repo' },
+    { label: 'push repo', operation: 'push', tool: 'gcts_push' },
+  ])(
+    '$label: CLI `gcts repo $operation` and MCP `$tool` exact public output equality',
+    async ({ operation, tool }) => {
+      const cli = await runCliCommand(harness, [
+        'gcts',
+        'repo',
+        operation,
+        RID,
+        '--json',
+      ]);
+      expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+      const cliJson = extractJson<Record<string, unknown>>(cli);
 
-    const mcp = await callMcpTool<Record<string, unknown>>(
-      harness,
-      'gcts_clone_repo',
-      { rid: RID },
-    );
-    expect(mcp.isError).toBe(false);
-    expect(cliJson).toEqual(mcp.json);
-  });
-
-  it('delete repo: CLI `gcts repo delete` and MCP `gcts_delete_repo` exact public output equality', async () => {
-    const cli = await runCliCommand(harness, [
-      'gcts',
-      'repo',
-      'delete',
-      RID,
-      '--json',
-    ]);
-    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<Record<string, unknown>>(cli);
-
-    const mcp = await callMcpTool<Record<string, unknown>>(
-      harness,
-      'gcts_delete_repo',
-      { rid: RID },
-    );
-    expect(mcp.isError).toBe(false);
-    // The current mock DELETE route is static and idempotent: it proves typed
-    // endpoint and output parity only, not real repository state removal.
-    expect(cliJson).toEqual(mcp.json);
-  });
+      const mcp = await callMcpTool<Record<string, unknown>>(harness, tool, {
+        rid: RID,
+      });
+      expect(mcp.isError).toBe(false);
+      // Static mutation fixtures are synthetic endpoint/output evidence only,
+      // not live SAP or stateful git/repository mutation evidence.
+      expect(cliJson).toEqual(mcp.json);
+    },
+  );
 
   it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull` exact public output equality', async () => {
     const cli = await runCliCommand(harness, [
@@ -210,6 +195,29 @@ describe('parity: gcts', () => {
     expect(mcp.isError).toBe(false);
     // MCP returns full list; CLI filtered by -a (all) returns the same.
     expect(mcp.json).toHaveLength(cliBranches!.length);
+  });
+
+  it('delete branch: CLI `gcts branch delete` and MCP `gcts_delete_branch` exact public output equality', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'branch',
+      'delete',
+      RID,
+      'feature/cli-delete',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<Record<string, unknown>>(cli);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_delete_branch',
+      { rid: RID, name: 'feature/cli-delete' },
+    );
+    expect(mcp.isError).toBe(false);
+    // The current mock DELETE route is static and idempotent: it proves typed
+    // endpoint and output parity only, not real branch state removal.
+    expect(cliJson).toEqual(mcp.json);
   });
 
   it('create branch: CLI `gcts branch create` and MCP `gcts_create_branch`', async () => {
@@ -393,6 +401,12 @@ describe('parity: gcts', () => {
       ['gcts_clone_repo', { rid: RID }, 'gcts_clone_repo'],
       ['gcts_delete_repo', { rid: RID }, 'gcts_delete_repo'],
       ['gcts_pull', { rid: RID }, 'gcts_pull'],
+      ['gcts_push', { rid: RID }, 'gcts_push'],
+      [
+        'gcts_delete_branch',
+        { rid: RID, name: 'feature/facade-delete' },
+        'gcts_delete_branch',
+      ],
       ['gcts_commit', { rid: RID, corrnr: 'DEVK900001' }, 'gcts_commit'],
     ] as const;
 
