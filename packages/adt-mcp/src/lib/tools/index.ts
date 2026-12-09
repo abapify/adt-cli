@@ -269,14 +269,16 @@ function registerFineGrainedToolDefinitions(
 }
 
 /**
- * Register the explicitly selected production tool surface. `full` is the
- * legacy default; `facade` contains only the implemented facade tools in this
- * partial slice; `both` is additive.
+ * Register the explicitly selected production tool surface. `facade` is the
+ * canonical default production surface and contains the implemented
+ * intent-based facade tools; `full` is the explicit advanced
+ * fine-grained-only escape hatch; `both` is the additive transitional/debug
+ * surface.
  */
 export function registerToolDefinitions(
   server: McpServer,
   ctx: ToolContext,
-  toolSurface: McpToolSurface = 'full',
+  toolSurface: McpToolSurface = 'facade',
 ): void {
   if (toolSurface === 'full' || toolSurface === 'both') {
     registerFineGrainedToolDefinitions(server, ctx);
@@ -303,7 +305,7 @@ export function registerTools(
   server: McpServer,
   ctx: ToolContext,
   writeSafetyPolicy?: WriteSafetyPolicy,
-  toolSurface: McpToolSurface = 'full',
+  toolSurface: McpToolSurface = 'facade',
 ): void {
   const effectiveWriteSafetyPolicy =
     writeSafetyPolicy === undefined

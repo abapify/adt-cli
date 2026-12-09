@@ -62,7 +62,7 @@ async function parity(
   assert.deepEqual(facade.json, fine.json);
 }
 
-describe('sap_activate partial facade integration', () => {
+describe('sap_activate canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

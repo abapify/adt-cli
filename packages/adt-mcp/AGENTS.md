@@ -6,7 +6,7 @@ This document covers the internal architecture, conventions, and extension patte
 
 ## What This Package Is
 
-`adt-mcp` is a stateless [Model Context Protocol](https://modelcontextprotocol.io/) server that bridges MCP clients (AI assistants, IDEs) to SAP ABAP Development Tools (ADT) via the same typed contracts used by `adt-cli`. It is a **thin MCP adapter** — all business logic lives in `@abapify/adt-client`, `@abapify/adt-contracts`, and the domain packages.
+`adt-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that bridges MCP clients (AI assistants, IDEs) to SAP ABAP Development Tools (ADT) via the same typed contracts used by `adt-cli`. It is a **thin MCP adapter** — all business logic lives in `@abapify/adt-client`, `@abapify/adt-contracts`, and the domain packages.
 
 ---
 
@@ -32,7 +32,7 @@ packages/adt-mcp/
 │   │   │   ├── <tool-name>.ts  # one file per tool
 │   │   │   └── ...
 └── tests/
-    └── integration.test.ts     # integration tests (node:test + mock server)
+    └── integration.test.ts     # integration tests (Vitest + mock server)
 ```
 
 ---
@@ -68,16 +68,20 @@ If a required endpoint has no contract yet, add one to `@abapify/adt-contracts` 
 
 `fast-xml-parser`, `xml2js`, and similar libraries must not be used. The XSD→schema→contract pipeline handles all XML.
 
-### 4. Two transports, two state models
+### 4. Tool surfaces: facade is the default
+
+The absent/default tool surface is the canonical intent-based `facade`: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and `sap_transport`. Fine-grained tools are the explicit advanced `full` surface; `both` is transitional/debug. Explicit server options win over `MCP_TOOL_SURFACE`, and invalid values fail startup. Registration ownership stays in `tools/index.ts`; do not duplicate surface-selection logic in callers. Embedded consumers that call exact fine-grained tool names must select `full` or `both` explicitly.
+
+### 5. Two transports, two state models
 
 The server supports **stdio** and **Streamable HTTP**. They share every tool handler but differ in state:
 
 - **stdio** — stateless, connection-per-call. Each tool call constructs a fresh `AdtClient` from the arguments and no state persists across calls. This preserves the original invariant.
-- **Streamable HTTP** — session-scoped state. Each MCP session (`Mcp-Session-Id`) owns a cached `AdtClient`, a lock registry, and an optional active changeset. State is cleaned up on session close (explicit `DELETE /mcp`, `sap_disconnect`, or idle TTL). Across sessions and processes no state persists; credentials are never written to disk.
+- **Streamable HTTP** — session-scoped state. Each MCP session (`Mcp-Session-Id`) owns a cached `AdtClient`, a lock registry, and an optional active changeset. State is cleaned up on session close (explicit `DELETE /mcp`, the session-disconnect operation for the selected surface, or idle TTL). Across sessions and processes no state persists; credentials are never written to disk.
 
 Source of truth for the exact scenarios: [`openspec/changes/add-mcp-http-transport/specs/adt-mcp/spec.md`](../../openspec/changes/add-mcp-http-transport/specs/adt-mcp/spec.md). Do not duplicate the spec here.
 
-### 5. All tools return JSON text
+### 6. All tools return JSON text
 
 Every tool handler returns:
 
@@ -93,11 +97,11 @@ or on error:
 { isError: true, content: [{ type: 'text', text: 'Descriptive error message' }] }
 ```
 
-### 6. Zod for input validation
+### 7. Zod for input validation
 
 All tool inputs are declared with `z.string()`, `z.number()`, etc. The shared `connectionShape` (from `shared-schemas.ts`) is spread into every tool's schema.
 
-### 7. Write safety is enforced at registration
+### 8. Write safety is enforced at registration
 
 Every tool registered through `registerTools` is wrapped by the write-safety
 adapter in `src/lib/tools/write-safety.ts`. The default server posture is
@@ -162,12 +166,17 @@ export function registerMyNewTool(server: McpServer, ctx: ToolContext): void {
 ### Step 3 – Register in tools/index.ts
 
 ```typescript
-import { registerMyNewTool } from './my-new-tool.js';
-// ...
-export function registerTools(server: McpServer, ctx: ToolContext): void {
-  // ... existing tools
+import { registerMyNewTool } from './my-new-tool';
+
+function registerFineGrainedToolDefinitions(
+  server: McpServer,
+  ctx: ToolContext,
+): void {
+  // ... existing fine-grained tools
   registerMyNewTool(server, ctx);
 }
+
+// registerTools(..., toolSurface = 'facade') owns full/facade/both selection.
 ```
 
 ### Step 4 – Add mock fixture and integration test
@@ -246,7 +255,7 @@ Session-scoped state lives in `src/lib/session/` and is owned by the HTTP server
 - `changeset.ts` — transactional batch used by the `changeset_*` tools. Pending operations are executed in order on `changeset_commit`; `changeset_rollback` discards them and releases any locks taken while building the batch.
 - `types.ts` — shared interfaces.
 
-On session close (`DELETE /mcp`, `sap_disconnect`, or TTL expiry) the server releases every lock, DELETEs the SAP security session, and drops the cached client. Partial failures are logged but do not abort the remaining cleanup steps.
+On session close (`DELETE /mcp`, `sap_admin` action `disconnect` in the facade surface or fine-grained `sap_disconnect` in explicit `full`/`both`, or TTL expiry) the server releases every lock, DELETEs the SAP security session, and drops the cached client. Partial failures are logged but do not abort the remaining cleanup steps.
 
 ---
 
@@ -286,7 +295,7 @@ To add a new endpoint to the mock:
 bunx nx build adt-mcp      # tsdown build
 bunx nx typecheck adt-mcp  # tsc --noEmit
 bunx nx lint adt-mcp       # ESLint
-bunx nx test adt-mcp       # integration tests (node:test)
+bunx nx test adt-mcp       # integration tests (Vitest)
 bunx nx format:write       # Prettier (run before every commit)
 ```
 

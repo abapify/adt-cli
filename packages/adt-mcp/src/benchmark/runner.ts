@@ -74,44 +74,148 @@ export interface CanonicalTaskBenchmark {
   projectionRationale: string;
 }
 
+export interface ComparisonMetric {
+  baseline: number;
+  productionFacade: number;
+  reduction: number;
+  reductionPercent: number;
+}
+
 export interface SurfaceComparison {
-  toolCount: {
-    current: number;
-    projected: number;
-    reduction: number;
-    reductionPercent: number;
-  };
-  toolsListResultJsonUtf8Bytes: {
-    current: number;
-    projected: number;
-    reduction: number;
-    reductionPercent: number;
-  };
-  inputSchemaUtf8Bytes: {
-    current: number;
-    projected: number;
-    reduction: number;
-    reductionPercent: number;
-  };
-  approximateToolsListTokens: {
-    current: number;
-    projected: number;
-    reduction: number;
-    reductionPercent: number;
+  semantics: string;
+  toolCount: ComparisonMetric;
+  toolsListResultJsonUtf8Bytes: ComparisonMetric;
+  inputSchemaUtf8Bytes: ComparisonMetric;
+  approximateToolsListTokens: ComparisonMetric & {
     heuristic: string;
   };
   canonicalRoundTrips: {
-    currentTotal: number;
-    projectedTotal: number;
+    baselineTotal: number;
+    productionFacadeTotal: number;
     reduction: number;
     reductionPercent: number;
-    currentAveragePerTask: number;
-    projectedAveragePerTask: number;
+    baselineAveragePerTask: number;
+    productionFacadeAveragePerTask: number;
   };
 }
 
+/**
+ * Initial ratchet schema budgets for the canonical production facade surface.
+ *
+ * These are initial ratchet budgets, not proof of optimal ergonomics: they
+ * exist so the facade cannot silently regress in serialized schema cost.
+ * Truthful description cleanup that reduces sizes must keep the same budgets
+ * rather than loosening them.
+ */
+export const FACADE_SCHEMA_BUDGETS = {
+  toolsListUtf8Bytes: 40_000,
+  toolsListApproximateTokens: 10_000,
+  aggregateInputSchemasUtf8Bytes: 32_000,
+  aggregateInputSchemasApproximateTokens: 8_000,
+  perToolInputSchemaUtf8Bytes: 15_000,
+  perToolInputSchemaApproximateTokens: 3_750,
+} as const;
+
+export const FACADE_SCHEMA_BUDGET_SEMANTICS =
+  'Initial ratchet budgets, not proof of optimal ergonomics. They deterministically prevent silent schema-cost regressions of the canonical production facade surface.';
+
+/** Returns deterministic human-readable budget violation messages. */
+export function facadeSchemaBudgetViolations(
+  surface: SurfaceMeasurement,
+): readonly string[] {
+  const violations: string[] = [];
+  if (
+    surface.toolsListResultJson.utf8Bytes >
+    FACADE_SCHEMA_BUDGETS.toolsListUtf8Bytes
+  ) {
+    violations.push(
+      `production facade tools/list serialized JSON is ${surface.toolsListResultJson.utf8Bytes} UTF-8 bytes, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.toolsListUtf8Bytes} bytes`,
+    );
+  }
+  if (
+    surface.toolsListResultJson.approximateTokens.tokens >
+    FACADE_SCHEMA_BUDGETS.toolsListApproximateTokens
+  ) {
+    violations.push(
+      `production facade tools/list serialized JSON is ${surface.toolsListResultJson.approximateTokens.tokens} approximate heuristic tokens, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.toolsListApproximateTokens} tokens`,
+    );
+  }
+  if (
+    surface.inputSchemas.utf8Bytes >
+    FACADE_SCHEMA_BUDGETS.aggregateInputSchemasUtf8Bytes
+  ) {
+    violations.push(
+      `production facade aggregate input schemas are ${surface.inputSchemas.utf8Bytes} UTF-8 bytes, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.aggregateInputSchemasUtf8Bytes} bytes`,
+    );
+  }
+  if (
+    surface.inputSchemas.approximateTokens.tokens >
+    FACADE_SCHEMA_BUDGETS.aggregateInputSchemasApproximateTokens
+  ) {
+    violations.push(
+      `production facade aggregate input schemas are ${surface.inputSchemas.approximateTokens.tokens} approximate heuristic tokens, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.aggregateInputSchemasApproximateTokens} tokens`,
+    );
+  }
+  for (const tool of surface.tools) {
+    if (
+      tool.inputSchema.utf8Bytes >
+      FACADE_SCHEMA_BUDGETS.perToolInputSchemaUtf8Bytes
+    ) {
+      violations.push(
+        `facade tool ${tool.name} input schema is ${tool.inputSchema.utf8Bytes} UTF-8 bytes, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.perToolInputSchemaUtf8Bytes} bytes per tool`,
+      );
+    }
+    if (
+      tool.inputSchema.approximateTokens.tokens >
+      FACADE_SCHEMA_BUDGETS.perToolInputSchemaApproximateTokens
+    ) {
+      violations.push(
+        `facade tool ${tool.name} input schema is ${tool.inputSchema.approximateTokens.tokens} approximate heuristic tokens, exceeding the initial ratchet budget of ${FACADE_SCHEMA_BUDGETS.perToolInputSchemaApproximateTokens} tokens per tool`,
+      );
+    }
+  }
+  return violations;
+}
+
+export interface FacadeSchemaBudgetReport {
+  semantics: string;
+  budgets: typeof FACADE_SCHEMA_BUDGETS;
+  measurements: {
+    toolsListUtf8Bytes: number;
+    toolsListApproximateTokens: number;
+    aggregateInputSchemasUtf8Bytes: number;
+    aggregateInputSchemasApproximateTokens: number;
+    largestPerToolInputSchemaUtf8Bytes: number;
+    largestPerToolInputSchemaApproximateTokens: number;
+  };
+  violations: readonly string[];
+}
+
+export interface UncoveredCanonicalStep {
+  taskId: string;
+  tool: string;
+  action: string;
+  reason: string;
+}
+
+export interface FacadeActionCoverage {
+  semantics: string;
+  canonicalSteps: {
+    totalSteps: number;
+    coveredSteps: number;
+    uncovered: readonly UncoveredCanonicalStep[];
+  };
+  implementedActions: Readonly<Record<string, readonly string[]>>;
+  intentionallyUnimplemented: {
+    actions: Readonly<Record<string, readonly string[]>>;
+    note: string;
+  };
+  projectionOnlyActions: Readonly<Record<string, readonly string[]>>;
+  unmodeledImplementedActions: Readonly<Record<string, readonly string[]>>;
+}
+
 export interface McpErgonomicsBenchmarkArtifact {
-  schemaVersion: 'mcp-ergonomics-benchmark/v3';
+  schemaVersion: 'mcp-ergonomics-benchmark/v4';
   artifactKind: 'offline-mcp-surface-benchmark';
   deterministic: true;
   generatedBy: {
@@ -124,7 +228,7 @@ export interface McpErgonomicsBenchmarkArtifact {
     scriptedRoundTrips: string;
     toolSelectionErrorRate: string;
     serializedJson: string;
-    implementedFacade: string;
+    productionFacade: string;
     projection: string;
   };
   methodology: {
@@ -132,10 +236,12 @@ export interface McpErgonomicsBenchmarkArtifact {
     roundTripBaseline: string;
     tokenEstimate: string;
     facadeProjection: string;
+    schemaBudget: string;
   };
-  currentSurface: SurfaceMeasurement;
-  implementedPartialFacade: {
-    status: 'implemented_partial_experimental';
+  /** The advanced fine-grained-only surface, measured with explicit `full`. */
+  fullFineGrainedBaseline: SurfaceMeasurement;
+  productionFacade: {
+    status: 'implemented_production_default';
     toolSurface: 'facade';
     implementedTools: readonly [
       'sap_admin',
@@ -149,15 +255,18 @@ export interface McpErgonomicsBenchmarkArtifact {
     ];
     boundary: string;
     surface: SurfaceMeasurement;
+    schemaBudget: FacadeSchemaBudgetReport;
   };
+  facadeActionCoverage: FacadeActionCoverage;
   canonicalTasks: {
+    semantics: string;
     taskCount: number;
     coveredTaskCount: number;
     coveragePercent: number;
     tasks: readonly CanonicalTaskBenchmark[];
   };
-  projectedFacade: {
-    status: 'projection_only_as_complete_facade';
+  optimizedProjection: {
+    status: 'optimized_projection_target';
     adminToolAliasNote: string;
     surface: SurfaceMeasurement;
     tools: readonly ProjectedFacadeTool[];
@@ -254,9 +363,27 @@ export function measureToolList(
   };
 }
 
-async function measureRegisteredMcpSurface(
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function actionEnum(inputSchema: unknown): readonly string[] {
+  if (!isRecord(inputSchema)) return [];
+  const properties = isRecord(inputSchema.properties)
+    ? inputSchema.properties
+    : {};
+  const action = isRecord(properties.action) ? properties.action : {};
+  const values = action.enum;
+  return Array.isArray(values) &&
+    values.every((value): value is string => typeof value === 'string')
+    ? values
+    : [];
+}
+
+async function withRegisteredSurface<T>(
   toolSurface: McpToolSurface,
-): Promise<SurfaceMeasurement> {
+  inspect: (result: MeasurableToolListResult) => T,
+): Promise<T> {
   const server = createMcpServer({
     toolSurface,
     // The benchmark must never resolve credentials or create an ADT client.
@@ -276,24 +403,54 @@ async function measureRegisteredMcpSurface(
     await server.connect(serverTransport);
     await client.connect(clientTransport);
     const result = await client.listTools();
-    return measureToolList(result);
+    return inspect(result);
   } finally {
     await client.close().catch(() => undefined);
     await server.close().catch(() => undefined);
   }
 }
 
-export async function measureCurrentMcpSurface(): Promise<SurfaceMeasurement> {
-  // `full` is the production default. Passing it explicitly isolates this
+async function measureRegisteredMcpSurface(
+  toolSurface: McpToolSurface,
+): Promise<SurfaceMeasurement> {
+  return await withRegisteredSurface(toolSurface, (result) =>
+    measureToolList(result),
+  );
+}
+
+/**
+ * Exact implemented action enums of the production facade surface, captured
+ * from the real `tools/list` registration payload. Passing `facade`
+ * explicitly isolates this deterministic benchmark from a developer
+ * machine's `MCP_TOOL_SURFACE`.
+ */
+export async function measureProductionFacadeActionEnums(): Promise<
+  Readonly<Record<string, readonly string[]>>
+> {
+  return await withRegisteredSurface('facade', (result) => {
+    const entries: Record<string, readonly string[]> = {};
+    for (const tool of result.tools) {
+      entries[tool.name] = actionEnum(tool.inputSchema);
+    }
+    return entries;
+  });
+}
+
+export async function measureFullFineGrainedBaselineSurface(): Promise<SurfaceMeasurement> {
+  // `full` is the explicit advanced fine-grained-only escape hatch, measured
+  // here as the comparison baseline. Passing it explicitly isolates this
   // deterministic benchmark from a developer machine's MCP_TOOL_SURFACE.
   return await measureRegisteredMcpSurface('full');
 }
 
-export async function measureImplementedFacadeSurface(): Promise<SurfaceMeasurement> {
+export async function measureProductionFacadeSurface(): Promise<SurfaceMeasurement> {
+  // `facade` is the canonical production default. Passing it explicitly
+  // isolates this deterministic benchmark from a developer machine's
+  // MCP_TOOL_SURFACE.
   return await measureRegisteredMcpSurface('facade');
 }
 
-function measureProjectedFacadeSurface(): SurfaceMeasurement {
+function measureOptimizedProjectionSurface(): SurfaceMeasurement {
   const result = {
     tools: PROJECTED_FACADE_TOOLS,
   };
@@ -304,20 +461,22 @@ function round2(value: number): number {
   return Number(value.toFixed(2));
 }
 
-function reduction(current: number, projected: number) {
+function reduction(baseline: number, productionFacade: number) {
   return {
-    current,
-    projected,
-    reduction: current - projected,
+    baseline,
+    productionFacade,
+    reduction: baseline - productionFacade,
     reductionPercent:
-      current === 0 ? 0 : round2(((current - projected) / current) * 100),
+      baseline === 0
+        ? 0
+        : round2(((baseline - productionFacade) / baseline) * 100),
   };
 }
 
 function benchmarkCanonicalTasks(
-  currentToolNames: readonly string[],
+  baselineToolNames: readonly string[],
 ): readonly CanonicalTaskBenchmark[] {
-  const available = new Set(currentToolNames);
+  const available = new Set(baselineToolNames);
   return CANONICAL_AGENT_TASKS.map((task) => {
     const missingTools = [
       ...new Set(
@@ -348,46 +507,48 @@ function benchmarkCanonicalTasks(
 }
 
 function compareSurfaces(
-  current: SurfaceMeasurement,
-  projected: SurfaceMeasurement,
+  baseline: SurfaceMeasurement,
+  productionFacade: SurfaceMeasurement,
   tasks: readonly CanonicalTaskBenchmark[],
 ): SurfaceComparison {
-  const currentRoundTrips = tasks.reduce(
+  const baselineRoundTrips = tasks.reduce(
     (sum, task) => sum + task.currentRoundTrips,
     0,
   );
-  const projectedRoundTrips = tasks.reduce(
+  const facadeRoundTrips = tasks.reduce(
     (sum, task) => sum + task.projectedRoundTrips,
     0,
   );
-  const roundTrips = reduction(currentRoundTrips, projectedRoundTrips);
+  const roundTrips = reduction(baselineRoundTrips, facadeRoundTrips);
 
   return {
-    toolCount: reduction(current.toolCount, projected.toolCount),
+    semantics:
+      'Baseline is the explicit advanced full fine-grained surface; productionFacade is the canonical implemented intent facade surface that is the default production surface. Canonical round trips compare the fine-grained baseline sequence (currentSequence) with the facade sequence (projectedSequence, now implemented by the production facade).',
+    toolCount: reduction(baseline.toolCount, productionFacade.toolCount),
     toolsListResultJsonUtf8Bytes: reduction(
-      current.toolsListResultJson.utf8Bytes,
-      projected.toolsListResultJson.utf8Bytes,
+      baseline.toolsListResultJson.utf8Bytes,
+      productionFacade.toolsListResultJson.utf8Bytes,
     ),
     inputSchemaUtf8Bytes: reduction(
-      current.inputSchemas.utf8Bytes,
-      projected.inputSchemas.utf8Bytes,
+      baseline.inputSchemas.utf8Bytes,
+      productionFacade.inputSchemas.utf8Bytes,
     ),
     approximateToolsListTokens: {
       ...reduction(
-        current.toolsListResultJson.approximateTokens.tokens,
-        projected.toolsListResultJson.approximateTokens.tokens,
+        baseline.toolsListResultJson.approximateTokens.tokens,
+        productionFacade.toolsListResultJson.approximateTokens.tokens,
       ),
       heuristic: `Approximate only: ${TOKEN_HEURISTIC}; tokenization is model-specific.`,
     },
     canonicalRoundTrips: {
-      currentTotal: roundTrips.current,
-      projectedTotal: roundTrips.projected,
+      baselineTotal: roundTrips.baseline,
+      productionFacadeTotal: roundTrips.productionFacade,
       reduction: roundTrips.reduction,
       reductionPercent: roundTrips.reductionPercent,
-      currentAveragePerTask:
-        tasks.length === 0 ? 0 : round2(currentRoundTrips / tasks.length),
-      projectedAveragePerTask:
-        tasks.length === 0 ? 0 : round2(projectedRoundTrips / tasks.length),
+      baselineAveragePerTask:
+        tasks.length === 0 ? 0 : round2(baselineRoundTrips / tasks.length),
+      productionFacadeAveragePerTask:
+        tasks.length === 0 ? 0 : round2(facadeRoundTrips / tasks.length),
     },
   };
 }
@@ -408,40 +569,174 @@ function benchmarkEvidenceBoundaries(): McpErgonomicsBenchmarkArtifact['evidence
     noLiveSapValidation:
       'No live SAP system was contacted or validated. Surface measurement uses the real MCP registration path over in-memory transport; cited integration tests use in-process mocks/fixtures only.',
     scriptedRoundTrips:
-      'Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP sap_connect/sap_disconnect session lifecycle, retries, exploration, and remediation loops.',
+      'Round trips are minimum MCP tools/call invocations in curated correct scripted sequences. They exclude MCP initialize, tools/list, HTTP session connect/disconnect lifecycle, retries, exploration, and remediation loops.',
     toolSelectionErrorRate:
       'Tool-selection error rate is not measured. Static schema metrics cannot infer how often a real LLM chooses the wrong tool, and this benchmark deliberately does not invent such a metric.',
     serializedJson:
       'Exact byte/character measurements are for deterministic compact JSON.stringify serializations of SDK result objects. In-memory MCP transport does not expose raw wire bytes; no network wire capture is claimed.',
-    implementedFacade:
-      'sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools only when the server is explicitly configured with toolSurface=facade or toolSurface=both. The measured facade surface is partial and experimental; sap_admin implements exact MCP transport-control connect/disconnect session lifecycle aliases plus the read-only system_info/discovery slice and the four typed read-only FLP actions flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile plus the two typed read-only STRUST actions certificates_list_pses and certificates_list and the two typed write-gated STRUST mutation actions certificates_upload and certificates_delete plus the typed external-side-effects-gated RFC invocation action rfc plus the six typed read-only gCTS actions gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, and gcts_config_list plus the two typed write-gated gCTS config mutation actions gcts_config_set and gcts_config_unset plus the three typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch plus the three typed transport-mutation-gated gCTS repository mutation actions gcts_create_repo, gcts_clone_repo, and gcts_pull plus the destructive-delete-gated gcts_delete_repo and gcts_delete_branch actions and the external-side-effects-gated gcts_commit and gcts_push actions, sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run, sap_activate implements only the mutating write-gated object/objects/package activation slice, sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source/edit_method source-write slice, the destructive-delete-gated delete_object slice, the write-gated clone_object slice, and the write-gated checkin_dry_run/checkin_apply local-checkin slice, sap_transport implements the read-only inspect_current/list/inspect/objects/metadata transport-inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, and the surface does not include coarse gCTS dispatch, generic operation dispatch, or broader transport management.',
+    productionFacade:
+      'sap_admin, sap_read, sap_search, sap_navigate, sap_quality, sap_activate, sap_write, and sap_transport are implemented production tools and form the canonical default MCP tool surface. The facade provides complete coverage for the currently modeled projection actions: sap_admin implements every typed projection action except the deliberately unimplemented coarse gcts action; coarse certificates/flp dispatch and generic operation/parameters dispatch are deliberately unimplemented because they weaken validation and write-safety. The facade is canonical for the modeled intent surface; it is not a replacement for every fine-grained/advanced tool, and the fine-grained tools remain available through the explicit full or both surfaces without any capability removal. Composite write actions keep their documented boundaries: creation and clone composites never activate, checkin_apply preserves the shared activation behavior controlled by activate (default true), and composites add no rollback beyond the shared fine-grained behavior. sap_navigate impact is a deterministic client-side references+callers composite, not SAP-native transitive closure. Mutating actions remain write-gated exactly as the fine-grained operations they delegate to: activation requires general write plus activation enablement, transport mutations require transport-mutation enablement, destructive deletes require destructive-delete enablement, and RFC/gCTS external-side-effect actions require external-side-effects enablement; facade unit_tests and atc_run are safe-execute external-execution actions.',
     projection:
-      'The full multi-tool intent facade remains benchmark projection data only as a complete end-state surface. sap_admin is implemented as the partial connect/disconnect/system_info/discovery plus typed FLP-read, STRUST-read, and typed STRUST certificate-mutation slice plus the typed RFC invocation slice plus the six typed read-only gCTS actions plus the two typed write-gated gCTS config mutation actions plus the three typed transport-mutation-gated gCTS branch mutation actions plus the six typed repository mutation actions gcts_create_repo/gcts_clone_repo/gcts_delete_repo/gcts_pull/gcts_commit/gcts_push and the destructive-delete-gated branch mutation action gcts_delete_branch; connect and disconnect are MCP transport-control lifecycle aliases rather than CLI or repository operations, while coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only. The implemented rfc action is an exact typed alias over fine-grained call_rfc behavior and does not imply generic ancillary-service dispatch. The exact canonical CLI adt rfc and gCTS commands already exist; this slice creates no CLI command. gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get/list/set/unset behavior; gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations; gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, and gcts_push are exact typed aliases over the fine-grained repository mutation tools through shared operations; gcts_delete_branch is an exact typed alias over the fine-grained branch-delete tool through the shared operation; and CLI-to-facade parity is transitive mock evidence through fine-grained equality rather than live validation; the CLI has no direct repo get command, so config list is the nearest CLI repository-metadata evidence. sap_quality, sap_activate, sap_write, and sap_transport appear in the projection as target end-state modeling even though partial slices are implemented; quality lint_and_fix and list_rules are implemented local lint helper actions, while clone_object is implemented in the partial facade without activation or rollback (create_object_with_source is implemented without activation or rollback, and destructive delete_object is implemented without confirmation, activation, or rollback semantics), activation/source writing remain mutating write-gated slices rather than default behavior, and write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete are implemented while other transport-management actions remain projection-only. Projection byte counts are exact only for the projection descriptors in this artifact.',
+      'The optimized projection is a compact end-state schema-cost target only. It is not implemented production behavior, and no implemented facade action is projection-only: every projected canonical scripted step resolves against an implemented production facade action, with the single documented exception that the projected coarse gcts administration action is intentionally excluded and unimplemented. Coarse certificates/flp dispatch and generic operation/parameters dispatch are deliberately absent from both the typed projection and the implementation. The projection descriptors measure a hand-optimized compact schema shape; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
   };
 }
 
 function benchmarkMethodology(): McpErgonomicsBenchmarkArtifact['methodology'] {
   return {
     surfaceMeasurement:
-      'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for both the default full surface and the explicit facade surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only.',
+      'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface and the explicit facade production surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.',
     roundTripBaseline:
       'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
     tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
-    facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task.`,
+    facadeProjection: `${PROJECTED_FACADE_ADMIN_ALIAS_NOTE} Projected sequences encode explicit composite-intent assumptions task by task and are implemented by the production facade for every canonical scripted step.`,
+    schemaBudget: FACADE_SCHEMA_BUDGET_SEMANTICS,
   };
 }
 
-function implementedPartialFacadeMeasurement(
+function productionFacadeMeasurement(
   surface: SurfaceMeasurement,
-): McpErgonomicsBenchmarkArtifact['implementedPartialFacade'] {
+): McpErgonomicsBenchmarkArtifact['productionFacade'] {
+  const violations = facadeSchemaBudgetViolations(surface);
   return {
-    status: 'implemented_partial_experimental',
+    status: 'implemented_production_default',
     toolSurface: 'facade',
     implementedTools: IMPLEMENTED_FACADE_TOOLS,
     boundary:
-      'Measured through the real registration path in facade mode. This is not the full projected facade: sap_admin implements connect/disconnect/session lifecycle control plus read-only system_info/discovery, typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list reads, and write/destructive-delete-gated certificates_upload/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos/gcts_get_repo/gcts_list_branches/gcts_log/gcts_config_get/gcts_config_list actions and typed write-gated gcts_config_set/gcts_config_unset mutations and typed transport-mutation-gated gcts_create_branch/gcts_checkout_branch/gcts_switch_branch mutations and typed transport-mutation-gated gcts_create_repo/gcts_clone_repo/gcts_pull repository mutations plus destructive-delete-gated gcts_delete_repo/gcts_delete_branch and external-side-effects-gated gcts_commit/gcts_push, while coarse gcts remains projection-only and unlisted mutating gCTS operations fail closed, coarse certificates dispatch is deliberately absent from the typed projection, and generic operation dispatch remains projection-only; transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete, while other task-management actions remain projection-only; write implements only the create_object_with_source composite plus update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. Activation implements only object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. Source writing mutates SAP repository state, uses SAP locks/transports, and requires explicit write policy enablement. Navigation is partial and read-only.',
+      'Measured through the real registration path in facade mode, which is the default production surface. The facade is canonical for the modeled intent surface and implements complete coverage for the currently modeled projection actions: sap_admin implements connect/disconnect session lifecycle control, read-only system_info/discovery, typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list reads, write/destructive-delete-gated certificates_upload/certificates_delete mutations, external-side-effects-gated rfc invocation, typed read-only gcts_list_repos/gcts_get_repo/gcts_list_branches/gcts_log/gcts_config_get/gcts_config_list actions, typed write-gated gcts_config_set/gcts_config_unset mutations, typed transport-mutation-gated gcts_create_branch/gcts_checkout_branch/gcts_switch_branch mutations, typed transport-mutation-gated gcts_create_repo/gcts_clone_repo/gcts_pull repository mutations, destructive-delete-gated gcts_delete_repo/gcts_delete_branch, and external-side-effects-gated gcts_commit/gcts_push. The coarse gcts action is deliberately unimplemented and unlisted mutating gCTS operations fail closed; coarse certificates/flp dispatch and generic operation/parameters dispatch are deliberately absent. sap_transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete. sap_write implements create_object_with_source, update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; composite creation/clone actions never activate, checkin_apply preserves the shared activation behavior controlled by activate (default true), and composites add no rollback beyond the shared fine-grained behavior. sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. sap_activate implements object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. sap_navigate impact is a deterministic client-side references+callers composite, not SAP-native transitive closure. This is not evidence for live SAP behavior.',
     surface,
+    schemaBudget: {
+      semantics: FACADE_SCHEMA_BUDGET_SEMANTICS,
+      budgets: FACADE_SCHEMA_BUDGETS,
+      measurements: {
+        toolsListUtf8Bytes: surface.toolsListResultJson.utf8Bytes,
+        toolsListApproximateTokens:
+          surface.toolsListResultJson.approximateTokens.tokens,
+        aggregateInputSchemasUtf8Bytes: surface.inputSchemas.utf8Bytes,
+        aggregateInputSchemasApproximateTokens:
+          surface.inputSchemas.approximateTokens.tokens,
+        largestPerToolInputSchemaUtf8Bytes: Math.max(
+          ...surface.tools.map((tool) => tool.inputSchema.utf8Bytes),
+        ),
+        largestPerToolInputSchemaApproximateTokens: Math.max(
+          ...surface.tools.map(
+            (tool) => tool.inputSchema.approximateTokens.tokens,
+          ),
+        ),
+      },
+      violations,
+    },
   };
+}
+
+const INTENTIONALLY_UNIMPLEMENTED_ACTIONS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  sap_admin: ['gcts'],
+};
+
+const INTENTIONALLY_UNIMPLEMENTED_NOTE =
+  'The projected coarse gcts action is intentionally excluded and unimplemented: gCTS operations are exposed as exact typed actions instead, and unlisted mutating gCTS operations fail closed. Coarse certificates dispatch and coarse flp dispatch are deliberately unimplemented in both the projection and the implementation. Generic operation/parameters dispatch is deliberately unimplemented in both the projection and the implementation because it weakens validation and write-safety. These exclusions are design decisions, not missing coverage.';
+
+function computeFacadeActionCoverage(
+  implementedActions: Readonly<Record<string, readonly string[]>>,
+  tasks: readonly Pick<CanonicalAgentTask, 'id' | 'projectedSequence'>[],
+): FacadeActionCoverage {
+  const uncovered: UncoveredCanonicalStep[] = [];
+  let totalSteps = 0;
+  for (const task of tasks) {
+    for (const step of task.projectedSequence) {
+      totalSteps += 1;
+      const enums = implementedActions[step.tool];
+      if (enums === undefined) {
+        uncovered.push({
+          taskId: task.id,
+          tool: step.tool,
+          action: step.action,
+          reason: `${step.tool} is absent from the implemented production facade tools/list surface`,
+        });
+      } else if (!enums.includes(step.action)) {
+        uncovered.push({
+          taskId: task.id,
+          tool: step.tool,
+          action: step.action,
+          reason: `${step.action} is absent from the implemented ${step.tool} tools/list action enum`,
+        });
+      }
+    }
+  }
+
+  const projectionOnly: Record<string, readonly string[]> = {};
+  for (const tool of PROJECTED_FACADE_TOOLS) {
+    const implemented = new Set(implementedActions[tool.name] ?? []);
+    const intentional = new Set(
+      INTENTIONALLY_UNIMPLEMENTED_ACTIONS[tool.name] ?? [],
+    );
+    const missing = projectedFacadeToolActions(tool).filter(
+      (action) => !implemented.has(action) && !intentional.has(action),
+    );
+    projectionOnly[tool.name] = missing;
+  }
+
+  const unmodeledImplemented: Record<string, readonly string[]> = {};
+  for (const [toolName, actions] of Object.entries(implementedActions)) {
+    const projectedTool = PROJECTED_FACADE_TOOLS.find(
+      (tool) => tool.name === toolName,
+    );
+    const projected = new Set(
+      projectedTool ? projectedFacadeToolActions(projectedTool) : [],
+    );
+    unmodeledImplemented[toolName] = actions.filter(
+      (action) => !projected.has(action),
+    );
+  }
+
+  return {
+    semantics:
+      'Mechanical coverage proof: for every canonical projected step the referenced facade tool must exist in the implemented production facade tools/list surface and its action must be present in that tool actual tools/list action enum. projectionOnlyActions compares the optimized projection action enums against the implemented typed actions after excluding documented intentionally unimplemented actions; an empty list means the projection models no action that the production facade lacks beyond intentional exclusions. unmodeledImplementedActions is the reverse comparison: an empty list means the production facade implements no action absent from the optimized projection action model.',
+    canonicalSteps: {
+      totalSteps,
+      coveredSteps: totalSteps - uncovered.length,
+      uncovered,
+    },
+    implementedActions,
+    intentionallyUnimplemented: {
+      actions: INTENTIONALLY_UNIMPLEMENTED_ACTIONS,
+      note: INTENTIONALLY_UNIMPLEMENTED_NOTE,
+    },
+    projectionOnlyActions: projectionOnly,
+    unmodeledImplementedActions: unmodeledImplemented,
+  };
+}
+
+function actionMismatchFailures(
+  actionsByTool: Readonly<Record<string, readonly string[]>>,
+  formatFailure: (tool: string, actions: readonly string[]) => string,
+): readonly string[] {
+  return Object.entries(actionsByTool)
+    .filter(([, actions]) => actions.length > 0)
+    .map(([tool, actions]) => formatFailure(tool, actions));
+}
+
+/** Deterministic production/projection action-coverage failures. */
+export function facadeActionCoverageFailures(
+  coverage: FacadeActionCoverage,
+): readonly string[] {
+  return [
+    ...coverage.canonicalSteps.uncovered.map(
+      (step) =>
+        `canonical scripted step ${step.taskId} → ${step.tool}(${step.action}) is uncovered: ${step.reason}`,
+    ),
+    ...actionMismatchFailures(
+      coverage.projectionOnlyActions,
+      (tool, actions) =>
+        `optimized projection actions for ${tool} are missing from the production facade beyond documented intentional exclusions: ${actions.join(', ')}`,
+    ),
+    ...actionMismatchFailures(
+      coverage.unmodeledImplementedActions,
+      (tool, actions) =>
+        `production facade actions for ${tool} are absent from the optimized projection action model: ${actions.join(', ')}`,
+    ),
+  ];
 }
 
 function canonicalTaskSummary(
@@ -451,6 +746,8 @@ function canonicalTaskSummary(
     (task) => task.currentCoverage.covered,
   ).length;
   return {
+    semantics:
+      'currentSequence is the fine-grained baseline sequence measured against the explicit full surface. projectedSequence is the facade sequence; the field name is retained for historical continuity, but every referenced action is implemented by the canonical production facade (see facadeActionCoverage).',
     taskCount: tasks.length,
     coveredTaskCount,
     coveragePercent: round2((coveredTaskCount / tasks.length) * 100),
@@ -459,14 +756,15 @@ function canonicalTaskSummary(
 }
 
 export function buildArtifact(
-  currentSurface: SurfaceMeasurement,
-  implementedFacadeSurface: SurfaceMeasurement,
+  baselineSurface: SurfaceMeasurement,
+  productionFacadeSurface: SurfaceMeasurement,
+  implementedActions: Readonly<Record<string, readonly string[]>>,
 ): McpErgonomicsBenchmarkArtifact {
-  const projectedSurface = measureProjectedFacadeSurface();
-  const tasks = benchmarkCanonicalTasks(currentSurface.toolNames);
+  const optimizedProjectionSurface = measureOptimizedProjectionSurface();
+  const tasks = benchmarkCanonicalTasks(baselineSurface.toolNames);
 
   return {
-    schemaVersion: 'mcp-ergonomics-benchmark/v3',
+    schemaVersion: 'mcp-ergonomics-benchmark/v4',
     artifactKind: 'offline-mcp-surface-benchmark',
     deterministic: true,
     generatedBy: {
@@ -477,25 +775,36 @@ export function buildArtifact(
     },
     evidenceBoundaries: benchmarkEvidenceBoundaries(),
     methodology: benchmarkMethodology(),
-    currentSurface,
-    implementedPartialFacade: implementedPartialFacadeMeasurement(
-      implementedFacadeSurface,
+    fullFineGrainedBaseline: baselineSurface,
+    productionFacade: productionFacadeMeasurement(productionFacadeSurface),
+    facadeActionCoverage: computeFacadeActionCoverage(
+      implementedActions,
+      CANONICAL_AGENT_TASKS,
     ),
     canonicalTasks: canonicalTaskSummary(tasks),
-    projectedFacade: {
-      status: 'projection_only_as_complete_facade',
+    optimizedProjection: {
+      status: 'optimized_projection_target',
       adminToolAliasNote: PROJECTED_FACADE_ADMIN_ALIAS_NOTE,
-      surface: projectedSurface,
+      surface: optimizedProjectionSurface,
       tools: PROJECTED_FACADE_TOOLS,
     },
-    comparison: compareSurfaces(currentSurface, projectedSurface, tasks),
+    comparison: compareSurfaces(
+      baselineSurface,
+      productionFacadeSurface,
+      tasks,
+    ),
   };
 }
 
 export async function generateBenchmarkArtifact(): Promise<McpErgonomicsBenchmarkArtifact> {
-  const currentSurface = await measureCurrentMcpSurface();
-  const implementedFacadeSurface = await measureImplementedFacadeSurface();
-  return buildArtifact(currentSurface, implementedFacadeSurface);
+  const baselineSurface = await measureFullFineGrainedBaselineSurface();
+  const productionFacadeSurface = await measureProductionFacadeSurface();
+  const implementedActions = await measureProductionFacadeActionEnums();
+  return buildArtifact(
+    baselineSurface,
+    productionFacadeSurface,
+    implementedActions,
+  );
 }
 
 function formatNumber(value: number): string {
@@ -519,11 +828,11 @@ function sequenceMarkdown(
 
 function comparisonRow(
   label: string,
-  current: number,
-  projected: number,
+  baseline: number,
+  productionFacade: number,
   reductionPercent: number,
 ): string {
-  return `| ${label} | ${formatNumber(current)} | ${formatNumber(projected)} | ${formatNumber(current - projected)} | ${formatNumber(reductionPercent)}% |`;
+  return `| ${label} | ${formatNumber(baseline)} | ${formatNumber(productionFacade)} | ${formatNumber(baseline - productionFacade)} | ${formatNumber(reductionPercent)}% |`;
 }
 
 function headlineComparisonRows(
@@ -532,32 +841,32 @@ function headlineComparisonRows(
   return [
     comparisonRow(
       'Advertised tools',
-      comparison.toolCount.current,
-      comparison.toolCount.projected,
+      comparison.toolCount.baseline,
+      comparison.toolCount.productionFacade,
       comparison.toolCount.reductionPercent,
     ),
     comparisonRow(
       'Compact tools/list result UTF-8 bytes',
-      comparison.toolsListResultJsonUtf8Bytes.current,
-      comparison.toolsListResultJsonUtf8Bytes.projected,
+      comparison.toolsListResultJsonUtf8Bytes.baseline,
+      comparison.toolsListResultJsonUtf8Bytes.productionFacade,
       comparison.toolsListResultJsonUtf8Bytes.reductionPercent,
     ),
     comparisonRow(
       'Input-schema UTF-8 bytes',
-      comparison.inputSchemaUtf8Bytes.current,
-      comparison.inputSchemaUtf8Bytes.projected,
+      comparison.inputSchemaUtf8Bytes.baseline,
+      comparison.inputSchemaUtf8Bytes.productionFacade,
       comparison.inputSchemaUtf8Bytes.reductionPercent,
     ),
     comparisonRow(
       'Approximate tools/list tokens (heuristic)',
-      comparison.approximateToolsListTokens.current,
-      comparison.approximateToolsListTokens.projected,
+      comparison.approximateToolsListTokens.baseline,
+      comparison.approximateToolsListTokens.productionFacade,
       comparison.approximateToolsListTokens.reductionPercent,
     ),
     comparisonRow(
       'Canonical scripted round trips (sum)',
-      comparison.canonicalRoundTrips.currentTotal,
-      comparison.canonicalRoundTrips.projectedTotal,
+      comparison.canonicalRoundTrips.baselineTotal,
+      comparison.canonicalRoundTrips.productionFacadeTotal,
       comparison.canonicalRoundTrips.reductionPercent,
     ),
   ];
@@ -566,11 +875,11 @@ function headlineComparisonRows(
 function renderIntroAndHeadlineLines(
   artifact: McpErgonomicsBenchmarkArtifact,
 ): string[] {
-  const current = artifact.currentSurface;
+  const baseline = artifact.fullFineGrainedBaseline;
   return [
     '---',
     'title: MCP ergonomics benchmark',
-    'description: Deterministic offline comparison of the default fine-grained MCP tool surface, the implemented partial facade, and a projection of the complete intent-based facade.',
+    'description: Deterministic offline comparison of the explicit advanced full fine-grained MCP tool surface, the canonical implemented production facade (the default surface), and an optimized projection of the end-state compact facade schema shape.',
     '---',
     '',
     '# MCP ergonomics benchmark',
@@ -579,7 +888,7 @@ function renderIntroAndHeadlineLines(
     `> - ${artifact.evidenceBoundaries.noLiveSapValidation}`,
     `> - ${artifact.evidenceBoundaries.scriptedRoundTrips}`,
     `> - ${artifact.evidenceBoundaries.toolSelectionErrorRate}`,
-    `> - ${artifact.evidenceBoundaries.implementedFacade}`,
+    `> - ${artifact.evidenceBoundaries.productionFacade}`,
     `> - ${artifact.evidenceBoundaries.projection}`,
     '',
     'This report is generated deterministically. Do not edit it by hand; regenerate it with:',
@@ -596,13 +905,15 @@ function renderIntroAndHeadlineLines(
     '',
     '## Headline measurements',
     '',
-    '| Metric | Current fine-grained surface | Projected facade | Reduction | Reduction % |',
+    '| Metric | Full fine-grained baseline | Production facade (default) | Reduction | Reduction % |',
     '| --- | ---: | ---: | ---: | ---: |',
     ...headlineComparisonRows(artifact.comparison),
     '',
-    `The current surface advertises **${current.toolCount} tools**. Its compact serialized \`tools/list\` result is **${formatNumber(current.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(current.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(current.inputSchemas.characters)} Unicode characters**.`,
+    artifact.comparison.semantics,
     '',
-    `Current compact \`tools/list\` SHA-256 digest: \`${current.toolsListResultJson.sha256}\`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.`,
+    `The full fine-grained baseline advertises **${baseline.toolCount} tools**. Its compact serialized \`tools/list\` result is **${formatNumber(baseline.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(baseline.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(baseline.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(baseline.inputSchemas.characters)} Unicode characters**.`,
+    '',
+    `Baseline compact \`tools/list\` SHA-256 digest: \`${baseline.toolsListResultJson.sha256}\`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.`,
     '',
     `The token row uses the explicit heuristic \`${TOKEN_HEURISTIC}\` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.`,
     '',
@@ -615,9 +926,11 @@ function renderCanonicalTaskLines(
   return [
     '## Canonical scripted tasks',
     '',
-    `Canonical coverage: **${artifact.canonicalTasks.coveredTaskCount}/${artifact.canonicalTasks.taskCount} tasks fully covered** by tools advertised in the current surface (${formatNumber(artifact.canonicalTasks.coveragePercent)}%).`,
+    artifact.canonicalTasks.semantics,
     '',
-    '| Task | Current sequence | Current round trips | Projected facade sequence | Projected round trips | Projection note |',
+    `Canonical coverage: **${artifact.canonicalTasks.coveredTaskCount}/${artifact.canonicalTasks.taskCount} tasks fully covered** by tools advertised in the full fine-grained baseline surface (${formatNumber(artifact.canonicalTasks.coveragePercent)}%).`,
+    '',
+    '| Task | Fine-grained baseline sequence | Baseline round trips | Facade sequence | Facade round trips | Composition note |',
     '| --- | --- | ---: | --- | ---: | --- |',
     ...artifact.canonicalTasks.tasks.map(
       (task) =>
@@ -631,8 +944,8 @@ function renderCanonicalTaskLines(
       '',
       `- **Goal:** ${task.goal}`,
       `- **Baseline assumptions:** ${task.baselineAssumptions.join(' ')}`,
-      `- **Current coverage:** ${task.currentCoverage.covered ? 'covered' : `missing ${task.currentCoverage.missingTools.join(', ')}`}`,
-      '- **Current sequence evidence:**',
+      `- **Baseline coverage:** ${task.currentCoverage.covered ? 'covered' : `missing ${task.currentCoverage.missingTools.join(', ')}`}`,
+      '- **Baseline sequence evidence:**',
       ...task.currentSequence.flatMap((step) => [
         `  - \`${step.tool}\` — ${step.purpose}`,
         ...step.evidence.map(
@@ -645,40 +958,120 @@ function renderCanonicalTaskLines(
   ];
 }
 
+function renderFacadeActionCoverageLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  const coverage = artifact.facadeActionCoverage;
+  const lines = [
+    '## Production facade action coverage',
+    '',
+    coverage.semantics,
+    '',
+    `Canonical scripted steps covered by the implemented production facade: **${coverage.canonicalSteps.coveredSteps}/${coverage.canonicalSteps.totalSteps}**.`,
+    '',
+  ];
+  if (coverage.canonicalSteps.uncovered.length > 0) {
+    lines.push(
+      '| Uncovered step | Reason |',
+      '| --- | --- |',
+      ...coverage.canonicalSteps.uncovered.map(
+        (step) =>
+          `| \`${step.taskId}\` → \`${step.tool}(${step.action})\` | ${escapeMarkdownCell(step.reason)} |`,
+      ),
+      '',
+    );
+  }
+  lines.push(
+    '| Facade tool | Implemented actions (actual tools/list enum) |',
+    '| --- | --- |',
+    ...Object.entries(coverage.implementedActions).map(
+      ([tool, actions]) =>
+        `| \`${tool}\` | ${escapeMarkdownCell(actions.join(', '))} |`,
+    ),
+    '',
+    coverage.intentionallyUnimplemented.note,
+    '',
+    ...Object.entries(coverage.projectionOnlyActions).flatMap(
+      ([tool, actions]) =>
+        actions.length === 0
+          ? []
+          : [
+              `Projection-only actions for \`${tool}\` beyond intentional exclusions: ${actions.join(', ')}.`,
+              '',
+            ],
+    ),
+    ...Object.entries(coverage.unmodeledImplementedActions).flatMap(
+      ([tool, actions]) =>
+        actions.length === 0
+          ? []
+          : [
+              `Implemented production actions for \`${tool}\` absent from the optimized projection model: ${actions.join(', ')}.`,
+              '',
+            ],
+    ),
+  );
+  return lines;
+}
+
+function renderSchemaBudgetLines(
+  artifact: McpErgonomicsBenchmarkArtifact,
+): string[] {
+  const budget = artifact.productionFacade.schemaBudget;
+  return [
+    '## Production facade schema budget',
+    '',
+    budget.semantics,
+    '',
+    '| Measurement | Value | Budget |',
+    '| --- | ---: | ---: |',
+    `| tools/list serialized UTF-8 bytes | ${formatNumber(budget.measurements.toolsListUtf8Bytes)} | ${formatNumber(budget.budgets.toolsListUtf8Bytes)} |`,
+    `| tools/list approximate heuristic tokens | ${formatNumber(budget.measurements.toolsListApproximateTokens)} | ${formatNumber(budget.budgets.toolsListApproximateTokens)} |`,
+    `| Aggregate input-schema UTF-8 bytes | ${formatNumber(budget.measurements.aggregateInputSchemasUtf8Bytes)} | ${formatNumber(budget.budgets.aggregateInputSchemasUtf8Bytes)} |`,
+    `| Aggregate input-schema approximate heuristic tokens | ${formatNumber(budget.measurements.aggregateInputSchemasApproximateTokens)} | ${formatNumber(budget.budgets.aggregateInputSchemasApproximateTokens)} |`,
+    `| Largest per-tool input-schema UTF-8 bytes | ${formatNumber(budget.measurements.largestPerToolInputSchemaUtf8Bytes)} | ${formatNumber(budget.budgets.perToolInputSchemaUtf8Bytes)} |`,
+    `| Largest per-tool input-schema approximate heuristic tokens | ${formatNumber(budget.measurements.largestPerToolInputSchemaApproximateTokens)} | ${formatNumber(budget.budgets.perToolInputSchemaApproximateTokens)} |`,
+    '',
+    budget.violations.length === 0
+      ? 'All initial ratchet budgets are met.'
+      : `Budget violations:\n\n${budget.violations.map((violation) => `- ${violation}`).join('\n')}`,
+    '',
+  ];
+}
+
 function renderProjectionAndLargestSchemaLines(
   artifact: McpErgonomicsBenchmarkArtifact,
 ): string[] {
-  const projected = artifact.projectedFacade.surface;
-  const largestTools = [...artifact.currentSurface.tools]
+  const projected = artifact.optimizedProjection.surface;
+  const largestTools = [...artifact.fullFineGrainedBaseline.tools]
     .sort((a, b) => b.inputSchema.utf8Bytes - a.inputSchema.utf8Bytes)
     .slice(0, 10);
-  const implemented = artifact.implementedPartialFacade.surface;
+  const implemented = artifact.productionFacade.surface;
   const implementedToolNames = implemented.toolNames
     .map((name) => `\`${name}\``)
     .join(', ');
   return [
-    '## Implemented partial facade',
+    '## Implemented production facade (default surface)',
     '',
-    `Status: \`${artifact.implementedPartialFacade.status}\`. ${artifact.implementedPartialFacade.boundary}`,
+    `Status: \`${artifact.productionFacade.status}\`. ${artifact.productionFacade.boundary}`,
     '',
-    `The explicit \`facade\` surface advertises **${implemented.toolCount} tools**: ${implementedToolNames}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
+    `The canonical \`facade\` surface — the default production surface — advertises **${implemented.toolCount} tools**: ${implementedToolNames}. Its compact serialized \`tools/list\` result is **${formatNumber(implemented.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(implemented.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(implemented.inputSchemas.characters)} Unicode characters**.`,
     '',
-    '| Implemented facade tool | Input-schema UTF-8 bytes | Input-schema characters |',
+    '| Production facade tool | Input-schema UTF-8 bytes | Input-schema characters |',
     '| --- | ---: | ---: |',
     ...implemented.tools.map(
       (tool) =>
         `| \`${tool.name}\` | ${formatNumber(tool.inputSchema.utf8Bytes)} | ${formatNumber(tool.inputSchema.characters)} |`,
     ),
     '',
-    'This measurement is real production registration evidence for the implemented read/search/navigation/quality/activation/source-write/transport slice only. Transport inspection is partial and create_task/create_request_with_task/release/reassign/update are write-gated mutations; activation, source writing, and transport creation/release/reassignment are mutating and write-gated. It is not evidence for any unimplemented facade tool/action or live SAP behavior.',
+    'This measurement is real production registration evidence for the implemented canonical facade surface. It is not evidence for live SAP behavior, and the facade does not replace the fine-grained/advanced tools, which remain available through the explicit `full` or `both` surfaces.',
     '',
-    '## Projected intent facade',
+    '## Optimized projection target',
     '',
-    `Status: \`${artifact.projectedFacade.status}\`. ${artifact.projectedFacade.adminToolAliasNote}`,
+    `Status: \`${artifact.optimizedProjection.status}\`. ${artifact.optimizedProjection.adminToolAliasNote}`,
     '',
     '| Projected tool | Actions | Input-schema UTF-8 bytes |',
     '| --- | --- | ---: |',
-    ...artifact.projectedFacade.tools.map((tool) => {
+    ...artifact.optimizedProjection.tools.map((tool) => {
       const measurement = projected.tools.find(
         (entry) => entry.name === tool.name,
       );
@@ -686,11 +1079,11 @@ function renderProjectionAndLargestSchemaLines(
       return `| \`${tool.name}\` | ${escapeMarkdownCell(actions)} | ${formatNumber(measurement?.inputSchema.utf8Bytes ?? 0)} |`;
     }),
     '',
-    'Projection cost is exact only for these benchmark descriptors. It is not the cost of the implemented partial facade measured above, and the complete multi-tool production facade remains unimplemented; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller. sap_navigate, sap_quality, sap_activate, and sap_transport remain in this projection as end-state modeling even though partial slices are implemented.',
+    'The optimized projection is a compact end-state schema-cost target only. It is not the implemented production facade measured above, and no implemented facade action is projection-only; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller.',
     '',
-    '## Largest current input schemas',
+    '## Largest baseline input schemas',
     '',
-    '| Current tool | Input-schema UTF-8 bytes | Input-schema characters |',
+    '| Baseline tool | Input-schema UTF-8 bytes | Input-schema characters |',
     '| --- | ---: | ---: |',
     ...largestTools.map(
       (tool) =>
@@ -710,6 +1103,7 @@ function renderMethodologyAndRerunLines(
     `- ${artifact.methodology.roundTripBaseline}`,
     `- ${artifact.methodology.tokenEstimate}`,
     `- ${artifact.methodology.facadeProjection}`,
+    `- ${artifact.methodology.schemaBudget}`,
     `- ${artifact.evidenceBoundaries.serializedJson}`,
     '',
     '## Rerun and freshness',
@@ -733,6 +1127,8 @@ export function renderMarkdownReport(
   const lines = [
     ...renderIntroAndHeadlineLines(artifact),
     ...renderCanonicalTaskLines(artifact),
+    ...renderFacadeActionCoverageLines(artifact),
+    ...renderSchemaBudgetLines(artifact),
     ...renderProjectionAndLargestSchemaLines(artifact),
     ...renderMethodologyAndRerunLines(artifact),
   ];

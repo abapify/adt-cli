@@ -28,9 +28,13 @@ export { registerTools } from '@abapify/adt-mcp';
 
 ```ts
 import { createMcpServer } from '@abapify/adt-mcp';
-const server = createMcpServer({/* options */});
-await server.start();
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+
+const server = createMcpServer();
+await server.connect(new StdioServerTransport());
 ```
+
+The absent default surface is the canonical facade. Embedded consumers that depend on exact fine-grained tool names must opt in explicitly with `createMcpServer({ toolSurface: 'full' })` (or `both` during migration); no fine-grained capability is removed. Direct `registerTools` composition defaults to the same facade surface unless its `toolSurface` argument is explicit. `registerTools` is the lower-level registration boundary for custom composition; use `createMcpServer` when the standard destination/scoped-execution, audit, and session-lifecycle composition is required.
 
 ## Dependencies
 

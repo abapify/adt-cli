@@ -12,6 +12,8 @@ Activate every object staged in the current changeset (single batch POST to /sap
 
 Defined in [`packages/adt-mcp/src/lib/tools/changeset-commit.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/changeset-commit.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

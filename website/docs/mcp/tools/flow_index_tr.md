@@ -12,6 +12,8 @@ Persist a confined workspace transport inventory without materializing source fi
 
 Defined in [`packages/adt-mcp/src/lib/tools/flow-index-tr.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/flow-index-tr.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter            | Type       | Required         | Description                                                                                                    |

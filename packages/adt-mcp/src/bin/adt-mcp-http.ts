@@ -16,6 +16,7 @@
  *   TRUST_FORWARDED_AUTH  Set to "1" / "true" to enable reverse-proxy
  *                         (x-forwarded-user) trust mode.
  *   MCP_CORS_ORIGIN       Comma-separated CORS allow-list.
+ *   MCP_TOOL_SURFACE      full/facade/both. Default facade; --tool-surface wins.
  *   SAP_SYSTEMS_JSON      Inline multi-system config as JSON.
  *   SAP_SYSTEMS_FILE      Path to a multi-system config JSON file.
  *   ADT_CONFIG_FILE       Path to adt.config.ts/json. When set, system
@@ -113,6 +114,7 @@ function printUsage(): void {
       '                    [--cors-origin ORIGIN ...]\n' +
       '                    [--adt-config PATH]\n' +
       '                    [--tool-surface full|facade|both]\n' +
+      '                    (default facade; MCP_TOOL_SURFACE applies when the flag is absent)\n' +
       '                    [--write-safety-audit-log ABSOLUTE_PATH]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
       '\n' +

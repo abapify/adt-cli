@@ -486,6 +486,7 @@ test('createMcpServer denies a crafted write call in destination mode', async ()
   let leases = 0;
   const destinations = destinationRegistry(() => leases++);
   const server = createMcpServer({
+    toolSurface: 'full',
     destinationRegistry: destinations,
     requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
   });
@@ -516,6 +517,7 @@ test('createMcpServer denies a crafted write call in destination mode', async ()
 test('destination mode exposes capability-bound immutable source selection without a raw URI', async () => {
   const destinations = destinationRegistry(() => undefined);
   const server = createMcpServer({
+    toolSurface: 'full',
     destinationRegistry: destinations,
     requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
   });
@@ -548,6 +550,7 @@ test('destination mode exposes capability-bound immutable source selection witho
 test('destination mode hides and rejects the legacy raw ATC URI target', async () => {
   const destinations = destinationRegistry(() => undefined);
   const server = createMcpServer({
+    toolSurface: 'full',
     destinationRegistry: destinations,
     requestAccess: () => ({
       classes: ['safe_execute'],
@@ -593,6 +596,7 @@ test('destination mode hides and rejects the legacy raw ATC URI target', async (
 test('destination mode hides raw URI fields from all canonical read tools', async () => {
   const destinations = destinationRegistry(() => undefined);
   const server = createMcpServer({
+    toolSurface: 'full',
     destinationRegistry: destinations,
     requestAccess: () => ({ classes: ['read'], destinationKeys: ['dev'] }),
   });
@@ -630,7 +634,7 @@ test('destination mode hides raw URI fields from all canonical read tools', asyn
   }
 });
 
-test('destination mode lists the exact partial facade without raw URI fields and enforces destination admission', async () => {
+test('destination mode lists the exact canonical facade without raw URI fields and enforces destination admission', async () => {
   const destinations = destinationRegistry(() => undefined);
   const server = createMcpServer({
     toolSurface: 'facade',

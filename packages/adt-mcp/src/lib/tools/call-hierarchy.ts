@@ -2,7 +2,7 @@
  * Tools: get_callers_of + get_callees_of – call hierarchy navigation
  *
  * Behavior is implemented once in `navigation-operations.ts` and shared with
- * the opt-in navigation facade.
+ * the canonical navigation facade.
  */
 
 import { z } from 'zod';

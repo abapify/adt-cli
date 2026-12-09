@@ -27,8 +27,9 @@ function parseSurface(value: unknown, source: string): McpToolSurface {
 
 /**
  * Resolve the surface exactly once for a server. Server options win over the
- * operator environment. The absent default is intentionally the legacy full
- * fine-grained surface.
+ * operator environment. The absent default is the canonical intent-based
+ * facade surface; `full` remains the explicit advanced fine-grained-only
+ * escape hatch and `both` the explicit transitional/debug surface.
  */
 export function resolveMcpToolSurface(
   configured?: unknown,
@@ -40,5 +41,5 @@ export function resolveMcpToolSurface(
   if (envValue !== undefined) {
     return parseSurface(envValue, 'MCP_TOOL_SURFACE');
   }
-  return 'full';
+  return 'facade';
 }

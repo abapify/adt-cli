@@ -1,14 +1,14 @@
 /**
- * Tool: sap_transport – opt-in partial transport facade.
+ * Tool: sap_transport – canonical transport facade.
  *
- * This slice intentionally covers read-only current-transport composition,
+ * This facade intentionally covers read-only current-transport composition,
  * list/inspection behavior, object reads, typed metadata, exactly one
  * write-gated task-creation mutation, exactly one write-gated composite
  * request-with-initial-task creation mutation, exactly one write-gated
  * release mutation, exactly one write-gated reassignment mutation, exactly
  * one write-gated metadata update mutation, and exactly one write-gated
  * destructive delete mutation. General filtered search, broader task
- * management, and other transport mutations remain outside this facade slice.
+ * management, and other transport mutations remain outside this facade.
  */
 
 import { z } from 'zod';
@@ -658,7 +658,7 @@ export function registerSapTransportTool(
     action: z
       .enum(SAP_TRANSPORT_ACTIONS)
       .describe(
-        'Transport action to execute. This partial facade implements inspect_current, list, inspect, objects, metadata, write-gated create_task, write-gated create_request_with_task, write-gated release, write-gated reassign, write-gated update, and write-gated destructive delete only.',
+        'Transport action to execute. Exactly inspect_current, list, inspect, objects, metadata, write-gated create_task, write-gated create_request_with_task, write-gated release, write-gated reassign, write-gated update, and write-gated destructive delete are implemented.',
       ),
     maxResults: z
       .number()
@@ -753,7 +753,7 @@ export function registerSapTransportTool(
     'sap_transport',
     {
       description:
-        "EXPERIMENTAL partial transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, create one transport request with its initial task, release one transport, reassign one transport, update transport metadata, or delete one transport through one explicit transport action. General search filters and broader task management are not facade actions. Task creation, composite request creation, release, reassignment, update, and delete mutate SAP transport state and are write-gated; delete is destructive.",
+        "Canonical transport facade: inspect the current user's first matching transport as one composite, list transports, inspect one transport, list filtered transport objects, read typed transport metadata, create and verify one transport task, create one transport request with its initial task, release one transport, reassign one transport, update transport metadata, or delete one transport through one explicit transport action. Exactly the actions listed in the action enum are implemented; general search filters and broader task management are not facade actions. Task creation, composite request creation, release, reassignment, update, and delete mutate SAP transport state and are write-gated; delete is destructive. Composite creation performs no implicit rollback beyond the shared fine-grained behavior.",
       inputSchema: z.strictObject(inputShape),
     },
     async (args, extra) =>

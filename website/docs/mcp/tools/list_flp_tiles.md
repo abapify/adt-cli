@@ -12,6 +12,8 @@ List Fiori Launchpad tiles (CHIPs). Optional catalogId filter.
 
 Defined in [`packages/adt-mcp/src/lib/tools/list-flp-tiles.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/list-flp-tiles.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

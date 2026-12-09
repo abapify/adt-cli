@@ -1,7 +1,7 @@
 /**
  * Shared MCP object-deletion operation implementation.
  *
- * The fine-grained `delete_object` tool and the opt-in `sap_write` facade
+ * The fine-grained `delete_object` tool and the canonical `sap_write` facade
  * `delete_object` action are thin adapters over this module so both surfaces
  * execute exactly one behavior implementation. The typed-contract and
  * direct-by-URI DELETE mechanics live in `@abapify/adt-services`

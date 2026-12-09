@@ -2,7 +2,7 @@
  * Tool: get_type_hierarchy – retrieve super/sub-types of an ABAP class or interface
  *
  * Behavior is implemented once in `navigation-operations.ts` and shared with
- * the opt-in navigation facade.
+ * the canonical navigation facade.
  */
 
 import { z } from 'zod';

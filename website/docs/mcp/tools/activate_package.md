@@ -12,6 +12,8 @@ Batch-activate all inactive objects in a package. Returns the count and list of 
 
 Defined in [`packages/adt-mcp/src/lib/tools/activate-package.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/activate-package.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type     | Required         | Description                                                                                                    |

@@ -1,14 +1,18 @@
 /**
- * Benchmark-only projection of the proposed intent-based MCP facade.
+ * Benchmark-only optimized projection of the intent-based MCP facade.
  *
  * These descriptors are benchmark projection data, not the registration source
  * for production MCP tools. `sap_admin`, `sap_read`, `sap_search`,
  * `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and
- * `sap_transport` now have separate real implementations for partial slices,
- * but the complete multi-tool facade represented here remains projection data
- * as an end-state surface. The descriptors exist so the benchmark can make
- * surface-cost and round-trip assumptions explicit instead of hand-waving
- * them in prose.
+ * `sap_transport` are implemented production tools and form the canonical
+ * default MCP surface; the projection modeled here is an optimized compact
+ * end-state schema-cost target for the same intent surface. The descriptors
+ * exist so the benchmark can make surface-cost and round-trip assumptions
+ * explicit instead of hand-waving them in prose. No implemented facade action
+ * is projection-only; the projected coarse `gcts` administration action is
+ * intentionally excluded and unimplemented. Coarse certificates/flp dispatch
+ * and generic operation/parameters dispatch are deliberately absent because
+ * they weaken validation and write-safety.
  */
 
 export type JsonObject = Record<string, unknown>;
@@ -236,10 +240,6 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
         description: 'Local serialized source directory for checkin',
         type: 'string',
       },
-      dryRun: {
-        description: 'Build a mutation plan without applying it',
-        type: 'boolean',
-      },
       lintBeforeWrite: {
         description: 'Run the local lint gate before writing',
         type: 'boolean',
@@ -303,7 +303,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     'sap_transport',
-    'End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release, reassign, update, and destructive delete are implemented in the partial production facade; broader task management remains projection-only.',
+    'End-state projection for transport inspection, creation, release, reassignment, update, and task management through one explicit transport intent. Release, reassign, update, and destructive delete are implemented production facade actions; broader task management beyond the modeled intent surface is deliberately unimplemented and fails closed.',
     [
       'inspect_current',
       'list',
@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch actions. Coarse gcts and generic operation dispatch remain projection-only, while unlisted mutating gCTS operations fail closed.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, gcts_commit, gcts_push, and gcts_delete_branch actions. Coarse gcts and generic operation/parameters dispatch are deliberately unimplemented in production and absent from the typed projection coverage model, while unlisted mutating gCTS operations fail closed.',
     [
       'connect',
       'disconnect',
@@ -585,14 +585,9 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
           'Optional peeled-ref flag for the implemented typed gcts_create_branch action only',
         type: 'boolean',
       },
-      operation: {
-        description:
-          'Ancillary service operation when an end-state projection action requires one; not implemented by the partial production facade',
-        type: 'string',
-      },
       parameters: {
         description:
-          'Object-valued RFC parameter map for the implemented typed rfc action; operation-specific generic dispatch parameters remain end-state projection data only and are not implemented by the partial production facade',
+          'Object-valued RFC parameter map for the implemented typed rfc action; generic operation/parameters dispatch is deliberately absent because it weakens validation and write-safety',
         type: 'object',
       },
     },

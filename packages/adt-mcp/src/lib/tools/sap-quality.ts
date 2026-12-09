@@ -1,7 +1,7 @@
 /**
- * Tool: sap_quality – opt-in partial quality facade.
+ * Tool: sap_quality – canonical quality facade.
  *
- * This slice intentionally covers SAP syntax check, the local lint,
+ * This facade intentionally covers SAP syntax check, the local lint,
  * lint-and-fix, and rule-listing operations, the exact shared AUnit
  * unit_tests operation, and the exact shared ATC atc_run operation.
  */
@@ -300,13 +300,13 @@ export function registerSapQualityTool(
 ): void {
   server.tool(
     'sap_quality',
-    'EXPERIMENTAL partial quality facade: run SAP syntax check, local ABAP lint, lint fixing, rule listing, ABAP Unit tests, or ATC checks through one explicit quality action.',
+    'Canonical quality facade: run SAP syntax check, local ABAP lint, lint fixing, rule listing, ABAP Unit tests, or ATC checks through one explicit quality action. Exactly the actions listed in the action enum are implemented; lint, lint_and_fix, and list_rules are local-only and never perform SAP I/O, while unit_tests and atc_run are safe-execute external-execution actions.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_QUALITY_ACTIONS)
         .describe(
-          'Quality action to execute. This partial facade implements syntax_check, lint, unit_tests, atc_run, lint_and_fix, and list_rules.',
+          'Quality action to execute. Exactly syntax_check, lint, unit_tests, atc_run, lint_and_fix, and list_rules are implemented.',
         ),
       objectName: z
         .string()

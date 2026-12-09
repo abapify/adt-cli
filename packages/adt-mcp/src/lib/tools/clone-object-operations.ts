@@ -1,7 +1,7 @@
 /**
  * Shared MCP object-clone operation implementation.
  *
- * Fine-grained `clone_object` and the opt-in `sap_write` facade
+ * Fine-grained `clone_object` and the canonical `sap_write` facade
  * `clone_object` action are thin adapters over this module so both surfaces
  * preserve one behavior implementation. Adapter-owned normalization and the
  * exact MCP success/unsupported-type projections live here; transport-

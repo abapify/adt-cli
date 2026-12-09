@@ -1,7 +1,7 @@
 /**
  * Shared ATC operation implementation.
  *
- * Fine-grained `atc_run` and the opt-in quality facade are thin adapters over
+ * Fine-grained `atc_run` and the canonical quality facade are thin adapters over
  * this module so both surfaces preserve one behavior implementation. The
  * signed safe-execute operation identity remains `atc_run` even when invoked
  * through the facade.

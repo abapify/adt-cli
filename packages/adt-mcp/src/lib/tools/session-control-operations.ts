@@ -1,8 +1,8 @@
 /**
  * Shared MCP session-control operations.
  *
- * Fine-grained sap_connect/sap_disconnect and the partial sap_admin facade are
- * thin adapters over these exact implementations. The behavior is transport
+ * Fine-grained sap_connect/sap_disconnect and the canonical sap_admin facade
+ * are thin adapters over these exact implementations. The behavior is transport
  * control-plane lifecycle infrastructure: it binds or releases MCP-session
  * routing state and never performs a repository write.
  */

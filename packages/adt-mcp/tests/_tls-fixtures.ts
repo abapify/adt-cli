@@ -80,6 +80,11 @@ export function tlsFetch(
  * `startHttpServer` pre-wired for tests: loopback HTTPS on an ephemeral port
  * with the generated self-signed material, empty multi-system registry, and a
  * silent logger. Pass overrides via `options`.
+ *
+ * The explicit `full` fine-grained surface is the test default because these
+ * integration tests exercise fine-grained tools; the production default
+ * surface is the canonical facade. Pass `toolSurface` in `options` to
+ * override intentionally.
  */
 export function startTestServer(
   options: HttpServerOptions = {},
@@ -91,6 +96,7 @@ export function startTestServer(
     multiSystem: { systems: {}, resolve: () => undefined },
     log: () => undefined,
     writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+    toolSurface: 'full',
     ...options,
   });
 }

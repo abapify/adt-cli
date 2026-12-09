@@ -43,7 +43,9 @@ export default defineConfig({
 
 > **Security note**: do not add `username`/`password` to `adt.config.ts`.
 > The MCP server drops credentials from disk config intentionally.
-> Supply them at runtime via the `sap_connect` MCP tool.
+> Supply them at runtime through the session-connect operation (`sap_connect`
+> in the advanced fine-grained surface, or the exact `sap_admin` action
+> `connect` alias in the canonical facade surface).
 
 ## Step 2 — Environment configuration
 
@@ -63,6 +65,9 @@ MODEL=openai/gpt-4o
 MCP_PORT=3001
 MCP_HOST=127.0.0.1
 MCP_CORS_ORIGIN=http://localhost:4112
+# Pilot workflows call exact fine-grained tool names; the facade default
+# intentionally does not expose them.
+MCP_TOOL_SURFACE=full
 
 # TLS is mandatory — generate a dev pair once (see .env.example) and
 # point both vars at it. Paths are relative to packages/adt-mcp/.
@@ -106,7 +111,7 @@ Connect to SAP system DEV, then review package ZPACKAGE and summarize ATC findin
 ```
 
 Use the `sap_connect` tool for credentials (never paste passwords into the chat).
-The agent calls `list_package_objects` and `atc_run` via the MCP server.
+The agent calls the fine-grained `list_package_objects` and `atc_run` tools via the MCP server, so this pilot setup intentionally sets `MCP_TOOL_SURFACE=full` in `.env.example`; the canonical facade default does not expose those fine-grained tool names.
 
 ## Alternatively — run servers separately
 
@@ -117,11 +122,11 @@ paths which are relative to `packages/adt-mcp/`):
 ```bash
 # With adt-config (cert.pem/key.pem generated per .env.example)
 ADT_CONFIG_FILE=./adt.config.ts MCP_PORT=3001 MCP_CORS_ORIGIN='*' \
-  MCP_TLS_CERT=./cert.pem MCP_TLS_KEY=./key.pem \
+  MCP_TOOL_SURFACE=full MCP_TLS_CERT=./cert.pem MCP_TLS_KEY=./key.pem \
   node packages/adt-mcp/dist/bin/adt-mcp-http.mjs
 
 # Without adt-config (pass SAP URL per-call via sap_connect)
-MCP_PORT=3001 MCP_CORS_ORIGIN='*' \
+MCP_PORT=3001 MCP_CORS_ORIGIN='*' MCP_TOOL_SURFACE=full \
   MCP_TLS_CERT=./cert.pem MCP_TLS_KEY=./key.pem \
   node packages/adt-mcp/dist/bin/adt-mcp-http.mjs
 ```

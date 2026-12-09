@@ -1,7 +1,7 @@
 /**
- * Tool: sap_search – opt-in partial search facade.
+ * Tool: sap_search – canonical search facade.
  *
- * This slice intentionally covers only object, object-source, and package
+ * This facade intentionally covers only object, object-source, and package
  * search actions. It delegates every action to the same operation
  * implementation as the corresponding fine-grained search tool.
  */
@@ -116,13 +116,13 @@ export function registerSapSearchTool(
 ): void {
   server.tool(
     'sap_search',
-    'EXPERIMENTAL partial search facade: search SAP repository objects, object source, or package source through one explicit search action. Only search actions are implemented in this slice.',
+    'Canonical search facade: search SAP repository objects, object source, or package source through one explicit search action. Exactly the actions listed in the action enum are implemented; unlisted actions fail closed.',
     {
       ...sessionOrConnectionShape,
       action: z
         .enum(SAP_SEARCH_ACTIONS)
         .describe(
-          'Search action to execute. This partial facade implements search actions only.',
+          'Search action to execute. Exactly the search actions listed in the enum are implemented.',
         ),
       query: z
         .string()

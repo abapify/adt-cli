@@ -47,7 +47,7 @@ async function callTool(
   return callToolOn(client, name, args);
 }
 
-describe('sap_quality partial facade integration', () => {
+describe('sap_quality canonical facade integration', () => {
   beforeAll(async () => {
     mockAdt = createMockAdtServer();
     port = (await mockAdt.start()).port;

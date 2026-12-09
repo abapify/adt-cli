@@ -2,7 +2,7 @@
  * Tool: get_source – fetch ABAP source code for an object
  *
  * Thin registration adapter over the shared source-read operation used by
- * the opt-in sap_read facade.
+ * the canonical sap_read facade.
  */
 
 import { z } from 'zod';

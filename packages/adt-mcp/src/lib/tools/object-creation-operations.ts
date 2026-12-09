@@ -1,7 +1,7 @@
 /**
  * Shared MCP object-creation operation implementation.
  *
- * The fine-grained `create_object` tool and the opt-in `sap_write` facade
+ * The fine-grained `create_object` tool and the canonical `sap_write` facade
  * `create_object_with_source` composite are thin adapters over this module so
  * both surfaces preserve one behavior implementation. The typed payload
  * dispatch itself lives in `@abapify/adt-services`

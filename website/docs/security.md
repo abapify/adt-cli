@@ -355,8 +355,10 @@ Evidence:
   encryption and normal endpoint controls for data at rest.
 - For MCP HTTP multi-system configuration, keep only `baseUrl` and `client` in
   disk configuration. The loader drops `username` and `password` with a
-  warning; supply credentials at runtime through `sap_connect` or a controlled
-  secrets injector.
+  warning; supply credentials at runtime through the surface-appropriate
+  session-connect operation (`sap_admin` action `connect` in the default
+  facade surface, or fine-grained `sap_connect` in `full`/`both`) or a
+  controlled secrets injector.
 - For `adt-server`, mount broker, REST bearer, capability, and cursor secrets
   as separate files with owner-only permissions. Rotate them independently and
   never reuse the outbound broker credential as the inbound REST bearer token.

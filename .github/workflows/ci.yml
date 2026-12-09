@@ -121,6 +121,14 @@ jobs:
           [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
           ./node_modules/.bin/nx run docs-gen:docs:check --verbose=false
           ./node_modules/.bin/tsx packages/adt-server/scripts/export-openapi.ts --check
+      - name: Check MCP ergonomics benchmark, coverage, and schema budgets
+        # Ungated with the generated-docs check: benchmark artifacts are
+        # generated public documentation, while facade coverage and schema
+        # budgets are deterministic product-surface ratchets rather than
+        # optional test data.
+        run: |
+          [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
+          ./node_modules/.bin/nx run adt-mcp:mcp-ergonomics:check --verbose=false
       - name: Run deps-check workspace-wide
         # Always full sweep, ungated — the change detector excludes
         # website/ paths, and checker-only changes need every project

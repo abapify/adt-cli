@@ -12,6 +12,8 @@ Build an exactness-gated, component-granular source manifest for one or more CTS
 
 Defined in [`packages/adt-mcp/src/lib/tools/cts-transport-source-manifest.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/cts-transport-source-manifest.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter          | Type                   | Required         | Description                                                                                                    |

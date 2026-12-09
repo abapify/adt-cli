@@ -63,6 +63,11 @@ services:
       OAUTH_JWKS_URI: '${OAUTH_JWKS_URI:-}'
       OAUTH_REQUIRED_SCOPES: '${OAUTH_REQUIRED_SCOPES:-}'
       OAUTH_USER_CLAIM: '${OAUTH_USER_CLAIM:-}'
+      # ── tool surface ─────────────────────────────────────────────
+      # Canonical production default is facade. Set MCP_TOOL_SURFACE=full in
+      # .env.mcp only for clients that still require fine-grained tool names;
+      # both is the transitional/debug surface.
+      MCP_TOOL_SURFACE: '${MCP_TOOL_SURFACE-facade}'
       # ── write safety ─────────────────────────────────────────────
       # Default is read-only-safe. Uncomment/set these in .env.mcp only
       # for deployments that intentionally permit the corresponding mutations.

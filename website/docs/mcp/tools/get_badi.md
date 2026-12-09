@@ -12,6 +12,8 @@ Read BAdI information (classic SXSD/SXCI definition or implementation, or ENHO/X
 
 Defined in [`packages/adt-mcp/src/lib/tools/get-badi.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/get-badi.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter                | Type      | Required         | Description                                                                                                    |

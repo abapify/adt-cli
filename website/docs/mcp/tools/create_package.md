@@ -12,6 +12,8 @@ Create a new ABAP development package (DEVC). Omit transport for local ($TMP) pa
 
 Defined in [`packages/adt-mcp/src/lib/tools/create-package.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/create-package.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter       | Type                                         | Required         | Description                                                                                                    |

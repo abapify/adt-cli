@@ -1,7 +1,7 @@
 /**
  * Shared checkin operation implementation.
  *
- * The fine-grained `checkin` tool and the opt-in `sap_write` facade are thin
+ * The fine-grained `checkin` tool and the canonical `sap_write` facade are thin
  * adapters over this module so both surfaces preserve one behavior
  * implementation. Business logic remains in `CheckinService`.
  */

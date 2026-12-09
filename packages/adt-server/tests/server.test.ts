@@ -131,6 +131,11 @@ test('mounts signed MCP only at /mcp while preserving REST endpoints', async () 
     .setExpirationTime(now + 60)
     .setJti('mount-test-jti')
     .sign(privateKey);
+  // Signed invocation constraints name exact fine-grained tools. The embedded
+  // surface must remain explicit full even when the process environment asks
+  // for the canonical facade default.
+  const previousSurface = process.env.MCP_TOOL_SURFACE;
+  process.env.MCP_TOOL_SURFACE = 'facade';
   const server = await startTestAdtServer({
     operations,
     host: '127.0.0.1',
@@ -145,6 +150,9 @@ test('mounts signed MCP only at /mcp while preserving REST endpoints', async () 
       destinationRegistry,
       allowedHosts: ['adt-server'],
     },
+  }).finally(() => {
+    if (previousSurface === undefined) delete process.env.MCP_TOOL_SURFACE;
+    else process.env.MCP_TOOL_SURFACE = previousSurface;
   });
   const transport = new StreamableHTTPClientTransport(
     new URL(`${server.url}/mcp`),

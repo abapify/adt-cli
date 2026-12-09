@@ -12,6 +12,8 @@ Open a transactional unit-of-work bound to the current MCP session. Pair with ch
 
 Defined in [`packages/adt-mcp/src/lib/tools/changeset-begin.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/changeset-begin.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter     | Type      | Required         | Description                                                                                                    |

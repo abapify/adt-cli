@@ -4,7 +4,7 @@
  * CLI equivalent: `adt source put <objectName>`
  *
  * The behavior implementation lives in `source-write-operations.ts` and is
- * shared with the opt-in `sap_write` facade.
+ * shared with the canonical `sap_write` facade.
  */
 
 import { z } from 'zod';

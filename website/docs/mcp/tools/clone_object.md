@@ -12,6 +12,8 @@ Copy an ABAP object to a new name. Supported types: PROG, CLAS, INTF. Creates th
 
 Defined in [`packages/adt-mcp/src/lib/tools/clone-object.ts`](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/clone-object.ts).
 
+_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._
+
 ## Input schema
 
 | Parameter           | Type     | Required         | Description                                                                                                    |

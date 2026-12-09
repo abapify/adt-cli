@@ -24,7 +24,9 @@
  * import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
  * import { createMcpServer } from '@abapify/adt-mcp';
  *
- * const server = createMcpServer();
+ * // Pilot workflows call exact fine-grained tool names; select the advanced
+ * // surface explicitly rather than the canonical facade default.
+ * const server = createMcpServer({ toolSurface: 'full' });
  * const [clientTransport, serverTransport] =
  *   InMemoryTransport.createLinkedPair();
  * await server.connect(serverTransport);

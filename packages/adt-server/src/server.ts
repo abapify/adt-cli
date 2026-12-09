@@ -297,6 +297,10 @@ function createServerMcpHandler(
     allowedHosts: mcpOptions.allowedHosts,
     authMode: 'invocation',
     invocationVerifier: mcpOptions.invocationVerifier,
+    // Invocation constraints authorize exact fine-grained operation names
+    // such as get_object. Keep this embedded execution surface explicit and
+    // independent of the canonical facade default.
+    toolSurface: 'full',
     destinationServer: {
       destinationRegistry: mcpOptions.destinationRegistry,
       requestIdentity: ({ invocation }) => {
