@@ -121,3 +121,27 @@ test('session lifecycle mutations remain visible even when the coarse catalogue 
   assert.strictEqual(disconnect.riskClass, 'write');
   assert.strictEqual(disconnect.mutationKind, 'local_state');
 });
+
+test('sap_admin FLP actions use exact read inventory with shared implementation evidence', () => {
+  for (const action of [
+    'flp_list_catalogs',
+    'flp_list_groups',
+    'flp_list_tiles',
+    'flp_get_tile',
+  ] as const) {
+    const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(entry, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(entry.id, 'control.read.mcp_admin_facade');
+    assert.strictEqual(entry.riskClass, 'read');
+    assert.strictEqual(entry.mutationKind, 'none');
+    assert.ok(
+      entry.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-mcp/src/lib/tools/flp-operations.ts' &&
+          evidence.symbol.startsWith('execute'),
+      ),
+      `sap_admin/${action} inventory must evidence the shared FLP operations`,
+    );
+  }
+});

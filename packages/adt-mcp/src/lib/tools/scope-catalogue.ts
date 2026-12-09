@@ -246,6 +246,10 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         disconnect: 'read',
         system_info: 'read',
         discovery: 'read',
+        flp_list_catalogs: 'read',
+        flp_list_groups: 'read',
+        flp_list_tiles: 'read',
+        flp_get_tile: 'read',
       },
     },
     sap_read: {

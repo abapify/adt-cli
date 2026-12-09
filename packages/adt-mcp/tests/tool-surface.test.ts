@@ -154,7 +154,16 @@ describe('MCP tool surface configuration', () => {
       );
       assert.deepEqual(
         (admin?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-        ['connect', 'disconnect', 'system_info', 'discovery'],
+        [
+          'connect',
+          'disconnect',
+          'system_info',
+          'discovery',
+          'flp_list_catalogs',
+          'flp_list_groups',
+          'flp_list_tiles',
+          'flp_get_tile',
+        ],
       );
       assert.deepEqual(
         (read?.inputSchema.properties?.action as { enum?: string[] })?.enum,

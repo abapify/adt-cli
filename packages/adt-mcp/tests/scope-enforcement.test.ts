@@ -73,13 +73,17 @@ test('admin facade action classes separate implemented access from fail-closed u
     'disconnect',
     'system_info',
     'discovery',
+    'flp_list_catalogs',
+    'flp_list_groups',
+    'flp_list_tiles',
+    'flp_get_tile',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'read',
     );
   }
-  for (const action of ['gcts', 'rfc', 'certificates'] as const) {
+  for (const action of ['gcts', 'rfc', 'flp', 'certificates'] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
@@ -613,7 +617,16 @@ test('destination mode lists the exact partial facade without raw URI fields and
         tools.tools.find((tool) => tool.name === 'sap_admin')?.inputSchema
           .properties?.action as { enum?: string[] }
       ).enum,
-      ['connect', 'disconnect', 'system_info', 'discovery'],
+      [
+        'connect',
+        'disconnect',
+        'system_info',
+        'discovery',
+        'flp_list_catalogs',
+        'flp_list_groups',
+        'flp_list_tiles',
+        'flp_get_tile',
+      ],
     );
     assert.deepEqual(
       (
@@ -704,6 +717,28 @@ test('destination mode lists the exact partial facade without raw URI fields and
       (admittedAdmin.content as Array<{ type: 'text'; text: string }>)[0]?.text,
       'mcp_scope_denied',
     );
+
+    for (const [action, extraArgs] of [
+      ['flp_list_catalogs', {}],
+      ['flp_list_groups', {}],
+      ['flp_list_tiles', { catalogId: '/UI2/CATALOG_ALL' }],
+      ['flp_get_tile', { tileId: 'X-SAP-UI2-CHIP:/MOCK/TILE_1' }],
+    ] as const) {
+      const admittedFlpAdmin = await client.callTool({
+        name: 'sap_admin',
+        arguments: {
+          destination: 'dev',
+          action,
+          ...extraArgs,
+        },
+      });
+      assert.notStrictEqual(
+        (admittedFlpAdmin.content as Array<{ type: 'text'; text: string }>)[0]
+          ?.text,
+        'mcp_scope_denied',
+        `${action} is a scoped read action`,
+      );
+    }
 
     const admittedAdminConnect = await client.callTool({
       name: 'sap_admin',

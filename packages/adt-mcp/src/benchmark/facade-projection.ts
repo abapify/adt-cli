@@ -379,15 +379,18 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers only the connect, disconnect, system_info, and discovery actions.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, and flp_get_tile actions.',
     [
       'connect',
       'disconnect',
       'system_info',
       'discovery',
+      'flp_list_catalogs',
+      'flp_list_groups',
+      'flp_list_tiles',
+      'flp_get_tile',
       'gcts',
       'rfc',
-      'flp',
       'certificates',
     ],
     {
@@ -401,6 +404,18 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
         description:
           'Workspace title substring filter for the implemented discovery projection action',
         type: 'string',
+      },
+      catalogId: {
+        description:
+          'Optional non-empty catalog id for the implemented typed flp_list_tiles projection action',
+        type: 'string',
+        minLength: 1,
+      },
+      tileId: {
+        description:
+          'Required non-empty CHIP id for the implemented typed flp_get_tile projection action',
+        type: 'string',
+        minLength: 1,
       },
       operation: {
         description:
