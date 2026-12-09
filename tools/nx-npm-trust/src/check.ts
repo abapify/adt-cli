@@ -405,7 +405,10 @@ if (name) {
   // `npm trust list` accepts `--registry` but rejects scoped registry
   // overrides. It can require registry auth, so failures are unavailable
   // diagnostics rather than an empty trust list.
-  const trust = npm(['trust', 'list', name], { scopeRegistry: false });
+  const trust = npm(['trust', 'list', name], {
+    jsonOutput: false,
+    scopeRegistry: false,
+  });
   if (trust.code === 0) {
     report.checks.trustedPublishers = trust.json ?? trust.stdout.trim();
   } else if (trust.stderr.includes('E404')) {
@@ -468,10 +471,17 @@ if (prepare && name) {
   });
   const npmVersion = (versionResult.stdout ?? '').trim();
   const [maj, min] = npmVersion.split('.').map((n) => Number.parseInt(n, 10));
-  const hasTrust = maj > 11 || (maj === 11 && min >= 10);
-  if (!hasTrust) {
+  const hasDetectedVersion =
+    npmVersion.length > 0 && Number.isFinite(maj) && Number.isFinite(min);
+  const hasTrust =
+    hasDetectedVersion && (maj > 11 || (maj === 11 && min >= 10));
+  if (!hasDetectedVersion) {
     report.problems.push(
-      `--prepare needs npm >= 11.10.0 for \`npm trust\` (detected ${npmVersion || 'unknown'}) — run \`npm i -g npm@latest\``,
+      `--prepare needs npm >= 11.10.0 for \`npm trust\`, but the npm version could not be detected — verify npm is installed and runnable`,
+    );
+  } else if (!hasTrust) {
+    report.problems.push(
+      `--prepare needs npm >= 11.10.0 for \`npm trust\` (detected ${npmVersion}) — run \`npm i -g npm@latest\``,
     );
   } else if (trustProvider === 'github' && !trustRepo) {
     report.problems.push(
@@ -589,11 +599,11 @@ if (prepare && name) {
 }
 
 // Decide overall readiness
-const hasPublishConfig = pkg.publishConfig?.access === 'public';
+const hasPublishConfig = draft.publishConfig?.access === 'public';
 const existsOrNew =
   report.checks.exists === true || report.checks.exists === false;
 report.readyForCi = Boolean(
-  hasPublishConfig && existsOrNew && name && pkg.version,
+  hasPublishConfig && existsOrNew && name && draft.version,
 );
 
 // Human summary

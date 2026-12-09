@@ -219,8 +219,14 @@ Before upgrading an exact pinned version:
    changelog, and migration notes if present.
 2. Compare the exact tags you are moving from and to; do not rely on the
    major/minor/patch label alone while the project is pre-1.0.
-3. Re-read the [security posture](/security) and [compatibility evidence
-   matrix](/compatibility) at the target version.
+3. Re-read the target tag's `website/docs/security.md`,
+   `website/docs/compatibility.md`, and
+   `website/static/compatibility-matrix.json` when those files exist in that
+   tag. The current unversioned [security posture](/security) and
+   [compatibility evidence matrix](/compatibility) are latest-site evidence,
+   not evidence for an older target tag; if the target tag does not contain
+   versioned evidence, treat that evidence as absent rather than substituting
+   current documentation.
 4. Inspect the target workflow files if release provenance, dependency
    review, or container attestations are part of your acceptance criteria.
 5. Validate the exact version in a disposable SAP landscape before using it
