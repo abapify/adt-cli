@@ -512,7 +512,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'The composite behavior is implemented in the opt-in partial facade as create_object_with_source: shell creation and the initial full-source write execute as one write intent through the exact shared creation and source-write behavior, without activation and without rollback of the shell on write failure. Activation intentionally remains a separate explicit sap_activate step, so projection retains it as part of the complete end-state object-creation intent; destructive delete_object is implemented in the partial facade, while the clone object write action remains projection-only.',
+      'The composite behavior is implemented in the opt-in partial facade as create_object_with_source: shell creation and the initial full-source write execute as one write intent through the exact shared creation and source-write behavior, without activation and without rollback of the shell on write failure. Activation intentionally remains a separate explicit sap_activate step, so projection retains it as part of the complete end-state object-creation intent; destructive delete_object and clone_object are implemented in the partial facade.',
   },
   {
     id: 'checkin-local-directory',
@@ -559,7 +559,7 @@ export const CANONICAL_AGENT_TASKS: readonly CanonicalAgentTask[] = [
       },
     ],
     projectionRationale:
-      'The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips. Both checkin facade actions are now implemented in the partial production facade; destructive delete_object is implemented as well, while the clone object write action remains projection-only.',
+      'The safe two-phase dry-run/apply boundary intentionally remains two MCP round trips. Both checkin facade actions are now implemented in the partial production facade; destructive delete_object and clone_object are implemented as well.',
   },
   {
     id: 'resolve-definition',

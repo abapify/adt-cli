@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly the clone_object action in the opt-in sap_write facade over the exact existing fine-grained MCP clone_object behavior, with shared object-clone mechanics, write-safety binding, destination write classification, and mock-only evidence boundaries

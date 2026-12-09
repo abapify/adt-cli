@@ -318,6 +318,13 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    // Facade clone rejects every control flag as irrelevant input, so those
+    // flags must never surface as effective input evidence.
+    operation: 'sap_write',
+    action: 'clone_object',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     operation: 'sap_write',
     action: 'checkin_dry_run',
     constants: { dryRun: true },
@@ -518,6 +525,20 @@ export function mcpWriteSafetyInvocation(
     transportRequest: invocationTransportRequest(args, spec, nested),
     input,
   };
+  if (operation === 'sap_write' && args.action === 'clone_object') {
+    // Facade clone has no generic objectName/objectType/packageName input.
+    // Its exact policy evidence is the clone-specific target object plus the
+    // runtime-normalized source type and target package. Qualified source
+    // aliases are additionally evaluated by runtimeTypeInvocations below.
+    return {
+      ...invocation,
+      objectType: normalizedRuntimeObjectType(
+        stringArgument(args, 'sourceObjectType'),
+      ),
+      objectName: stringArgument(args, 'targetObjectName'),
+      packageName: stringArgument(args, 'targetPackage'),
+    };
+  }
   if (
     operation === 'sap_write' &&
     (args.action === 'checkin_dry_run' || args.action === 'checkin_apply')
