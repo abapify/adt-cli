@@ -1,3 +1,14 @@
+## 0.4.137 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add transport delete facade action ([#477](https://github.com/abapify/adt-cli/pull/477))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.136 (2026-12-08)
 
 ### 🚀 Features
