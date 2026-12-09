@@ -16,7 +16,7 @@ The legacy adapter called `initializeAdk(client)` even though no code in the del
 
 ### Explicit objectType on the facade
 
-Fine-grained `delete_object` accepts an optional type hint and falls back to quickSearch resolution. The facade requires an explicit unpadded nonblank `objectType` because destructive object evidence must be explicit at the policy boundary; uppercase normalization remains adapter behavior so lowercase input stays accepted. The fallback path is preserved unchanged for types outside the typed whitelist (including unknown types), which is where quickSearch resolution still applies.
+Fine-grained `delete_object` accepts an optional type hint and falls back to quickSearch resolution. The facade requires an explicit unpadded nonblank `objectType` because destructive object evidence must be explicit at the policy boundary; uppercase normalization remains adapter behavior so lowercase input stays accepted. The fallback path is preserved for types outside the typed whitelist (including unknown types), which is where quickSearch resolution still applies. Qualified subtype identifiers such as `FUGR/FF` are destructive-identity evidence, not merely hints: they bypass base-type zero-network resolution and must match both object name and exact subtype in quickSearch before any DELETE is issued. This closes the same-named base-object retargeting edge without changing ordinary unqualified fallback semantics.
 
 ### Write-safety binding
 

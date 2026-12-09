@@ -25,7 +25,9 @@ Facade `delete_object` SHALL execute the exact same implementation as fine-grain
 
 - **WHEN** deletion input uses a type outside the typed whitelist
 - **THEN** the object URI is resolved through the MCP quickSearch helper and a direct DELETE with optional `corrNr` is issued
-- **WHEN** the URI cannot be resolved
+- **WHEN** deletion input uses a qualified subtype identifier such as `FUGR/FF`
+- **THEN** base-type zero-network resolution is not used, and the quickSearch result must match both object name and exact subtype before any DELETE is issued
+- **WHEN** the URI cannot be resolved exactly
 - **THEN** the outcome is the exact `Object '<NAME>' not found` error with the uppercase-normalized name
 
 #### Scenario: fine-grained and facade output parity
