@@ -114,6 +114,7 @@ const sidebars: SidebarsConfig = {
     'rest-api',
     'compatibility',
     'security',
+    'release-maturity',
     {
       type: 'category',
       label: 'Getting Started',

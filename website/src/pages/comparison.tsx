@@ -178,25 +178,40 @@ const scorecardRows: ScorecardRowData[] = [
     status: 'Open',
     position: (
       <>
-        In the compared source snapshots, <code>@abapify/adt-cli</code> is
-        0.4.157 while ARC-1 is 1.11.0. abapify has frequent documented 0.x
-        releases; ARC-1 has a 1.x release line and release automation.
+        abapify remains on a pre-1.0 <code>0.4.x</code> fixed release line,
+        while ARC-1 is on a 1.x release line. abapify now documents its
+        stability and upgrade boundaries and adds dependency-review workflow
+        coverage plus Docker attestation configuration, but its npm publish
+        pipeline is currently failing and npm package versions lag repository
+        release tags.
       </>
     ),
     boundary: (
       <>
-        abapify makes no 1.0, semver-stable API, enterprise operations, or
-        upgrade maturity claim. Pin exact versions and validate the behavior you
-        depend on.
+        abapify still makes no 1.0, semver-stable API, LTS/backport, enterprise
+        upgrade validation, independent audit/SLSA, live SAP/BTP, or container
+        vulnerability scanning claim. It also does not claim that npm publishing
+        is currently green or that dependency review covers the full Bun
+        lockfile. Pin exact versions and validate the behavior you depend on.
       </>
     ),
     links: (
       <>
+        <Evidence href="/release-maturity">release maturity evidence</Evidence>
         <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/package.json">
-          abapify package version
+          abapify package manifest
         </Evidence>
-        <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/CHANGELOG.md">
-          abapify changelog
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/.github/workflows/release.yml">
+          release workflow
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/.github/workflows/publish.yml">
+          publish workflow
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/actions/runs/48409869968">
+          audited publish failure
+        </Evidence>
+        <Evidence href="https://github.com/abapify/adt-cli/blob/main/.github/workflows/dependency-review.yml">
+          dependency review workflow
         </Evidence>
         <Evidence href="https://github.com/arc-mcp/arc-1/blob/main/package.json">
           ARC-1 package version
@@ -597,15 +612,32 @@ function ReleaseMaturityRow(): React.JSX.Element {
     <tr>
       <th scope="row">Release maturity</th>
       <td>
-        Pre-1.0 and fast-moving. The 0.x package line and frequent changelog
-        entries indicate an evolving release line; validate behavior against the
-        exact version you pin.
+        Pre-1.0 and fast-moving on a <code>0.4.x</code> fixed release line. The
+        release maturity page documents exact-version pinning and the absence of
+        a stable public API/CLI compatibility guarantee. Workflow evidence
+        covers conventional-commit-driven Nx releases, tags and GitHub releases,
+        npm trusted-publishing/provenance configuration, pull-request dependency
+        review, and Docker SBOM/provenance attestation configuration. Current
+        operational evidence is still negative: <code>publish.yml</code> is
+        repeatedly failing before publication because a new package has not been
+        bootstrapped for OIDC trusted publishing, so npm package versions lag
+        repository release tags. No LTS/backport line, enterprise upgrade
+        validation, independent audit/SLSA claim, evidence that npm publishing
+        is currently green, or container vulnerability scanning evidence is
+        claimed; Bun lockfile dependency-review coverage is explicitly
+        incomplete.
         <EvidenceLine>
-          <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/package.json">
-            package version
+          <Evidence href="/release-maturity">
+            release maturity evidence
           </Evidence>
-          <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/CHANGELOG.md">
-            changelog
+          <Evidence href="https://github.com/abapify/adt-cli/actions/runs/48409869968">
+            audited publish failure
+          </Evidence>
+          <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/package.json">
+            package manifest
+          </Evidence>
+          <Evidence href="https://github.com/abapify/adt-cli/blob/main/.github/workflows/docker.yml">
+            Docker workflow
           </Evidence>
         </EvidenceLine>
       </td>

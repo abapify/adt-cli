@@ -12,7 +12,9 @@ production-hardening, SAP BTP principal-propagation, or compliance claim.
 
 The platform is pre-1.0 and fast-moving. Pin exact package versions, inspect
 the linked evidence at that version, and validate behavior in your own SAP
-landscape before relying on it.
+landscape before relying on it. Release stability, npm provenance,
+dependency-review, and container-attestation boundaries are documented in
+[release maturity and supply-chain evidence](/release-maturity).
 
 ## Surface model
 

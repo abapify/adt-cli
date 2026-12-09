@@ -50,7 +50,9 @@ For each non-private publishable workspace:
 4. `npm access list collaborators <name>` — who can publish via classic
    tokens.
 5. `npm trust list <name>` — currently registered trusted publishers
-   (GitHub Actions / GitLab / CircleCI OIDC) — requires npm ≥ 11.5.1.
+   (GitHub Actions / GitLab / CircleCI OIDC) — requires npm ≥ 11.5.1 and
+   registry authentication. Probe failures are reported as unavailable
+   diagnostics, not as proof that no trusted publisher is configured.
 
 Exits non-zero when required metadata is missing or
 `publishConfig.access` is wrong. **First publish** (package not yet on

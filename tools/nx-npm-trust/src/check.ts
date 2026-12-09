@@ -402,11 +402,13 @@ if (report.checks.exists === true && name) {
 
 // 5. trusted publishers (npm ≥ 11.5.1 exposes `npm trust list <pkg>`).
 if (name) {
-  const trust = npm(['trust', 'list', name]);
+  // `npm trust list` accepts `--registry` but rejects scoped registry
+  // overrides. It can require registry auth, so failures are unavailable
+  // diagnostics rather than an empty trust list.
+  const trust = npm(['trust', 'list', name], { scopeRegistry: false });
   if (trust.code === 0) {
     report.checks.trustedPublishers = trust.json ?? trust.stdout.trim();
-  } else if (trust.stderr.includes('E404') || trust.code === 1) {
-    // 404 for packages that don't exist yet, or empty list.
+  } else if (trust.stderr.includes('E404')) {
     report.checks.trustedPublishers = [];
   } else {
     report.checks.trustedPublishers = `ERR: ${firstErrorLine(trust.stderr) || trust.code}`;
