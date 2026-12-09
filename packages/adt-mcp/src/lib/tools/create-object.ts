@@ -11,11 +11,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
-import {
-  createAdtObject,
-  CREATE_OBJECT_TYPES,
-  isCreateObjectType,
-} from './object-creation';
+import { executeCreateObjectOperation } from './object-creation-operations';
 import { sessionOrConnectionShape } from './shared-schemas';
 import { resolveClient } from './session-helpers';
 
@@ -58,19 +54,7 @@ export function registerCreateObjectTool(
         const objectType = args.objectType.toUpperCase();
         const objectName = args.objectName.toUpperCase();
 
-        if (!isCreateObjectType(objectType)) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text' as const,
-                text: `Object type '${objectType}' is not supported. Supported types: ${CREATE_OBJECT_TYPES.join(', ')}`,
-              },
-            ],
-          };
-        }
-
-        await createAdtObject(client, {
+        const outcome = await executeCreateObjectOperation(client, {
           objectType,
           objectName,
           description: args.description,
@@ -78,21 +62,18 @@ export function registerCreateObjectTool(
           transport: args.transport,
         });
 
+        if (!outcome.ok) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: outcome.errorText }],
+          };
+        }
+
         return {
           content: [
             {
               type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  status: 'created',
-                  objectName,
-                  objectType,
-                  description: args.description,
-                  packageName: args.packageName?.toUpperCase(),
-                },
-                null,
-                2,
-              ),
+              text: JSON.stringify(outcome.payload, null, 2),
             },
           ],
         };

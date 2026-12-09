@@ -298,12 +298,18 @@ interface InputProjectionRule {
   readonly action?: string;
   readonly constants?: Record<string, unknown>;
   readonly stringKeys?: readonly string[];
+  readonly omitKeys?: readonly string[];
   readonly includeKeepClass?: boolean;
 }
 
 const TRANSPORT_UPDATE_INPUT_KEYS = ['description', 'target', 'project'];
 
 const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
+  {
+    operation: 'sap_write',
+    action: 'create_object_with_source',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
   {
     operation: 'sap_write',
     action: 'checkin_dry_run',
@@ -361,6 +367,7 @@ function projectInputFlags(
 ): void {
   for (const rule of INPUT_PROJECTION_RULES) {
     if (!inputProjectionRuleMatches(rule, operation, args)) continue;
+    for (const key of rule.omitKeys ?? []) delete input[key];
     Object.assign(input, rule.constants ?? {});
     copyStringInputArguments(input, args, rule.stringKeys);
     if (rule.includeKeepClass) {

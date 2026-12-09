@@ -66,6 +66,8 @@ export interface AdtHarnessOptions {
   flowConfig?: FlowConfig;
   /** Explicit MCP tool surface; defaults to the production full surface. */
   toolSurface?: McpToolSurface;
+  /** Strict class metadata behavior for canonical create/write lifecycle tests. */
+  strictClassMetadata?: boolean;
 }
 
 export interface AdtHarness {
@@ -158,7 +160,9 @@ export async function startAdtHarness(
   const { toolSurface = 'full' } = options;
 
   // 1. Start mock ADT HTTP server
-  const mock = createMockAdtServer();
+  const mock = createMockAdtServer({
+    strictClassMetadata: options.strictClassMetadata,
+  });
   const mockPort = await startMockWithRetry(mock);
 
   const connection: HarnessConnectionArgs = {

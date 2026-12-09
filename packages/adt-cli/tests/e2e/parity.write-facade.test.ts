@@ -21,7 +21,10 @@ import {
 let harness: AdtHarness;
 
 beforeAll(async () => {
-  harness = await startAdtHarness({ toolSurface: 'both' });
+  harness = await startAdtHarness({
+    toolSurface: 'both',
+    strictClassMetadata: true,
+  });
 }, 30_000);
 
 afterAll(async () => {
@@ -103,6 +106,144 @@ describe('CLI + MCP parity (write facade)', () => {
       object: 'ZCL_EXAMPLE',
       action: 'editMethod',
     });
+  });
+});
+
+describe('CLI + MCP parity (create object with source facade)', () => {
+  it('parity: facade create_object_with_source covers the canonical CLI class create+write sequence', async () => {
+    const source =
+      'CLASS zcl_create_parity DEFINITION.\nENDCLASS.\nCLASS zcl_create_parity IMPLEMENTATION.\nENDCLASS.\n';
+    const classShellCreates = () =>
+      harness.mock.requests.filter(
+        (r) =>
+          r.method === 'POST' &&
+          r.url.split('?')[0] === '/sap/bc/adt/oo/classes',
+      );
+    const shellCreatesBefore = classShellCreates().length;
+
+    // Canonical CLI sequence: typed ADK `class create` shell creation
+    // followed by `class write` full-source write.
+    const create = await runCliCommand(harness, [
+      'class',
+      'create',
+      'ZCL_CREATE_PARITY',
+      'Parity composite class',
+      '$TMP',
+      '--json',
+    ]);
+    expect(create.exitCode, create.stderr || create.stdout).toBe(0);
+    expect(create.json).toMatchObject({
+      name: 'ZCL_CREATE_PARITY',
+      status: 'created',
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), 'adt-cli-create-parity-'));
+    const file = join(dir, 'zcl_create_parity.clas.abap');
+    writeFileSync(file, source, 'utf8');
+    const write = await runCliCommand(harness, [
+      'class',
+      'write',
+      'ZCL_CREATE_PARITY',
+      file,
+    ]);
+    expect(write.exitCode, write.stderr || write.stdout).toBe(0);
+
+    // Facade composite performs the same create-then-write sequence as one
+    // MCP call through the exact shared creation and full-source write
+    // behavior.
+    const mcp = await callMcpTool<{
+      status: string;
+      objectName: string;
+      objectType: string;
+      create: { status: string; objectName: string; objectType: string };
+      write: { status: string; object: string; action: string };
+    }>(harness, 'sap_write', {
+      action: 'create_object_with_source',
+      objectName: 'ZCL_CREATE_PARITY_MCP',
+      objectType: 'CLAS',
+      description: 'Parity composite class',
+      packageName: '$TMP',
+      sourceCode: source,
+    });
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual({
+      status: 'created_with_source',
+      objectName: 'ZCL_CREATE_PARITY_MCP',
+      objectType: 'CLAS',
+      create: {
+        status: 'created',
+        objectName: 'ZCL_CREATE_PARITY_MCP',
+        objectType: 'CLAS',
+        description: 'Parity composite class',
+        packageName: '$TMP',
+      },
+      write: {
+        status: 'updated',
+        object: 'ZCL_CREATE_PARITY_MCP',
+        action: 'update',
+      },
+    });
+
+    // The mock harness records created class metadata but does not persist
+    // written source per object, so final source-state comparison is not
+    // claimed here. Assert the two shell creations and the two object-specific
+    // source writes instead.
+    const newShellCreates = classShellCreates().slice(shellCreatesBefore);
+    expect(newShellCreates).toHaveLength(2);
+    expect(newShellCreates[0]?.body).toContain('ZCL_CREATE_PARITY');
+    expect(newShellCreates[1]?.body).toContain('ZCL_CREATE_PARITY_MCP');
+    const sourceWrites = harness.mock.requests.filter(
+      (r) => r.method === 'PUT' && r.url.includes('/source/main'),
+    );
+    expect(
+      sourceWrites.some((r) =>
+        r.url.includes('/oo/classes/zcl_create_parity/'),
+      ),
+    ).toBe(true);
+    expect(
+      sourceWrites.some((r) =>
+        r.url.includes('/oo/classes/zcl_create_parity_mcp/'),
+      ),
+    ).toBe(true);
+  });
+
+  it('strict class metadata preserves dollar sequences in descriptions literally', async () => {
+    const create = await runCliCommand(harness, [
+      'class',
+      'create',
+      'ZCL_DOLLAR_SEQUENCE',
+      'Cost $$ and $& tax',
+      '$TMP',
+      '--json',
+    ]);
+    expect(create.exitCode, create.stderr || create.stdout).toBe(0);
+
+    const response = await fetch(
+      `${harness.connection.baseUrl}/sap/bc/adt/oo/classes/zcl_dollar_sequence`,
+    );
+    expect(response.status).toBe(200);
+    const metadata = await response.text();
+    expect(metadata).toContain('adtcore:description="Cost $$ and $&amp; tax"');
+    expect(metadata).not.toContain('Sample class');
+  });
+
+  it('parity: facade composite never activates the object', async () => {
+    const before = harness.mock.requests.filter((r) =>
+      r.url.includes('/sap/bc/adt/activation'),
+    ).length;
+    const mcp = await callMcpTool(harness, 'sap_write', {
+      action: 'create_object_with_source',
+      objectName: 'ZCL_CREATE_NOACT',
+      objectType: 'CLAS',
+      description: 'No activation parity class',
+      packageName: '$TMP',
+      sourceCode: 'CLASS zcl_create_noact DEFINITION.\nENDCLASS.\n',
+    });
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    const after = harness.mock.requests.filter((r) =>
+      r.url.includes('/sap/bc/adt/activation'),
+    ).length;
+    expect(after).toBe(before);
   });
 });
 
