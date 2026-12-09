@@ -911,6 +911,63 @@ function resultText(result: {
   return JSON.stringify(result.json);
 }
 
+function typedUnionSchemaValue(extraKey: string): unknown {
+  if (extraKey === 'activate' || extraKey === 'unlock') return true;
+  if (extraKey === 'objectTypes') return ['CLAS'];
+  return 'x';
+}
+
+async function assertSourceWriteKeyRejected(
+  validBase: Record<string, unknown>,
+  extraKey: string,
+): Promise<void> {
+  const { result, clientFactoryCalls } =
+    await callFacadeWithoutClientResolution({
+      ...validBase,
+      [extraKey]: typedUnionSchemaValue(extraKey),
+    });
+  assert.equal(result.raw.isError, true, `expected ${extraKey} rejection`);
+  if (extraKey !== 'objectUri' && extraKey !== 'objectUris') {
+    assert.ok(
+      resultText(result).includes(`does not accept ${extraKey}`),
+      `expected ${extraKey} to be named in the rejection`,
+    );
+  }
+  assert.equal(
+    clientFactoryCalls,
+    0,
+    `expected no client resolution for ${extraKey}`,
+  );
+}
+
+const SOURCE_WRITE_COMMON_REJECTED_KEYS = [
+  // Creation-only fields.
+  'description',
+  'packageName',
+  // Deletion/clone source and target fields.
+  'sourceObjectName',
+  'sourceObjectType',
+  'targetObjectName',
+  'targetDescription',
+  'targetPackage',
+  // Checkin-only fields.
+  'sourceDir',
+  'format',
+  'rootPackage',
+  'objectTypes',
+  'unlock',
+  'abapLanguageVersion',
+  'dryRun',
+  // Activation intentionally remains a separate explicit facade step.
+  'activate',
+  // Raw object URI escape hatches.
+  'objectUri',
+  'objectUris',
+  // Truly unknown keys fail closed as well.
+  'totallyUnknownField',
+  'lint',
+] as const;
+
 describe('sap_write validation ordering', () => {
   it('rejects an unimplemented action before client resolution', async () => {
     let clientFactoryCalls = 0;
@@ -1061,6 +1118,84 @@ describe('sap_write validation ordering', () => {
       });
     assert.equal(result.raw.isError, true);
     assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('rejects cross-action and unknown keys for source-write actions before client resolution', async () => {
+    const cases: readonly {
+      validBase: Record<string, unknown>;
+      rejectedKeys: readonly string[];
+    }[] = [
+      {
+        validBase: {
+          action: 'update_source',
+          objectName: 'ZCL_EXAMPLE',
+          sourceCode: 'REPORT ztest.',
+        },
+        rejectedKeys: [
+          // Method-scoped edit field is a different action's input.
+          'methodName',
+          ...SOURCE_WRITE_COMMON_REJECTED_KEYS,
+        ],
+      },
+      {
+        validBase: {
+          action: 'edit_method',
+          objectName: 'ZCL_EXAMPLE',
+          methodName: 'do_something',
+          sourceCode: 'WRITE: / 1.',
+        },
+        rejectedKeys: SOURCE_WRITE_COMMON_REJECTED_KEYS,
+      },
+    ];
+
+    for (const testCase of cases) {
+      for (const extraKey of testCase.rejectedKeys) {
+        // Values are typed to pass the union input schema so the exact
+        // facade action boundary — not SDK-level union validation — is
+        // what rejects the key. objectUri/objectUris are z.never() in the
+        // union shape, so they are rejected even earlier; both layers are
+        // pre-client-resolution fail-closed boundaries.
+        await assertSourceWriteKeyRejected(testCase.validBase, extraKey);
+      }
+    }
+  });
+
+  it('accepts the exact action-specific input contract keys for source-write actions', async () => {
+    for (const args of [
+      {
+        action: 'update_source',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        sourceCode: 'REPORT ztest.',
+        lintBeforeWrite: false,
+        lintPreset: 'btp',
+        transport: 'DUMMYK900001',
+      },
+      {
+        action: 'edit_method',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        methodName: 'do_something',
+        sourceCode: 'WRITE: / 1.',
+        lintBeforeWrite: false,
+        lintPreset: 'onpremise',
+        transport: 'DUMMYK900001',
+      },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(
+        clientFactoryCalls,
+        1,
+        'valid action-specific input must reach client resolution',
+      );
+      assert.equal(result.raw.isError, true);
+      assert.match(
+        resultText(result),
+        /client resolution must not happen/u,
+        'the injected client-resolution failure proves validation already passed',
+      );
+    }
   });
 
   it('rejects invalid create_object_with_source input before client resolution', async () => {
