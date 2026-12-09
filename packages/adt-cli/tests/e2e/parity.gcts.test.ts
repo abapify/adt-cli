@@ -126,69 +126,32 @@ describe('parity: gcts', () => {
     expect(cliJson?.repository).toEqual(mcp.json);
   });
 
-  it('clone repo: CLI `gcts repo clone` and MCP `gcts_clone_repo` exact public output equality', async () => {
-    const cli = await runCliCommand(harness, [
-      'gcts',
-      'repo',
-      'clone',
-      RID,
-      '--json',
-    ]);
-    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<Record<string, unknown>>(cli);
+  it.each([
+    { label: 'clone repo', operation: 'clone', tool: 'gcts_clone_repo' },
+    { label: 'delete repo', operation: 'delete', tool: 'gcts_delete_repo' },
+    { label: 'push repo', operation: 'push', tool: 'gcts_push' },
+  ])(
+    '$label: CLI `gcts repo $operation` and MCP `$tool` exact public output equality',
+    async ({ operation, tool }) => {
+      const cli = await runCliCommand(harness, [
+        'gcts',
+        'repo',
+        operation,
+        RID,
+        '--json',
+      ]);
+      expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+      const cliJson = extractJson<Record<string, unknown>>(cli);
 
-    const mcp = await callMcpTool<Record<string, unknown>>(
-      harness,
-      'gcts_clone_repo',
-      { rid: RID },
-    );
-    expect(mcp.isError).toBe(false);
-    expect(cliJson).toEqual(mcp.json);
-  });
-
-  it('delete repo: CLI `gcts repo delete` and MCP `gcts_delete_repo` exact public output equality', async () => {
-    const cli = await runCliCommand(harness, [
-      'gcts',
-      'repo',
-      'delete',
-      RID,
-      '--json',
-    ]);
-    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<Record<string, unknown>>(cli);
-
-    const mcp = await callMcpTool<Record<string, unknown>>(
-      harness,
-      'gcts_delete_repo',
-      { rid: RID },
-    );
-    expect(mcp.isError).toBe(false);
-    // The current mock DELETE route is static and idempotent: it proves typed
-    // endpoint and output parity only, not real repository state removal.
-    expect(cliJson).toEqual(mcp.json);
-  });
-
-  it('push repo: CLI `gcts repo push` and MCP `gcts_push` exact public output equality', async () => {
-    const cli = await runCliCommand(harness, [
-      'gcts',
-      'repo',
-      'push',
-      RID,
-      '--json',
-    ]);
-    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
-    const cliJson = extractJson<Record<string, unknown>>(cli);
-
-    const mcp = await callMcpTool<Record<string, unknown>>(
-      harness,
-      'gcts_push',
-      { rid: RID },
-    );
-    expect(mcp.isError).toBe(false);
-    // The static push fixture is synthetic endpoint/output evidence only, not
-    // live SAP or stateful git-validation evidence.
-    expect(cliJson).toEqual(mcp.json);
-  });
+      const mcp = await callMcpTool<Record<string, unknown>>(harness, tool, {
+        rid: RID,
+      });
+      expect(mcp.isError).toBe(false);
+      // Static mutation fixtures are synthetic endpoint/output evidence only,
+      // not live SAP or stateful git/repository mutation evidence.
+      expect(cliJson).toEqual(mcp.json);
+    },
+  );
 
   it('pull repo: CLI `gcts repo pull` and MCP `gcts_pull` exact public output equality', async () => {
     const cli = await runCliCommand(harness, [

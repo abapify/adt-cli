@@ -151,7 +151,7 @@ describe('shared gCTS branch mutation operations', () => {
     ]);
   });
 
-  it.each(['..', '%2e%2e', 'example/repo', 'example\\repo'])(
+  it.each(['', '..', '%2e%2e', 'example/repo', 'example\\repo'])(
     'rejects traversal-like push repository id %j before client resolution',
     async (rid) => {
       const fake = fakeClient({});
@@ -179,6 +179,7 @@ describe('shared gCTS branch mutation operations', () => {
   );
 
   it.each([
+    '',
     '..',
     '../../victim',
     '%2e%2e',
