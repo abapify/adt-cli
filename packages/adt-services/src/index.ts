@@ -10,6 +10,7 @@ export * from './services/connection';
 export * from './services/cts';
 export * from './services/import/service';
 export * from './services/object-creation';
+export * from './services/object-deletion';
 export * from './services/source';
 export * from './services/source-history';
 export * from './services/check/service';

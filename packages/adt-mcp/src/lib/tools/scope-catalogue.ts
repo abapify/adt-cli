@@ -285,6 +285,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         create_object_with_source: 'write',
         update_source: 'write',
         edit_method: 'write',
+        delete_object: 'write',
         // Both checkin facade phases remain conservatively write-class for
         // destination admission even when write-safety admits a dry run as
         // documented non-mutating behavior.

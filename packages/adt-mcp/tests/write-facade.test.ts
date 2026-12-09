@@ -273,6 +273,7 @@ describe('sap_write partial facade integration', () => {
         'create_object_with_source',
         'update_source',
         'edit_method',
+        'delete_object',
         'checkin_dry_run',
         'checkin_apply',
       ],
@@ -788,7 +789,7 @@ describe('sap_write validation ordering', () => {
           name: 'sap_write',
           arguments: {
             baseUrl: 'http://offline.invalid',
-            action: 'delete_object',
+            action: 'clone_object',
           },
         })
         .then(
@@ -1220,5 +1221,282 @@ describe('sap_write write-safety ordering', () => {
       /client resolution must not happen/u,
     );
     assert.equal(writeOnly.clientFactoryCalls, 1);
+  });
+});
+
+describe('sap_write delete_object action', () => {
+  beforeAll(async () => {
+    // The outer integration describe stops its shared mock server in
+    // afterAll, so this block owns a fresh mock-backed server connection.
+    mockAdt = createMockAdtServer();
+    port = (await mockAdt.start()).port;
+    mcpServer = createMcpServer({
+      toolSurface: 'both',
+      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+      clientFactory: instrumentedAdtClient,
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await mcpServer.connect(serverTransport);
+    client = new Client({ name: 'write-facade-delete-test', version: '1' });
+    await client.connect(clientTransport);
+  });
+
+  afterAll(async () => {
+    await client.close().catch(() => undefined);
+    await mcpServer.close().catch(() => undefined);
+    await mockAdt.stop();
+  });
+
+  it('deletes a class with exact output parity to fine-grained delete_object', async () => {
+    await mockAdt.reset();
+    const fine = await callTool('delete_object', {
+      ...connArgs(),
+      objectName: 'zcl_example',
+      objectType: 'clas',
+      transport: 'DEVK900001',
+    });
+    assert.equal(fine.raw.isError, undefined, resultText(fine));
+    assert.deepEqual(fine.json, {
+      status: 'deleted',
+      objectName: 'ZCL_EXAMPLE',
+      objectType: 'CLAS',
+    });
+
+    const facade = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'delete_object',
+      objectName: 'zcl_example',
+      objectType: 'clas',
+      transport: 'DEVK900001',
+    });
+    assert.equal(facade.raw.isError, undefined, resultText(facade));
+    assert.deepEqual(facade.json, fine.json);
+  });
+
+  it('uses the typed lowercase class DELETE path with corrNr and exactly one client', async () => {
+    await mockAdt.reset();
+    const clientsBefore = createdAdtClients.length;
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'delete_object',
+      objectName: 'ZCL_TYPED',
+      objectType: 'CLAS',
+      transport: 'DEVK900001',
+    });
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    const deletion = mockAdt.requests.find(
+      (r) =>
+        r.method === 'DELETE' && r.url.startsWith('/sap/bc/adt/oo/classes/'),
+    );
+    assert.ok(deletion, 'typed class DELETE must reach the server');
+    assert.equal(
+      deletion.url,
+      '/sap/bc/adt/oo/classes/zcl_typed?corrNr=DEVK900001&sap-client=100',
+    );
+    assert.equal(
+      createdAdtClients.length - clientsBefore,
+      1,
+      'facade deletion must resolve exactly one client',
+    );
+    assert.equal(
+      mockAdt.requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+      false,
+      'facade deletion must never activate',
+    );
+  });
+
+  it('omits corrNr when no transport is given', async () => {
+    await mockAdt.reset();
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'delete_object',
+      objectName: 'ZCL_NOTRANSPORT',
+      objectType: 'CLAS',
+    });
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    const deletion = mockAdt.requests.find(
+      (r) =>
+        r.method === 'DELETE' && r.url.startsWith('/sap/bc/adt/oo/classes/'),
+    );
+    assert.equal(
+      deletion?.url,
+      '/sap/bc/adt/oo/classes/zcl_notransport?sap-client=100',
+    );
+  });
+
+  it('returns the exact fallback not-found error for unresolvable types', async () => {
+    for (const surface of ['fine', 'facade'] as const) {
+      const result =
+        surface === 'fine'
+          ? await callTool('delete_object', {
+              ...connArgs(),
+              objectName: 'ZNO_SUCH_OBJECT',
+              objectType: 'XXXX',
+            })
+          : await callTool('sap_write', {
+              ...connArgs(),
+              action: 'delete_object',
+              objectName: 'ZNO_SUCH_OBJECT',
+              objectType: 'XXXX',
+            });
+      assert.equal(result.raw.isError, true, surface);
+      assert.equal(result.json, "Object 'ZNO_SUCH_OBJECT' not found", surface);
+    }
+  });
+
+  it('preserves the Delete object failed prefix on SAP failure', async () => {
+    const server = createMcpServer({
+      toolSurface: 'both',
+      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+      clientFactory: (params: ConnectionParams) => {
+        const adtClient = instrumentedAdtClient(params);
+        adtClient.adt.oo.classes.delete = (async () => {
+          throw new Error('SAP rejected deletion');
+        }) as typeof adtClient.adt.oo.classes.delete;
+        return adtClient;
+      },
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const failingClient = new Client({
+      name: 'delete-fail-test',
+      version: '1',
+    });
+    await failingClient.connect(clientTransport);
+    try {
+      for (const [tool, extra] of [
+        ['delete_object', {}],
+        ['sap_write', { action: 'delete_object' }],
+      ] as const) {
+        const result = await callToolOn(failingClient, tool, {
+          ...connArgs(),
+          ...extra,
+          objectName: 'ZCL_FAIL',
+          objectType: 'CLAS',
+        });
+        assert.equal(result.raw.isError, true, tool);
+        assert.equal(
+          result.json,
+          'Delete object failed: SAP rejected deletion',
+          tool,
+        );
+      }
+    } finally {
+      await failingClient.close().catch(() => undefined);
+      await server.close().catch(() => undefined);
+    }
+  });
+
+  it('rejects invalid delete_object input before client resolution', async () => {
+    for (const args of [
+      // Missing required fields.
+      { action: 'delete_object', objectType: 'CLAS' },
+      { action: 'delete_object', objectName: 'ZCL_X' },
+      // Blank or padded required strings.
+      { action: 'delete_object', objectName: '  ', objectType: 'CLAS' },
+      { action: 'delete_object', objectName: ' ZCL_X ', objectType: 'CLAS' },
+      { action: 'delete_object', objectName: 'ZCL_X', objectType: ' CLAS' },
+      { action: 'delete_object', objectName: 'ZCL_X', objectType: '' },
+      // Blank or padded optional transport.
+      {
+        action: 'delete_object',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        transport: '',
+      },
+      {
+        action: 'delete_object',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        transport: ' DEVK900001 ',
+      },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true, JSON.stringify(args));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(args));
+    }
+  });
+
+  it('rejects creation, source-write, method-edit, checkin, activation, raw dryRun, raw URI, and unknown fields before client resolution', async () => {
+    const base = {
+      action: 'delete_object',
+      objectName: 'ZCL_X',
+      objectType: 'CLAS',
+    };
+    for (const extra of [
+      { description: 'd' },
+      { packageName: 'ZPKG' },
+      { methodName: 'run' },
+      { sourceCode: 'x' },
+      { lintBeforeWrite: true },
+      { lintPreset: 'btp' },
+      { activate: true },
+      { sourceDir: '/tmp/x' },
+      { format: 'abapgit' },
+      { rootPackage: 'ZROOT' },
+      { objectTypes: ['CLAS'] },
+      { unlock: true },
+      { abapLanguageVersion: '5' },
+      { dryRun: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_x' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_x'] },
+      { unexpectedField: true },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({ ...base, ...extra });
+      assert.equal(result.raw.isError, true, JSON.stringify(extra));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
+    }
+  });
+
+  it('denies deletion in default read-only mode before client resolution', async () => {
+    const { result, clientFactoryCalls } =
+      await callFacadeWithoutClientResolution(
+        {
+          action: 'delete_object',
+          objectName: 'ZCL_X',
+          objectType: 'CLAS',
+        },
+        {},
+      );
+    assert.equal(result.raw.isError, true);
+    assert.equal(
+      (result.json as { error?: { code?: string } }).error?.code,
+      'WRITE_SAFETY_READ_ONLY_MODE',
+    );
+    assert.equal(clientFactoryCalls, 0);
+  });
+
+  it('keeps the destructive-delete gate separate from general write opt-in', async () => {
+    const args = {
+      action: 'delete_object',
+      objectName: 'ZCL_X',
+      objectType: 'CLAS',
+      transport: 'DEVK900001',
+    };
+    const writeOnly = await callFacadeWithoutClientResolution(
+      args,
+      WRITE_SOURCE_TEST_POLICY,
+    );
+    assert.equal(writeOnly.result.raw.isError, true);
+    assert.equal(
+      (writeOnly.result.json as { error?: { code?: string } }).error?.code,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+    assert.equal(writeOnly.clientFactoryCalls, 0);
+
+    const destructiveEnabled = await callFacadeWithoutClientResolution(args, {
+      ...WRITE_SOURCE_TEST_POLICY,
+      allowDestructiveDelete: true,
+    });
+    assert.equal(destructiveEnabled.result.raw.isError, true);
+    assert.match(
+      resultText(destructiveEnabled.result),
+      /client resolution must not happen/u,
+    );
+    assert.equal(destructiveEnabled.clientFactoryCalls, 1);
   });
 });

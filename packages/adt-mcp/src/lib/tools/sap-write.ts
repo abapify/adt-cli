@@ -2,10 +2,11 @@
  * Tool: sap_write – opt-in partial source-write facade.
  *
  * This slice intentionally covers object creation with initial source,
- * full-source update, method-scoped source edit, and two-phase local checkin
- * backed by the fine-grained operation helpers. Object creation, source
- * writing, and checkin apply mutate SAP repository state and remain
- * write-gated.
+ * full-source update, method-scoped source edit, destructive object
+ * deletion, and two-phase local checkin backed by the fine-grained operation
+ * helpers. Object creation, source writing, object deletion, and checkin
+ * apply mutate SAP repository state and remain write-gated; deletion
+ * additionally requires explicit destructive-delete enablement.
  */
 
 import { z } from 'zod';
@@ -32,6 +33,7 @@ import { isSourceBackedObjectType } from './object-creation';
 import { resolveClient } from './session-helpers';
 import { mcpErrorResult } from './utils';
 import { executeCheckinOperation } from './checkin-operations';
+import { executeDeleteObjectOperation } from './object-deletion-operations';
 import {
   facadeConnectionArgs,
   validateFacadeActionInput,
@@ -41,6 +43,7 @@ export const SAP_WRITE_ACTIONS = [
   'create_object_with_source',
   'update_source',
   'edit_method',
+  'delete_object',
   'checkin_dry_run',
   'checkin_apply',
 ] as const;
@@ -106,8 +109,20 @@ const createObjectWithSourceInputSchema = z.strictObject({
   lintPreset: z.enum(['btp', 'onpremise']).optional(),
 });
 
+const deleteObjectInputSchema = z.strictObject({
+  ...facadeConnectionValidationShape,
+  objectName: nonPaddedNonBlankString,
+  // Destructive object evidence must be explicit: the facade requires an
+  // explicit objectType even though fine-grained delete_object accepts an
+  // optional type hint. Lowercase input remains accepted because uppercase
+  // normalization is adapter behavior in the shared operation.
+  objectType: nonPaddedNonBlankString,
+  transport: nonPaddedNonBlankString.optional(),
+});
+
 const WRITE_ACTION_INPUT_SCHEMAS = {
   create_object_with_source: createObjectWithSourceInputSchema,
+  delete_object: deleteObjectInputSchema,
   update_source: z.looseObject({
     objectName: z.string().min(1),
     objectType: z.string().min(1).optional(),
@@ -149,6 +164,29 @@ const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
   ],
   update_source: ['methodName', 'objectUri', 'objectUris'],
   edit_method: ['objectUri', 'objectUris'],
+  delete_object: [
+    // Creation/source-write fields are a different action's input.
+    'description',
+    'packageName',
+    'methodName',
+    'sourceCode',
+    'lintBeforeWrite',
+    'lintPreset',
+    // Activation intentionally remains a separate explicit facade step.
+    'activate',
+    // Checkin-only fields do not apply to single-object deletion.
+    'sourceDir',
+    'format',
+    'rootPackage',
+    'objectTypes',
+    'unlock',
+    'abapLanguageVersion',
+    // The two-phase checkin dry-run flag is never a raw input here.
+    'dryRun',
+    // Raw object URI escape hatches are rejected on every write action.
+    'objectUri',
+    'objectUris',
+  ],
   checkin_dry_run: [
     'dryRun',
     'objectName',
@@ -423,6 +461,55 @@ async function executeCreateObjectWithSource(
   });
 }
 
+/**
+ * Execute the `delete_object` facade action as one request-scoped
+ * operation: strict validation first, one client resolution, then the exact
+ * shared deletion behavior. Success, fallback not-found, and SAP/client
+ * failure projections match fine-grained `delete_object` for the same
+ * input. The action performs no extra reads, never activates, and has no
+ * rollback semantics or confirmation prompts.
+ */
+async function executeDeleteObjectFacadeAction(
+  ctx: ToolContext,
+  args: Record<string, unknown>,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const validated = validateWriteActionInput(
+    'delete_object',
+    WRITE_ACTION_INPUT_SCHEMAS.delete_object,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  const input = validated.input;
+
+  let client: AdtClient;
+  try {
+    ({ client } = await resolveClient(ctx, facadeConnectionArgs(args), extra));
+  } catch (error) {
+    return mcpErrorResult(error, 'Delete object');
+  }
+
+  try {
+    const outcome = await executeDeleteObjectOperation(client, {
+      objectName: input.objectName,
+      objectType: input.objectType,
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+    });
+    if (!outcome.ok) {
+      return errorResult(`Object '${outcome.objectName}' not found`);
+    }
+    return successResult({
+      status: 'deleted',
+      objectName: outcome.payload.objectName,
+      objectType: outcome.payload.objectType,
+    });
+  } catch (error) {
+    return errorResult(
+      `Delete object failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 async function executeWriteAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapWriteAction },
@@ -476,6 +563,8 @@ async function executeWriteAction(
         extra,
       );
     }
+    case 'delete_object':
+      return executeDeleteObjectFacadeAction(ctx, args, extra);
     case 'checkin_dry_run':
       return executeCheckinFacadeAction(ctx, args, 'checkin_dry_run', extra);
     case 'checkin_apply':
@@ -490,13 +579,13 @@ const SAP_WRITE_INPUT_SHAPE = {
   action: z
     .enum(SAP_WRITE_ACTIONS)
     .describe(
-      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, checkin_dry_run, and checkin_apply only.',
+      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, delete_object, checkin_dry_run, and checkin_apply only.',
     ),
   objectName: z
     .string()
     .optional()
     .describe(
-      'ABAP object name for source-write actions and create_object_with_source',
+      'ABAP object name for source-write actions, create_object_with_source, and delete_object',
     ),
   description: z
     .string()
@@ -510,7 +599,7 @@ const SAP_WRITE_INPUT_SHAPE = {
     .string()
     .optional()
     .describe(
-      'Object type: required source-backed type for create_object_with_source; optional URI-resolution hint for source-write actions',
+      'Object type: required source-backed type for create_object_with_source; required explicit destructive evidence for delete_object; optional URI-resolution hint for source-write actions',
     ),
   methodName: z
     .string()
@@ -584,7 +673,7 @@ export function registerSapWriteTool(
     'sap_write',
     {
       description:
-        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement.',
+        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, delete an object, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, delete_object, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, object deletion, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement; deletion additionally requires explicit destructive-delete enablement.',
       inputSchema: z.looseObject(SAP_WRITE_INPUT_SHAPE),
     },
     async (args, extra) =>

@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-10
+goal: Implement exactly the delete_object action in the opt-in sap_write facade over the exact existing fine-grained MCP delete_object behavior, with write-safety destructive-delete gating, destination write classification, and mock-only evidence boundaries

@@ -309,3 +309,103 @@ describe('CLI + MCP parity (write facade checkin actions)', () => {
     expect(checkinProjection(mcp.json)).toEqual(checkinProjection(cli.json));
   });
 });
+
+describe('CLI + MCP parity (write facade delete_object action)', () => {
+  it('parity: canonical CLI class delete and facade delete_object both delete through the typed class endpoint', async () => {
+    // Observable-outcome parity evidence only. Pre-existing semantic
+    // differences are documented rather than forced:
+    // - The canonical CLI delete uses the ADK lock/delete/unlock lifecycle:
+    //   it locks the object first, deletes with the lock handle, and releases
+    //   the lock on every outcome.
+    // - The facade (like fine-grained MCP delete_object) issues one typed
+    //   contract DELETE with optional corrNr transport correlation and no
+    //   editor lock lifecycle. This slice does not rewrite either semantic.
+    // Strict class metadata mode truthfully 404s unknown objects, so both
+    // deletion targets are created first; lifecycle evidence below is
+    // limited to the delete phase via the recorded request boundary.
+    for (const name of ['ZCL_DELETE_PARITY_CLI', 'ZCL_DELETE_PARITY_MCP']) {
+      const setup = await runCliCommand(harness, [
+        'class',
+        'create',
+        name,
+        'Delete parity class',
+        '$TMP',
+      ]);
+      expect(setup.exitCode, setup.stderr || setup.stdout).toBe(0);
+    }
+
+    const before = harness.mock.requests.length;
+
+    const cli = await runCliCommand(harness, [
+      'class',
+      'delete',
+      'ZCL_DELETE_PARITY_CLI',
+      '-y',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const mcp = await callMcpTool<{
+      status: string;
+      objectName: string;
+      objectType: string;
+    }>(harness, 'sap_write', {
+      action: 'delete_object',
+      objectName: 'ZCL_DELETE_PARITY_MCP',
+      objectType: 'CLAS',
+      transport: 'DEVK900001',
+    });
+    expect(mcp.isError, JSON.stringify(mcp.json)).toBe(false);
+    expect(mcp.json).toEqual({
+      status: 'deleted',
+      objectName: 'ZCL_DELETE_PARITY_MCP',
+      objectType: 'CLAS',
+    });
+
+    const requests = harness.mock.requests.slice(before);
+    // CLI lifecycle evidence: lock, delete, unlock around the object URI.
+    const cliLock = requests.find(
+      (r) =>
+        r.url.includes('/oo/classes/zcl_delete_parity_cli') &&
+        r.url.includes('_action=LOCK'),
+    );
+    const cliDelete = requests.find(
+      (r) =>
+        r.method === 'DELETE' &&
+        r.url.includes('/oo/classes/zcl_delete_parity_cli'),
+    );
+    const cliUnlock = requests.find(
+      (r) =>
+        r.url.includes('/oo/classes/zcl_delete_parity_cli') &&
+        r.url.includes('_action=UNLOCK'),
+    );
+    expect(cliLock, 'CLI delete must lock first').toBeTruthy();
+    expect(cliDelete, 'CLI delete must issue the object DELETE').toBeTruthy();
+    expect(cliUnlock, 'CLI delete must release the lock').toBeTruthy();
+    expect(
+      requests.indexOf(cliLock!) < requests.indexOf(cliDelete!) &&
+        requests.indexOf(cliDelete!) < requests.indexOf(cliUnlock!),
+      'CLI delete must follow lock → delete → unlock order',
+    ).toBe(true);
+
+    // Facade lifecycle evidence: exactly one typed DELETE, lowercase object
+    // URI, corrNr transport correlation, no lock/unlock, no activation.
+    const facadeDeletes = requests.filter(
+      (r) =>
+        r.method === 'DELETE' &&
+        r.url.startsWith('/sap/bc/adt/oo/classes/zcl_delete_parity_mcp'),
+    );
+    expect(facadeDeletes).toHaveLength(1);
+    expect(facadeDeletes[0]?.url).toContain('corrNr=DEVK900001');
+    expect(
+      requests.some(
+        (r) =>
+          r.url.includes('zcl_delete_parity_mcp') && r.url.includes('_action='),
+      ),
+      'facade deletion must not take an editor lock',
+    ).toBe(false);
+    expect(
+      requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+      'facade deletion must never activate',
+    ).toBe(false);
+  });
+});

@@ -1,0 +1,26 @@
+## Why
+
+The benchmarked end-state write facade models object deletion as one explicit destructive write intent, `sap_write(delete_object)`. The production facade previously implemented only creation, source-write, and checkin actions. The fine-grained MCP `delete_object` adapter owned the typed-contract DELETE dispatch inline even though it is reusable transport-agnostic behavior, and it performed an unused process-global `initializeAdk(client)` mutation even though the delete path never consults ADK.
+
+## What Changes
+
+- Extract the object deletion mechanics from the fine-grained MCP adapter into transport-agnostic `@abapify/adt-services` (`services/object-deletion`): the static whitelisted typed-contract DELETE dispatch for exactly `PROG`, `INCL`, `CLAS`, `INTF`, `FUGR`, `DEVC`, `DOMA`, `DTEL`, `TABL`, `STRUCT`, `DDLS`, `DCLS`, `BDEF`, `SRVD`, `SRVB` (object name lowercased except DEVC verbatim) plus the direct-by-URI DELETE primitive with optional `corrNr`. No dynamic dispatch and no process-global ADK mutation; the legacy `initializeAdk(client)` side effect is removed because the implementation never used ADK, and the typed/direct delete path is unchanged.
+- Add a shared MCP operation helper (`executeDeleteObjectOperation`) that owns uppercase normalization, the typed-vs-fallback dispatch, the MCP-specific quickSearch URI resolution, and the exact fine-grained success projection. Fine-grained `delete_object` remains a thin adapter with unchanged output shape (`{ status: 'deleted', objectName, objectType }`), unchanged `Delete object failed:` error prefix, and unchanged `Object '<NAME>' not found` fallback semantics; the facade action uses the same implementation.
+- Implement exactly `sap_write` action `delete_object` as one request-scoped operation: strict validation first, one client resolution, then the exact shared deletion behavior. The action enum becomes exactly `create_object_with_source`, `update_source`, `edit_method`, `delete_object`, `checkin_dry_run`, `checkin_apply` in that order. No extra reads, no activation, no rollback semantics, no fabricated confirmation prompt behavior.
+- Validate the action strictly before client resolution or SAP I/O: required unpadded nonblank `objectName`; required unpadded nonblank `objectType` (intentionally stricter than fine-grained optional type because destructive object evidence must be explicit; uppercase normalization remains adapter behavior, so lowercase input stays accepted); optional unpadded nonblank `transport`; rejection of source-write fields, creation fields, method-edit fields, checkin fields, activation fields, raw `dryRun`, clone fields, raw object URI fields, unknown fields, and irrelevant fields. Dispatch remains explicit and static.
+- Bind facade `delete_object` in the write-safety inventory to the existing canonical identity `sap.repository.object.delete` (risk class `destructive_delete`) without duplicating the identity, with truthful service/helper/facade evidence. Default read-only denies before client resolution; general write opt-in alone is insufficient without destructive-delete enablement; explicit destructive-delete enablement permits absent other denies; object/type/transport evidence remains exact; action-rejected control flags are omitted from effective input evidence.
+- Classify facade `delete_object` as write in the destination operation-class catalogue, preserving fail-closed scoped/destination behavior and admission/write-safety ordering.
+- Update benchmark canonical truth: destructive delete object is now implemented in the partial facade while clone object remains projection-only; regenerate benchmark artifacts and generated documentation through their owning generators.
+
+## Non-goals
+
+- `clone_object`, `sap_admin`, and every other unimplemented facade action remain unimplemented and projection-only.
+- Canonical CLI ADK object delete semantics (`adt class delete` etc., lock/delete/unlock) are not rewritten. CLI↔MCP parity evidence compares observable deletion outcome and lifecycle honestly: the CLI delete uses the ADK lock/delete/unlock lifecycle while the facade (like fine-grained MCP) issues one typed DELETE with optional `corrNr` and no editor lock lifecycle. This pre-existing difference is documented, not hidden.
+- No confirmation prompt behavior is fabricated for the facade action; the CLI `-y` confirmation skip is CLI transport behavior only.
+- No live SAP/BTP validation is claimed. All evidence is mock, fixture, or unit coverage.
+
+## Impact
+
+- Affected spec: `adt-mcp-write-facade` (new delta)
+- Affected code: `packages/adt-services` (new object-deletion service, inventory binding/evidence), `packages/adt-mcp` (facade, shared deletion operation helper, fine-grained adapter, scope catalogue, write-safety projection), `packages/adt-cli` parity tests.
+- Compatibility: fine-grained MCP `delete_object` output shape, error prefix, and fallback semantics are unchanged. Facade `create_object_with_source`, `update_source`, `edit_method`, `checkin_dry_run`, `checkin_apply` behavior is unchanged. The only intentional behavioral removal is the unused `initializeAdk` process-global mutation in the delete path, which no consumer of the delete behavior relied on.

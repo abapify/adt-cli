@@ -176,7 +176,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /write implements only the create_object_with_source composite plus update_source\/edit_method and checkin_dry_run\/checkin_apply/i,
+      /write implements only the create_object_with_source composite plus update_source\/edit_method, write-gated destructive delete_object, and checkin_dry_run\/checkin_apply/i,
     );
     assert.match(
       current.implementedPartialFacade.boundary,
@@ -188,11 +188,11 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /delete\/clone object write actions remain projection-only/i,
+      /clone object write action remains projection-only/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
-      /sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source\/edit_method source-write slice and the write-gated checkin_dry_run\/checkin_apply local-checkin slice/i,
+      /sap_write implements only the mutating write-gated create_object_with_source composite slice plus the update_source\/edit_method source-write slice, the destructive-delete-gated delete_object slice, and the write-gated checkin_dry_run\/checkin_apply local-checkin slice/i,
     );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,

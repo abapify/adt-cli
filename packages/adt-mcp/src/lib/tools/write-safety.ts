@@ -311,6 +311,13 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    // Facade deletion rejects every control flag as irrelevant input, so
+    // those flags must never surface as effective input evidence.
+    operation: 'sap_write',
+    action: 'delete_object',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     operation: 'sap_write',
     action: 'checkin_dry_run',
     constants: { dryRun: true },
