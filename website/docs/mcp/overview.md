@@ -125,7 +125,7 @@ Errors are returned with `isError: true` and a human-readable message.
 
 ## Tool catalog
 
-The available tools grouped by category. Each page documents the input schema (Zod), implementation source, action-specific behavior or examples where present, and whether it belongs to the default facade surface or the explicit advanced `full`/`both` surface. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
+The available tools are grouped by category. Each page documents the input schema (Zod), implementation source, action-specific behavior or examples where present, and whether it belongs to the default facade surface or the explicit advanced `full`/`both` surface. For the exact current count and serialized schema cost, see the deterministic [MCP ergonomics benchmark](ergonomics-benchmark.md).
 
 ### Canonical intent facade (default production surface)
 

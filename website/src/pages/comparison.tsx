@@ -52,9 +52,11 @@ const scorecardRows: ScorecardRowData[] = [
       <>
         CLI enforcement is opt-in, plugin sandboxing is incomplete, direct
         SDK/service calls and future REST writes are outside the CLI boundary,
-        and local audit is not a centralized audit pipeline. abapify still lacks
-        ARC-1-style hosted multi-user governance, rate limiting, dynamic tool
-        pruning, and validated BTP operation evidence.
+        and local audit is not a centralized audit pipeline. Destination-aware
+        scoped invocation already provides narrower operation/tool filtering;
+        abapify still lacks ARC-1-style hosted multi-user governance, per-user
+        rate limiting, identity/feature/deny-driven tool pruning across the
+        general MCP surface, and validated BTP operation evidence.
       </>
     ),
     links: (
@@ -244,7 +246,12 @@ function ParityScorecard(): React.JSX.Element {
         claim. This is repository evidence, not live SAP validation or a
         certification.
       </p>
-      <div className={styles.tableWrap}>
+      <div
+        className={styles.tableWrap}
+        tabIndex={0}
+        role="region"
+        aria-label="Evidence-linked parity scorecard table"
+      >
         <table className={`${styles.comparisonTable} ${styles.scorecardTable}`}>
           <thead>
             <tr>
