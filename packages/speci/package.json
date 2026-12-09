@@ -1,6 +1,6 @@
 {
   "name": "@abapify/speci",
-  "version": "0.4.157",
+  "version": "0.4.158",
   "description": "Minimal arrow-function-based contract specification system for TypeScript",
   "license": "MIT",
   "publishConfig": {

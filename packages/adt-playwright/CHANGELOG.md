@@ -1,3 +1,7 @@
+## 0.4.158 (2026-12-09)
+
+This was a version bump only for @abapify/adt-playwright to align it with other projects, there were no code changes.
+
 ## 0.4.157 (2026-12-09)
 
 This was a version bump only for @abapify/adt-playwright to align it with other projects, there were no code changes.

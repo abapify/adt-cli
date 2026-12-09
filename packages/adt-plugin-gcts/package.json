@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-plugin-gcts",
-  "version": "0.4.157",
+  "version": "0.4.158",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -18,8 +18,8 @@
     "dist"
   ],
   "dependencies": {
-    "@abapify/adk": "0.4.157",
-    "@abapify/adt-plugin": "0.4.157",
+    "@abapify/adk": "0.4.158",
+    "@abapify/adt-plugin": "0.4.158",
     "ajv": "^8.20.0"
   },
   "devDependencies": {

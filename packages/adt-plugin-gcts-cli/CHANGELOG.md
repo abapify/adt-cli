@@ -1,3 +1,14 @@
+## 0.4.158 (2026-12-09)
+
+### 🩹 Fixes
+
+- **gcts:** enforce commit target mutual exclusion ([#527](https://github.com/abapify/adt-cli/pull/527))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.157 (2026-12-09)
 
 This was a version bump only for adt-plugin-gcts-cli to align it with other projects, there were no code changes.
