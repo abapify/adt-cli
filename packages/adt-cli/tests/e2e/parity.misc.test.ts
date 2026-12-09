@@ -24,7 +24,7 @@ describe('CLI + MCP parity (misc)', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -484,6 +484,9 @@ describe('CLI + MCP parity (misc)', () => {
   });
 
   // ── System info ─────────────────────────────────────────────────────────
+  // CLI `info`/`discovery` output is human-oriented stdout, while MCP tools
+  // return JSON text payloads. These tests prove same-mock behavioral success
+  // and exact fine-grained/facade MCP JSON parity, not exact CLI stdout JSON.
 
   it('system info — CLI', async () => {
     const res = await runCliCommand(harness, ['info']);
@@ -494,6 +497,27 @@ describe('CLI + MCP parity (misc)', () => {
   it('system info — MCP', async () => {
     const res = await callMcpTool(harness, 'system_info', {});
     expect(res.isError).toBe(false);
+  });
+
+  it('system info — sap_admin facade exact MCP JSON parity', async () => {
+    const fine = await callMcpTool(harness, 'system_info', {});
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'system_info',
+    });
+    expect(fine.isError).toBe(false);
+    expect(facade.isError).toBe(false);
+    expect(facade.json).toEqual(fine.json);
+
+    const fineSystem = await callMcpTool(harness, 'system_info', {
+      scope: 'system',
+    });
+    const facadeSystem = await callMcpTool(harness, 'sap_admin', {
+      action: 'system_info',
+      scope: 'system',
+    });
+    expect(fineSystem.isError).toBe(false);
+    expect(facadeSystem.isError).toBe(false);
+    expect(facadeSystem.json).toEqual(fineSystem.json);
   });
 
   // ── Discovery ───────────────────────────────────────────────────────────
@@ -507,5 +531,30 @@ describe('CLI + MCP parity (misc)', () => {
   it('discovery — MCP', async () => {
     const res = await callMcpTool(harness, 'discovery', {});
     expect(res.isError).toBe(false);
+  });
+
+  it('discovery — sap_admin facade exact MCP JSON parity', async () => {
+    // CLI output is human-oriented; this parity boundary compares exact MCP
+    // JSON between the fine-grained compatibility tool and facade action.
+    const fine = await callMcpTool(harness, 'discovery', {});
+    const facade = await callMcpTool(harness, 'sap_admin', {
+      action: 'discovery',
+    });
+    expect(fine.isError).toBe(false);
+    expect(facade.isError).toBe(false);
+    expect(facade.json).toEqual(fine.json);
+    expect(facade.json).toHaveProperty('workspaces');
+
+    const fineFiltered = await callMcpTool(harness, 'discovery', {
+      filter: 'CTS',
+    });
+    const facadeFiltered = await callMcpTool(harness, 'sap_admin', {
+      action: 'discovery',
+      filter: 'CTS',
+    });
+    expect(fineFiltered.isError).toBe(false);
+    expect(facadeFiltered.isError).toBe(false);
+    expect(facadeFiltered.json).toEqual(fineFiltered.json);
+    expect(Array.isArray(facadeFiltered.json)).toBe(true);
   });
 });

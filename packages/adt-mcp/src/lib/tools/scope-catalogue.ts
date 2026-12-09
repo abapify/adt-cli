@@ -237,6 +237,12 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         list: 'read',
       },
     },
+    sap_admin: {
+      actionClasses: {
+        system_info: 'read',
+        discovery: 'read',
+      },
+    },
     sap_read: {
       actionClasses: {
         source: 'read',

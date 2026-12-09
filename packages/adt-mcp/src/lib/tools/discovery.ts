@@ -1,6 +1,8 @@
 /**
  * Tool: discovery – discover available ADT services
  *
+ * Thin registration adapter over the shared discovery read operation.
+ *
  * CLI equivalent: `adt discovery`
  */
 
@@ -8,8 +10,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
-import { extractDiscoveryWorkspaces } from './utils';
+import { executeDiscoveryRead } from './read-operations';
 
 export function registerDiscoveryTool(
   server: McpServer,
@@ -25,49 +26,6 @@ export function registerDiscoveryTool(
         .optional()
         .describe('Filter workspaces by title substring'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const discovery = await client.adt.discovery.getDiscovery();
-        const workspaces = extractDiscoveryWorkspaces(discovery);
-
-        // Apply optional filter
-        const filter = args.filter;
-        if (filter) {
-          const filtered = workspaces.filter((workspace) =>
-            String(workspace.title ?? '')
-              .toLowerCase()
-              .includes(filter.toLowerCase()),
-          );
-          return {
-            content: [
-              {
-                type: 'text' as const,
-                text: JSON.stringify(filtered, null, 2),
-              },
-            ],
-          };
-        }
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify({ workspaces }, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: `Discovery failed: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
-      }
-    },
+    async (args, extra) => executeDiscoveryRead(ctx, args, extra ?? {}),
   );
 }

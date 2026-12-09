@@ -41,6 +41,33 @@ const WRITE_OPT_IN: WriteSafetyPolicy = {
   allowWrites: true,
 };
 
+type McpWriteSafetyDecision = ReturnType<typeof evaluateMcpWriteSafety>;
+
+function assertAllowedReadInventoryDecision(
+  decision: McpWriteSafetyDecision,
+  label: string,
+  matchedEntryId?: string,
+  matchedAction?: string,
+): void {
+  assert.equal(decision?.decision, 'allow', label);
+  assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ', label);
+  assert.equal(decision?.unknownOperation, false, label);
+  if (matchedEntryId !== undefined) {
+    assert.equal(decision?.matchedEntry?.id, matchedEntryId, label);
+  }
+  if (matchedAction !== undefined) {
+    assert.equal(decision?.matchedBinding?.action, matchedAction, label);
+  }
+}
+
+function assertDeniedUnknownDecision(
+  decision: McpWriteSafetyDecision,
+  label: string,
+): void {
+  assert.equal(decision?.decision, 'deny', label);
+  assert.equal(decision?.unknownOperation, true, label);
+}
+
 function connArgs(): Record<string, string> {
   return {
     baseUrl: `http://localhost:${mockPort}`,
@@ -446,18 +473,18 @@ describe('MCP write-safety enforcement', () => {
       'system_info',
     ] as const;
     for (const action of readActions) {
-      const decision = evaluateMcpWriteSafety('sap_read', { action }, {});
-      assert.equal(decision?.decision, 'allow', `sap_read/${action}`);
-      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
-      assert.equal(decision?.unknownOperation, false);
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_read', { action }, {}),
+        `sap_read/${action}`,
+      );
     }
 
     const searchActions = ['objects', 'object_source', 'packages'] as const;
     for (const action of searchActions) {
-      const decision = evaluateMcpWriteSafety('sap_search', { action }, {});
-      assert.equal(decision?.decision, 'allow', `sap_search/${action}`);
-      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
-      assert.equal(decision?.unknownOperation, false);
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_search', { action }, {}),
+        `sap_search/${action}`,
+      );
     }
 
     const navigateActions = [
@@ -469,10 +496,10 @@ describe('MCP write-safety enforcement', () => {
       'type_hierarchy',
     ] as const;
     for (const action of navigateActions) {
-      const decision = evaluateMcpWriteSafety('sap_navigate', { action }, {});
-      assert.equal(decision?.decision, 'allow', `sap_navigate/${action}`);
-      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
-      assert.equal(decision?.unknownOperation, false);
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_navigate', { action }, {}),
+        `sap_navigate/${action}`,
+      );
     }
 
     const qualityActions = [
@@ -482,11 +509,32 @@ describe('MCP write-safety enforcement', () => {
       'list_rules',
     ] as const;
     for (const action of qualityActions) {
-      const decision = evaluateMcpWriteSafety('sap_quality', { action }, {});
-      assert.equal(decision?.decision, 'allow', `sap_quality/${action}`);
-      assert.equal(decision?.reasonCode, 'WRITE_SAFETY_ALLOWED_READ');
-      assert.equal(decision?.unknownOperation, false);
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_quality', { action }, {}),
+        `sap_quality/${action}`,
+      );
     }
+
+    const adminActions = ['system_info', 'discovery'] as const;
+    for (const action of adminActions) {
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_admin', { action }, {}),
+        `sap_admin/${action}`,
+        'control.read.mcp_admin_facade',
+        action,
+      );
+    }
+    for (const action of ['connect', 'disconnect', 'gcts'] as const) {
+      assertDeniedUnknownDecision(
+        evaluateMcpWriteSafety('sap_admin', { action }, {}),
+        `sap_admin/${action}`,
+      );
+    }
+    assertDeniedUnknownDecision(
+      evaluateMcpWriteSafety('sap_admin', {}, {}),
+      'sap_admin without action',
+    );
+
     const defaultFacadeAunit = evaluateMcpWriteSafety(
       'sap_quality',
       {
@@ -573,8 +621,10 @@ describe('MCP write-safety enforcement', () => {
       {},
       {},
     );
-    assert.equal(missingNavigateAction?.decision, 'deny');
-    assert.equal(missingNavigateAction?.unknownOperation, true);
+    assertDeniedUnknownDecision(
+      missingNavigateAction,
+      'sap_navigate without action',
+    );
   });
 
   it('uses exact transport facade inventory bindings', () => {
@@ -1707,6 +1757,26 @@ describe('MCP write-safety enforcement', () => {
   });
 
   it('admits facade reads through production registration without write opt-in', async () => {
+    const admin = await callOnce(
+      {},
+      'sap_admin',
+      { ...connArgs(), action: 'system_info', scope: 'system' },
+      'facade',
+    );
+    assert.notEqual(admin.result.isError, true);
+    assert.equal(admin.clientFactoryCalls, 1);
+    assert.ok(payload(admin.result).system);
+
+    const adminDiscovery = await callOnce(
+      {},
+      'sap_admin',
+      { ...connArgs(), action: 'discovery' },
+      'facade',
+    );
+    assert.notEqual(adminDiscovery.result.isError, true);
+    assert.equal(adminDiscovery.clientFactoryCalls, 1);
+    assert.ok(payload(adminDiscovery.result).workspaces);
+
     const { result, clientFactoryCalls } = await callOnce(
       {},
       'sap_read',

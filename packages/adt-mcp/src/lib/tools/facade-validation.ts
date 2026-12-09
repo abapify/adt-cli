@@ -46,11 +46,35 @@ export function validateFacadeActionInput<Schema extends z.ZodType>(options: {
   schema: Schema;
   args: unknown;
   irrelevantFields?: readonly string[];
+  /** Exact key allowlist for actions that must reject unknown input keys. */
+  allowedFields?: readonly string[];
 }): FacadeValidationResult<Schema> {
-  const { toolName, action, schema, args, irrelevantFields = [] } = options;
+  const {
+    toolName,
+    action,
+    schema,
+    args,
+    irrelevantFields = [],
+    allowedFields,
+  } = options;
   if (args && typeof args === 'object' && !Array.isArray(args)) {
+    const record = args as Record<string, unknown>;
+    if (allowedFields) {
+      const allowed = new Set(allowedFields);
+      const unknownFields = Object.keys(record).filter(
+        (field) => !allowed.has(field),
+      );
+      if (unknownFields.length > 0) {
+        return {
+          ok: false,
+          result: errorResult(
+            `Invalid ${toolName} input for action '${action}': action does not accept ${unknownFields.join(', ')}`,
+          ),
+        };
+      }
+    }
     const presentIrrelevantFields = irrelevantFields.filter(
-      (field) => (args as Record<string, unknown>)[field] !== undefined,
+      (field) => record[field] !== undefined,
     );
     if (presentIrrelevantFields.length > 0) {
       return {

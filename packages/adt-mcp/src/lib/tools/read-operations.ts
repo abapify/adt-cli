@@ -10,6 +10,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { getSource, GetSourceTooLargeError } from '@abapify/adt-services';
 import type { ToolContext } from '../types';
 import {
+  extractDiscoveryWorkspaces,
   extractObjectReferences,
   resolveObjectUri,
   resolveObjectUriFromType,
@@ -314,6 +315,41 @@ export async function executeSystemInfoRead(
   } catch (error) {
     return errorResult(
       `System info failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+export interface DiscoveryReadInput extends LegacyConnectionArgs {
+  filter?: string;
+}
+
+export async function executeDiscoveryRead(
+  ctx: ToolContext,
+  args: DiscoveryReadInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  try {
+    const { client } = await resolveClient(ctx, args, extra);
+    const discovery = await client.adt.discovery.getDiscovery();
+    const workspaces = extractDiscoveryWorkspaces(discovery);
+
+    // Preserve the fine-grained compatibility semantics exactly: a truthy
+    // filter switches the output to a bare array; empty/whitespace strings
+    // are not normalized into a new meaning here.
+    const filter = args.filter;
+    if (filter) {
+      const filtered = workspaces.filter((workspace) =>
+        String(workspace.title ?? '')
+          .toLowerCase()
+          .includes(filter.toLowerCase()),
+      );
+      return successResult(filtered);
+    }
+
+    return successResult({ workspaces });
+  } catch (error) {
+    return errorResult(
+      `Discovery failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }

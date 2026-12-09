@@ -370,12 +370,23 @@ test('HTTP destination mode projects and admits read-only facade actions exactly
     const tools = await client.listTools();
     const names = tools.tools.map((tool) => tool.name).sort();
     assert.deepStrictEqual(names, [
+      'sap_admin',
       'sap_navigate',
       'sap_quality',
       'sap_read',
       'sap_search',
       'sap_transport',
     ]);
+    const admin = tools.tools.find((tool) => tool.name === 'sap_admin');
+    assert.ok(admin);
+    assert.deepStrictEqual(
+      (admin.inputSchema.properties?.action as { enum?: unknown[] } | undefined)
+        ?.enum,
+      ['system_info', 'discovery'],
+    );
+    assert.equal(admin.inputSchema.properties?.objectUri, undefined);
+    assert.equal(admin.inputSchema.properties?.objectUris, undefined);
+
     const navigate = tools.tools.find((tool) => tool.name === 'sap_navigate');
     assert.ok(navigate);
     const actionSchema = navigate.inputSchema.properties?.action as
