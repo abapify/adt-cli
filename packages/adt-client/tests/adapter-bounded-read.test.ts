@@ -167,7 +167,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -189,7 +189,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -213,7 +213,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -236,7 +236,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -277,7 +277,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -299,7 +299,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -334,7 +334,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         6,
       ),
@@ -431,6 +431,37 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
+  it('makes exactly one attempt by default: transient failures fail immediately', async () => {
+    // Retries are opt-in: with no retry options at all, a retryable HTTP
+    // status and a transient socket error each fail after a single attempt
+    // with no backoff sleep scheduled.
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+
+    const statusFetch = vi.fn().mockResolvedValue(errorResponse(503, 'down'));
+    vi.stubGlobal('fetch', statusFetch);
+    await expect(
+      adapter().readTextBounded(
+        { url: '/sap/bc/adt/oo/classes/zcl_example/source' },
+        1024,
+      ),
+    ).rejects.toMatchObject({ name: 'AdtError', status: 503 });
+    expect(statusFetch).toHaveBeenCalledTimes(1);
+
+    const networkFailure = transientFetchError('ECONNRESET');
+    const networkFetch = vi.fn().mockRejectedValue(networkFailure);
+    vi.stubGlobal('fetch', networkFetch);
+    await expect(
+      adapter().readTextBounded(
+        { url: '/sap/bc/adt/oo/classes/zcl_example/source' },
+        1024,
+      ),
+    ).rejects.toBe(networkFailure);
+    expect(networkFetch).toHaveBeenCalledTimes(1);
+
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
+    setTimeoutSpy.mockRestore();
+  });
+
   it('rejects invalid retry tunables before any request', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -515,7 +546,10 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
 
     const promise = runWithAdtAbortSignal(controller.signal, () =>
       adapter().readTextBounded(
-        { url: '/sap/bc/adt/oo/classes/zcl_example/source' },
+        {
+          url: '/sap/bc/adt/oo/classes/zcl_example/source',
+          retry: { maxAttempts: 3 },
+        },
         1024,
       ),
     );
@@ -598,7 +632,10 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
 
     await expect(
       adapter().readTextBounded(
-        { url: '/sap/bc/adt/oo/classes/zcl_example/source' },
+        {
+          url: '/sap/bc/adt/oo/classes/zcl_example/source',
+          retry: { maxAttempts: 3 },
+        },
         1024,
       ),
     ).resolves.toBe('REPORT z_example.');
@@ -630,7 +667,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),
@@ -657,7 +694,7 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
       adapter().readTextBounded(
         {
           url: '/sap/bc/adt/oo/classes/zcl_example/source',
-          retry: { sleep },
+          retry: { maxAttempts: 3, sleep },
         },
         1024,
       ),

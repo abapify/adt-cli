@@ -9,7 +9,11 @@
  * Use AdkTransportRequest for transport operations.
  */
 
-import { createAdtAdapter, type AdtAdapterConfig } from './adapter';
+import {
+  createAdtAdapter,
+  type AdtAdapterConfig,
+  type BoundedTextRetryOptions,
+} from './adapter';
 import {
   createAdtClient as createAdtContractClient,
   type AdtClientType,
@@ -46,6 +50,11 @@ export interface FetchOptions {
 /** Options for a bounded authenticated GET that returns plain text. */
 export interface BoundedTextFetchOptions {
   headers?: Record<string, string>;
+  /**
+   * Bounded transient-retry tuning, forwarded to the adapter unchanged.
+   * Retries are opt-in: when omitted, the read runs exactly one attempt.
+   */
+  retry?: BoundedTextRetryOptions;
 }
 
 /**
@@ -139,6 +148,7 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
       {
         url,
         headers: options?.headers,
+        retry: options?.retry,
       },
       maxBytes,
     );
