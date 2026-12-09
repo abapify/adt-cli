@@ -71,7 +71,9 @@ const ADMIN_FINE_ACTIONS = {
   gcts_switch_branch: 'gcts_switch_branch',
   gcts_create_repo: 'gcts_create_repo',
   gcts_clone_repo: 'gcts_clone_repo',
+  gcts_delete_repo: 'gcts_delete_repo',
   gcts_pull: 'gcts_pull',
+  gcts_commit: 'gcts_commit',
 } as const;
 
 type AdminFineFacadeAction =
@@ -567,6 +569,79 @@ describe('sap_admin partial facade integration', () => {
     );
   });
 
+  it('dispatches gcts_delete_repo with exact fine-grained output parity and exact DELETE endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_delete_repo', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      'DELETE',
+      'gCTS repository delete',
+    );
+  });
+
+  it('dispatches gcts_commit package fallback with exact output parity, endpoint, default message, and uppercase rid body', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_commit', { rid: 'mixed-repo' });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/mixed-repo/commit',
+      'POST',
+      'gCTS package fallback commit',
+    );
+    const expectedBody = {
+      message: 'Export package MIXED-REPO',
+      autoPush: 'true',
+      objects: [{ object: 'MIXED-REPO', type: 'FULL_PACKAGE' }],
+    };
+    assert.deepEqual(JSON.parse(matches[0]?.body ?? ''), expectedBody);
+    assert.deepEqual(JSON.parse(matches[1]?.body ?? ''), expectedBody);
+    assert.equal(matches[1]?.body, matches[0]?.body);
+  });
+
+  it('preserves exact gcts_commit explicit devc, explicit message, uppercase package, and optional description body', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_commit', {
+      rid: 'example-repo',
+      devc: 'zmock_pkg',
+      message: 'Explicit commit message',
+      description: 'Long commit description',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/commit',
+      'POST',
+      'gCTS explicit package commit',
+    );
+    const expectedBody = {
+      message: 'Explicit commit message',
+      autoPush: 'true',
+      objects: [{ object: 'ZMOCK_PKG', type: 'FULL_PACKAGE' }],
+      description: 'Long commit description',
+    };
+    assert.deepEqual(JSON.parse(matches[0]?.body ?? ''), expectedBody);
+    assert.deepEqual(JSON.parse(matches[1]?.body ?? ''), expectedBody);
+    assert.equal(matches[1]?.body, matches[0]?.body);
+  });
+
+  it('preserves exact gcts_commit transport corrnr object and default transport message body', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_commit', {
+      rid: 'example-repo',
+      corrnr: 'DEVK900001',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/commit',
+      'POST',
+      'gCTS transport commit',
+    );
+    const expectedBody = {
+      message: 'Transport DEVK900001',
+      autoPush: 'true',
+      objects: [{ object: 'DEVK900001', type: 'TRANSPORT' }],
+    };
+    assert.deepEqual(JSON.parse(matches[0]?.body ?? ''), expectedBody);
+    assert.deepEqual(JSON.parse(matches[1]?.body ?? ''), expectedBody);
+    assert.equal(matches[1]?.body, matches[0]?.body);
+  });
+
   it('dispatches gcts_config_get with exact fine-grained get output parity and exact config-key endpoint', async () => {
     await mockAdt.reset();
     await assertAdminParity(
@@ -823,7 +898,19 @@ describe('sap_admin partial facade integration', () => {
         { rid: 'example-repo' },
         'gcts_clone_repo failed: ',
       ],
+      [
+        'gcts_delete_repo',
+        'gcts_delete_repo',
+        { rid: 'example-repo' },
+        'gcts_delete_repo failed: ',
+      ],
       ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }, 'gcts_pull failed: '],
+      [
+        'gcts_commit',
+        'gcts_commit',
+        { rid: 'example-repo' },
+        'gcts_commit failed: ',
+      ],
       [
         'gcts_config',
         'gcts_config_get',
@@ -1008,6 +1095,58 @@ describe('sap_admin partial facade integration', () => {
       },
       { action: 'gcts_clone_repo', rid: 'example-repo', activate: true },
       { action: 'gcts_clone_repo', rid: 'example-repo', unexpected: true },
+      { action: 'gcts_delete_repo' },
+      { action: 'gcts_delete_repo', rid: '' },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        branch: 'feature/cross',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        devc: 'ZMOCK_PKG',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        message: 'commit leakage',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        description: 'commit leakage',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        objectUris: ['/sap/bc/cts_abapvcs/repository/example-repo'],
+      },
+      { action: 'gcts_delete_repo', rid: 'example-repo', activate: true },
+      { action: 'gcts_delete_repo', rid: 'example-repo', dryRun: true },
+      { action: 'gcts_delete_repo', rid: 'example-repo', releaseAll: true },
+      { action: 'gcts_delete_repo', rid: 'example-repo', recursive: true },
+      { action: 'gcts_delete_repo', rid: 'example-repo', unexpected: true },
       { action: 'gcts_pull' },
       { action: 'gcts_pull', rid: '' },
       {
@@ -1032,6 +1171,53 @@ describe('sap_admin partial facade integration', () => {
       },
       { action: 'gcts_pull', rid: 'example-repo', recursive: true },
       { action: 'gcts_pull', rid: 'example-repo', unexpected: true },
+      { action: 'gcts_commit' },
+      { action: 'gcts_commit', rid: '' },
+      { action: 'gcts_commit', rid: 'example-repo', message: '' },
+      { action: 'gcts_commit', rid: 'example-repo', description: '' },
+      { action: 'gcts_commit', rid: 'example-repo', corrnr: '' },
+      { action: 'gcts_commit', rid: 'example-repo', devc: '' },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        corrnr: 'DEVK900001',
+        devc: 'ZMOCK_PKG',
+      },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        url: 'https://example.com/git/example-repo',
+      },
+      { action: 'gcts_commit', rid: 'example-repo', key: 'MY_KEY' },
+      { action: 'gcts_commit', rid: 'example-repo', branch: 'feature/cross' },
+      { action: 'gcts_commit', rid: 'example-repo', target: 'feature/cross' },
+      { action: 'gcts_commit', rid: 'example-repo', currentBranch: 'main' },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        vcsToken: 'must-not-be-here',
+      },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        parameters: { operation: 'commit' },
+      },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo/commit',
+      },
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        objectUris: ['/sap/bc/cts_abapvcs/repository/example-repo/commit'],
+      },
+      { action: 'gcts_commit', rid: 'example-repo', activate: true },
+      { action: 'gcts_commit', rid: 'example-repo', dryRun: true },
+      { action: 'gcts_commit', rid: 'example-repo', releaseAll: true },
+      { action: 'gcts_commit', rid: 'example-repo', recursive: true },
+      { action: 'gcts_commit', rid: 'example-repo', operation: 'commit' },
+      { action: 'gcts_commit', rid: 'example-repo', unexpected: true },
       { action: 'gcts_config_get', rid: 'example-repo' },
       { action: 'gcts_config_get', key: 'VCS_TARGET_DIR' },
       { action: 'gcts_config_get', rid: '', key: 'VCS_TARGET_DIR' },
@@ -1275,11 +1461,10 @@ describe('sap_admin partial facade integration', () => {
     for (const action of [
       'gcts',
       'operation',
-      'gcts_delete_repo',
       'gcts_push',
+      'gcts_repo_push',
       'gcts_delete_branch',
       'gcts_branch_delete',
-      'gcts_commit',
       'gcts_unknown_mutation',
     ]) {
       await assertRejectedBeforeResolution(
@@ -1324,6 +1509,22 @@ describe('sap_admin partial facade integration', () => {
     await assertRejectedBeforeResolution(
       { action: 'rfc', functionModule: 'STFC_CONNECTION', target: 'main' },
       /target|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'system_info', message: 'commit leakage' },
+      /message|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', devc: 'ZMOCK_PKG' },
+      /devc|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        corrnr: 'DEVK900001',
+      },
+      /corrnr|does not accept|Invalid arguments/u,
     );
   });
 

@@ -377,8 +377,24 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    // Repository-delete rid is ancillary-service invocation input. Generic
+    // control flags rejected later by facade validation are omitted before
+    // they can become effective policy evidence.
+    operation: 'sap_admin',
+    action: 'gcts_delete_repo',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     operation: 'sap_admin',
     action: 'gcts_pull',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    // Commit message/description are metadata rather than input evidence, and
+    // generic control flags rejected later by facade validation are omitted
+    // before they can become effective policy evidence.
+    operation: 'sap_admin',
+    action: 'gcts_commit',
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
@@ -630,8 +646,34 @@ const SAP_ADMIN_GCTS_ANCILLARY_MUTATION_ACTIONS = new Set([
   'gcts_switch_branch',
   'gcts_create_repo',
   'gcts_clone_repo',
+  'gcts_delete_repo',
   'gcts_pull',
 ]);
+
+function sapAdminGctsCommitInvocationOverride({
+  operation,
+  args,
+  invocation,
+}: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
+  if (operation !== 'sap_admin' || args.action !== 'gcts_commit') {
+    return undefined;
+  }
+  // Facade commit preserves exact fine-grained policy evidence: corrnr is the
+  // exact transport selector; without corrnr the runtime package target is
+  // devc ?? rid. With corrnr there is no package evidence even if irrelevant
+  // facade fields are present. Commit metadata and rejected generic fields are
+  // never policy evidence.
+  const corrnr = stringArgument(args, 'corrnr');
+  return {
+    ...invocation,
+    objectType: undefined,
+    objectName: undefined,
+    packageName: corrnr
+      ? undefined
+      : (stringArgument(args, 'devc') ?? stringArgument(args, 'rid')),
+    transportRequest: corrnr,
+  };
+}
 
 function sapAdminGctsMutationInvocationOverride({
   operation,
@@ -707,6 +749,7 @@ function exactInvocationOverride(
 ): WriteSafetyOperationInvocation | undefined {
   return (
     sapWriteInvocationOverride(context) ??
+    sapAdminGctsCommitInvocationOverride(context) ??
     sapAdminGctsMutationInvocationOverride(context) ??
     sapTransportInvocationOverride(context) ??
     atcRunInvocationOverride(context)

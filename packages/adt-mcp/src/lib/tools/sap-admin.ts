@@ -6,10 +6,11 @@
  * STRUST inventory queries, two typed write-gated STRUST mutations, one typed
  * external-side-effects-gated RFC invocation, six typed read-only gCTS
  * queries, two typed write-gated gCTS config mutations, and three typed
- * transport-mutation-gated gCTS branch mutations, and three typed
- * transport-mutation-gated gCTS repository mutations. It delegates every action
- * to the same operation implementation as the corresponding fine-grained
- * tool.
+ * transport-mutation-gated gCTS branch mutations, three typed
+ * transport-mutation-gated gCTS repository mutations, one typed
+ * destructive-delete-gated gCTS repository delete, and one typed
+ * external-side-effects-gated gCTS commit. It delegates every action to the
+ * same operation implementation as the corresponding fine-grained tool.
  */
 
 import { z } from 'zod';
@@ -48,9 +49,11 @@ import { executeRfcCall } from './rfc-operations';
 import {
   executeGctsCheckoutBranch,
   executeGctsCloneRepo,
+  executeGctsCommit,
   executeGctsConfig,
   executeGctsCreateBranch,
   executeGctsCreateRepo,
+  executeGctsDeleteRepo,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
@@ -86,7 +89,9 @@ export const SAP_ADMIN_ACTIONS = [
   'gcts_switch_branch',
   'gcts_create_repo',
   'gcts_clone_repo',
+  'gcts_delete_repo',
   'gcts_pull',
+  'gcts_commit',
 ] as const;
 
 export type SapAdminAction = (typeof SAP_ADMIN_ACTIONS)[number];
@@ -211,10 +216,30 @@ const ADMIN_ACTION_INPUT_SCHEMAS = {
     ...ADMIN_CONNECTION_INPUT_SHAPE,
     rid: z.string().min(1),
   }),
+  gcts_delete_repo: z.looseObject({
+    ...ADMIN_CONNECTION_INPUT_SHAPE,
+    rid: z.string().min(1),
+  }),
   gcts_pull: z.looseObject({
     ...ADMIN_CONNECTION_INPUT_SHAPE,
     rid: z.string().min(1),
   }),
+  gcts_commit: z
+    .looseObject({
+      ...ADMIN_CONNECTION_INPUT_SHAPE,
+      rid: z.string().min(1),
+      message: z.string().min(1).optional(),
+      description: z.string().min(1).optional(),
+      corrnr: z.string().min(1).optional(),
+      devc: z.string().min(1).optional(),
+    })
+    .refine(
+      (input) => !(input.corrnr !== undefined && input.devc !== undefined),
+      {
+        message: 'corrnr and devc are mutually exclusive',
+        path: ['devc'],
+      },
+    ),
 } as const;
 
 const ADMIN_ROUTING_FIELDS = [
@@ -280,7 +305,16 @@ const ADMIN_ACTION_ALLOWED_FIELDS: Record<SapAdminAction, readonly string[]> = {
     'type',
   ],
   gcts_clone_repo: [...ADMIN_ROUTING_FIELDS, 'rid'],
+  gcts_delete_repo: [...ADMIN_ROUTING_FIELDS, 'rid'],
   gcts_pull: [...ADMIN_ROUTING_FIELDS, 'rid'],
+  gcts_commit: [
+    ...ADMIN_ROUTING_FIELDS,
+    'rid',
+    'message',
+    'description',
+    'corrnr',
+    'devc',
+  ],
 };
 
 const ADMIN_SYSTEM_DISCOVERY_FIELDS = ['scope', 'filter'] as const;
@@ -305,6 +339,12 @@ const ADMIN_GCTS_REPOSITORY_INPUT_FIELDS = [
   'startingFolder',
   'vcsToken',
 ] as const;
+const ADMIN_GCTS_COMMIT_INPUT_FIELDS = [
+  'message',
+  'description',
+  'corrnr',
+  'devc',
+] as const;
 const ADMIN_GCTS_NON_RID_INPUT_FIELDS = [
   'key',
   'value',
@@ -312,6 +352,11 @@ const ADMIN_GCTS_NON_RID_INPUT_FIELDS = [
 ] as const;
 const ADMIN_GCTS_INPUT_FIELDS = [
   'rid',
+  ...ADMIN_GCTS_NON_RID_INPUT_FIELDS,
+  ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
+  ...ADMIN_GCTS_COMMIT_INPUT_FIELDS,
+] as const;
+const ADMIN_GCTS_COMMIT_IRRELEVANT_FIELDS = [
   ...ADMIN_GCTS_NON_RID_INPUT_FIELDS,
   ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
 ] as const;
@@ -322,6 +367,7 @@ const ADMIN_GCTS_CREATE_BRANCH_IRRELEVANT_FIELDS = [
   'target',
   'currentBranch',
   ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
+  ...ADMIN_GCTS_COMMIT_INPUT_FIELDS,
 ] as const;
 const ADMIN_GCTS_CHECKOUT_BRANCH_IRRELEVANT_FIELDS = [
   'key',
@@ -332,6 +378,7 @@ const ADMIN_GCTS_CHECKOUT_BRANCH_IRRELEVANT_FIELDS = [
   'symbolic',
   'peeled',
   ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
+  ...ADMIN_GCTS_COMMIT_INPUT_FIELDS,
 ] as const;
 const ADMIN_GCTS_SWITCH_BRANCH_IRRELEVANT_FIELDS = [
   'key',
@@ -342,10 +389,12 @@ const ADMIN_GCTS_SWITCH_BRANCH_IRRELEVANT_FIELDS = [
   'symbolic',
   'peeled',
   ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
+  ...ADMIN_GCTS_COMMIT_INPUT_FIELDS,
 ] as const;
 const ADMIN_GCTS_REPOSITORY_MUTATION_IRRELEVANT_FIELDS = [
   ...ADMIN_GCTS_NON_RID_INPUT_FIELDS,
   ...ADMIN_GCTS_REPOSITORY_INPUT_FIELDS,
+  ...ADMIN_GCTS_COMMIT_INPUT_FIELDS,
 ] as const;
 const ADMIN_RAW_URI_FIELDS = ['objectUri', 'objectUris'] as const;
 
@@ -592,6 +641,15 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_GCTS_REPOSITORY_MUTATION_IRRELEVANT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
+  gcts_delete_repo: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
+    ...ADMIN_GCTS_REPOSITORY_MUTATION_IRRELEVANT_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
   gcts_pull: [
     ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
     ...ADMIN_FLP_INPUT_FIELDS,
@@ -599,6 +657,15 @@ const ADMIN_ACTION_IRRELEVANT_FIELDS: Record<
     ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
     ...ADMIN_RFC_INPUT_FIELDS,
     ...ADMIN_GCTS_REPOSITORY_MUTATION_IRRELEVANT_FIELDS,
+    ...ADMIN_RAW_URI_FIELDS,
+  ],
+  gcts_commit: [
+    ...ADMIN_SYSTEM_DISCOVERY_FIELDS,
+    ...ADMIN_FLP_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_INPUT_FIELDS,
+    ...ADMIN_CERTIFICATE_MUTATION_FIELDS,
+    ...ADMIN_RFC_INPUT_FIELDS,
+    ...ADMIN_GCTS_COMMIT_IRRELEVANT_FIELDS,
     ...ADMIN_RAW_URI_FIELDS,
   ],
 };
@@ -996,6 +1063,17 @@ const executeAdminGctsCloneRepo = createAdminAction(
     ),
 );
 
+const executeAdminGctsDeleteRepo = createAdminAction(
+  'gcts_delete_repo',
+  ADMIN_ACTION_INPUT_SCHEMAS.gcts_delete_repo,
+  (ctx, args, extra, input) =>
+    executeGctsDeleteRepo(
+      ctx,
+      { ...facadeConnectionArgs(args), rid: input.rid },
+      extra,
+    ),
+);
+
 const executeAdminGctsPull = createAdminAction(
   'gcts_pull',
   ADMIN_ACTION_INPUT_SCHEMAS.gcts_pull,
@@ -1003,6 +1081,26 @@ const executeAdminGctsPull = createAdminAction(
     executeGctsPull(
       ctx,
       { ...facadeConnectionArgs(args), rid: input.rid },
+      extra,
+    ),
+);
+
+const executeAdminGctsCommit = createAdminAction(
+  'gcts_commit',
+  ADMIN_ACTION_INPUT_SCHEMAS.gcts_commit,
+  (ctx, args, extra, input) =>
+    executeGctsCommit(
+      ctx,
+      {
+        ...facadeConnectionArgs(args),
+        rid: input.rid,
+        ...(input.message !== undefined ? { message: input.message } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.corrnr !== undefined ? { corrnr: input.corrnr } : {}),
+        ...(input.devc !== undefined ? { devc: input.devc } : {}),
+      },
       extra,
     ),
 );
@@ -1039,8 +1137,12 @@ async function executeAdminGctsAction(
       return executeAdminGctsCreateRepo(ctx, args, extra);
     case 'gcts_clone_repo':
       return executeAdminGctsCloneRepo(ctx, args, extra);
+    case 'gcts_delete_repo':
+      return executeAdminGctsDeleteRepo(ctx, args, extra);
     case 'gcts_pull':
       return executeAdminGctsPull(ctx, args, extra);
+    case 'gcts_commit':
+      return executeAdminGctsCommit(ctx, args, extra);
     default:
       return errorResult(`Unknown sap_admin action: ${String(args.action)}`);
   }
@@ -1094,7 +1196,7 @@ export function registerSapAdminTool(
     'sap_admin',
     {
       description:
-        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, invoke one RFC function module, run typed read-only gCTS queries, mutate gCTS repository configuration, mutate gCTS branches, or create/clone/pull gCTS repositories through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull are implemented in this slice; coarse gcts, branch delete, repository delete/push, commit, all other mutating gCTS actions, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations, RFC invocation, and typed gCTS actions reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
+        'EXPERIMENTAL partial administration facade: manage MCP transport session lifecycle, inspect SAP system information, discover ADT services, read Fiori Launchpad catalogs/groups/tiles, read or mutate STRUST PSE/certificate inventory, invoke one RFC function module, run typed read-only gCTS queries, mutate gCTS repository configuration, mutate gCTS branches, create/clone/delete/pull gCTS repositories, or commit gCTS repository state through one explicit administration action. Only connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit are implemented in this slice; coarse gcts, branch delete, repository push, all other mutating gCTS actions, coarse certificates dispatch, generic operation dispatch, and all other administration actions are not implemented. Certificate mutations, RFC invocation, and typed gCTS actions reuse the exact fine-grained operations and perform no confirmation, activation, or rollback.',
       inputSchema: z.strictObject({
         baseUrl: sessionOrConnectionShape.baseUrl.describe(
           'SAP system base URL. Accepted for connect/system_info/discovery/FLP/certificate/RFC/gCTS routing; rejected by disconnect.',
@@ -1114,7 +1216,7 @@ export function registerSapAdminTool(
         action: z
           .enum(SAP_ADMIN_ACTIONS)
           .describe(
-            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull.',
+            'Administration action to execute. This partial facade implements exactly connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit.',
           ),
         scope: systemInfoReadInputShape.scope.describe(
           'Optional only for system_info: what to retrieve (default: both). Rejected by every other action.',
@@ -1185,7 +1287,7 @@ export function registerSapAdminTool(
           .min(1)
           .optional()
           .describe(
-            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, or gcts_pull. gCTS repository id. This non-empty requirement is facade-only validation hardening because the fine-grained schemas only require a string. It is ancillary-service routing input, not SAP object/package/transport policy evidence. Rejected by gcts_list_repos and every non-gCTS action.',
+            'Optional at the transport-schema level because the requirement is action-conditional; required non-empty when action is gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, or gcts_commit. gCTS repository id. This non-empty requirement is facade-only validation hardening because the fine-grained schemas only require a string. Except for the exact gcts_commit package fallback documented on devc, it is ancillary-service routing input, not SAP object/package/transport policy evidence. Rejected by gcts_list_repos and every non-gCTS action.',
           ),
         url: z
           .string()
@@ -1226,6 +1328,34 @@ export function registerSapAdminTool(
           .optional()
           .describe(
             'Optional only for gcts_create_repo: repository type overriding the exact GITHUB default. Rejected by every other action.',
+          ),
+        message: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional non-empty only for gcts_commit: exact commit message overriding the generated default. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
+          ),
+        description: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional non-empty only for gcts_commit: long commit description included only when truthy. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is commit metadata, never copied into write-safety or audit input evidence. Rejected by every other action.',
+          ),
+        corrnr: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional non-empty only for gcts_commit: transport number committed as the exact TRANSPORT object. Mutually exclusive with devc; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact transport policy evidence. Rejected by every other action.',
+          ),
+        devc: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Optional non-empty only for gcts_commit: ABAP package committed as FULL_PACKAGE when corrnr is absent; rid is the exact package fallback. Mutually exclusive with corrnr; strict facade validation rejects calls supplying both before client resolution. Empty strings are rejected as facade-only validation hardening because the fine-grained schema only requires a string when present. It is exact package policy evidence only when corrnr is absent. Rejected by every other action.',
           ),
         key: z
           .string()

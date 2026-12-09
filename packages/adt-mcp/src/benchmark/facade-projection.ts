@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull actions. Coarse gcts, repository delete/push, branch delete, commit, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit actions. Coarse gcts, repository push, branch delete, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
     [
       'connect',
       'disconnect',
@@ -407,7 +407,9 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'gcts_switch_branch',
       'gcts_create_repo',
       'gcts_clone_repo',
+      'gcts_delete_repo',
       'gcts_pull',
+      'gcts_commit',
       'gcts',
     ],
     {
@@ -466,7 +468,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       },
       rid: {
         description:
-          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, and gcts_pull actions; ancillary-service routing input rather than SAP object/package/transport evidence',
+          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, gcts_switch_branch, gcts_create_repo, gcts_clone_repo, gcts_delete_repo, gcts_pull, and gcts_commit actions; except the exact commit no-corrnr package fallback, ancillary-service routing input rather than SAP object/package/transport evidence',
         type: 'string',
         minLength: 1,
       },
@@ -541,6 +543,30 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
           'Optional repository type for the implemented typed gcts_create_repo action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
         type: 'string',
         enum: ['GITHUB', 'GIT'],
+      },
+      message: {
+        description:
+          'Optional non-empty commit message for the implemented typed gcts_commit action only; commit metadata rather than write-safety or audit input evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      description: {
+        description:
+          'Optional non-empty long commit description for the implemented typed gcts_commit action only; commit metadata rather than write-safety or audit input evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      corrnr: {
+        description:
+          'Optional non-empty transport number for the implemented typed gcts_commit action only; mutually exclusive with devc and exact transport policy evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      devc: {
+        description:
+          'Optional non-empty ABAP package for the implemented typed gcts_commit action only; mutually exclusive with corrnr and exact package policy evidence only when corrnr is absent',
+        type: 'string',
+        minLength: 1,
       },
       localOnly: {
         description:

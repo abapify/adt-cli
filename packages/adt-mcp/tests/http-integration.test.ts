@@ -403,7 +403,13 @@ describe('adt-mcp HTTP integration', () => {
           },
         ],
         ['gcts_clone_repo', 'gcts_clone_repo', { rid: 'example-repo' }],
+        ['gcts_delete_repo', 'gcts_delete_repo', { rid: 'example-repo' }],
         ['gcts_pull', 'gcts_pull', { rid: 'example-repo' }],
+        [
+          'gcts_commit',
+          'gcts_commit',
+          { rid: 'example-repo', corrnr: 'DEVK900001' },
+        ],
       ] as const;
 
       for (const [fineName, action, args] of cases) {

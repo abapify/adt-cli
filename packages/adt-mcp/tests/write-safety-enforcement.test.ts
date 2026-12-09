@@ -558,11 +558,10 @@ describe('MCP write-safety enforcement', () => {
       'flp',
       'certificates',
       'operation',
-      'gcts_delete_repo',
       'gcts_push',
+      'gcts_repo_push',
       'gcts_delete_branch',
       'gcts_branch_delete',
-      'gcts_commit',
     ] as const) {
       assertDeniedUnknownDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
@@ -653,6 +652,15 @@ describe('MCP write-safety enforcement', () => {
         dryRun: true,
         transportNumber: 'DEVK900001',
         objectName: 'ZCL_WRONG',
+      },
+      {
+        action: 'gcts_delete_repo',
+        rid: 'example-repo',
+        dryRun: true,
+        transportNumber: 'DEVK900001',
+        objectType: 'CLAS',
+        objectName: 'ZCL_WRONG',
+        packageName: 'ZWRONG',
       },
       {
         action: 'gcts_pull',
@@ -993,6 +1001,99 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
     }
+  });
+
+  it('uses exact admin gCTS delete/commit inventory bindings and distinct granular gates', () => {
+    const deleteArgs = {
+      action: 'gcts_delete_repo',
+      rid: 'example-repo',
+    } as const;
+    const commitArgs = {
+      action: 'gcts_commit',
+      rid: 'example-repo',
+      corrnr: 'DEVK900001',
+    } as const;
+
+    for (const [args, id, missingGate] of [
+      [
+        deleteArgs,
+        'sap.gcts.repository.delete',
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+      ],
+      [
+        commitArgs,
+        'sap.gcts.commit',
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+      ],
+    ] as const) {
+      const defaultDecision = evaluateMcpWriteSafety('sap_admin', args, {});
+      assert.equal(defaultDecision?.decision, 'deny', id);
+      assert.equal(
+        defaultDecision?.reasonCode,
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        id,
+      );
+      assert.equal(defaultDecision?.matchedEntry?.id, id, id);
+      assert.equal(defaultDecision?.matchedBinding?.action, args.action, id);
+      assert.equal(defaultDecision?.unknownOperation, false, id);
+
+      const writeOnlyDecision = evaluateMcpWriteSafety(
+        'sap_admin',
+        args,
+        WRITE_OPT_IN,
+      );
+      assert.equal(writeOnlyDecision?.decision, 'deny', id);
+      assert.equal(writeOnlyDecision?.reasonCode, missingGate, id);
+      assert.equal(writeOnlyDecision?.matchedEntry?.id, id, id);
+    }
+
+    const deleteWithExternalOnly = evaluateMcpWriteSafety(
+      'sap_admin',
+      deleteArgs,
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+    );
+    assert.equal(deleteWithExternalOnly?.decision, 'deny');
+    assert.equal(
+      deleteWithExternalOnly?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+      'an external-side-effects opt-in must not admit repository delete',
+    );
+
+    const commitWithDestructiveOnly = evaluateMcpWriteSafety(
+      'sap_admin',
+      commitArgs,
+      { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+    );
+    assert.equal(commitWithDestructiveOnly?.decision, 'deny');
+    assert.equal(
+      commitWithDestructiveOnly?.reasonCode,
+      'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+      'a destructive-delete opt-in must not admit commit',
+    );
+
+    const admittedDelete = evaluateMcpWriteSafety('sap_admin', deleteArgs, {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+    });
+    assert.equal(admittedDelete?.decision, 'allow');
+    assert.equal(
+      admittedDelete?.matchedEntry?.id,
+      'sap.gcts.repository.delete',
+    );
+    assert.equal(admittedDelete?.matchedEntry?.riskClass, 'destructive_delete');
+    assert.equal(admittedDelete?.matchedBinding?.action, 'gcts_delete_repo');
+
+    const admittedCommit = evaluateMcpWriteSafety('sap_admin', commitArgs, {
+      ...WRITE_OPT_IN,
+      allowExternalSideEffects: true,
+    });
+    assert.equal(admittedCommit?.decision, 'allow');
+    assert.equal(admittedCommit?.matchedEntry?.id, 'sap.gcts.commit');
+    assert.equal(
+      admittedCommit?.matchedEntry?.riskClass,
+      'external_side_effects',
+    );
+    assert.equal(admittedCommit?.matchedBinding?.action, 'gcts_commit');
   });
 
   it('uses exact quality external execution facade inventory bindings', () => {
@@ -2409,6 +2510,106 @@ describe('MCP write-safety enforcement', () => {
     }
   });
 
+  it('preserves exact facade gCTS commit policy evidence and excludes metadata or invalid generic fields', () => {
+    const sensitiveMessage = 'redacted-commit-message-marker';
+    const sensitiveDescription = 'redacted-commit-description-marker';
+    const corrnrInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_commit',
+      rid: 'example-repo',
+      corrnr: 'DEVK900001',
+      devc: 'ZSHOULD_NOT_WIN',
+      message: sensitiveMessage,
+      description: sensitiveDescription,
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+      transport: 'DEVK900999',
+      objectType: 'CLAS',
+      objectName: 'ZCL_WRONG',
+      packageName: 'ZWRONG',
+      branch: 'feature/not-evidence',
+      url: 'https://example.com/git/not-evidence',
+    });
+    assert.equal(corrnrInvocation.operation, 'sap_admin');
+    assert.equal(corrnrInvocation.action, 'gcts_commit');
+    assert.equal(corrnrInvocation.transportRequest, 'DEVK900001');
+    assert.equal(
+      corrnrInvocation.packageName,
+      undefined,
+      'corrnr commit has no package evidence even when irrelevant package-like fields are present',
+    );
+    assert.equal(corrnrInvocation.objectType, undefined);
+    assert.equal(corrnrInvocation.objectName, undefined);
+    assert.deepEqual(corrnrInvocation.input, {});
+
+    const explicitPackageInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_commit',
+      rid: 'example-repo',
+      devc: 'zmock_pkg',
+      message: sensitiveMessage,
+      description: sensitiveDescription,
+    });
+    assert.equal(explicitPackageInvocation.packageName, 'zmock_pkg');
+    assert.equal(explicitPackageInvocation.transportRequest, undefined);
+    assert.deepEqual(explicitPackageInvocation.input, {});
+
+    const fallbackPackageInvocation = mcpWriteSafetyInvocation('sap_admin', {
+      action: 'gcts_commit',
+      rid: 'example-repo',
+      message: sensitiveMessage,
+      description: sensitiveDescription,
+    });
+    assert.equal(fallbackPackageInvocation.packageName, 'example-repo');
+    assert.equal(fallbackPackageInvocation.transportRequest, undefined);
+    assert.deepEqual(fallbackPackageInvocation.input, {});
+
+    const decision = evaluateMcpWriteSafety(
+      'sap_admin',
+      {
+        action: 'gcts_commit',
+        rid: 'example-repo',
+        corrnr: 'DEVK900001',
+        message: sensitiveMessage,
+        description: sensitiveDescription,
+      },
+      { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+    );
+    assert.ok(decision);
+    const auditEvent = writeSafetyAuditEventForDecision({
+      invocation: corrnrInvocation,
+      decision,
+      evaluationPoint: 'surface',
+      correlationId: 'gcts-commit-test',
+    });
+    const serializedAudit = JSON.stringify(auditEvent);
+    assert.equal(
+      serializedAudit.includes('DEVK900001'),
+      true,
+      'corrnr is legitimate exact transport audit evidence',
+    );
+    for (const forbidden of [
+      sensitiveMessage,
+      sensitiveDescription,
+      'example-repo',
+      'ZSHOULD_NOT_WIN',
+      'ZWRONG',
+      'ZCL_WRONG',
+      'DEVK900999',
+      'feature/not-evidence',
+      '"message"',
+      '"description"',
+      '"rid"',
+      '"devc"',
+      '"activate"',
+      '"dryRun"',
+      '"releaseAll"',
+      '"recursive"',
+    ]) {
+      assert.equal(serializedAudit.includes(forbidden), false, forbidden);
+    }
+  });
+
   it('denies facade gCTS config mutations before client resolution by default and admits them with writes enabled', async () => {
     const setArgs = {
       ...connArgs(),
@@ -2643,6 +2844,77 @@ describe('MCP write-safety enforcement', () => {
         ['POST', '/sap/bc/cts_abapvcs/repository'],
         ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/clone'],
         ['GET', '/sap/bc/cts_abapvcs/repository/example-repo/pullByCommit'],
+      ],
+    );
+    await mockAdt.reset();
+  });
+
+  it('denies facade gCTS delete and commit before client resolution until their distinct granular opt-ins', async () => {
+    const cases = [
+      [
+        'gcts_delete_repo',
+        {
+          ...connArgs(),
+          action: 'gcts_delete_repo',
+          rid: 'example-repo',
+        },
+        'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowDestructiveDelete: true },
+      ],
+      [
+        'gcts_commit',
+        {
+          ...connArgs(),
+          action: 'gcts_commit',
+          rid: 'example-repo',
+          corrnr: 'DEVK900001',
+        },
+        'WRITE_SAFETY_EXTERNAL_SIDE_EFFECTS_NOT_ENABLED',
+        { ...WRITE_OPT_IN, allowExternalSideEffects: true },
+      ],
+    ] as const;
+
+    for (const [action, args, granularDenial, admittedPolicy] of cases) {
+      const readOnlyDenied = await callOnce({}, 'sap_admin', args, 'facade');
+      assert.equal(readOnlyDenied.result.isError, true, action);
+      assert.equal(readOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(
+        denialCode(readOnlyDenied.result),
+        'WRITE_SAFETY_READ_ONLY_MODE',
+        action,
+      );
+
+      const writeOnlyDenied = await callOnce(
+        WRITE_OPT_IN,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.equal(writeOnlyDenied.result.isError, true, action);
+      assert.equal(writeOnlyDenied.clientFactoryCalls, 0, action);
+      assert.equal(denialCode(writeOnlyDenied.result), granularDenial, action);
+
+      const admitted = await callOnce(
+        admittedPolicy,
+        'sap_admin',
+        args,
+        'facade',
+      );
+      assert.notEqual(admitted.result.isError, true, payload(admitted.result));
+      assert.equal(admitted.clientFactoryCalls, 1, action);
+    }
+
+    assert.deepEqual(
+      mockAdt.requests
+        .filter(
+          (request) =>
+            request.method !== 'HEAD' &&
+            request.url.includes('/sap/bc/cts_abapvcs/'),
+        )
+        .map((request) => [request.method, request.url.split('?')[0]]),
+      [
+        ['DELETE', '/sap/bc/cts_abapvcs/repository/example-repo'],
+        ['POST', '/sap/bc/cts_abapvcs/repository/example-repo/commit'],
       ],
     );
     await mockAdt.reset();

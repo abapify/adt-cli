@@ -252,7 +252,11 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     title: 'Commit gCTS repository state',
     riskClass: 'external_side_effects',
     mutationKind: 'repository_sync',
-    surfaceBindings: [...mcp(['gcts_commit']), ...cli(['gcts commit'])],
+    surfaceBindings: [
+      ...mcp(['gcts_commit']),
+      ...mcp(['sap_admin'], 'gcts_commit'),
+      ...cli(['gcts commit']),
+    ],
     objectRelevance: 'derived',
     packageRelevance: 'derived',
     transportRelevance: 'derived',
@@ -264,12 +268,24 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsCommitTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsCommit',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsCommit',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_commit facade binding is an exact typed alias over the same shared commit operation and does not create a divergent identity. corrnr is exact transport evidence; without corrnr the runtime target package evidence is devc ?? rid, and with corrnr package evidence remains absent. message and description are commit metadata and are never copied into write-safety or audit input evidence; branch/config/repository-create/pull fields are never evidence.',
   },
   {
     id: 'sap.gcts.repository.delete',
@@ -278,6 +294,7 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     mutationKind: 'delete',
     surfaceBindings: [
       ...mcp(['gcts_delete_repo']),
+      ...mcp(['sap_admin'], 'gcts_delete_repo'),
       ...cli(['gcts repo delete']),
     ],
     objectRelevance: 'none',
@@ -291,12 +308,24 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsDeleteRepoTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsDeleteRepo',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsDeleteRepo',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_delete_repo facade binding is an exact typed alias over the same shared repository-delete operation and does not create a divergent identity. rid is ancillary-service invocation input, not SAP object/package/transport policy evidence.',
   },
   {
     id: 'sap.gcts.config.write',

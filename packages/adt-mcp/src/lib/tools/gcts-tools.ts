@@ -15,13 +15,14 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
-import { resolveClient } from './session-helpers';
 import {
   executeGctsCheckoutBranch,
   executeGctsCloneRepo,
+  executeGctsCommit,
   executeGctsConfig,
   executeGctsCreateBranch,
   executeGctsCreateRepo,
+  executeGctsDeleteRepo,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
@@ -29,34 +30,6 @@ import {
   executeGctsPull,
   executeGctsSwitchBranch,
 } from './gcts-operations';
-
-type ToolResult =
-  | {
-      content: Array<{ type: 'text'; text: string }>;
-      isError?: undefined;
-    }
-  | {
-      isError: true;
-      content: Array<{ type: 'text'; text: string }>;
-    };
-
-function okJson(value: unknown): ToolResult {
-  return {
-    content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
-  };
-}
-
-function errMsg(prefix: string, error: unknown): ToolResult {
-  return {
-    isError: true,
-    content: [
-      {
-        type: 'text' as const,
-        text: `${prefix}: ${error instanceof Error ? error.message : String(error)}`,
-      },
-    ],
-  };
-}
 
 // ── Individual tool registrations ──────────────────────────────────────────
 
@@ -137,15 +110,7 @@ export function registerGctsDeleteRepoTool(
     'gcts_delete_repo',
     'Delete a gCTS repository (DELETE /repository/<rid>)',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.delete(args.rid);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_delete_repo failed', e);
-      }
-    },
+    async (args, extra) => executeGctsDeleteRepo(ctx, args, extra ?? {}),
   );
 }
 
@@ -250,32 +215,7 @@ export function registerGctsCommitTool(
         .optional()
         .describe('ABAP package name (defaults to RID when corrnr is absent)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const objects = args.corrnr
-          ? [{ object: args.corrnr, type: 'TRANSPORT' }]
-          : [
-              {
-                object: (args.devc ?? args.rid).toUpperCase(),
-                type: 'FULL_PACKAGE',
-              },
-            ];
-        const defaultMsg = args.corrnr
-          ? `Transport ${args.corrnr}`
-          : `Export package ${(args.devc ?? args.rid).toUpperCase()}`;
-        const body = {
-          message: args.message ?? defaultMsg,
-          autoPush: 'true' as const,
-          objects,
-          ...(args.description ? { description: args.description } : {}),
-        };
-        const res = await client.adt.gcts.commits.commit(args.rid, body);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_commit failed', e);
-      }
-    },
+    async (args, extra) => executeGctsCommit(ctx, args, extra ?? {}),
   );
 }
 
