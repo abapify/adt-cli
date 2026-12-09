@@ -22,7 +22,10 @@ import { loadRouteFixtures, matchRoute } from './routes';
 import { LockRegistry } from './lock-registry';
 import { applyCsrfHeaders, createCsrfState, type CsrfOptions } from './csrf';
 
-export type MockAdtServerOptions = CsrfOptions;
+export type MockAdtServerOptions = CsrfOptions & {
+  /** Treat unknown class metadata reads as absent while tracking POST-created shells. */
+  strictClassMetadata?: boolean;
+};
 
 export interface MockAdtRequest {
   method: string;
@@ -57,6 +60,7 @@ export function createMockAdtServer(
     requests,
     async start() {
       fixtures = await loadRouteFixtures();
+      fixtures.strictClassMetadata = options.strictClassMetadata === true;
 
       return new Promise<{ port: number }>((resolve, reject) => {
         server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -128,6 +132,7 @@ export function createMockAdtServer(
 
     async reset() {
       fixtures = await loadRouteFixtures();
+      fixtures.strictClassMetadata = options.strictClassMetadata === true;
       locks.clear();
       requests.length = 0;
     },

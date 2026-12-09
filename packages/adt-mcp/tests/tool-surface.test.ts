@@ -189,7 +189,13 @@ describe('MCP tool surface configuration', () => {
       );
       assert.deepEqual(
         (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-        ['update_source', 'edit_method', 'checkin_dry_run', 'checkin_apply'],
+        [
+          'create_object_with_source',
+          'update_source',
+          'edit_method',
+          'checkin_dry_run',
+          'checkin_apply',
+        ],
       );
       assert.deepEqual(
         (transport?.inputSchema.properties?.action as { enum?: string[] })

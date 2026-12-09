@@ -892,11 +892,28 @@ test('destination mode projects sap_write only to write authority with exact act
     assert.ok(write, 'write authority must list sap_write');
     assert.deepEqual(
       (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['update_source', 'edit_method', 'checkin_dry_run', 'checkin_apply'],
+      [
+        'create_object_with_source',
+        'update_source',
+        'edit_method',
+        'checkin_dry_run',
+        'checkin_apply',
+      ],
     );
-    for (const action of ['checkin_dry_run', 'checkin_apply'] as const) {
+    for (const action of [
+      'create_object_with_source',
+      'update_source',
+      'edit_method',
+      'checkin_dry_run',
+      'checkin_apply',
+    ] as const) {
       assert.equal(operationClassForMcpTool('sap_write', { action }), 'write');
     }
+    // Unimplemented facade actions still fail closed as write-class unknowns.
+    assert.equal(
+      operationClassForMcpTool('sap_write', { action: 'delete_object' }),
+      'write',
+    );
     const properties = write?.inputSchema.properties as Record<string, unknown>;
     assert.ok(!Object.hasOwn(properties, 'objectUri'));
     assert.ok(!Object.hasOwn(properties, 'objectUris'));

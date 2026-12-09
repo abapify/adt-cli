@@ -282,6 +282,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
     },
     sap_write: {
       actionClasses: {
+        create_object_with_source: 'write',
         update_source: 'write',
         edit_method: 'write',
         // Both checkin facade phases remain conservatively write-class for

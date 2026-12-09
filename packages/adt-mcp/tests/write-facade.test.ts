@@ -269,7 +269,13 @@ describe('sap_write partial facade integration', () => {
     const write = tools.tools.find((tool) => tool.name === 'sap_write');
     assert.deepEqual(
       (write?.inputSchema.properties?.action as { enum?: string[] })?.enum,
-      ['update_source', 'edit_method', 'checkin_dry_run', 'checkin_apply'],
+      [
+        'create_object_with_source',
+        'update_source',
+        'edit_method',
+        'checkin_dry_run',
+        'checkin_apply',
+      ],
     );
   });
 
@@ -400,6 +406,306 @@ describe('sap_write partial facade integration', () => {
       prototype.checkin = original;
     }
   });
+
+  it('creates an object shell and writes initial source in one composite', async () => {
+    await mockAdt.reset();
+    const clientsBefore = createdAdtClients.length;
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      objectName: 'ZCL_COMPOSITE',
+      objectType: 'CLAS',
+      description: 'Composite test class',
+      packageName: 'ZPKG',
+      transport: 'DEVK900001',
+      sourceCode: 'CLASS zcl_composite DEFINITION.\nENDCLASS.\n',
+    });
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    assert.deepEqual(result.json, {
+      status: 'created_with_source',
+      objectName: 'ZCL_COMPOSITE',
+      objectType: 'CLAS',
+      create: {
+        status: 'created',
+        objectName: 'ZCL_COMPOSITE',
+        objectType: 'CLAS',
+        description: 'Composite test class',
+        packageName: 'ZPKG',
+      },
+      write: {
+        status: 'updated',
+        object: 'ZCL_COMPOSITE',
+        action: 'update',
+      },
+    });
+
+    const requests = mockAdt.requests;
+    const createIndex = requests.findIndex(
+      (r) =>
+        r.method === 'POST' &&
+        r.url.startsWith('/sap/bc/adt/oo/classes') &&
+        !r.url.includes('_action=') &&
+        !r.url.includes('/source/'),
+    );
+    assert.ok(createIndex >= 0, 'shell creation POST must reach the server');
+    const writeIndex = requests.findIndex(
+      (r) => r.method === 'PUT' && r.url.includes('/source/main'),
+    );
+    assert.ok(writeIndex > createIndex, 'source write must follow creation');
+    assert.equal(
+      mockAdt.locks.get('/sap/bc/adt/oo/classes/zcl_composite'),
+      undefined,
+      'successful composite write must release the SAP object lock',
+    );
+    assert.equal(
+      createdAdtClients.length - clientsBefore,
+      1,
+      'the composite must resolve exactly one client',
+    );
+  });
+
+  it('matches fine-grained create_object payload for the nested create projection', async () => {
+    await mockAdt.reset();
+    const fine = await callTool('create_object', {
+      ...connArgs(),
+      objectName: 'ZCL_FINE',
+      objectType: 'CLAS',
+      description: 'Fine creation',
+      packageName: 'ZPKG',
+      transport: 'DEVK900001',
+    });
+    assert.equal(fine.raw.isError, undefined);
+    assert.deepEqual(fine.json, {
+      status: 'created',
+      objectName: 'ZCL_FINE',
+      objectType: 'CLAS',
+      description: 'Fine creation',
+      packageName: 'ZPKG',
+    });
+
+    const facade = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      objectName: 'ZCL_FINE2',
+      objectType: 'CLAS',
+      description: 'Fine creation',
+      packageName: 'ZPKG',
+      transport: 'DEVK900001',
+      sourceCode: 'CLASS zcl_fine2 DEFINITION.\nENDCLASS.\n',
+    });
+    assert.equal(facade.raw.isError, undefined);
+    const composite = facade.json as {
+      create?: Record<string, unknown>;
+    };
+    assert.deepEqual(composite.create, {
+      ...(fine.json as Record<string, unknown>),
+      objectName: 'ZCL_FINE2',
+    });
+  });
+
+  it('does not attempt the source write when shell creation fails', async () => {
+    // Client factory whose typed class-creation endpoint rejects before any
+    // SAP write; the rest of the client is the real instrumented mock client.
+    const server = createMcpServer({
+      toolSurface: 'both',
+      writeSafetyPolicy: WRITE_ENABLED_TEST_POLICY,
+      clientFactory: (params: ConnectionParams) => {
+        const adtClient = instrumentedAdtClient(params);
+        const originalPost = adtClient.adt.oo.classes.post.bind(
+          adtClient.adt.oo.classes,
+        );
+        adtClient.adt.oo.classes.post = (async (
+          query: unknown,
+          body: unknown,
+        ) => {
+          const name = (body as { abapClass?: { name?: string } }).abapClass
+            ?.name;
+          if (name === 'ZCL_CREATEFAIL') {
+            throw new Error('SAP rejected shell creation');
+          }
+          return originalPost(
+            query as Parameters<typeof originalPost>[0],
+            body as Parameters<typeof originalPost>[1],
+          );
+        }) as typeof adtClient.adt.oo.classes.post;
+        return adtClient;
+      },
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const failingClient = new Client({
+      name: 'create-fail-test',
+      version: '1',
+    });
+    await failingClient.connect(clientTransport);
+    try {
+      sourceWriteEvents.length = 0;
+      const result = await callToolOn(failingClient, 'sap_write', {
+        ...connArgs(),
+        action: 'create_object_with_source',
+        objectName: 'ZCL_CREATEFAIL',
+        objectType: 'CLAS',
+        description: 'Failing creation',
+        sourceCode: 'CLASS zcl_createfail DEFINITION.\nENDCLASS.\n',
+      });
+      assert.equal(result.raw.isError, true);
+      assert.match(resultText(result), /object creation/u);
+      assert.match(resultText(result), /no source write was attempted/u);
+      assert.match(resultText(result), /SAP rejected shell creation/u);
+      assert.deepEqual(
+        sourceWriteEvents,
+        [],
+        'creation failure must not attempt locking, reading, or writing',
+      );
+    } finally {
+      await failingClient.close().catch(() => undefined);
+      await server.close().catch(() => undefined);
+    }
+  });
+
+  it('reports the partial shell-created outcome when the write fails after creation', async () => {
+    await mockAdt.reset();
+    // DDLS creation is mock-backed, but DDLS has no type-based URI mapping,
+    // so the source write falls back to quickSearch, which cannot see the
+    // newly created shell in the mock fixture. The result is a truthful
+    // write failure after successful shell creation — exactly the partial
+    // outcome contract. This is mock-only evidence, not a live-DDLS claim.
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      objectName: 'ZDDLS_PARTIAL',
+      objectType: 'DDLS',
+      description: 'Partial outcome ddl',
+      sourceCode:
+        'define view entity zddls_partial as select from zdemo { key1 }',
+    });
+    assert.equal(result.raw.isError, true);
+    const parsed = result.json as {
+      status?: string;
+      objectName?: string;
+      objectType?: string;
+      create?: { status?: string; objectName?: string };
+      writeError?: string;
+      partialOutcome?: string;
+    };
+    assert.equal(parsed.status, 'shell_created_write_failed');
+    assert.equal(parsed.create?.status, 'created');
+    assert.equal(parsed.create?.objectName, 'ZDDLS_PARTIAL');
+    assert.match(String(parsed.writeError), /not found/u);
+    assert.match(String(parsed.partialOutcome), /shell may already exist/u);
+    assert.match(String(parsed.partialOutcome), /never rolls back or deletes/u);
+    assert.equal(
+      mockAdt.requests.some(
+        (r) => r.method === 'DELETE' && r.url.includes('zddls_partial'),
+      ),
+      false,
+      'the composite must not roll back or delete the created shell',
+    );
+    assert.equal(
+      mockAdt.requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+      false,
+      'the composite must not activate even on the failure path',
+    );
+  });
+
+  it('threads lintBeforeWrite/lintPreset through the exact shared write gate', async () => {
+    await mockAdt.reset();
+    // NOTE: the shared lint gate (inherited verbatim by fine-grained
+    // update_source, facade update_source, and this composite) names lint
+    // input `<objectName>.abap`, which abaplint artifact resolution does not
+    // parse; blocking keys therefore cannot fire today. That pre-existing
+    // behavior is preserved exactly across all three surfaces rather than
+    // repaired in this slice. This test evidences that lintBeforeWrite input
+    // is accepted, threaded into the shared write path, and does not alter
+    // the successful write result shape.
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      objectName: 'ZCL_LINTPASS',
+      objectType: 'CLAS',
+      description: 'Lint passthrough class',
+      lintBeforeWrite: true,
+      lintPreset: 'btp',
+      sourceCode: 'CLASS zcl_lintpass DEFINITION.\nENDCLASS.\n',
+    });
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    const parsed = result.json as {
+      status?: string;
+      write?: { status?: string; action?: string };
+    };
+    assert.equal(parsed.status, 'created_with_source');
+    assert.deepEqual(parsed.write, {
+      status: 'updated',
+      object: 'ZCL_LINTPASS',
+      action: 'update',
+    });
+    // Same input shape on the facade update_source action must behave
+    // identically, proving one shared gate implementation.
+    const update = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'update_source',
+      objectName: 'ZCL_LINTPASS',
+      objectType: 'CLAS',
+      lintBeforeWrite: true,
+      lintPreset: 'btp',
+      sourceCode: 'CLASS zcl_lintpass DEFINITION.\nENDCLASS.\n',
+    });
+    assert.equal(update.raw.isError, undefined, resultText(update));
+  });
+
+  it('creates BDEF and SRVD shells with initial source through type-based URI resolution', async () => {
+    for (const objectType of ['BDEF', 'SRVD'] as const) {
+      await mockAdt.reset();
+      const objectName =
+        objectType === 'BDEF' ? 'ZBDEF_COMPOSITE' : 'ZSRVD_COMPOSITE';
+      const result = await callTool('sap_write', {
+        ...connArgs(),
+        action: 'create_object_with_source',
+        objectName,
+        objectType,
+        description: `${objectType} composite`,
+        packageName: '$TMP',
+        sourceCode: `${objectType} initial source`,
+      });
+      assert.equal(result.raw.isError, undefined, resultText(result));
+      const parsed = result.json as {
+        status?: string;
+        objectType?: string;
+        write?: { status?: string; object?: string; action?: string };
+      };
+      assert.equal(parsed.status, 'created_with_source');
+      assert.equal(parsed.objectType, objectType);
+      assert.deepEqual(parsed.write, {
+        status: 'updated',
+        object: objectName,
+        action: 'update',
+      });
+      assert.equal(
+        mockAdt.requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+        false,
+        `${objectType} composite must not activate`,
+      );
+    }
+  });
+
+  it('never activates the object in the composite', async () => {
+    await mockAdt.reset();
+    const result = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      objectName: 'ZCL_NOACTIVATE',
+      objectType: 'CLAS',
+      description: 'No activation class',
+      sourceCode: 'CLASS zcl_noactivate DEFINITION.\nENDCLASS.\n',
+    });
+    assert.equal(result.raw.isError, undefined, resultText(result));
+    assert.equal(
+      mockAdt.requests.some((r) => r.url.includes('/sap/bc/adt/activation')),
+      false,
+      'the composite must not activate the object',
+    );
+  });
 });
 
 async function callFacadeWithoutClientResolution(
@@ -450,7 +756,7 @@ function resultText(result: {
 }
 
 describe('sap_write validation ordering', () => {
-  it('rejects an unknown action before client resolution', async () => {
+  it('rejects an unimplemented action before client resolution', async () => {
     let clientFactoryCalls = 0;
     const server = createMcpServer({
       toolSurface: 'facade',
@@ -474,7 +780,7 @@ describe('sap_write validation ordering', () => {
           name: 'sap_write',
           arguments: {
             baseUrl: 'http://offline.invalid',
-            action: 'create_object_with_source',
+            action: 'delete_object',
           },
         })
         .then(
@@ -600,6 +906,124 @@ describe('sap_write validation ordering', () => {
     assert.equal(result.raw.isError, true);
     assert.equal(clientFactoryCalls, 0);
   });
+
+  it('rejects invalid create_object_with_source input before client resolution', async () => {
+    for (const args of [
+      // Missing required fields.
+      {
+        action: 'create_object_with_source',
+        objectType: 'CLAS',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        description: 'd',
+      },
+      // Blank or padded required strings.
+      {
+        action: 'create_object_with_source',
+        objectName: '  ',
+        objectType: 'CLAS',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: ' ZCL_X ',
+        objectType: 'CLAS',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: ' CLAS',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      // Padded optional strings.
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        description: 'd',
+        sourceCode: 'x',
+        packageName: ' ZPKG ',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'CLAS',
+        description: 'd',
+        sourceCode: 'x',
+        transport: '',
+      },
+      // Non-source-backed creation types are outside the composite boundary.
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'FUGR',
+        description: 'd',
+        sourceCode: 'x',
+      },
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_X',
+        objectType: 'DEVC',
+        description: 'd',
+        sourceCode: 'x',
+      },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution(args);
+      assert.equal(result.raw.isError, true, JSON.stringify(args));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(args));
+    }
+  });
+
+  it('rejects activation, method-edit, checkin, raw dryRun, URI, and unknown fields before client resolution', async () => {
+    const base = {
+      action: 'create_object_with_source',
+      objectName: 'ZCL_X',
+      objectType: 'CLAS',
+      description: 'd',
+      sourceCode: 'x',
+    };
+    for (const extra of [
+      { activate: true },
+      { methodName: 'run' },
+      { sourceDir: '/tmp/x' },
+      { format: 'abapgit' },
+      { rootPackage: 'ZROOT' },
+      { objectTypes: ['CLAS'] },
+      { unlock: true },
+      { abapLanguageVersion: '5' },
+      { dryRun: true },
+      { objectUri: '/sap/bc/adt/oo/classes/zcl_x' },
+      { objectUris: ['/sap/bc/adt/oo/classes/zcl_x'] },
+      { unexpectedField: true },
+    ]) {
+      const { result, clientFactoryCalls } =
+        await callFacadeWithoutClientResolution({ ...base, ...extra });
+      assert.equal(result.raw.isError, true, JSON.stringify(extra));
+      assert.equal(clientFactoryCalls, 0, JSON.stringify(extra));
+    }
+  });
 });
 
 describe('sap_write checkin validation ordering', () => {
@@ -678,6 +1102,13 @@ describe('sap_write checkin validation ordering', () => {
 describe('sap_write write-safety ordering', () => {
   it('denies valid source writes in default read-only mode before client resolution', async () => {
     for (const args of [
+      {
+        action: 'create_object_with_source',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        description: 'denied composite',
+        sourceCode: 'REPORT ztest.',
+      },
       {
         action: 'update_source',
         objectName: 'ZCL_EXAMPLE',

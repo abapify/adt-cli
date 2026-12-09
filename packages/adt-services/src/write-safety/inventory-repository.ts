@@ -19,6 +19,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       riskClass: 'write',
       mutationKind: 'create',
       surfaceBindings: [
+        ...mcp(['sap_write'], 'create_object_with_source'),
         ...mcp([
           'create_object',
           'create_badi',
@@ -57,6 +58,21 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/create-object.ts',
           'registerCreateObjectTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/object-creation-operations.ts',
+          'executeCreateObjectOperation',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-write.ts',
+          'executeCreateObjectWithSource',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/object-creation/service.ts',
+          'createAdtObject',
         ),
         ev(
           'cli',
@@ -105,6 +121,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       mutationKind: 'update',
       surfaceBindings: [
         ...mcp(['update_source', 'changeset_add']),
+        ...mcp(['sap_write'], 'create_object_with_source'),
         ...mcp(['sap_write'], 'update_source'),
         ...mcp(['sap_write'], 'edit_method'),
         ...cli([...SOURCE_WRITE_CLI_COMMANDS, 'changeset add']),
@@ -149,6 +166,11 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/source-write-operations.ts',
           'executeSourceWrite',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/source-write-operations.ts',
+          'executeSourceWriteWithClient',
         ),
         ev(
           'mcp',

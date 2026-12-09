@@ -2226,13 +2226,92 @@ describe('MCP write-safety enforcement', () => {
       assert.equal(explicitWrite?.decision, 'allow', `sap_write/${action}`);
     }
 
-    const unimplemented = evaluateMcpWriteSafety(
+    const unknown = evaluateMcpWriteSafety(
       'sap_write',
-      { action: 'create_object_with_source' },
+      { action: 'delete_object' },
       { unknownOperations: 'deny' },
     );
-    assert.equal(unimplemented?.decision, 'deny');
-    assert.equal(unimplemented?.unknownOperation, true);
+    assert.equal(unknown?.decision, 'deny');
+    assert.equal(unknown?.unknownOperation, true);
+  });
+
+  it('evaluates create_object_with_source conjunctively across both canonical identities', () => {
+    const args = {
+      action: 'create_object_with_source',
+      objectName: 'ZCL_COMPOSITE',
+      objectType: 'CLAS',
+      description: 'composite',
+      packageName: 'ZPKG',
+      transport: 'DEVK900001',
+      sourceCode: 'CLASS zcl_composite DEFINITION.\nENDCLASS.\n',
+    };
+
+    // Default read-only denies before any client resolution.
+    const readOnly = evaluateMcpWriteSafety('sap_write', args, {});
+    assert.equal(readOnly?.decision, 'deny');
+    assert.equal(readOnly?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(readOnly?.unknownOperation, false);
+
+    // Write opt-in permits when no additional scope denies apply.
+    const allowed = evaluateMcpWriteSafety('sap_write', args, WRITE_OPT_IN);
+    assert.equal(allowed?.decision, 'allow');
+    assert.equal(allowed?.unknownOperation, false);
+    assert.ok(
+      allowed?.matchedEntry?.id === 'sap.repository.object.create' ||
+        allowed?.matchedEntry?.id === 'sap.repository.object.write',
+    );
+    assert.equal(allowed?.matchedBinding?.action, 'create_object_with_source');
+
+    // A deny in the object-type scope of either identity denies the composite.
+    const typeDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowObjectTypes: ['INTF'],
+    });
+    assert.equal(typeDenied?.decision, 'deny');
+    assert.equal(
+      typeDenied?.reasonCode,
+      'WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED',
+    );
+
+    // A package scope deny denies the composite even though creation and
+    // write are separate canonical identities.
+    const packageDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      denyPackagePatterns: ['ZPKG'],
+    });
+    assert.equal(packageDenied?.decision, 'deny');
+    assert.match(String(packageDenied?.reasonCode), /PACKAGE/u);
+
+    // A transport scope deny denies the composite.
+    const transportDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowTransports: ['DEVK900002'],
+    });
+    assert.equal(transportDenied?.decision, 'deny');
+    assert.equal(
+      transportDenied?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+  });
+
+  it('preserves exact object, package, and transport input evidence for create_object_with_source', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_write', {
+      action: 'create_object_with_source',
+      objectName: 'ZCL_COMPOSITE',
+      objectType: 'CLAS',
+      description: 'composite',
+      packageName: 'ZPKG',
+      transport: 'DEVK900001',
+      sourceCode: 'x',
+      activate: true,
+      dryRun: true,
+    });
+    assert.equal(invocation.objectType, 'CLAS');
+    assert.equal(invocation.objectName, 'ZCL_COMPOSITE');
+    assert.equal(invocation.packageName, 'ZPKG');
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+    assert.equal('activate' in invocation.input, false);
+    assert.equal('dryRun' in invocation.input, false);
   });
 
   it('uses the shared checkin inventory binding for both facade checkin actions', () => {

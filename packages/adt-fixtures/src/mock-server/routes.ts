@@ -99,6 +99,42 @@ function extractXmlAttribute(xml: string, name: string): string | undefined {
   return xml.slice(start + prefix.length + 1, end);
 }
 
+function createdClassMetadata(template: string, requestBody: string): string {
+  const objectName = extractDecodedXmlAttribute(requestBody, 'adtcore:name');
+  if (!objectName) return template;
+  const upperName = objectName.toUpperCase();
+  const lowerName = objectName.toLowerCase();
+  const description = extractDecodedXmlAttribute(
+    requestBody,
+    'adtcore:description',
+  );
+  const packageRefAttributes = /<adtcore:packageRef\b([^>]*)>/.exec(
+    requestBody,
+  )?.[1];
+  const packageName = packageRefAttributes
+    ? extractDecodedXmlAttribute(packageRefAttributes, 'adtcore:name')
+    : undefined;
+
+  let metadata = template
+    .replaceAll('ZCL_SAMPLE_CLASS', escapeXmlAttribute(upperName))
+    .replaceAll('zcl_sample_class', encodeURIComponent(lowerName));
+  if (description !== undefined) {
+    metadata = metadata.replaceAll(
+      'adtcore:description="Sample class"',
+      `adtcore:description="${escapeXmlAttribute(description)}"`,
+    );
+  }
+  if (packageName) {
+    metadata = metadata
+      .replaceAll('%24tmp', encodeURIComponent(packageName.toLowerCase()))
+      .replaceAll(
+        'adtcore:name="$TMP"',
+        `adtcore:name="${escapeXmlAttribute(packageName.toUpperCase())}"`,
+      );
+  }
+  return metadata;
+}
+
 function replaceRequestAttribute(xml: string, attr: XmlAttribute): string {
   return xml.replace(/<tm:request\b([^>]*)>/, (tag, attributes: string) => {
     return `<tm:request${setXmlAttribute(attributes, {
@@ -284,6 +320,8 @@ export interface LoadedFixtures {
   usersSingle: string;
   usersSearch: string;
   classMetadata: string;
+  classMetadataByName: Map<string, string>;
+  strictClassMetadata: boolean;
   interfaceMetadata: string;
   programMetadata: string;
   includeMetadata: string;
@@ -584,6 +622,14 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     usersSingle,
     usersSearch,
     classMetadata,
+    classMetadataByName: new Map([
+      ['ZCL_SAMPLE_CLASS', classMetadata],
+      // Legacy mock compatibility: broad class reads historically served the
+      // sample-class fixture for ZCL_EXAMPLE as well. Newly created classes
+      // override this registry with metadata derived from the real GET fixture.
+      ['ZCL_EXAMPLE', classMetadata],
+    ]),
+    strictClassMetadata: false,
     interfaceMetadata,
     programMetadata,
     includeMetadata,
@@ -769,7 +815,7 @@ export function matchRoute(
     matchAtcRoutes(m, url, pathname, f) ??
     matchSourceAndLockRoutes(m, url, f, locks) ??
     matchObjectMetadataRoutes(m, url, pathname, f) ??
-    matchActivationAndLifecycleRoutes(m, url, f) ??
+    matchActivationAndLifecycleRoutes(m, url, pathname, requestBody, f) ??
     matchFunctionGroupRoutes(m, url, f) ??
     matchMiscToolRoutes(m, url, f) ??
     matchGctsRoutes(m, url, pathname, f) ??
@@ -2336,10 +2382,18 @@ function matchObjectMetadataRoutes(
   // Serve the object metadata XML. Must come AFTER the source/main GET
   // branch (so that `/source/main` is not swallowed) and after all
   // `/objectstructure`, `/includes/...`, `/fmodules/...` specialisations.
-  if (m === 'GET' && /^\/sap\/bc\/adt\/oo\/classes\/[^/?]+$/.test(pathname)) {
+  const classMetadataMatch = /^\/sap\/bc\/adt\/oo\/classes\/([^/?]+)$/.exec(
+    pathname,
+  );
+  if (m === 'GET' && classMetadataMatch) {
+    const objectName = decodeURIComponent(classMetadataMatch[1]).toUpperCase();
+    const body =
+      f.classMetadataByName.get(objectName) ??
+      (f.strictClassMetadata ? undefined : f.classMetadata);
+    if (!body) return undefined;
     return {
       status: 200,
-      body: f.classMetadata,
+      body,
       contentType: 'application/vnd.sap.adt.oo.classes.v4+xml',
     };
   }
@@ -2393,6 +2447,8 @@ function matchObjectMetadataRoutes(
 function matchActivationAndLifecycleRoutes(
   m: string,
   url: string,
+  pathname: string,
+  requestBody: string,
   f: LoadedFixtures,
 ): RouteResult | undefined {
   // Inactive objects
@@ -2416,6 +2472,24 @@ function matchActivationAndLifecycleRoutes(
     };
   }
 
+  // Class create — record a metadata view derived from the real class GET
+  // fixture so the canonical CLI existence check and subsequent ADK class
+  // write observe the created object under its requested name rather than
+  // the static sample-class fixture.
+  if (m === 'POST' && pathname === '/sap/bc/adt/oo/classes') {
+    const objectName = extractDecodedXmlAttribute(
+      requestBody,
+      'adtcore:name',
+    )?.toUpperCase();
+    if (objectName) {
+      f.classMetadataByName.set(
+        objectName,
+        createdClassMetadata(f.classMetadata, requestBody),
+      );
+    }
+    return { status: 200, body: '', contentType: 'text/plain' };
+  }
+
   // Object create — POST to object-type paths
   if (
     m === 'POST' &&
@@ -2427,6 +2501,17 @@ function matchActivationAndLifecycleRoutes(
       url.startsWith('/sap/bc/adt/packages'))
   ) {
     return { status: 200, body: '', contentType: 'text/plain' };
+  }
+
+  // Class delete — keep the stateful creation registry consistent.
+  const classDeleteMatch = /^\/sap\/bc\/adt\/oo\/classes\/([^/?]+)$/.exec(
+    pathname,
+  );
+  if (m === 'DELETE' && classDeleteMatch) {
+    f.classMetadataByName.delete(
+      decodeURIComponent(classDeleteMatch[1]).toUpperCase(),
+    );
+    return { status: 204, body: '', contentType: 'text/plain' };
   }
 
   // Object delete

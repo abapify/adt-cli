@@ -1,10 +1,11 @@
 /**
  * Tool: sap_write – opt-in partial source-write facade.
  *
- * This slice intentionally covers full-source update, method-scoped source
- * edit, and two-phase local checkin backed by the fine-grained operation
- * helpers. Source writing and checkin apply mutate SAP repository state and
- * remain write-gated.
+ * This slice intentionally covers object creation with initial source,
+ * full-source update, method-scoped source edit, and two-phase local checkin
+ * backed by the fine-grained operation helpers. Object creation, source
+ * writing, and checkin apply mutate SAP repository state and remain
+ * write-gated.
  */
 
 import { z } from 'zod';
@@ -18,8 +19,13 @@ import {
 } from './read-operations';
 import {
   executeSourceWrite,
+  executeSourceWriteWithClient,
   type SourceWriteOperationInput,
 } from './source-write-operations';
+import { executeCreateObjectOperation } from './object-creation-operations';
+import { isSourceBackedObjectType } from './object-creation';
+import { resolveClient } from './session-helpers';
+import { mcpErrorResult } from './utils';
 import { executeCheckinOperation } from './checkin-operations';
 import {
   facadeConnectionArgs,
@@ -27,6 +33,7 @@ import {
 } from './facade-validation';
 
 export const SAP_WRITE_ACTIONS = [
+  'create_object_with_source',
   'update_source',
   'edit_method',
   'checkin_dry_run',
@@ -76,7 +83,26 @@ const checkinInputSchema = z.strictObject({
   ...checkinOptionsShape,
 });
 
+const createObjectWithSourceInputSchema = z.strictObject({
+  ...facadeConnectionValidationShape,
+  objectName: nonPaddedNonBlankString,
+  objectType: nonPaddedNonBlankString.refine(
+    (value) => isSourceBackedObjectType(value),
+    {
+      message:
+        'objectType must be a source-backed creation type (PROG, INCL, CLAS, INTF, DDLS, DCLS, BDEF, SRVD)',
+    },
+  ),
+  description: z.string(),
+  packageName: nonPaddedNonBlankString.optional(),
+  transport: nonPaddedNonBlankString.optional(),
+  sourceCode: z.string(),
+  lintBeforeWrite: z.boolean().optional(),
+  lintPreset: z.enum(['btp', 'onpremise']).optional(),
+});
+
 const WRITE_ACTION_INPUT_SCHEMAS = {
+  create_object_with_source: createObjectWithSourceInputSchema,
   update_source: z.looseObject({
     objectName: z.string().min(1),
     objectType: z.string().min(1).optional(),
@@ -98,6 +124,24 @@ const WRITE_ACTION_IRRELEVANT_FIELDS: Record<
   SapWriteAction,
   readonly string[]
 > = {
+  create_object_with_source: [
+    // Method-scoped edit fields are a different action's input.
+    'methodName',
+    // Activation intentionally remains a separate explicit facade step.
+    'activate',
+    // Checkin-only fields do not apply to single-object creation.
+    'sourceDir',
+    'format',
+    'rootPackage',
+    'objectTypes',
+    'unlock',
+    'abapLanguageVersion',
+    // The two-phase checkin dry-run flag is never a raw input here.
+    'dryRun',
+    // Raw object URI escape hatches are rejected on every write action.
+    'objectUri',
+    'objectUris',
+  ],
   update_source: ['methodName', 'objectUri', 'objectUris'],
   edit_method: ['objectUri', 'objectUris'],
   checkin_dry_run: [
@@ -208,12 +252,142 @@ async function executeCheckinFacadeAction(
   );
 }
 
+/**
+ * Execute the `create_object_with_source` composite as one request-scoped
+ * operation: strict validation first, one client resolution, shell creation
+ * through the exact shared creation behavior, then the complete initial
+ * source write through the exact full-source write behavior on the same
+ * client. The composite never activates the object and never rolls back or
+ * deletes the shell when the write fails.
+ */
+async function executeCreateObjectWithSource(
+  ctx: ToolContext,
+  args: Record<string, unknown>,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  const validated = validateWriteActionInput(
+    'create_object_with_source',
+    WRITE_ACTION_INPUT_SCHEMAS.create_object_with_source,
+    args,
+  );
+  if (!validated.ok) return validated.result;
+  const input = validated.input;
+
+  let client: ReturnType<ToolContext['getClient']>;
+  try {
+    ({ client } = await resolveClient(ctx, facadeConnectionArgs(args), extra));
+  } catch (error) {
+    return mcpErrorResult(error, 'Create object with source');
+  }
+
+  const objectType = input.objectType.toUpperCase();
+  const objectName = input.objectName.toUpperCase();
+
+  let createOutcome;
+  try {
+    createOutcome = await executeCreateObjectOperation(client, {
+      objectType,
+      objectName,
+      description: input.description,
+      ...(input.packageName !== undefined
+        ? { packageName: input.packageName }
+        : {}),
+      ...(input.transport !== undefined ? { transport: input.transport } : {}),
+    });
+  } catch (error) {
+    // Creation failed: the source write must not be attempted.
+    return errorResult(
+      `Create object with source failed during object creation (no source write was attempted): ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  if (!createOutcome.ok) {
+    return errorResult(
+      `Create object with source failed during object creation (no source write was attempted): ${createOutcome.errorText}`,
+    );
+  }
+
+  let writeResult: TextToolResult;
+  try {
+    writeResult = await executeSourceWriteWithClient(client, {
+      objectName,
+      objectType,
+      sourceCode: input.sourceCode,
+      action: 'update',
+      ...writeOptions(input),
+    });
+  } catch (error) {
+    writeResult = errorResult(
+      `Update source failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  if (writeResult.isError) {
+    const writeErrorText =
+      writeResult.content[0]?.type === 'text'
+        ? writeResult.content[0].text
+        : 'unknown source write error';
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              status: 'shell_created_write_failed',
+              objectName,
+              objectType,
+              create: createOutcome.payload,
+              writeError: writeErrorText,
+              partialOutcome:
+                'The object shell was created successfully but the initial source write failed. The shell may already exist in the target system; this composite never rolls back or deletes it. Complete or correct the source with an explicit update_source write.',
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
+  const writeSuccessText =
+    writeResult.content[0]?.type === 'text' ? writeResult.content[0].text : '';
+  let writePayload: unknown;
+  try {
+    writePayload = JSON.parse(writeSuccessText);
+  } catch {
+    writePayload = writeSuccessText;
+  }
+
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify(
+          {
+            status: 'created_with_source',
+            objectName,
+            objectType,
+            create: createOutcome.payload,
+            write: writePayload,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  };
+}
+
 async function executeWriteAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapWriteAction },
   extra: ToolExtra,
 ): Promise<TextToolResult> {
   switch (args.action) {
+    case 'create_object_with_source':
+      return executeCreateObjectWithSource(ctx, args, extra);
     case 'update_source': {
       const validated = validateWriteActionInput(
         'update_source',
@@ -273,17 +447,27 @@ const SAP_WRITE_INPUT_SHAPE = {
   action: z
     .enum(SAP_WRITE_ACTIONS)
     .describe(
-      'Write action to execute. This partial facade implements update_source, edit_method, checkin_dry_run, and checkin_apply only.',
+      'Write action to execute. This partial facade implements create_object_with_source, update_source, edit_method, checkin_dry_run, and checkin_apply only.',
     ),
   objectName: z
     .string()
     .optional()
-    .describe('ABAP object name for both source-write actions'),
+    .describe(
+      'ABAP object name for source-write actions and create_object_with_source',
+    ),
+  description: z
+    .string()
+    .optional()
+    .describe('Short object description required by create_object_with_source'),
+  packageName: z
+    .string()
+    .optional()
+    .describe('Optional package assignment for create_object_with_source'),
   objectType: z
     .string()
     .optional()
     .describe(
-      'Optional object type hint for URI resolution (e.g. PROG, CLAS, INTF)',
+      'Object type: required source-backed type for create_object_with_source; optional URI-resolution hint for source-write actions',
     ),
   methodName: z
     .string()
@@ -295,7 +479,7 @@ const SAP_WRITE_INPUT_SHAPE = {
     .string()
     .optional()
     .describe(
-      'Complete replacement source for update_source, or replacement method body for edit_method',
+      'Complete initial/replacement source for create_object_with_source or update_source, or replacement method body for edit_method',
     ),
   lintBeforeWrite: z
     .boolean()
@@ -357,7 +541,7 @@ export function registerSapWriteTool(
     'sap_write',
     {
       description:
-        'EXPERIMENTAL partial write facade: update complete object source, replace one method implementation, or run a two-phase local checkin through explicit write actions. Only update_source, edit_method, checkin_dry_run, and checkin_apply are implemented in this slice. Source writing and checkin apply mutate SAP repository state, use SAP locks/transports/activation, and require explicit write policy enablement.',
+        'EXPERIMENTAL partial write facade: create an object shell with its complete initial source, update complete object source, replace one method implementation, or run a two-phase local checkin through explicit write actions. Only create_object_with_source, update_source, edit_method, checkin_dry_run, and checkin_apply are implemented in this slice. Object creation, source writing, and checkin apply mutate SAP repository state, use SAP locks/transports/activation as applicable, and require explicit write policy enablement.',
       inputSchema: z.looseObject(SAP_WRITE_INPUT_SHAPE),
     },
     async (args, extra) =>

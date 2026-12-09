@@ -192,20 +192,17 @@ function sourceWriteErrorTextResult(errorText: string): TextToolResult {
 }
 
 /**
- * Execute the exact behavior shared by fine-grained `update_source` and the
- * facade `update_source`/`edit_method` actions.
+ * Execute the exact full-source/method-edit write behavior against an already
+ * resolved request client. This is the shared core used after client
+ * resolution by `executeSourceWrite` and by the `sap_write` facade
+ * `create_object_with_source` composite, which must perform creation and the
+ * initial source write on one request-scoped client without resolving a
+ * second one.
  */
-export async function executeSourceWrite(
-  ctx: ToolContext,
+export async function executeSourceWriteWithClient(
+  client: AdtClient,
   args: SourceWriteOperationInput,
-  extra: ToolExtra,
 ): Promise<TextToolResult> {
-  let client: AdtClient;
-  try {
-    ({ client } = await resolveClient(ctx, args, extra));
-  } catch (error) {
-    return mcpErrorResult(error, 'Update source');
-  }
   let objectUri: string | undefined;
 
   try {
@@ -271,4 +268,22 @@ export async function executeSourceWrite(
       },
     ],
   };
+}
+
+/**
+ * Execute the exact behavior shared by fine-grained `update_source` and the
+ * facade `update_source`/`edit_method` actions.
+ */
+export async function executeSourceWrite(
+  ctx: ToolContext,
+  args: SourceWriteOperationInput,
+  extra: ToolExtra,
+): Promise<TextToolResult> {
+  let client: AdtClient;
+  try {
+    ({ client } = await resolveClient(ctx, args, extra));
+  } catch (error) {
+    return mcpErrorResult(error, 'Update source');
+  }
+  return executeSourceWriteWithClient(client, args);
 }

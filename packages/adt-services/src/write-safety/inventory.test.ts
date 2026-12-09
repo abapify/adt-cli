@@ -59,6 +59,9 @@ describe('write-safety mutation inventory', () => {
           (binding.surface === 'mcp' &&
             binding.operation === 'sap_transport' &&
             binding.action === 'create_request_with_task') ||
+          (binding.surface === 'mcp' &&
+            binding.operation === 'sap_write' &&
+            binding.action === 'create_object_with_source') ||
           (binding.surface === 'cli' &&
             binding.operation === 'cts tr create') ||
           (binding.surface === 'sdk' &&
@@ -97,6 +100,41 @@ describe('write-safety mutation inventory', () => {
         (entry) => entry.id === 'sap.transport.task.create',
       ),
     ).toBe(false);
+  });
+
+  it('binds the create-object-with-source facade composite to both canonical object identities', () => {
+    const entries = findWriteSafetyOperations(
+      'mcp',
+      'sap_write',
+      'create_object_with_source',
+    );
+    expect(entries.map((entry) => entry.id).sort()).toEqual([
+      'sap.repository.object.create',
+      'sap.repository.object.write',
+    ]);
+
+    // The fine-grained creation surface stays bound only to the create
+    // identity, and the fine-grained source-write surface only to write.
+    expect(
+      findWriteSafetyOperations('mcp', 'create_object').map((e) => e.id),
+    ).toEqual(['sap.repository.object.create']);
+    expect(
+      findWriteSafetyOperations('mcp', 'update_source').map((e) => e.id),
+    ).toEqual(['sap.repository.object.write']);
+
+    // Other facade write actions are not bound to the create identity.
+    for (const action of [
+      'update_source',
+      'edit_method',
+      'checkin_dry_run',
+      'checkin_apply',
+    ] as const) {
+      const matches = findWriteSafetyOperations('mcp', 'sap_write', action);
+      expect(
+        matches.some((entry) => entry.id === 'sap.repository.object.create'),
+        `${action} must not bind the object-create identity`,
+      ).toBe(false);
+    }
   });
 
   it('keeps evidence references connected to source files and symbols', () => {
