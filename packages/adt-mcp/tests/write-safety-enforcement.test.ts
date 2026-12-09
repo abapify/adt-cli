@@ -2228,7 +2228,7 @@ describe('MCP write-safety enforcement', () => {
 
     const unknown = evaluateMcpWriteSafety(
       'sap_write',
-      { action: 'delete_object' },
+      { action: 'clone_object' },
       { unknownOperations: 'deny' },
     );
     assert.equal(unknown?.decision, 'deny');
@@ -2417,6 +2417,100 @@ describe('MCP write-safety enforcement', () => {
         assert.deepEqual(allowed?.effectiveRiskClasses, ['write']);
       }
     }
+  });
+
+  it('evaluates facade delete_object against the canonical destructive-delete identity', () => {
+    const args = {
+      action: 'delete_object',
+      objectName: 'ZCL_TARGET',
+      objectType: 'CLAS',
+      transport: 'DEVK900001',
+    };
+
+    // Default read-only denies before any client resolution.
+    const readOnly = evaluateMcpWriteSafety('sap_write', args, {});
+    assert.equal(readOnly?.decision, 'deny');
+    assert.equal(readOnly?.reasonCode, 'WRITE_SAFETY_READ_ONLY_MODE');
+    assert.equal(readOnly?.unknownOperation, false);
+    assert.equal(readOnly?.matchedEntry?.id, 'sap.repository.object.delete');
+    assert.equal(readOnly?.matchedBinding?.action, 'delete_object');
+
+    // General write opt-in alone is insufficient for destructive deletion.
+    const writeOnly = evaluateMcpWriteSafety('sap_write', args, WRITE_OPT_IN);
+    assert.equal(writeOnly?.decision, 'deny');
+    assert.equal(
+      writeOnly?.reasonCode,
+      'WRITE_SAFETY_DESTRUCTIVE_DELETE_NOT_ENABLED',
+    );
+
+    // Explicit destructive-delete enablement permits absent other denies.
+    const destructiveEnabled = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+    });
+    assert.equal(destructiveEnabled?.decision, 'allow');
+    assert.equal(destructiveEnabled?.unknownOperation, false);
+    assert.deepEqual(destructiveEnabled?.effectiveRiskClasses, [
+      'destructive_delete',
+    ]);
+
+    // Object type scope evidence remains exact.
+    const typeDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+      denyObjectTypes: ['CLAS'],
+    });
+    assert.equal(typeDenied?.decision, 'deny');
+    assert.equal(typeDenied?.reasonCode, 'WRITE_SAFETY_OBJECT_TYPE_DENIED');
+
+    // Transport scope evidence remains exact.
+    const transportDenied = evaluateMcpWriteSafety('sap_write', args, {
+      ...WRITE_OPT_IN,
+      allowDestructiveDelete: true,
+      allowTransports: ['DEVK900002'],
+    });
+    assert.equal(transportDenied?.decision, 'deny');
+    assert.equal(
+      transportDenied?.reasonCode,
+      'WRITE_SAFETY_TRANSPORT_NOT_ALLOWED',
+    );
+
+    // Fine-grained delete_object and the facade action share one canonical
+    // identity; no duplicated inventory identity exists.
+    const fineGrained = evaluateMcpWriteSafety(
+      'delete_object',
+      {
+        objectName: 'ZCL_TARGET',
+        objectType: 'CLAS',
+        transport: 'DEVK900001',
+      },
+      {
+        ...WRITE_OPT_IN,
+        allowDestructiveDelete: true,
+      },
+    );
+    assert.equal(fineGrained?.decision, 'allow');
+    assert.equal(fineGrained?.matchedEntry?.id, 'sap.repository.object.delete');
+  });
+
+  it('keeps exact object/type/transport evidence and omits action-rejected control flags for facade delete_object', () => {
+    const invocation = mcpWriteSafetyInvocation('sap_write', {
+      action: 'delete_object',
+      objectName: 'ZCL_TARGET',
+      objectType: 'clas',
+      transport: 'DEVK900001',
+      activate: true,
+      dryRun: true,
+      releaseAll: true,
+      recursive: true,
+    });
+    assert.equal(invocation.objectType, 'CLAS');
+    assert.equal(invocation.objectName, 'ZCL_TARGET');
+    assert.equal(invocation.transportRequest, 'DEVK900001');
+    assert.equal('activate' in invocation.input, false);
+    assert.equal('dryRun' in invocation.input, false);
+    assert.equal('releaseAll' in invocation.input, false);
+    assert.equal('recursive' in invocation.input, false);
   });
 
   it('applies object policy evidence to facade source writes', () => {

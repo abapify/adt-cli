@@ -462,6 +462,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       riskClass: 'destructive_delete',
       mutationKind: 'delete',
       surfaceBindings: [
+        ...mcp(['sap_write'], 'delete_object'),
         ...mcp([
           'delete_object',
           'delete_badi',
@@ -500,6 +501,21 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'mcp',
           'packages/adt-mcp/src/lib/tools/delete-object.ts',
           'registerDeleteObjectTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/object-deletion-operations.ts',
+          'executeDeleteObjectOperation',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-write.ts',
+          'executeDeleteObjectFacadeAction',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/object-deletion/service.ts',
+          'deleteAdtObjectTyped',
         ),
         ev(
           'cli',
