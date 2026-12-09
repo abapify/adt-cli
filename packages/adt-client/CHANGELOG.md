@@ -1,3 +1,13 @@
+## 0.4.145 (2026-12-09)
+
+### 🩹 Fixes
+
+- **client:** make bounded-read transient retries opt-in (default single attempt) ([#484](https://github.com/abapify/adt-cli/pull/484))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.144 (2026-12-09)
 
 ### 🩹 Fixes
