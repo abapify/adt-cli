@@ -1,3 +1,14 @@
+## 0.4.142 (2026-12-09)
+
+### 🚀 Features
+
+- **mcp:** add partial administration facade ([#482](https://github.com/abapify/adt-cli/pull/482))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.141 (2026-12-09)
 
 ### 🚀 Features
