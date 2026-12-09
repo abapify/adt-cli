@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-09
+goal: Implement exactly one typed RFC invocation action in the opt-in sap_admin facade over exact fine-grained MCP behavior while preserving fine-grained call_rfc compatibility, external-side-effects safety gates, destination scope enforcement, and synthetic mock-only evidence boundaries

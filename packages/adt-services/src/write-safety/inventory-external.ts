@@ -197,7 +197,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
       title: 'Invoke an arbitrary RFC function module',
       riskClass: 'external_side_effects',
       mutationKind: 'external_call',
-      surfaceBindings: [...mcp(['call_rfc']), ...cli(['rfc'])],
+      surfaceBindings: [
+        ...mcp(['call_rfc']),
+        ...mcp(['sap_admin'], 'rfc'),
+        ...cli(['rfc']),
+      ],
       objectRelevance: 'none',
       packageRelevance: 'none',
       transportRelevance: 'unknown',
@@ -207,6 +211,11 @@ export const WRITE_SAFETY_EXTERNAL_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'mcp',
           'packages/adt-mcp/src/lib/tools/call-rfc.ts',
           'registerCallRfcTool',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/rfc-operations.ts',
+          'executeRfcCall',
         ),
         ev(
           'cli',

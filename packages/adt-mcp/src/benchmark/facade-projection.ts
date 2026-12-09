@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, and certificates_delete actions.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, and rfc actions.',
     [
       'connect',
       'disconnect',
@@ -393,8 +393,8 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'certificates_list',
       'certificates_upload',
       'certificates_delete',
-      'gcts',
       'rfc',
+      'gcts',
     ],
     {
       scope: {
@@ -444,6 +444,12 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
         type: 'string',
         minLength: 1,
       },
+      functionModule: {
+        description:
+          'Required non-empty RFC function module name for the implemented typed rfc action only',
+        type: 'string',
+        minLength: 1,
+      },
       operation: {
         description:
           'Ancillary service operation when an end-state projection action requires one; not implemented by the partial production facade',
@@ -451,7 +457,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       },
       parameters: {
         description:
-          'Operation-specific end-state projection parameters; not implemented by the partial production facade',
+          'Object-valued RFC parameter map for the implemented typed rfc action; operation-specific generic dispatch parameters remain end-state projection data only and are not implemented by the partial production facade',
         type: 'object',
       },
     },

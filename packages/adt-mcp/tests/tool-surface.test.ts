@@ -167,6 +167,7 @@ describe('MCP tool surface configuration', () => {
           'certificates_list',
           'certificates_upload',
           'certificates_delete',
+          'rfc',
         ],
       );
       assert.deepEqual(

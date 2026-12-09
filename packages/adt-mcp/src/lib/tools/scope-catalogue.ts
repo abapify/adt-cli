@@ -254,6 +254,7 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         certificates_list: 'read',
         certificates_upload: 'write',
         certificates_delete: 'write',
+        rfc: 'write',
       },
     },
     sap_read: {

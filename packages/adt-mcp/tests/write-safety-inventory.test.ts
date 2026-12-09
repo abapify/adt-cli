@@ -154,6 +154,38 @@ test('sap_admin FLP and certificate actions use exact read inventory with shared
   }
 });
 
+test('sap_admin rfc uses the existing exact external invocation inventory with shared implementation evidence', () => {
+  const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'rfc');
+  assert.ok(entry, 'sap_admin/rfc must have exact inventory evidence');
+  assert.strictEqual(entry.id, 'sap.execution.rfc_call');
+  assert.strictEqual(entry.riskClass, 'external_side_effects');
+  assert.strictEqual(entry.mutationKind, 'external_call');
+  assert.ok(
+    entry.surfaceBindings.some(
+      (binding) =>
+        binding.surface === 'mcp' &&
+        binding.operation === 'sap_admin' &&
+        binding.action === 'rfc',
+    ),
+    'sap_admin/rfc must be an exact facade binding',
+  );
+  assert.ok(
+    entry.surfaceBindings.some(
+      (binding) =>
+        binding.surface === 'mcp' && binding.operation === 'call_rfc',
+    ),
+    'fine-grained call_rfc binding must remain on the same inventory identity',
+  );
+  assert.ok(
+    entry.evidence.some(
+      (evidence) =>
+        evidence.file === 'packages/adt-mcp/src/lib/tools/rfc-operations.ts' &&
+        evidence.symbol === 'executeRfcCall',
+    ),
+    'sap.execution.rfc_call inventory must evidence the shared RFC operation implementation',
+  );
+});
+
 test('sap_admin certificate mutations use existing exact inventory identities with shared implementation evidence', () => {
   const cases = [
     [
