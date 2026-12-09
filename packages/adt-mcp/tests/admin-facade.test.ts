@@ -66,6 +66,9 @@ const ADMIN_FINE_ACTIONS = {
   gcts_list_branches: 'gcts_list_branches',
   gcts_log: 'gcts_log',
   gcts_config: 'gcts_config_get',
+  gcts_create_branch: 'gcts_create_branch',
+  gcts_checkout_branch: 'gcts_checkout_branch',
+  gcts_switch_branch: 'gcts_switch_branch',
 } as const;
 
 type AdminFineFacadeAction =
@@ -171,6 +174,7 @@ describe('sap_admin partial facade integration', () => {
         allowWrites: true,
         allowDestructiveDelete: true,
         allowExternalSideEffects: true,
+        allowTransportMutation: true,
       },
       clientFactory: (params: ConnectionParams): AdtClient => {
         clientFactoryCalls++;
@@ -562,6 +566,141 @@ describe('sap_admin partial facade integration', () => {
     );
   });
 
+  it('dispatches gcts_create_branch with exact fine-grained output parity and exact POST endpoint/body behavior', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_create_branch', {
+      rid: 'example-repo',
+      name: 'feature/no-flags',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches',
+      'POST',
+      'gCTS branch create',
+    );
+    const expectedBody = JSON.stringify({
+      branch: 'feature/no-flags',
+      type: 'global',
+      isSymbolic: false,
+      isPeeled: false,
+    });
+    assert.equal(matches[0]?.body, expectedBody);
+    assert.equal(matches[1]?.body, expectedBody);
+  });
+
+  it('preserves exact gcts_create_branch local/symbolic/peeled body construction', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_create_branch', {
+      rid: 'example-repo',
+      name: 'feature/local',
+      localOnly: true,
+      symbolic: true,
+      peeled: true,
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches',
+      'POST',
+      'gCTS local branch create',
+    );
+    const expectedBody = JSON.stringify({
+      branch: 'feature/local',
+      type: 'local',
+      isSymbolic: true,
+      isPeeled: true,
+    });
+    assert.equal(matches[0]?.body, expectedBody);
+    assert.equal(matches[1]?.body, expectedBody);
+  });
+
+  it('dispatches gcts_checkout_branch with explicit currentBranch without repository auto-detection', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_checkout_branch', {
+      rid: 'example-repo',
+      branch: 'feature',
+      currentBranch: 'current-main',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/current-main/switch',
+      'GET',
+      'gCTS branch checkout',
+    );
+    assert.ok(matches[0]?.url.includes('branch=feature'));
+    assert.equal(matches[1]?.url, matches[0]?.url);
+    assert.ok(
+      !mockAdt.requests.some(
+        (request) =>
+          request.url.split('?')[0] ===
+          '/sap/bc/cts_abapvcs/repository/example-repo',
+      ),
+      'explicit currentBranch must avoid repository auto-detection',
+    );
+  });
+
+  it('dispatches gcts_switch_branch with explicit currentBranch without repository auto-detection', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_switch_branch', {
+      rid: 'example-repo',
+      target: 'feature',
+      currentBranch: 'current-main',
+    });
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/current-main/switch',
+      'GET',
+      'gCTS branch switch',
+    );
+    assert.ok(matches[0]?.url.includes('branch=feature'));
+    assert.equal(matches[1]?.url, matches[0]?.url);
+    assert.ok(
+      !mockAdt.requests.some(
+        (request) =>
+          request.url.split('?')[0] ===
+          '/sap/bc/cts_abapvcs/repository/example-repo',
+      ),
+      'explicit currentBranch must avoid repository auto-detection',
+    );
+  });
+
+  it('preserves omitted-currentBranch checkout auto-detection endpoint order and count', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_checkout_branch', {
+      rid: 'example-repo',
+      branch: 'feature',
+    });
+    const relevantPaths = mockAdt.requests
+      .filter(
+        (request) =>
+          request.method === 'GET' &&
+          request.url.startsWith('/sap/bc/cts_abapvcs/repository/example-repo'),
+      )
+      .map((request) => request.url.split('?')[0]);
+    assert.deepEqual(relevantPaths, [
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+    ]);
+  });
+
+  it('preserves omitted-currentBranch switch auto-detection endpoint order and count', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_switch_branch', {
+      rid: 'example-repo',
+      target: 'feature',
+    });
+    const relevantPaths = mockAdt.requests
+      .filter(
+        (request) =>
+          request.method === 'GET' &&
+          request.url.startsWith('/sap/bc/cts_abapvcs/repository/example-repo'),
+      )
+      .map((request) => request.url.split('?')[0]);
+    assert.deepEqual(relevantPaths, [
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches/main/switch',
+    ]);
+  });
+
   it('preserves exact fine-grained gCTS error prefixes at an error boundary', async () => {
     const args = {
       baseUrl: 'http://127.0.0.1:1',
@@ -612,6 +751,32 @@ describe('sap_admin partial facade integration', () => {
         'gcts_config_unset',
         { rid: 'example-repo', action: 'unset', key: 'MY_KEY' },
         'gcts_config failed: ',
+      ],
+      [
+        'gcts_create_branch',
+        'gcts_create_branch',
+        { rid: 'example-repo', name: 'feature/error' },
+        'gcts_create_branch failed: ',
+      ],
+      [
+        'gcts_checkout_branch',
+        'gcts_checkout_branch',
+        {
+          rid: 'example-repo',
+          branch: 'feature/error',
+          currentBranch: 'main',
+        },
+        'gcts_checkout_branch failed: ',
+      ],
+      [
+        'gcts_switch_branch',
+        'gcts_switch_branch',
+        {
+          rid: 'example-repo',
+          target: 'feature/error',
+          currentBranch: 'main',
+        },
+        'gcts_switch_branch failed: ',
       ],
     ] as const;
 
@@ -703,6 +868,144 @@ describe('sap_admin partial facade integration', () => {
         key: 'MY_KEY',
         unexpected: true,
       },
+      { action: 'gcts_create_branch', name: 'feature/x' },
+      { action: 'gcts_create_branch', rid: 'example-repo' },
+      { action: 'gcts_create_branch', rid: '', name: 'feature/x' },
+      { action: 'gcts_create_branch', rid: 'example-repo', name: '' },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        localOnly: 'yes',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        branch: 'feature/cross',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        target: 'feature/cross',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        currentBranch: 'main',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo/branches',
+      },
+      {
+        action: 'gcts_create_branch',
+        rid: 'example-repo',
+        name: 'feature/x',
+        unexpected: true,
+      },
+      { action: 'gcts_checkout_branch', branch: 'feature/x' },
+      { action: 'gcts_checkout_branch', rid: 'example-repo' },
+      { action: 'gcts_checkout_branch', rid: '', branch: 'feature/x' },
+      { action: 'gcts_checkout_branch', rid: 'example-repo', branch: '' },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        currentBranch: '',
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        name: 'feature/cross',
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        target: 'feature/cross',
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        localOnly: true,
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        objectUris: ['/sap/bc/cts_abapvcs/repository/example-repo'],
+      },
+      {
+        action: 'gcts_checkout_branch',
+        rid: 'example-repo',
+        branch: 'feature/x',
+        unexpected: true,
+      },
+      { action: 'gcts_switch_branch', target: 'feature/x' },
+      { action: 'gcts_switch_branch', rid: 'example-repo' },
+      { action: 'gcts_switch_branch', rid: '', target: 'feature/x' },
+      { action: 'gcts_switch_branch', rid: 'example-repo', target: '' },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        currentBranch: '',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        name: 'feature/cross',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        branch: 'feature/cross',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        symbolic: true,
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo',
+      },
+      {
+        action: 'gcts_switch_branch',
+        rid: 'example-repo',
+        target: 'feature/x',
+        unexpected: true,
+      },
       { action: 'gcts_list_repos', rid: 'example-repo' },
       {
         action: 'gcts_list_branches',
@@ -736,7 +1039,7 @@ describe('sap_admin partial facade integration', () => {
     ]) {
       await assertRejectedBeforeResolution(
         args,
-        /rid|key|does not accept|Invalid input|Invalid arguments|objectUri|unexpected|value|corrnr/u,
+        /rid|key|name|branch|target|currentBranch|localOnly|symbolic|does not accept|Invalid input|Invalid arguments|objectUri|objectUris|unexpected|value|corrnr/u,
       );
     }
   });
@@ -764,6 +1067,14 @@ describe('sap_admin partial facade integration', () => {
         value: 'my-value',
       },
       /value|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'system_info', branch: 'main' },
+      /branch|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'rfc', functionModule: 'STFC_CONNECTION', target: 'main' },
+      /target|does not accept|Invalid arguments/u,
     );
   });
 

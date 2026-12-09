@@ -344,6 +344,25 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
   },
   {
+    // gCTS branch repository ids and branch names are ancillary-service
+    // invocation input, not repository policy evidence. Facade validation
+    // rejects generic control flags later, so none of them may surface as
+    // input evidence first.
+    operation: 'sap_admin',
+    action: 'gcts_create_branch',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_checkout_branch',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_switch_branch',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     // RFC payload and module names are security-sensitive invocation detail,
     // not policy object evidence. Facade RFC input evidence is intentionally
     // empty; even irrelevant generic control flags are omitted because facade
@@ -584,21 +603,30 @@ function sapWriteInvocationOverride({
   return undefined;
 }
 
-function sapAdminGctsConfigInvocationOverride({
+const SAP_ADMIN_GCTS_ANCILLARY_MUTATION_ACTIONS = new Set([
+  'gcts_config_set',
+  'gcts_config_unset',
+  'gcts_create_branch',
+  'gcts_checkout_branch',
+  'gcts_switch_branch',
+]);
+
+function sapAdminGctsMutationInvocationOverride({
   operation,
   args,
   invocation,
 }: InvocationOverrideContext): WriteSafetyOperationInvocation | undefined {
   if (
     operation !== 'sap_admin' ||
-    (args.action !== 'gcts_config_set' && args.action !== 'gcts_config_unset')
+    typeof args.action !== 'string' ||
+    !SAP_ADMIN_GCTS_ANCILLARY_MUTATION_ACTIONS.has(args.action)
   ) {
     return undefined;
   }
-  // Facade gCTS config input is ancillary-service invocation input only.
-  // rid/key/value are never object, package, or transport selectors, and
-  // invalid generic facade fields rejected later must not become effective
-  // policy evidence first.
+  // Facade gCTS mutation input is ancillary-service invocation input only.
+  // rid/config keys/values/branch names are never object, package, or
+  // transport selectors, and invalid generic facade fields rejected later
+  // must not become effective policy evidence first.
   return {
     ...invocation,
     objectType: undefined,
@@ -657,7 +685,7 @@ function exactInvocationOverride(
 ): WriteSafetyOperationInvocation | undefined {
   return (
     sapWriteInvocationOverride(context) ??
-    sapAdminGctsConfigInvocationOverride(context) ??
+    sapAdminGctsMutationInvocationOverride(context) ??
     sapTransportInvocationOverride(context) ??
     atcRunInvocationOverride(context)
   );

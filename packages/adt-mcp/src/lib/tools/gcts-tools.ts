@@ -17,11 +17,14 @@ import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import { resolveClient } from './session-helpers';
 import {
+  executeGctsCheckoutBranch,
   executeGctsConfig,
+  executeGctsCreateBranch,
   executeGctsGetRepoRead,
   executeGctsListBranchesRead,
   executeGctsListReposRead,
   executeGctsLogRead,
+  executeGctsSwitchBranch,
 } from './gcts-operations';
 
 type ToolResult =
@@ -214,28 +217,7 @@ export function registerGctsCheckoutBranchTool(
         .optional()
         .describe('Current branch (auto-detected if omitted)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        let current = args.currentBranch;
-        if (!current) {
-          try {
-            const r = await client.adt.gcts.repository.get(args.rid);
-            current = r.result?.branch ?? 'main';
-          } catch {
-            current = 'main';
-          }
-        }
-        const res = await client.adt.gcts.repository.checkout(
-          args.rid,
-          current,
-          args.branch,
-        );
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_checkout_branch failed', e);
-      }
-    },
+    async (args, extra) => executeGctsCheckoutBranch(ctx, args, extra ?? {}),
   );
 }
 
@@ -266,21 +248,7 @@ export function registerGctsCreateBranchTool(
       symbolic: z.boolean().optional(),
       peeled: z.boolean().optional(),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const body = {
-          branch: args.name,
-          type: args.localOnly ? ('local' as const) : ('global' as const),
-          isSymbolic: Boolean(args.symbolic),
-          isPeeled: Boolean(args.peeled),
-        };
-        const res = await client.adt.gcts.branches.create(args.rid, body);
-        return okJson(res.branch ?? res);
-      } catch (e) {
-        return errMsg('gcts_create_branch failed', e);
-      }
-    },
+    async (args, extra) => executeGctsCreateBranch(ctx, args, extra ?? {}),
   );
 }
 
@@ -297,28 +265,7 @@ export function registerGctsSwitchBranchTool(
       target: z.string().describe('Target branch'),
       currentBranch: z.string().optional(),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        let current = args.currentBranch;
-        if (!current) {
-          try {
-            const r = await client.adt.gcts.repository.get(args.rid);
-            current = r.result?.branch ?? 'main';
-          } catch {
-            current = 'main';
-          }
-        }
-        const res = await client.adt.gcts.branches.switch(
-          args.rid,
-          current,
-          args.target,
-        );
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_switch_branch failed', e);
-      }
-    },
+    async (args, extra) => executeGctsSwitchBranch(ctx, args, extra ?? {}),
   );
 }
 

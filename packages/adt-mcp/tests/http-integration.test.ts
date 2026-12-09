@@ -371,6 +371,29 @@ describe('adt-mcp HTTP integration', () => {
           'gcts_config_unset',
           { rid: 'example-repo', action: 'unset', key: 'MY_KEY' },
         ],
+        [
+          'gcts_create_branch',
+          'gcts_create_branch',
+          { rid: 'example-repo', name: 'feature/http' },
+        ],
+        [
+          'gcts_checkout_branch',
+          'gcts_checkout_branch',
+          {
+            rid: 'example-repo',
+            branch: 'feature/http',
+            currentBranch: 'main',
+          },
+        ],
+        [
+          'gcts_switch_branch',
+          'gcts_switch_branch',
+          {
+            rid: 'example-repo',
+            target: 'feature/http',
+            currentBranch: 'main',
+          },
+        ],
       ] as const;
 
       for (const [fineName, action, args] of cases) {

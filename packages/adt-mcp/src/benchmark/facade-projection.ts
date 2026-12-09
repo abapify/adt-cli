@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset actions. Coarse gcts, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch actions. Coarse gcts, all other mutating gCTS operations, and generic operation dispatch remain projection-only or unimplemented.',
     [
       'connect',
       'disconnect',
@@ -402,6 +402,9 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'gcts_config_list',
       'gcts_config_set',
       'gcts_config_unset',
+      'gcts_create_branch',
+      'gcts_checkout_branch',
+      'gcts_switch_branch',
       'gcts',
     ],
     {
@@ -460,7 +463,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       },
       rid: {
         description:
-          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset actions; ancillary-service routing input rather than SAP object/package/transport evidence',
+          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, gcts_config_list, gcts_config_set, gcts_config_unset, gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch actions; ancillary-service routing input rather than SAP object/package/transport evidence',
         type: 'string',
         minLength: 1,
       },
@@ -475,6 +478,45 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
           'Required non-empty secret-sensitive gCTS repository configuration value for the implemented typed gcts_config_set action only; rejected by gcts_config_unset and never copied into write-safety or audit evidence',
         type: 'string',
         minLength: 1,
+      },
+      name: {
+        description:
+          'Required non-empty branch name for the implemented typed gcts_create_branch action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      branch: {
+        description:
+          'Required non-empty branch name for the implemented typed gcts_checkout_branch action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      target: {
+        description:
+          'Required non-empty target branch for the implemented typed gcts_switch_branch action only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      currentBranch: {
+        description:
+          'Optional non-empty current branch override for the implemented typed gcts_checkout_branch and gcts_switch_branch actions only; ancillary-service invocation input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      localOnly: {
+        description:
+          'Optional create-local-only flag for the implemented typed gcts_create_branch action only',
+        type: 'boolean',
+      },
+      symbolic: {
+        description:
+          'Optional symbolic-ref flag for the implemented typed gcts_create_branch action only',
+        type: 'boolean',
+      },
+      peeled: {
+        description:
+          'Optional peeled-ref flag for the implemented typed gcts_create_branch action only',
+        type: 'boolean',
       },
       operation: {
         description:

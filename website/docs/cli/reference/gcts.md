@@ -177,11 +177,11 @@ adt gcts repo checkout [options] <rid> <branch> [currentBranch]
 
 **Arguments**
 
-| Argument          | Description                                                                   | Default |
-| ----------------- | ----------------------------------------------------------------------------- | ------- |
-| `<rid>`           | Repository ID                                                                 |         |
-| `<branch>`        | Target branch name                                                            |         |
-| `[currentBranch]` | Current branch (optional — inferred from repo if omitted; defaults to "main") |         |
+| Argument          | Description                                                                                      | Default |
+| ----------------- | ------------------------------------------------------------------------------------------------ | ------- |
+| `<rid>`           | Repository ID                                                                                    |         |
+| `<branch>`        | Target branch name                                                                               |         |
+| `[currentBranch]` | Current branch (optional — inferred from repo if omitted; missing/empty repo branch uses "main") |         |
 
 **Options**
 
@@ -283,11 +283,11 @@ adt gcts branch switch [options] <rid> <target> [current]
 
 **Arguments**
 
-| Argument    | Description                         | Default |
-| ----------- | ----------------------------------- | ------- |
-| `<rid>`     | Repository ID                       |         |
-| `<target>`  | Target branch name                  |         |
-| `[current]` | Current branch (defaults to "main") |         |
+| Argument    | Description                                                                                      | Default |
+| ----------- | ------------------------------------------------------------------------------------------------ | ------- |
+| `<rid>`     | Repository ID                                                                                    |         |
+| `<target>`  | Target branch name                                                                               |         |
+| `[current]` | Current branch (optional — inferred from repo if omitted; missing/empty repo branch uses "main") |         |
 
 **Options**
 

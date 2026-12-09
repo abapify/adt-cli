@@ -92,6 +92,9 @@ test('admin facade action classes separate implemented access from fail-closed u
     'rfc',
     'gcts_config_set',
     'gcts_config_unset',
+    'gcts_create_branch',
+    'gcts_checkout_branch',
+    'gcts_switch_branch',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
@@ -104,7 +107,13 @@ test('admin facade action classes separate implemented access from fail-closed u
       'write',
     );
   }
-  for (const action of ['gcts_config_set', 'gcts_config_unset'] as const) {
+  for (const action of [
+    'gcts_config_set',
+    'gcts_config_unset',
+    'gcts_create_branch',
+    'gcts_checkout_branch',
+    'gcts_switch_branch',
+  ] as const) {
     assert.strictEqual(
       isMcpToolAllowed(
         { classes: ['read'], destinationKeys: ['dev'] },
@@ -844,9 +853,9 @@ test('destination mode lists the exact partial facade without raw URI fields and
       'gcts_clone_repo',
       'gcts_delete_repo',
       'gcts_pull',
-      'gcts_checkout_branch',
-      'gcts_create_branch',
-      'gcts_switch_branch',
+      'gcts_push',
+      'gcts_delete_branch',
+      'gcts_branch_delete',
       'gcts_commit',
       'operation',
     ] as const) {
@@ -856,7 +865,13 @@ test('destination mode lists the exact partial facade without raw URI fields and
         `${action} fails closed as write`,
       );
     }
-    for (const action of ['gcts_config_set', 'gcts_config_unset'] as const) {
+    for (const action of [
+      'gcts_config_set',
+      'gcts_config_unset',
+      'gcts_create_branch',
+      'gcts_checkout_branch',
+      'gcts_switch_branch',
+    ] as const) {
       assert.strictEqual(
         operationClassForMcpTool('sap_admin', { action }),
         'write',
@@ -1038,6 +1053,9 @@ test('destination mode projects sap_activate only to write authority with exact 
         'gcts_config_list',
         'gcts_config_set',
         'gcts_config_unset',
+        'gcts_create_branch',
+        'gcts_checkout_branch',
+        'gcts_switch_branch',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1132,6 +1150,23 @@ test('destination mode projects sap_activate only to write authority with exact 
         { rid: 'example-repo', key: 'MY_KEY', value: 'my-value' },
       ],
       ['gcts_config_unset', { rid: 'example-repo', key: 'MY_KEY' }],
+      ['gcts_create_branch', { rid: 'example-repo', name: 'feature/scope' }],
+      [
+        'gcts_checkout_branch',
+        {
+          rid: 'example-repo',
+          branch: 'feature/scope',
+          currentBranch: 'main',
+        },
+      ],
+      [
+        'gcts_switch_branch',
+        {
+          rid: 'example-repo',
+          target: 'feature/scope',
+          currentBranch: 'main',
+        },
+      ],
     ] as const) {
       const wrongDestinationConfig = await client.callTool({
         name: 'sap_admin',

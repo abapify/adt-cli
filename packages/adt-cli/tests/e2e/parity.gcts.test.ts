@@ -179,6 +179,7 @@ describe('parity: gcts', () => {
       '--json',
     ]);
     expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<{ branch?: { name?: string } }>(cli);
 
     const mcp = await callMcpTool<{ name?: string }>(
       harness,
@@ -186,7 +187,51 @@ describe('parity: gcts', () => {
       { rid: RID, name: 'feature/mcp' },
     );
     expect(mcp.isError).toBe(false);
-    expect(typeof mcp.json.name).toBe('string');
+    expect(cliJson?.branch).toEqual(mcp.json);
+  });
+
+  it('switch branch: CLI `gcts branch switch` and MCP `gcts_switch_branch`', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'branch',
+      'switch',
+      RID,
+      'feature/cli',
+      'main',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<{ result?: string }>(cli);
+
+    const mcp = await callMcpTool<{ result?: string }>(
+      harness,
+      'gcts_switch_branch',
+      { rid: RID, target: 'feature/mcp', currentBranch: 'main' },
+    );
+    expect(mcp.isError).toBe(false);
+    expect(cliJson).toEqual(mcp.json);
+  });
+
+  it('checkout branch: CLI `gcts repo checkout` and MCP `gcts_checkout_branch`', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'repo',
+      'checkout',
+      RID,
+      'feature/cli',
+      'main',
+      '--json',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+    const cliJson = extractJson<{ result?: string }>(cli);
+
+    const mcp = await callMcpTool<{ result?: string }>(
+      harness,
+      'gcts_checkout_branch',
+      { rid: RID, branch: 'feature/mcp', currentBranch: 'main' },
+    );
+    expect(mcp.isError).toBe(false);
+    expect(cliJson).toEqual(mcp.json);
   });
 
   it('commit: CLI `gcts commit <rid> -d PKG` and MCP `gcts_commit`', async () => {
@@ -267,6 +312,29 @@ describe('parity: gcts', () => {
         'gcts_config',
         { rid: RID, action: 'unset', key: 'MY_KEY' },
         'gcts_config_unset',
+      ],
+      [
+        'gcts_create_branch',
+        { rid: RID, name: 'feature/facade-create' },
+        'gcts_create_branch',
+      ],
+      [
+        'gcts_checkout_branch',
+        {
+          rid: RID,
+          branch: 'feature/facade-checkout',
+          currentBranch: 'main',
+        },
+        'gcts_checkout_branch',
+      ],
+      [
+        'gcts_switch_branch',
+        {
+          rid: RID,
+          target: 'feature/facade-switch',
+          currentBranch: 'main',
+        },
+        'gcts_switch_branch',
       ],
     ] as const;
 

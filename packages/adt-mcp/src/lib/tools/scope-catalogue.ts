@@ -263,6 +263,9 @@ export const MCP_TOOL_SCOPE_CATALOGUE: Readonly<Record<string, McpToolScope>> =
         gcts_config_list: 'read',
         gcts_config_set: 'write',
         gcts_config_unset: 'write',
+        gcts_create_branch: 'write',
+        gcts_checkout_branch: 'write',
+        gcts_switch_branch: 'write',
       },
     },
     sap_read: {

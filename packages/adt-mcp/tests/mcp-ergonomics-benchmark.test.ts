@@ -180,6 +180,14 @@ describe('MCP ergonomics benchmark', () => {
       current.evidenceBoundaries.projection,
       /gcts_config_get, gcts_config_list, gcts_config_set, and gcts_config_unset are exact typed aliases over fine-grained gcts_config get\/list\/set\/unset behavior/i,
     );
+    assert.match(
+      current.evidenceBoundaries.projection,
+      /gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch are exact typed aliases over the fine-grained branch mutation tools through shared operations/i,
+    );
+    assert.match(
+      current.evidenceBoundaries.implementedFacade,
+      /typed transport-mutation-gated gCTS branch mutation actions gcts_create_branch, gcts_checkout_branch, and gcts_switch_branch/i,
+    );
     assert.doesNotMatch(
       current.evidenceBoundaries.projection,
       /lint_and_fix and list_rules remain projection-only/i,
@@ -214,7 +222,7 @@ describe('MCP ergonomics benchmark', () => {
     );
     assert.match(
       current.implementedPartialFacade.boundary,
-      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos\/gcts_get_repo\/gcts_list_branches\/gcts_log\/gcts_config_get\/gcts_config_list actions and typed write-gated gcts_config_set\/gcts_config_unset mutations/i,
+      /sap_admin implements connect\/disconnect\/session lifecycle control plus read-only system_info\/discovery, typed flp_list_catalogs\/flp_list_groups\/flp_list_tiles\/flp_get_tile and certificates_list_pses\/certificates_list reads, and write\/destructive-delete-gated certificates_upload\/certificates_delete mutations, and external-side-effects-gated rfc invocation plus typed read-only gcts_list_repos\/gcts_get_repo\/gcts_list_branches\/gcts_log\/gcts_config_get\/gcts_config_list actions and typed write-gated gcts_config_set\/gcts_config_unset mutations and typed transport-mutation-gated gcts_create_branch\/gcts_checkout_branch\/gcts_switch_branch mutations/i,
     );
     assert.match(
       current.evidenceBoundaries.implementedFacade,
@@ -272,6 +280,9 @@ describe('MCP ergonomics benchmark', () => {
       'gcts_config_list',
       'gcts_config_set',
       'gcts_config_unset',
+      'gcts_create_branch',
+      'gcts_checkout_branch',
+      'gcts_switch_branch',
       'gcts',
     ]);
     assert.equal(
@@ -293,6 +304,13 @@ describe('MCP ergonomics benchmark', () => {
     assert.equal(properties.rid?.type, 'string');
     assert.equal(properties.key?.type, 'string');
     assert.equal(properties.value?.type, 'string');
+    assert.equal(properties.name?.type, 'string');
+    assert.equal(properties.branch?.type, 'string');
+    assert.equal(properties.target?.type, 'string');
+    assert.equal(properties.currentBranch?.type, 'string');
+    assert.equal(properties.localOnly?.type, 'boolean');
+    assert.equal(properties.symbolic?.type, 'boolean');
+    assert.equal(properties.peeled?.type, 'boolean');
     assert.equal(properties.parameters?.type, 'object');
     assert.match(
       String(properties.pem?.description),
