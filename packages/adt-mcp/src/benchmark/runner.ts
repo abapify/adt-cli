@@ -739,6 +739,11 @@ export function facadeActionCoverageFailures(
   ];
 }
 
+function baselineCoverageText(task: CanonicalTaskBenchmark): string {
+  if (task.currentCoverage.covered) return 'covered';
+  return `missing ${task.currentCoverage.missingTools.join(', ')}`;
+}
+
 function canonicalTaskSummary(
   tasks: readonly CanonicalTaskBenchmark[],
 ): McpErgonomicsBenchmarkArtifact['canonicalTasks'] {
@@ -944,7 +949,7 @@ function renderCanonicalTaskLines(
       '',
       `- **Goal:** ${task.goal}`,
       `- **Baseline assumptions:** ${task.baselineAssumptions.join(' ')}`,
-      `- **Baseline coverage:** ${task.currentCoverage.covered ? 'covered' : `missing ${task.currentCoverage.missingTools.join(', ')}`}`,
+      `- **Baseline coverage:** ${baselineCoverageText(task)}`,
       '- **Baseline sequence evidence:**',
       ...task.currentSequence.flatMap((step) => [
         `  - \`${step.tool}\` — ${step.purpose}`,
@@ -1031,11 +1036,15 @@ function renderSchemaBudgetLines(
     `| Largest per-tool input-schema UTF-8 bytes | ${formatNumber(budget.measurements.largestPerToolInputSchemaUtf8Bytes)} | ${formatNumber(budget.budgets.perToolInputSchemaUtf8Bytes)} |`,
     `| Largest per-tool input-schema approximate heuristic tokens | ${formatNumber(budget.measurements.largestPerToolInputSchemaApproximateTokens)} | ${formatNumber(budget.budgets.perToolInputSchemaApproximateTokens)} |`,
     '',
-    budget.violations.length === 0
-      ? 'All initial ratchet budgets are met.'
-      : `Budget violations:\n\n${budget.violations.map((violation) => `- ${violation}`).join('\n')}`,
+    renderSchemaBudgetStatus(budget.violations),
     '',
   ];
+}
+
+function renderSchemaBudgetStatus(violations: readonly string[]): string {
+  if (violations.length === 0) return 'All initial ratchet budgets are met.';
+  const items = violations.map((violation) => `- ${violation}`).join('\n');
+  return `Budget violations:\n\n${items}`;
 }
 
 function renderProjectionAndLargestSchemaLines(

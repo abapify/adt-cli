@@ -115,9 +115,8 @@ function hasValidationFailures(failures: BenchmarkValidationFailures): boolean {
 
 function failureSection(section: FailureSectionInput): readonly string[] {
   if (section.failures.length === 0) return [];
-  return [
-    `${section.label}:\n${section.failures.map((failure) => `- ${failure}`).join('\n')}`,
-  ];
+  const items = section.failures.map((failure) => `- ${failure}`).join('\n');
+  return [`${section.label}:\n${items}`];
 }
 
 function validationSections(
