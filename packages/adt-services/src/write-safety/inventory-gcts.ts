@@ -221,6 +221,8 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
     surfaceBindings: [
       ...mcp(['gcts_config'], 'set'),
       ...mcp(['gcts_config'], 'unset'),
+      ...mcp(['sap_admin'], 'gcts_config_set'),
+      ...mcp(['sap_admin'], 'gcts_config_unset'),
       ...cli(['gcts config'], 'set'),
       ...cli(['gcts config'], 'unset'),
       ...cli(['gcts config'], 'delete'),
@@ -236,11 +238,28 @@ export const WRITE_SAFETY_GCTS_ENTRIES: readonly WriteSafetyInventoryEntry[] = [
         'registerGctsConfigTool',
       ),
       ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+        'executeGctsConfig',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsConfigSet',
+      ),
+      ev(
+        'mcp',
+        'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+        'executeAdminGctsConfigUnset',
+      ),
+      ev(
         'plugin',
         'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
         'gctsCommand',
       ),
     ],
     confidence: 'source-backed',
+    notes:
+      'The sap_admin gcts_config_set/gcts_config_unset facade bindings are exact typed aliases over the same shared mixed-action implementation and do not create a divergent identity. Repository ids, configuration keys, and configuration values are ancillary-service invocation input, not SAP object/package/transport policy evidence; configuration values may be secrets and are excluded from write-safety and audit input evidence.',
   },
 ];

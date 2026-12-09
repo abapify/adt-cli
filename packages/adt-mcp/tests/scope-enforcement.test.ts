@@ -7,6 +7,7 @@ import { createMcpServer } from '../src/lib/server.js';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry.js';
 import type { ToolContext } from '../src/lib/types.js';
 import {
+  isMcpToolAllowed,
   isMcpToolListed,
   MCP_TOOL_SCOPE_CATALOGUE,
   operationClassForMcpTool,
@@ -89,6 +90,8 @@ test('admin facade action classes separate implemented access from fail-closed u
     'certificates_upload',
     'certificates_delete',
     'rfc',
+    'gcts_config_set',
+    'gcts_config_unset',
   ] as const) {
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
@@ -99,6 +102,26 @@ test('admin facade action classes separate implemented access from fail-closed u
     assert.strictEqual(
       operationClassForMcpTool('sap_admin', { action }),
       'write',
+    );
+  }
+  for (const action of ['gcts_config_set', 'gcts_config_unset'] as const) {
+    assert.strictEqual(
+      isMcpToolAllowed(
+        { classes: ['read'], destinationKeys: ['dev'] },
+        'sap_admin',
+        { action, destination: 'dev' },
+      ),
+      false,
+      `${action} is not admitted by read-only authority`,
+    );
+    assert.strictEqual(
+      isMcpToolAllowed(
+        { classes: ['read', 'write'], destinationKeys: ['dev'] },
+        'sap_admin',
+        { action, destination: 'dev' },
+      ),
+      true,
+      `${action} is admitted by write authority`,
     );
   }
   assert.strictEqual(operationClassForMcpTool('sap_admin', {}), 'write');
@@ -818,14 +841,26 @@ test('destination mode lists the exact partial facade without raw URI fields and
     for (const action of [
       'gcts',
       'gcts_create_repo',
-      'gcts_config_set',
-      'gcts_config_unset',
+      'gcts_clone_repo',
+      'gcts_delete_repo',
+      'gcts_pull',
+      'gcts_checkout_branch',
+      'gcts_create_branch',
+      'gcts_switch_branch',
+      'gcts_commit',
       'operation',
     ] as const) {
       assert.strictEqual(
         operationClassForMcpTool('sap_admin', { action }),
         'write',
         `${action} fails closed as write`,
+      );
+    }
+    for (const action of ['gcts_config_set', 'gcts_config_unset'] as const) {
+      assert.strictEqual(
+        operationClassForMcpTool('sap_admin', { action }),
+        'write',
+        `${action} classifies as an implemented write action`,
       );
     }
 
@@ -1001,6 +1036,8 @@ test('destination mode projects sap_activate only to write authority with exact 
         'gcts_log',
         'gcts_config_get',
         'gcts_config_list',
+        'gcts_config_set',
+        'gcts_config_unset',
       ],
       'write authority projects the exact full implemented sap_admin action enum',
     );
@@ -1088,6 +1125,54 @@ test('destination mode projects sap_activate only to write authority with exact 
       /WRITE_SAFETY_READ_ONLY_MODE/u,
       'destination admission happens before write-safety denial for the write-class mutation action',
     );
+
+    for (const [action, extraArgs] of [
+      [
+        'gcts_config_set',
+        { rid: 'example-repo', key: 'MY_KEY', value: 'my-value' },
+      ],
+      ['gcts_config_unset', { rid: 'example-repo', key: 'MY_KEY' }],
+    ] as const) {
+      const wrongDestinationConfig = await client.callTool({
+        name: 'sap_admin',
+        arguments: {
+          destination: 'prod',
+          action,
+          ...extraArgs,
+        },
+      });
+      assert.strictEqual(wrongDestinationConfig.isError, true);
+      assert.strictEqual(
+        (
+          wrongDestinationConfig.content as Array<{
+            type: 'text';
+            text: string;
+          }>
+        )[0]?.text,
+        'mcp_scope_denied',
+        `${action} is not admitted for a wrong destination`,
+      );
+
+      const scopedConfigMutation = await client.callTool({
+        name: 'sap_admin',
+        arguments: {
+          destination: 'dev',
+          action,
+          ...extraArgs,
+        },
+      });
+      assert.strictEqual(scopedConfigMutation.isError, true);
+      assert.match(
+        (
+          scopedConfigMutation.content as Array<{
+            type: 'text';
+            text: string;
+          }>
+        )[0]?.text ?? '',
+        /WRITE_SAFETY_READ_ONLY_MODE/u,
+        `destination admission happens before write-safety denial for ${action}`,
+      );
+    }
 
     const wrongDestinationRfc = await client.callTool({
       name: 'sap_admin',

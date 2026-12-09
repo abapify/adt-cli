@@ -330,6 +330,20 @@ const INPUT_PROJECTION_RULES: readonly InputProjectionRule[] = [
     stringKeys: ['context', 'applic', 'certId'],
   },
   {
+    // gCTS repository ids, configuration keys, and especially configuration
+    // values are ancillary-service invocation input, not repository policy
+    // evidence. Values may be secrets. Facade validation rejects generic
+    // control flags later, so none of them may surface as input evidence.
+    operation: 'sap_admin',
+    action: 'gcts_config_set',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
+    operation: 'sap_admin',
+    action: 'gcts_config_unset',
+    omitKeys: ['activate', 'dryRun', 'releaseAll', 'recursive'],
+  },
+  {
     // RFC payload and module names are security-sensitive invocation detail,
     // not policy object evidence. Facade RFC input evidence is intentionally
     // empty; even irrelevant generic control flags are omitted because facade
@@ -585,6 +599,22 @@ export function mcpWriteSafetyInvocation(
       objectType: undefined,
       objectName: undefined,
       packageName: undefined,
+    };
+  }
+  if (
+    operation === 'sap_admin' &&
+    (args.action === 'gcts_config_set' || args.action === 'gcts_config_unset')
+  ) {
+    // Facade gCTS config input is ancillary-service invocation input only.
+    // rid/key/value are never object, package, or transport selectors, and
+    // invalid generic facade fields rejected later must not become effective
+    // policy evidence first.
+    return {
+      ...invocation,
+      objectType: undefined,
+      objectName: undefined,
+      packageName: undefined,
+      transportRequest: undefined,
     };
   }
   if (

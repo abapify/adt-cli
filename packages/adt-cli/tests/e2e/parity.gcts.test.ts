@@ -6,12 +6,12 @@
  * in-process mock ADT server (`/sap/bc/cts_abapvcs/` routes) configured in
  * `@abapify/adt-fixtures/mock-server`.
  *
- * Facade parity below is transitive mock evidence: `sap_admin` read-only
- * gCTS actions must exactly equal the fine-grained MCP tools, while the
- * canonical CLI commands already have their own fine-grained parity evidence
- * in this file. No live SAP validation is claimed. The CLI has no direct
- * `repo get` command; the existing `config list` comparison is the nearest
- * CLI evidence for repository metadata.
+ * Facade parity below is transitive mock evidence: `sap_admin` typed gCTS
+ * actions must exactly equal the fine-grained MCP tools, while the canonical
+ * CLI commands already have their own fine-grained parity evidence in this
+ * file. No live SAP validation is claimed. The CLI has no direct `repo get`
+ * command; the existing `config list` comparison is the nearest CLI evidence
+ * for repository metadata.
  */
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest';
@@ -246,7 +246,7 @@ describe('parity: gcts', () => {
     expect(mcp.json.key).toBe('VCS_TARGET_DIR');
   });
 
-  it('facade read-only gCTS actions exactly equal fine-grained MCP output through the shared mock', async () => {
+  it('facade typed gCTS actions exactly equal fine-grained MCP output through the shared mock', async () => {
     const cases = [
       ['gcts_list_repos', {}, 'gcts_list_repos'],
       ['gcts_get_repo', { rid: RID }, 'gcts_get_repo'],
@@ -258,6 +258,16 @@ describe('parity: gcts', () => {
         'gcts_config_get',
       ],
       ['gcts_config', { rid: RID, action: 'list' }, 'gcts_config_list'],
+      [
+        'gcts_config',
+        { rid: RID, action: 'set', key: 'MY_KEY', value: 'my-value' },
+        'gcts_config_set',
+      ],
+      [
+        'gcts_config',
+        { rid: RID, action: 'unset', key: 'MY_KEY' },
+        'gcts_config_unset',
+      ],
     ] as const;
 
     for (const [fineTool, args, facadeAction] of cases) {
@@ -287,6 +297,24 @@ describe('parity: gcts', () => {
       harness,
       'gcts_config',
       { rid: RID, action: 'set', key: 'MY_KEY', value: 'my-value' },
+    );
+    expect(mcp.isError).toBe(false);
+  });
+
+  it('config unset: CLI `gcts config unset KEY` and MCP `gcts_config action=unset`', async () => {
+    const cli = await runCliCommand(harness, [
+      'gcts',
+      'config',
+      RID,
+      'unset',
+      'MY_KEY',
+    ]);
+    expect(cli.exitCode, cli.stderr || cli.stdout).toBe(0);
+
+    const mcp = await callMcpTool<Record<string, unknown>>(
+      harness,
+      'gcts_config',
+      { rid: RID, action: 'unset', key: 'MY_KEY' },
     );
     expect(mcp.isError).toBe(false);
   });

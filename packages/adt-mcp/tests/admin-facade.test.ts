@@ -70,7 +70,9 @@ const ADMIN_FINE_ACTIONS = {
 
 type AdminFineFacadeAction =
   | (typeof ADMIN_FINE_ACTIONS)[keyof typeof ADMIN_FINE_ACTIONS]
-  | 'gcts_config_list';
+  | 'gcts_config_list'
+  | 'gcts_config_set'
+  | 'gcts_config_unset';
 
 async function assertAdminParity(
   fineName: keyof typeof ADMIN_FINE_ACTIONS,
@@ -505,6 +507,61 @@ describe('sap_admin partial facade integration', () => {
     );
   });
 
+  it('dispatches gcts_config_set with exact fine-grained set output parity and exact POST endpoint/body behavior', async () => {
+    await mockAdt.reset();
+    await assertAdminParity(
+      'gcts_config',
+      {
+        rid: 'example-repo',
+        action: 'set',
+        key: 'MY_KEY',
+        value: 'my-value',
+      },
+      'gcts_config_set',
+    );
+    const matches = assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/config',
+      'POST',
+      'gCTS config set',
+    );
+    assert.equal(
+      matches[0]?.body,
+      JSON.stringify({ key: 'MY_KEY', value: 'my-value' }),
+    );
+    assert.equal(matches[1]?.body, matches[0]?.body);
+    assert.ok(
+      !mockAdt.requests.some(
+        (request) =>
+          request.method === 'POST' &&
+          request.url.startsWith(
+            '/sap/bc/cts_abapvcs/repository/example-repo/config/',
+          ),
+      ),
+      'config set uses the collection endpoint and performs no config-key POST',
+    );
+  });
+
+  it('dispatches gcts_config_unset with exact fine-grained unset output parity and exact DELETE endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity(
+      'gcts_config',
+      { rid: 'example-repo', action: 'unset', key: 'MY_KEY' },
+      'gcts_config_unset',
+    );
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/config/MY_KEY',
+      'DELETE',
+      'gCTS config unset',
+    );
+    assert.ok(
+      !mockAdt.requests.some(
+        (request) =>
+          request.method === 'POST' && request.url.includes('/config'),
+      ),
+      'config unset performs no config collection POST',
+    );
+  });
+
   it('preserves exact fine-grained gCTS error prefixes at an error boundary', async () => {
     const args = {
       baseUrl: 'http://127.0.0.1:1',
@@ -537,6 +594,23 @@ describe('sap_admin partial facade integration', () => {
         'gcts_config',
         'gcts_config_list',
         { rid: 'example-repo', action: 'list' },
+        'gcts_config failed: ',
+      ],
+      [
+        'gcts_config',
+        'gcts_config_set',
+        {
+          rid: 'example-repo',
+          action: 'set',
+          key: 'MY_KEY',
+          value: 'my-value',
+        },
+        'gcts_config failed: ',
+      ],
+      [
+        'gcts_config',
+        'gcts_config_unset',
+        { rid: 'example-repo', action: 'unset', key: 'MY_KEY' },
         'gcts_config failed: ',
       ],
     ] as const;
@@ -572,6 +646,63 @@ describe('sap_admin partial facade integration', () => {
       { action: 'gcts_config_get', rid: 'example-repo', key: '' },
       { action: 'gcts_config_list' },
       { action: 'gcts_config_list', rid: '' },
+      { action: 'gcts_config_set', key: 'MY_KEY', value: 'my-value' },
+      { action: 'gcts_config_set', rid: 'example-repo', value: 'my-value' },
+      { action: 'gcts_config_set', rid: 'example-repo', key: 'MY_KEY' },
+      {
+        action: 'gcts_config_set',
+        rid: '',
+        key: 'MY_KEY',
+        value: 'my-value',
+      },
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: '',
+        value: 'my-value',
+      },
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        value: '',
+      },
+      { action: 'gcts_config_unset', key: 'MY_KEY' },
+      { action: 'gcts_config_unset', rid: 'example-repo' },
+      { action: 'gcts_config_unset', rid: '', key: 'MY_KEY' },
+      { action: 'gcts_config_unset', rid: 'example-repo', key: '' },
+      {
+        action: 'gcts_config_unset',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        value: 'must-not-be-here',
+      },
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        value: 'my-value',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_config_unset',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        branch: 'main',
+      },
+      {
+        action: 'gcts_config_set',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        value: 'my-value',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo/config',
+      },
+      {
+        action: 'gcts_config_unset',
+        rid: 'example-repo',
+        key: 'MY_KEY',
+        unexpected: true,
+      },
       { action: 'gcts_list_repos', rid: 'example-repo' },
       {
         action: 'gcts_list_branches',
@@ -595,6 +726,7 @@ describe('sap_admin partial facade integration', () => {
         key: 'VCS_TARGET_DIR',
         corrnr: 'DEVK900001',
       },
+      { action: 'gcts_list_repos', value: 'my-value' },
       {
         action: 'gcts_get_repo',
         rid: 'example-repo',
@@ -625,6 +757,13 @@ describe('sap_admin partial facade integration', () => {
         rid: 'example-repo',
       },
       /rid|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'certificates_list_pses',
+        value: 'my-value',
+      },
+      /value|does not accept|Invalid arguments/u,
     );
   });
 

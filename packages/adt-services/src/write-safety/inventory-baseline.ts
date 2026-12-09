@@ -382,7 +382,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Present because gcts_config is mixed-action; write actions are inventoried separately. The sap_admin gcts_config_get/gcts_config_list facade bindings are exact read-only aliases over the same shared mixed-action implementation and do not create a divergent write identity; gcts_config_set/gcts_config_unset facade names remain unimplemented and unbound. Repository ids and configuration keys are ancillary-service routing identifiers, not SAP object/package/transport policy evidence.',
+        'Present because gcts_config is mixed-action; write actions are inventoried separately. The sap_admin gcts_config_get/gcts_config_list facade bindings are exact read-only aliases over the same shared mixed-action implementation and do not create a divergent write identity; the write-gated gcts_config_set/gcts_config_unset facade aliases are bound separately to sap.gcts.config.write. Repository ids and configuration keys are ancillary-service routing identifiers, not SAP object/package/transport policy evidence.',
     },
     {
       id: 'control.read.cts_tree_config',
