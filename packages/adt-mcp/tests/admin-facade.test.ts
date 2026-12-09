@@ -61,14 +61,21 @@ const ADMIN_FINE_ACTIONS = {
   upload_cert: 'certificates_upload',
   delete_cert: 'certificates_delete',
   call_rfc: 'rfc',
+  gcts_list_repos: 'gcts_list_repos',
+  gcts_get_repo: 'gcts_get_repo',
+  gcts_list_branches: 'gcts_list_branches',
+  gcts_log: 'gcts_log',
+  gcts_config: 'gcts_config_get',
 } as const;
+
+type AdminFineFacadeAction =
+  | (typeof ADMIN_FINE_ACTIONS)[keyof typeof ADMIN_FINE_ACTIONS]
+  | 'gcts_config_list';
 
 async function assertAdminParity(
   fineName: keyof typeof ADMIN_FINE_ACTIONS,
   args: Record<string, unknown>,
-  action: (typeof ADMIN_FINE_ACTIONS)[keyof typeof ADMIN_FINE_ACTIONS] = ADMIN_FINE_ACTIONS[
-    fineName
-  ],
+  action: AdminFineFacadeAction = ADMIN_FINE_ACTIONS[fineName],
 ): Promise<void> {
   const fineCallsBefore = clientFactoryCalls;
   const fine = await callTool(fineName, { ...connArgs(), ...args });
@@ -424,6 +431,201 @@ describe('sap_admin partial facade integration', () => {
     assert.equal(facade.raw?.isError, true);
     assert.equal(facade.json, fine.json);
     assert.match(String(fine.json), /^call_rfc failed: /u);
+  });
+
+  it('dispatches gcts_list_repos with exact fine-grained output parity and exact repository-list endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_list_repos', {});
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository',
+      'GET',
+      'gCTS repository list read',
+    );
+  });
+
+  it('dispatches gcts_get_repo with exact fine-grained output parity and exact repository endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_get_repo', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      'GET',
+      'gCTS repository get read',
+    );
+  });
+
+  it('dispatches gcts_list_branches with exact fine-grained output parity and exact branch endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_list_branches', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/branches',
+      'GET',
+      'gCTS branch list read',
+    );
+  });
+
+  it('dispatches gcts_log with exact fine-grained output parity and exact commit-log endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity('gcts_log', { rid: 'example-repo' });
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/getCommit',
+      'GET',
+      'gCTS commit log read',
+    );
+  });
+
+  it('dispatches gcts_config_get with exact fine-grained get output parity and exact config-key endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity(
+      'gcts_config',
+      { rid: 'example-repo', action: 'get', key: 'VCS_TARGET_DIR' },
+      'gcts_config_get',
+    );
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo/config/VCS_TARGET_DIR',
+      'GET',
+      'gCTS config get read',
+    );
+  });
+
+  it('dispatches gcts_config_list with exact fine-grained list output parity and exact repository endpoint', async () => {
+    await mockAdt.reset();
+    await assertAdminParity(
+      'gcts_config',
+      { rid: 'example-repo', action: 'list' },
+      'gcts_config_list',
+    );
+    assertExactDuplicateEndpointMethod(
+      '/sap/bc/cts_abapvcs/repository/example-repo',
+      'GET',
+      'gCTS repository read backing config list',
+    );
+    assert.ok(
+      !mockAdt.requests.some((request) => request.url.includes('/config')),
+      'config list reuses the repository read and performs no config-key endpoint call',
+    );
+  });
+
+  it('preserves exact fine-grained gCTS error prefixes at an error boundary', async () => {
+    const args = {
+      baseUrl: 'http://127.0.0.1:1',
+      username: 'DEVELOPER',
+      password,
+      client: '100',
+    };
+    const cases = [
+      ['gcts_list_repos', 'gcts_list_repos', {}, 'gcts_list_repos failed: '],
+      [
+        'gcts_get_repo',
+        'gcts_get_repo',
+        { rid: 'example-repo' },
+        'gcts_get_repo failed: ',
+      ],
+      [
+        'gcts_list_branches',
+        'gcts_list_branches',
+        { rid: 'example-repo' },
+        'gcts_list_branches failed: ',
+      ],
+      ['gcts_log', 'gcts_log', { rid: 'example-repo' }, 'gcts_log failed: '],
+      [
+        'gcts_config',
+        'gcts_config_get',
+        { rid: 'example-repo', action: 'get', key: 'VCS_TARGET_DIR' },
+        'gcts_config failed: ',
+      ],
+      [
+        'gcts_config',
+        'gcts_config_list',
+        { rid: 'example-repo', action: 'list' },
+        'gcts_config failed: ',
+      ],
+    ] as const;
+
+    for (const [fineName, facadeAction, actionArgs, prefix] of cases) {
+      const fine = await callTool(fineName, { ...args, ...actionArgs });
+      const facade = await callTool('sap_admin', {
+        ...args,
+        ...actionArgs,
+        action: facadeAction,
+      });
+      assert.equal(fine.raw?.isError, true, `${fineName} must fail`);
+      assert.equal(facade.raw?.isError, true, `${facadeAction} must fail`);
+      assert.equal(facade.json, fine.json);
+      assert.ok(
+        String(fine.json).startsWith(prefix),
+        `${fineName} must preserve prefix ${prefix}`,
+      );
+    }
+  });
+
+  it('rejects gCTS missing, empty, cross-action, mutation, raw URI, and unknown fields before client resolution', async () => {
+    for (const args of [
+      { action: 'gcts_get_repo' },
+      { action: 'gcts_get_repo', rid: '' },
+      { action: 'gcts_list_branches' },
+      { action: 'gcts_list_branches', rid: '' },
+      { action: 'gcts_log' },
+      { action: 'gcts_log', rid: '' },
+      { action: 'gcts_config_get', rid: 'example-repo' },
+      { action: 'gcts_config_get', key: 'VCS_TARGET_DIR' },
+      { action: 'gcts_config_get', rid: '', key: 'VCS_TARGET_DIR' },
+      { action: 'gcts_config_get', rid: 'example-repo', key: '' },
+      { action: 'gcts_config_list' },
+      { action: 'gcts_config_list', rid: '' },
+      { action: 'gcts_list_repos', rid: 'example-repo' },
+      {
+        action: 'gcts_list_branches',
+        rid: 'example-repo',
+        key: 'VCS_TARGET_DIR',
+      },
+      {
+        action: 'gcts_config_list',
+        rid: 'example-repo',
+        key: 'VCS_TARGET_DIR',
+      },
+      {
+        action: 'gcts_config_get',
+        rid: 'example-repo',
+        key: 'VCS_TARGET_DIR',
+        value: 'src/',
+      },
+      {
+        action: 'gcts_config_get',
+        rid: 'example-repo',
+        key: 'VCS_TARGET_DIR',
+        corrnr: 'DEVK900001',
+      },
+      {
+        action: 'gcts_get_repo',
+        rid: 'example-repo',
+        objectUri: '/sap/bc/cts_abapvcs/repository/example-repo',
+      },
+      { action: 'gcts_list_repos', unexpected: true },
+    ]) {
+      await assertRejectedBeforeResolution(
+        args,
+        /rid|key|does not accept|Invalid input|Invalid arguments|objectUri|unexpected|value|corrnr/u,
+      );
+    }
+  });
+
+  it('rejects gCTS field leakage into non-gCTS facade actions before client resolution', async () => {
+    await assertRejectedBeforeResolution(
+      { action: 'system_info', rid: 'example-repo' },
+      /rid|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      { action: 'certificates_list_pses', key: 'VCS_TARGET_DIR' },
+      /key|does not accept|Invalid arguments/u,
+    );
+    await assertRejectedBeforeResolution(
+      {
+        action: 'rfc',
+        functionModule: 'STFC_CONNECTION',
+        rid: 'example-repo',
+      },
+      /rid|does not accept|Invalid arguments/u,
+    );
   });
 
   it('rejects rfc missing, empty, malformed, cross-action, raw URI, and unknown fields before client resolution', async () => {

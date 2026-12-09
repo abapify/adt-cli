@@ -295,7 +295,7 @@ describe('adt-mcp HTTP integration', () => {
     }
   });
 
-  it('facade FLP, STRUST, and RFC actions exactly match fine-grained output over HTTP session reuse', async () => {
+  it('facade FLP, STRUST, RFC, and read-only gCTS actions exactly match fine-grained output over HTTP session reuse', async () => {
     const { client, transport } = await connectClient();
     try {
       const connect = await callToolEvidence(client, 'sap_admin', {
@@ -341,6 +341,20 @@ describe('adt-mcp HTTP integration', () => {
             functionModule: 'STFC_CONNECTION',
             parameters: { REQUTEXT: 'hello' },
           },
+        ],
+        ['gcts_list_repos', 'gcts_list_repos', {}],
+        ['gcts_get_repo', 'gcts_get_repo', { rid: 'example-repo' }],
+        ['gcts_list_branches', 'gcts_list_branches', { rid: 'example-repo' }],
+        ['gcts_log', 'gcts_log', { rid: 'example-repo' }],
+        [
+          'gcts_config',
+          'gcts_config_get',
+          { rid: 'example-repo', action: 'get', key: 'VCS_TARGET_DIR' },
+        ],
+        [
+          'gcts_config',
+          'gcts_config_list',
+          { rid: 'example-repo', action: 'list' },
         ],
       ] as const;
 

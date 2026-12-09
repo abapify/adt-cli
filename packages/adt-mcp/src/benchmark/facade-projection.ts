@@ -379,7 +379,7 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
   ),
   projectedTool(
     PROJECTED_FACADE_ADMIN_TOOL,
-    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, and rfc actions.',
+    'End-state projection for connecting, disconnecting, inspecting systems, and administering ancillary SAP services through one explicit administration intent. The partial production implementation covers exactly the connect, disconnect, system_info, discovery, flp_list_catalogs, flp_list_groups, flp_list_tiles, flp_get_tile, certificates_list_pses, certificates_list, certificates_upload, certificates_delete, rfc, gcts_list_repos, gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, and gcts_config_list actions.',
     [
       'connect',
       'disconnect',
@@ -394,6 +394,12 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       'certificates_upload',
       'certificates_delete',
       'rfc',
+      'gcts_list_repos',
+      'gcts_get_repo',
+      'gcts_list_branches',
+      'gcts_log',
+      'gcts_config_get',
+      'gcts_config_list',
       'gcts',
     ],
     {
@@ -447,6 +453,18 @@ export const PROJECTED_FACADE_TOOLS: readonly ProjectedFacadeTool[] = [
       functionModule: {
         description:
           'Required non-empty RFC function module name for the implemented typed rfc action only',
+        type: 'string',
+        minLength: 1,
+      },
+      rid: {
+        description:
+          'Required non-empty gCTS repository id for the implemented typed gcts_get_repo, gcts_list_branches, gcts_log, gcts_config_get, and gcts_config_list actions; ancillary-service routing input rather than SAP object/package/transport evidence',
+        type: 'string',
+        minLength: 1,
+      },
+      key: {
+        description:
+          'Required non-empty gCTS repository configuration key for the implemented typed gcts_config_get action only; ancillary-service routing input rather than SAP object/package/transport evidence',
         type: 'string',
         minLength: 1,
       },

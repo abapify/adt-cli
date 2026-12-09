@@ -5,6 +5,13 @@
  * (`adt gcts …`) and the MCP tool (`gcts_…`). Both paths hit the shared
  * in-process mock ADT server (`/sap/bc/cts_abapvcs/` routes) configured in
  * `@abapify/adt-fixtures/mock-server`.
+ *
+ * Facade parity below is transitive mock evidence: `sap_admin` read-only
+ * gCTS actions must exactly equal the fine-grained MCP tools, while the
+ * canonical CLI commands already have their own fine-grained parity evidence
+ * in this file. No live SAP validation is claimed. The CLI has no direct
+ * `repo get` command; the existing `config list` comparison is the nearest
+ * CLI evidence for repository metadata.
  */
 
 import { describe, it, beforeAll, afterAll, expect } from 'vitest';
@@ -37,7 +44,7 @@ describe('parity: gcts', () => {
   let harness: AdtHarness;
 
   beforeAll(async () => {
-    harness = await startAdtHarness();
+    harness = await startAdtHarness({ toolSurface: 'both' });
   }, 30_000);
 
   afterAll(async () => {
@@ -237,6 +244,32 @@ describe('parity: gcts', () => {
     );
     expect(mcp.isError).toBe(false);
     expect(mcp.json.key).toBe('VCS_TARGET_DIR');
+  });
+
+  it('facade read-only gCTS actions exactly equal fine-grained MCP output through the shared mock', async () => {
+    const cases = [
+      ['gcts_list_repos', {}, 'gcts_list_repos'],
+      ['gcts_get_repo', { rid: RID }, 'gcts_get_repo'],
+      ['gcts_list_branches', { rid: RID }, 'gcts_list_branches'],
+      ['gcts_log', { rid: RID }, 'gcts_log'],
+      [
+        'gcts_config',
+        { rid: RID, action: 'get', key: 'VCS_TARGET_DIR' },
+        'gcts_config_get',
+      ],
+      ['gcts_config', { rid: RID, action: 'list' }, 'gcts_config_list'],
+    ] as const;
+
+    for (const [fineTool, args, facadeAction] of cases) {
+      const fine = await callMcpTool(harness, fineTool, args);
+      const facade = await callMcpTool(harness, 'sap_admin', {
+        ...args,
+        action: facadeAction,
+      });
+      expect(fine.isError, JSON.stringify(fine.json)).toBe(false);
+      expect(facade.isError, JSON.stringify(facade.json)).toBe(false);
+      expect(facade.json).toEqual(fine.json);
+    }
   });
 
   it('config set: CLI `gcts config set KEY VALUE` and MCP `gcts_config action=set`', async () => {

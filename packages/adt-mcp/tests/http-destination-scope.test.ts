@@ -393,6 +393,12 @@ test('HTTP destination mode projects and admits read-class facade actions exactl
         'flp_get_tile',
         'certificates_list_pses',
         'certificates_list',
+        'gcts_list_repos',
+        'gcts_get_repo',
+        'gcts_list_branches',
+        'gcts_log',
+        'gcts_config_get',
+        'gcts_config_list',
       ],
     );
     assert.equal(admin.inputSchema.properties?.objectUri, undefined);
@@ -489,6 +495,30 @@ test('HTTP destination mode projects and admits read-class facade actions exactl
     );
     assert.strictEqual(stats.leases, 1);
     assert.strictEqual(stats.contexts, 1);
+
+    for (const [action, extraArgs] of [
+      ['gcts_list_repos', {}],
+      ['gcts_get_repo', { rid: 'example-repo' }],
+      ['gcts_list_branches', { rid: 'example-repo' }],
+      ['gcts_log', { rid: 'example-repo' }],
+      ['gcts_config_get', { rid: 'example-repo', key: 'VCS_TARGET_DIR' }],
+      ['gcts_config_list', { rid: 'example-repo' }],
+    ] as const) {
+      const admittedGctsRead = await client.callTool({
+        name: 'sap_admin',
+        arguments: {
+          destination: 'dev',
+          action,
+          ...extraArgs,
+        },
+      });
+      assert.notStrictEqual(
+        (admittedGctsRead.content as Array<{ type: 'text'; text: string }>)[0]
+          ?.text,
+        'mcp_scope_denied',
+        `${action} is admitted by read-only destination authority`,
+      );
+    }
   } finally {
     await transport.close();
     await server.close();

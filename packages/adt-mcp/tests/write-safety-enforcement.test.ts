@@ -532,6 +532,10 @@ describe('MCP write-safety enforcement', () => {
       'flp_get_tile',
       'certificates_list_pses',
       'certificates_list',
+      'gcts_list_repos',
+      'gcts_get_repo',
+      'gcts_list_branches',
+      'gcts_log',
     ] as const;
     for (const action of adminActions) {
       assertAllowedReadInventoryDecision(
@@ -541,11 +545,29 @@ describe('MCP write-safety enforcement', () => {
         action,
       );
     }
+    for (const action of ['gcts_config_get', 'gcts_config_list'] as const) {
+      assertAllowedReadInventoryDecision(
+        evaluateMcpWriteSafety('sap_admin', { action }, {}),
+        `sap_admin/${action}`,
+        'control.read.gcts_config',
+        action,
+      );
+    }
     for (const action of [
       'gcts',
       'flp',
       'certificates',
       'operation',
+      'gcts_create_repo',
+      'gcts_clone_repo',
+      'gcts_delete_repo',
+      'gcts_pull',
+      'gcts_checkout_branch',
+      'gcts_create_branch',
+      'gcts_switch_branch',
+      'gcts_commit',
+      'gcts_config_set',
+      'gcts_config_unset',
     ] as const) {
       assertDeniedUnknownDecision(
         evaluateMcpWriteSafety('sap_admin', { action }, {}),
@@ -556,6 +578,27 @@ describe('MCP write-safety enforcement', () => {
       evaluateMcpWriteSafety('sap_admin', {}, {}),
       'sap_admin without action',
     );
+  });
+
+  it('does not project gCTS rid or key as repository policy evidence', () => {
+    for (const args of [
+      { action: 'gcts_get_repo', rid: 'example-repo' },
+      { action: 'gcts_list_branches', rid: 'example-repo' },
+      { action: 'gcts_log', rid: 'example-repo' },
+      {
+        action: 'gcts_config_get',
+        rid: 'example-repo',
+        key: 'VCS_TARGET_DIR',
+      },
+      { action: 'gcts_config_list', rid: 'example-repo' },
+    ] as const) {
+      const invocation = mcpWriteSafetyInvocation('sap_admin', args);
+      assert.equal(invocation.objectType, undefined, args.action);
+      assert.equal(invocation.objectName, undefined, args.action);
+      assert.equal(invocation.packageName, undefined, args.action);
+      assert.equal(invocation.transportRequest, undefined, args.action);
+      assert.deepEqual(invocation.input, {}, args.action);
+    }
   });
 
   it('uses exact admin mutation and RFC inventory bindings', () => {

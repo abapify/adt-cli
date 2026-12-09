@@ -16,6 +16,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import { resolveClient } from './session-helpers';
+import {
+  executeGctsConfig,
+  executeGctsGetRepoRead,
+  executeGctsListBranchesRead,
+  executeGctsListReposRead,
+  executeGctsLogRead,
+} from './gcts-operations';
 
 type ToolResult =
   | {
@@ -55,15 +62,7 @@ export function registerGctsListReposTool(
     'gcts_list_repos',
     'List gCTS repositories on the SAP system',
     { ...sessionOrConnectionShape },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.list();
-        return okJson(res.result ?? []);
-      } catch (e) {
-        return errMsg('gcts_list_repos failed', e);
-      }
-    },
+    async (args, extra) => executeGctsListReposRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -75,15 +74,7 @@ export function registerGctsGetRepoTool(
     'gcts_get_repo',
     'Get a single gCTS repository by RID',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.get(args.rid);
-        return okJson(res.result ?? res);
-      } catch (e) {
-        return errMsg('gcts_get_repo failed', e);
-      }
-    },
+    async (args, extra) => executeGctsGetRepoRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -256,15 +247,7 @@ export function registerGctsListBranchesTool(
     'gcts_list_branches',
     'List branches of a gCTS repository',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.branches.list(args.rid);
-        return okJson(res.branches ?? []);
-      } catch (e) {
-        return errMsg('gcts_list_branches failed', e);
-      }
-    },
+    async (args, extra) => executeGctsListBranchesRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -394,15 +377,7 @@ export function registerGctsLogTool(server: McpServer, ctx: ToolContext): void {
     'gcts_log',
     'Show the commit history of a gCTS repository',
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        const res = await client.adt.gcts.repository.log(args.rid);
-        return okJson(res.commits ?? []);
-      } catch (e) {
-        return errMsg('gcts_log failed', e);
-      }
-    },
+    async (args, extra) => executeGctsLogRead(ctx, args, extra ?? {}),
   );
 }
 
@@ -422,43 +397,7 @@ export function registerGctsConfigTool(
       key: z.string().optional().describe('Config key (for get/set/unset)'),
       value: z.string().optional().describe('Config value (for set)'),
     },
-    async (args, extra) => {
-      try {
-        const { client } = await resolveClient(ctx, args, extra ?? {});
-        if (args.action === 'list') {
-          const repo = await client.adt.gcts.repository.get(args.rid);
-          return okJson(repo.result?.config ?? []);
-        }
-        if (!args.key) {
-          return errMsg(
-            'gcts_config failed',
-            new Error(`${args.action} requires "key"`),
-          );
-        }
-        if (args.action === 'get') {
-          const res = await client.adt.gcts.config.get(args.rid, args.key);
-          return okJson(res.result ?? res);
-        }
-        if (args.action === 'set') {
-          if (!args.value) {
-            return errMsg(
-              'gcts_config failed',
-              new Error('set requires "value"'),
-            );
-          }
-          const res = await client.adt.gcts.config.set(args.rid, {
-            key: args.key,
-            value: args.value,
-          });
-          return okJson(res);
-        }
-        // unset
-        const res = await client.adt.gcts.config.delete(args.rid, args.key);
-        return okJson(res);
-      } catch (e) {
-        return errMsg('gcts_config failed', e);
-      }
-    },
+    async (args, extra) => executeGctsConfig(ctx, args, extra ?? {}),
   );
 }
 

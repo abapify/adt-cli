@@ -168,6 +168,12 @@ describe('MCP tool surface configuration', () => {
           'certificates_upload',
           'certificates_delete',
           'rfc',
+          'gcts_list_repos',
+          'gcts_get_repo',
+          'gcts_list_branches',
+          'gcts_log',
+          'gcts_config_get',
+          'gcts_config_list',
         ],
       );
       assert.deepEqual(

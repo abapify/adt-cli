@@ -122,7 +122,7 @@ test('session lifecycle mutations remain visible even when the coarse catalogue 
   assert.strictEqual(disconnect.mutationKind, 'local_state');
 });
 
-test('sap_admin FLP and certificate actions use exact read inventory with shared implementation evidence', () => {
+test('sap_admin FLP, certificate, and non-config gCTS actions use exact read inventory with shared implementation evidence', () => {
   const cases = [
     ['flp_list_catalogs', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
     ['flp_list_groups', 'packages/adt-mcp/src/lib/tools/flp-operations.ts'],
@@ -136,6 +136,10 @@ test('sap_admin FLP and certificate actions use exact read inventory with shared
       'certificates_list',
       'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
     ],
+    ['gcts_list_repos', 'packages/adt-mcp/src/lib/tools/gcts-operations.ts'],
+    ['gcts_get_repo', 'packages/adt-mcp/src/lib/tools/gcts-operations.ts'],
+    ['gcts_list_branches', 'packages/adt-mcp/src/lib/tools/gcts-operations.ts'],
+    ['gcts_log', 'packages/adt-mcp/src/lib/tools/gcts-operations.ts'],
   ] as const;
   for (const [action, implementationFile] of cases) {
     const entry = findWriteSafetyBinding('mcp', 'sap_admin', action);
@@ -152,6 +156,66 @@ test('sap_admin FLP and certificate actions use exact read inventory with shared
       `sap_admin/${action} inventory must evidence the shared operation implementation`,
     );
   }
+});
+
+test('sap_admin gCTS config reads use the existing mixed-action read inventory with exact facade bindings', () => {
+  const entry = findWriteSafetyBinding('mcp', 'sap_admin', 'gcts_config_get');
+  assert.ok(
+    entry,
+    'sap_admin/gcts_config_get must have exact inventory evidence',
+  );
+  assert.strictEqual(entry.id, 'control.read.gcts_config');
+  assert.strictEqual(entry.riskClass, 'read');
+  assert.strictEqual(entry.mutationKind, 'none');
+
+  for (const action of ['gcts_config_get', 'gcts_config_list'] as const) {
+    const exact = findWriteSafetyBinding('mcp', 'sap_admin', action);
+    assert.ok(exact, `sap_admin/${action} must have exact inventory evidence`);
+    assert.strictEqual(exact.id, 'control.read.gcts_config');
+    assert.ok(
+      exact.surfaceBindings.some(
+        (binding) =>
+          binding.surface === 'mcp' &&
+          binding.operation === 'sap_admin' &&
+          binding.action === action,
+      ),
+      `sap_admin/${action} must be an exact facade binding`,
+    );
+  }
+
+  for (const action of ['get', 'list'] as const) {
+    const fine = findWriteSafetyBinding('mcp', 'gcts_config', action);
+    assert.strictEqual(
+      fine?.id,
+      'control.read.gcts_config',
+      `fine-grained gcts_config/${action} must remain on the same read identity`,
+    );
+  }
+
+  assert.ok(
+    entry.evidence.some(
+      (evidence) =>
+        evidence.file === 'packages/adt-mcp/src/lib/tools/gcts-operations.ts' &&
+        evidence.symbol === 'executeGctsConfig',
+    ),
+    'control.read.gcts_config inventory must evidence the shared mixed-action implementation',
+  );
+  assert.ok(
+    entry.evidence.some(
+      (evidence) =>
+        evidence.file === 'packages/adt-mcp/src/lib/tools/sap-admin.ts' &&
+        evidence.symbol === 'executeAdminGctsConfigGet',
+    ),
+    'control.read.gcts_config inventory must evidence the facade get adapter',
+  );
+  assert.ok(
+    entry.evidence.some(
+      (evidence) =>
+        evidence.file === 'packages/adt-mcp/src/lib/tools/sap-admin.ts' &&
+        evidence.symbol === 'executeAdminGctsConfigList',
+    ),
+    'control.read.gcts_config inventory must evidence the facade list adapter',
+  );
 });
 
 test('sap_admin rfc uses the existing exact external invocation inventory with shared implementation evidence', () => {

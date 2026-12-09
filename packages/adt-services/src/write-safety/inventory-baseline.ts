@@ -113,7 +113,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
     {
       id: 'control.read.mcp_admin_facade',
       title:
-        'Read SAP system information, service discovery, FLP content, and STRUST inventory through the partial MCP administration facade',
+        'Read SAP system information, service discovery, FLP content, STRUST inventory, and non-config gCTS state through the partial MCP administration facade',
       riskClass: 'read',
       mutationKind: 'none',
       surfaceBindings: [
@@ -125,6 +125,10 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
         ...mcp(['sap_admin'], 'flp_get_tile'),
         ...mcp(['sap_admin'], 'certificates_list_pses'),
         ...mcp(['sap_admin'], 'certificates_list'),
+        ...mcp(['sap_admin'], 'gcts_list_repos'),
+        ...mcp(['sap_admin'], 'gcts_get_repo'),
+        ...mcp(['sap_admin'], 'gcts_list_branches'),
+        ...mcp(['sap_admin'], 'gcts_log'),
       ],
       objectRelevance: 'none',
       packageRelevance: 'none',
@@ -176,10 +180,30 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'packages/adt-mcp/src/lib/tools/certificate-operations.ts',
           'executeListCertificatesRead',
         ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+          'executeGctsListReposRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+          'executeGctsGetRepoRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+          'executeGctsListBranchesRead',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+          'executeGctsLogRead',
+        ),
       ],
       confidence: 'source-backed',
       notes:
-        'Exact mixed-action read controls for the implemented partial administration facade slice. connect and disconnect are separately inventoried as transport-control local-state mutations; gcts, rfc, coarse certificates dispatch, certificate upload/delete, generic operation dispatch, and all other administration actions remain outside the inventory. The four FLP bindings and two STRUST certificate/PSE read bindings are read-only aliases over shared operation implementations and perform no repository mutation.',
+        'Exact mixed-action read controls for the implemented partial administration facade slice. connect and disconnect are separately inventoried as transport-control local-state mutations; rfc and certificate upload/delete are separately inventoried as write/external-side-effects operations; coarse gcts, mutating gCTS action names, coarse certificates dispatch, generic operation dispatch, and all other administration actions remain unimplemented and unbound. The four FLP bindings, two STRUST certificate/PSE read bindings, and four non-config gCTS read bindings are read-only aliases over shared operation implementations and perform no repository mutation. gCTS repository ids are ancillary-service routing identifiers and are not object, package, or transport policy evidence.',
     },
     {
       id: 'control.read.mcp_navigate_facade',
@@ -320,6 +344,8 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       surfaceBindings: [
         ...mcp(['gcts_config'], 'get'),
         ...mcp(['gcts_config'], 'list'),
+        ...mcp(['sap_admin'], 'gcts_config_get'),
+        ...mcp(['sap_admin'], 'gcts_config_list'),
         ...cli(['gcts config'], 'get'),
         ...cli(['gcts config'], 'list'),
       ],
@@ -334,6 +360,21 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
           'registerGctsConfigTool',
         ),
         ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/gcts-operations.ts',
+          'executeGctsConfig',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+          'executeAdminGctsConfigGet',
+        ),
+        ev(
+          'mcp',
+          'packages/adt-mcp/src/lib/tools/sap-admin.ts',
+          'executeAdminGctsConfigList',
+        ),
+        ev(
           'plugin',
           'packages/adt-plugin-gcts-cli/src/lib/commands/gcts.ts',
           'gctsCommand',
@@ -341,7 +382,7 @@ export const WRITE_SAFETY_BASELINE_ENTRIES: readonly WriteSafetyInventoryEntry[]
       ],
       confidence: 'source-backed',
       notes:
-        'Present because gcts_config is mixed-action; write actions are inventoried separately.',
+        'Present because gcts_config is mixed-action; write actions are inventoried separately. The sap_admin gcts_config_get/gcts_config_list facade bindings are exact read-only aliases over the same shared mixed-action implementation and do not create a divergent write identity; gcts_config_set/gcts_config_unset facade names remain unimplemented and unbound. Repository ids and configuration keys are ancillary-service routing identifiers, not SAP object/package/transport policy evidence.',
     },
     {
       id: 'control.read.cts_tree_config',
