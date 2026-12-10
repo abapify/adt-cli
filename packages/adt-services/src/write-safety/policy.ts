@@ -17,11 +17,23 @@ import {
   type WriteSafetyPolicyReasonCode,
 } from './policy-types';
 import { hasPositiveReadShape } from './policy-unknown-operation';
+import {
+  matchesWriteSafetyDenyAction,
+  parseWriteSafetyDenyAction,
+} from './policy-deny-actions';
 import { resolveWriteSafetyPolicy } from './policy-validation';
 import type { WriteSafetyRiskClass } from './types';
 
-export { matchesWriteSafetyPackagePattern } from './policy-validation';
-export { resolveWriteSafetyPolicy } from './policy-validation';
+export {
+  matchesWriteSafetyDenyAction,
+  parseWriteSafetyDenyAction,
+  type WriteSafetyDenyActionInvocation,
+  type WriteSafetyDenyActionMatcher,
+} from './policy-deny-actions';
+export {
+  matchesWriteSafetyPackagePattern,
+  resolveWriteSafetyPolicy,
+} from './policy-validation';
 
 const RISK_CONTROLS = [
   {
@@ -247,6 +259,83 @@ function evaluateInventoriedOperation(
   );
 }
 
+function matchingExplicitDenyRule(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+): string | undefined {
+  for (const rule of policy.denyActions) {
+    const matcher = parseWriteSafetyDenyAction(rule);
+    if (matchesWriteSafetyDenyAction(matcher, invocation)) return rule;
+  }
+  return undefined;
+}
+
+function explicitDenialInputEffects(
+  match: ExactInventoryMatch | undefined,
+  invocation: WriteSafetyOperationInvocation,
+  evaluationOptions: WriteSafetyEvaluationOptions,
+): InputEffects | undefined {
+  if (!match) return undefined;
+  return deriveInputEffects(
+    match.entry,
+    invocation.input,
+    [match.entry.riskClass, ...(match.binding.additionalRiskClasses ?? [])],
+    { honorMutationSuppression: !evaluationOptions.mutationMaterialized },
+  );
+}
+
+function explicitDenialFacts(
+  match: ExactInventoryMatch | undefined,
+  inputEffects: InputEffects | undefined,
+): DecisionFacts {
+  return {
+    ...(match?.entry ? { matchedEntry: match.entry } : {}),
+    ...(match?.binding ? { matchedBinding: match.binding } : {}),
+    effectiveRiskClasses: inputEffects?.riskClasses ?? [],
+    unknownOperation: match === undefined,
+    inputDependent: match?.entry.inputDependent !== undefined,
+    mutationSuppressed: inputEffects?.mutationSuppressed === true,
+  };
+}
+
+function explicitActionDenial(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
+): WriteSafetyPolicyDecision | undefined {
+  const rule = matchingExplicitDenyRule(invocation, policy);
+  if (rule === undefined) return undefined;
+
+  // The deny outcome is inventory-independent. Inventory metadata is attached
+  // only as truthful evidence when an exact binding happens to exist.
+  const match = findExactInventoryMatches(invocation)[0];
+  return deny(
+    'WRITE_SAFETY_ACTION_DENIED',
+    `Explicit write-safety deny rule ${JSON.stringify(rule)} denies this operation/action before any allow decision.`,
+    explicitDenialFacts(
+      match,
+      explicitDenialInputEffects(match, invocation, evaluationOptions),
+    ),
+  );
+}
+
+/**
+ * Evaluate only the explicit operation/action deny list. MCP uses this shared
+ * seam before its transport-control lifecycle carveout; ordinary evaluation
+ * already applies the same check before every allow path.
+ */
+export function evaluateWriteSafetyActionDenial(
+  invocation: WriteSafetyOperationInvocation,
+  policy: WriteSafetyPolicy = {},
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
+): WriteSafetyPolicyDecision | undefined {
+  return explicitActionDenial(
+    invocation,
+    resolveWriteSafetyPolicy(policy),
+    evaluationOptions,
+  );
+}
+
 function createUnknownFacts(readShaped: boolean): DecisionFacts {
   return {
     effectiveRiskClasses: readShaped ? ['read'] : [],
@@ -294,6 +383,12 @@ export function evaluateWriteSafetyPolicy(
   evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision {
   const resolvedPolicy = resolveWriteSafetyPolicy(policy);
+  const actionDenial = explicitActionDenial(
+    invocation,
+    resolvedPolicy,
+    evaluationOptions,
+  );
+  if (actionDenial) return actionDenial;
   const matches = findExactInventoryMatches(invocation);
   if (matches.length === 0) {
     return evaluateUnknownOperation(

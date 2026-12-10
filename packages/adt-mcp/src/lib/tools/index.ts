@@ -135,11 +135,11 @@ import { registerSapWriteTool } from './sap-write';
 import { registerSapTransportTool } from './sap-transport';
 import { registerSapAdminTool } from './sap-admin';
 import { writeSafetyServer } from './write-safety';
+import type { WriteSafetyPolicy } from '@abapify/adt-services';
 import {
-  resolveWriteSafetyPolicy,
-  type WriteSafetyPolicy,
-} from '@abapify/adt-services';
-import { writeSafetyPolicyFromEnv } from '../write-safety-config';
+  resolveMcpWriteSafetyPolicy,
+  writeSafetyPolicyFromEnv,
+} from '../write-safety-config';
 import type { McpToolSurface } from '../tool-surface';
 
 function registerFineGrainedToolDefinitions(
@@ -310,7 +310,7 @@ export function registerTools(
   const effectiveWriteSafetyPolicy =
     writeSafetyPolicy === undefined
       ? writeSafetyPolicyFromEnv()
-      : resolveWriteSafetyPolicy(writeSafetyPolicy);
+      : resolveMcpWriteSafetyPolicy(writeSafetyPolicy);
   registerToolDefinitions(
     writeSafetyServer(server, effectiveWriteSafetyPolicy),
     ctx,

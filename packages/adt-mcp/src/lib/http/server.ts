@@ -59,10 +59,12 @@ import type {
 import type { OAuthOptions } from './oauth.js';
 import {
   resolveWriteSafetyAuditLogPath,
-  resolveWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
-import { writeSafetyPolicyFromEnv } from '../write-safety-config';
+import {
+  resolveMcpWriteSafetyPolicy,
+  writeSafetyPolicyFromEnv,
+} from '../write-safety-config';
 import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
 import { createCorsHandler } from './cors.js';
 
@@ -719,7 +721,7 @@ export function createHttpMcpHandler(
   const destinationServer = options.destinationServer;
   // Resolve once at listener startup: invalid operator configuration fails
   // before the first session and every session gets the same posture.
-  const writeSafetyPolicy = resolveWriteSafetyPolicy(
+  const writeSafetyPolicy = resolveMcpWriteSafetyPolicy(
     options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
   );
   // Validate/resolve once at listener startup. This keeps malformed explicit

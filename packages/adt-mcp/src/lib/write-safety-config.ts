@@ -6,12 +6,17 @@
  */
 
 import {
+  parseWriteSafetyDenyAction,
   resolveWriteSafetyPolicy,
   WRITE_SAFETY_POLICY_SCHEMA_VERSION,
   type ResolvedWriteSafetyPolicy,
   type WriteSafetyPolicy,
   type WriteSafetyUnknownOperationPolicy,
 } from '@abapify/adt-services';
+import {
+  actionClassesForMcpTool,
+  MCP_TOOL_SCOPE_CATALOGUE,
+} from './tools/scope-catalogue';
 
 export const MCP_WRITE_SAFETY_ENV = {
   readOnly: 'MCP_WRITE_SAFETY_READ_ONLY',
@@ -26,6 +31,7 @@ export const MCP_WRITE_SAFETY_ENV = {
   denyPackagePatterns: 'MCP_WRITE_SAFETY_DENY_PACKAGE_PATTERNS',
   allowTransports: 'MCP_WRITE_SAFETY_ALLOW_TRANSPORTS',
   denyTransports: 'MCP_WRITE_SAFETY_DENY_TRANSPORTS',
+  denyActions: 'MCP_WRITE_SAFETY_DENY_ACTIONS',
   unknownOperations: 'MCP_WRITE_SAFETY_UNKNOWN_OPERATIONS',
 } as const;
 
@@ -74,6 +80,50 @@ function parseUnknownOperationsEnv(
   throw new McpWriteSafetyConfigError(
     `${MCP_WRITE_SAFETY_ENV.unknownOperations} must be "deny-unless-read-shaped" or "deny"`,
   );
+}
+
+function validateDenyActionAgainstCatalogue(rule: string): void {
+  const matcher = parseWriteSafetyDenyAction(rule);
+  const scope = MCP_TOOL_SCOPE_CATALOGUE[matcher.operation];
+  if (!scope) {
+    throw new McpWriteSafetyConfigError(
+      `MCP write-safety denyActions operation ${JSON.stringify(matcher.operation)} is not present in MCP_TOOL_SCOPE_CATALOGUE`,
+    );
+  }
+  if (matcher.kind === 'operation') return;
+
+  const actionClasses = actionClassesForMcpTool(matcher.operation);
+  if (!actionClasses) {
+    throw new McpWriteSafetyConfigError(
+      `MCP write-safety denyActions rule ${JSON.stringify(rule)} is action-qualified, but ${matcher.operation} has no dynamic action catalogue`,
+    );
+  }
+  const matches =
+    matcher.kind === 'exact-action'
+      ? Object.hasOwn(actionClasses, matcher.action)
+      : Object.keys(actionClasses).some((action) =>
+          action.startsWith(matcher.actionPrefix),
+        );
+  if (!matches) {
+    throw new McpWriteSafetyConfigError(
+      `MCP write-safety denyActions rule ${JSON.stringify(rule)} does not match any declared action for ${matcher.operation}`,
+    );
+  }
+}
+
+/**
+ * Resolve shared policy grammar and then apply the MCP static catalogue
+ * boundary. This is the small MCP-specific seam: catalogue validation is not
+ * part of the transport-neutral shared evaluator.
+ */
+export function resolveMcpWriteSafetyPolicy(
+  policy: WriteSafetyPolicy = {},
+): ResolvedWriteSafetyPolicy {
+  const resolved = resolveWriteSafetyPolicy(policy);
+  for (const rule of resolved.denyActions) {
+    validateDenyActionAgainstCatalogue(rule);
+  }
+  return resolved;
 }
 
 /**
@@ -139,7 +189,8 @@ export function writeSafetyPolicyFromEnv(
     ),
     allowTransports: parseListEnv(env, MCP_WRITE_SAFETY_ENV.allowTransports),
     denyTransports: parseListEnv(env, MCP_WRITE_SAFETY_ENV.denyTransports),
+    denyActions: parseListEnv(env, MCP_WRITE_SAFETY_ENV.denyActions),
     unknownOperations: parseUnknownOperationsEnv(env),
   };
-  return resolveWriteSafetyPolicy(policy);
+  return resolveMcpWriteSafetyPolicy(policy);
 }

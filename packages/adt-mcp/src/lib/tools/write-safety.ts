@@ -10,6 +10,7 @@ import type {
 } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   createWriteSafetyRuntimeScope,
+  evaluateWriteSafetyActionDenial,
   evaluateWriteSafetyInvocationsWithAudit,
   findWriteSafetyBinding,
   recordWriteSafetyAuditDecision,
@@ -1160,6 +1161,18 @@ function evaluateMcpWriteSafetyDetailed(
   audit?: WriteSafetyAuditRuntimeContext,
 ): McpSurfaceEvaluation {
   const invocations = writeSafetyInvocations(operation, args);
+  for (const invocation of invocations) {
+    const actionDenial = evaluateWriteSafetyActionDenial(invocation, policy);
+    if (!actionDenial) continue;
+    recordWriteSafetyAuditDecision({
+      invocation,
+      decision: actionDenial,
+      evaluationPoint: 'surface',
+      ...(audit ? { audit } : {}),
+    });
+    return { invocations, decision: actionDenial };
+  }
+
   if (bypassInitialMcpEvaluation(operation, args)) {
     auditTransportControlBypass(invocations, audit);
     return { invocations };
@@ -1195,10 +1208,14 @@ export function writeSafetyDenialResult(
   isError: true;
   content: [{ type: 'text'; text: string }];
 } {
+  const remediation =
+    decision.reasonCode === 'WRITE_SAFETY_ACTION_DENIED'
+      ? 'Remove or correct the configured write-safety denyActions rule only when this operation or action is intended.'
+      : 'Enable the documented MCP write opt-in and any applicable risk gates only when this mutation is intended.';
   const payload = {
     error: {
       code: decision.reasonCode,
-      message: `Write-safety policy denied MCP tool '${operation}'. ${decision.reason} Enable the documented MCP write opt-in and any applicable risk gates only when this mutation is intended.`,
+      message: `Write-safety policy denied MCP tool '${operation}'. ${decision.reason} ${remediation}`,
     },
     writeSafety: {
       decision: decision.decision,

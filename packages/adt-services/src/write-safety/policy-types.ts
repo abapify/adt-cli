@@ -33,6 +33,10 @@ export type WriteSafetyUnknownOperationPolicy =
  * - Package entries are exact, case-normalized values or a single trailing
  *   prefix wildcard such as `Z*`. They are not regular expressions.
  * - Deny entries take precedence over allow entries.
+ * - `denyActions` entries are exact, case-sensitive operation or
+ *   operation/action rules; they are evaluated before every allow/read path.
+ *   One unescaped dot separates operation and action; literal dots inside a
+ *   segment are written as `\.`.
  *
  * Boundary: this is a decision contract only. It does not authenticate the
  * operator, prove SAP permissions, enforce the decision, or fully classify
@@ -52,6 +56,7 @@ export interface WriteSafetyPolicy {
   readonly denyPackagePatterns?: readonly string[];
   readonly allowTransports?: readonly string[];
   readonly denyTransports?: readonly string[];
+  readonly denyActions?: readonly string[];
   readonly unknownOperations?: WriteSafetyUnknownOperationPolicy;
 }
 
@@ -69,6 +74,7 @@ export interface ResolvedWriteSafetyPolicy {
   readonly denyPackagePatterns: readonly string[];
   readonly allowTransports: readonly string[];
   readonly denyTransports: readonly string[];
+  readonly denyActions: readonly string[];
   readonly unknownOperations: WriteSafetyUnknownOperationPolicy;
 }
 
@@ -90,6 +96,7 @@ export const DEFAULT_WRITE_SAFETY_POLICY: ResolvedWriteSafetyPolicy =
     denyPackagePatterns: EMPTY_POLICY_LIST,
     allowTransports: EMPTY_POLICY_LIST,
     denyTransports: EMPTY_POLICY_LIST,
+    denyActions: EMPTY_POLICY_LIST,
     unknownOperations: 'deny-unless-read-shaped',
   });
 
@@ -121,6 +128,7 @@ export interface WriteSafetyOperationInvocation {
 
 export const WRITE_SAFETY_POLICY_REASON_CODES = [
   'WRITE_SAFETY_ALLOWED',
+  'WRITE_SAFETY_ACTION_DENIED',
   'WRITE_SAFETY_ALLOWED_READ',
   'WRITE_SAFETY_ALLOWED_UNKNOWN_READ_SHAPED',
   'WRITE_SAFETY_READ_ONLY_MODE',

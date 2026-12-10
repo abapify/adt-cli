@@ -31,6 +31,7 @@ export const CLI_WRITE_SAFETY_ENV = {
   denyPackagePatterns: 'ADT_WRITE_SAFETY_DENY_PACKAGE_PATTERNS',
   allowTransports: 'ADT_WRITE_SAFETY_ALLOW_TRANSPORTS',
   denyTransports: 'ADT_WRITE_SAFETY_DENY_TRANSPORTS',
+  denyActions: 'ADT_WRITE_SAFETY_DENY_ACTIONS',
   unknownOperations: 'ADT_WRITE_SAFETY_UNKNOWN_OPERATIONS',
 } as const;
 
@@ -56,6 +57,7 @@ const LIST_ENV_KEYS = [
   'denyPackagePatterns',
   'allowTransports',
   'denyTransports',
+  'denyActions',
 ] as const;
 
 type BooleanEnvKey = (typeof BOOLEAN_ENV_KEYS)[number];
@@ -224,6 +226,7 @@ function mergedPolicyFields(
     ),
     allowTransports: mergePolicyValue(filePolicy, envPolicy, 'allowTransports'),
     denyTransports: mergePolicyValue(filePolicy, envPolicy, 'denyTransports'),
+    denyActions: mergePolicyValue(filePolicy, envPolicy, 'denyActions'),
     unknownOperations: mergePolicyValue(
       filePolicy,
       envPolicy,

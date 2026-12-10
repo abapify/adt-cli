@@ -1,3 +1,4 @@
+import { parseWriteSafetyDenyAction } from './policy-deny-actions';
 import {
   DEFAULT_WRITE_SAFETY_POLICY,
   WRITE_SAFETY_POLICY_SCHEMA_VERSION,
@@ -122,6 +123,22 @@ function validatePackagePatterns(policy: WriteSafetyPolicy): void {
   }
 }
 
+function validateDenyActions(policy: WriteSafetyPolicy): void {
+  const values = policy.denyActions;
+  if (values === undefined) return;
+  if (!Array.isArray(values)) {
+    failPolicy('Write-safety policy field denyActions must be an array.');
+  }
+  for (const value of values) {
+    if (typeof value !== 'string') {
+      failPolicy(
+        'Write-safety policy field denyActions must contain non-empty strings.',
+      );
+    }
+    parseWriteSafetyDenyAction(value);
+  }
+}
+
 function validateUnknownOperations(policy: WriteSafetyPolicy): void {
   const unknownOperations =
     policy.unknownOperations ?? DEFAULT_WRITE_SAFETY_POLICY.unknownOperations;
@@ -145,6 +162,7 @@ function validatePolicy(policy: WriteSafetyPolicy): void {
   validateBooleanFields(policy);
   validateArrayFields(policy);
   validatePackagePatterns(policy);
+  validateDenyActions(policy);
   validateUnknownOperations(policy);
 }
 
@@ -191,6 +209,9 @@ export function resolveWriteSafetyPolicy(
     denyPackagePatterns: resolveArrayField(policy, 'denyPackagePatterns'),
     allowTransports: resolveArrayField(policy, 'allowTransports'),
     denyTransports: resolveArrayField(policy, 'denyTransports'),
+    denyActions: (
+      policy.denyActions ?? DEFAULT_WRITE_SAFETY_POLICY.denyActions
+    ).map((rule) => rule.trim()),
     unknownOperations:
       policy.unknownOperations ?? DEFAULT_WRITE_SAFETY_POLICY.unknownOperations,
   };

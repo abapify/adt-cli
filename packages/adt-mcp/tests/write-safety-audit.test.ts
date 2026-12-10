@@ -143,6 +143,83 @@ describe('MCP write-safety audit wrapper', () => {
     });
   });
 
+  it('audits an explicit action deny with bounded secret-free evidence', async () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const { server, handlers } = captureServer();
+    const guarded = writeSafetyServer(
+      server,
+      { ...WRITE_OPT_IN, denyActions: ['update_source'] },
+      { sink: memorySink(events) },
+    );
+    let handlerCalls = 0;
+    guarded.tool('update_source', {}, async () => {
+      handlerCalls++;
+      return { content: [{ type: 'text', text: '{}' }] };
+    });
+
+    const sensitiveInputMarkers = {
+      pem: 'certificate-pem-non-credential-marker',
+      rfcPayload: 'rfc-payload-non-credential-marker',
+      vcsToken: 'redacted-non-credential-marker',
+      value: 'redacted-config-value-marker',
+      message: 'commit-message-non-secret-marker',
+      description: 'commit-description-non-secret-marker',
+    };
+    const sensitiveInput = {
+      ...updateSourceArgs(),
+      activate: true,
+      ...sensitiveInputMarkers,
+    };
+    const result = (await handlers.get('update_source')?.(sensitiveInput, {
+      sessionId: 'session-1',
+    })) as { isError?: boolean };
+
+    expect(result.isError).toBe(true);
+    expect(handlerCalls).toBe(0);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      surface: 'mcp',
+      operation: 'update_source',
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      evaluationPoint: 'surface',
+      objectType: 'CLAS',
+      objectName: 'ZCL_AUDIT_TEST',
+      transportRequest: 'DEVK900002',
+      effectiveRiskClasses: ['write', 'activation'],
+    });
+    expect(events[0]?.reason).toContain('"update_source"');
+    const serialized = JSON.stringify(events[0]);
+    expect(serialized).not.toContain('secret-password');
+    expect(serialized).not.toContain('CLASS zcl_audit_test');
+    expect(serialized).not.toContain('https://sap.example.invalid');
+    for (const marker of Object.values(sensitiveInputMarkers)) {
+      expect(serialized).not.toContain(marker);
+    }
+  });
+
+  it('audits an explicit lifecycle denial instead of applying the carveout', () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const result = writeSafetyInterceptionWithRuntimeContext(
+      'sap_admin',
+      { action: 'connect', username: 'DEVELOPER' },
+      { denyActions: ['sap_admin.connect'] },
+      { sink: memorySink(events) },
+    );
+
+    expect(result).toMatchObject({ isError: true });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      surface: 'mcp',
+      operation: 'sap_admin',
+      action: 'connect',
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      evaluationPoint: 'surface',
+    });
+    expect(JSON.stringify(events[0])).not.toContain('secret-password');
+  });
+
   it('audits the facade lifecycle carveout as a bounded local-state mutation allowance', () => {
     const events: WriteSafetyAuditEvent[] = [];
     const result = writeSafetyInterceptionWithRuntimeContext(
