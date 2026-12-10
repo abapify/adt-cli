@@ -65,8 +65,9 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
           WORKFLOW_REF: ${{ github.ref }}
+          BUILD_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          IMAGE_REF="ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
+          IMAGE_REF="ghcr.io/${GITHUB_REPOSITORY}@${BUILD_DIGEST}"
           CHECKOUT_SHA=$(git rev-parse HEAD)
           if [ -n "$INPUT_VERSION" ]; then
             SARIF_REF="refs/tags/$INPUT_VERSION"
