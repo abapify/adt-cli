@@ -92,7 +92,7 @@ The repository already has release automation in
   workflows, the release workflow explicitly dispatches `publish.yml` with
   the release tag so the publish job checks out the intended release commit;
 - optional reusable jobs can publish to GitHub Packages and build/push the
-  Docker image when explicitly selected.
+  container images when explicitly selected.
 
 This automation evidence does **not** itself prove semantic compatibility or
 npm availability. It proves how repository versions, changelogs, tags, GitHub
@@ -175,36 +175,66 @@ vulnerabilities.
 
 ## Docker image SBOM and provenance attestations
 
-This slice extends the existing build-push step in
+The container lane in
 [`.github/workflows/docker.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/docker.yml)
-with upstream `docker/build-push-action` inputs:
+is a bounded three-image matrix:
+
+| Image lane   | Dockerfile              | GHCR repository              |
+| ------------ | ----------------------- | ---------------------------- |
+| `adt-cli`    | `Dockerfile`            | `ghcr.io/abapify/adt-cli`    |
+| `adt-mcp`    | `Dockerfile.mcp`        | `ghcr.io/abapify/adt-mcp`    |
+| `adt-server` | `Dockerfile.adt-server` | `ghcr.io/abapify/adt-server` |
+
+Each matrix lane passes its Dockerfile through the `docker/build-push-action`
+`file` input and sets the upstream build-push inputs:
 
 - `sbom: true`
 - `provenance: mode=max`
 
+The lanes preserve the intended semver, commit-SHA, and conditional `latest`
+tag metadata behavior. `docker/metadata-action` is configured with
+`context: git` so a release-called run derives tags from the checked-out
+release tag rather than the caller workflow's `main` ref; this corrects the
+reusable-workflow tagging configuration, but a real release-called run is
+still required as execution evidence. The lanes use per-image GitHub Actions
+build-cache scopes so the three distinct images do not share one cache scope.
 The GitHub and Docker actions used by the workflow are pinned to immutable
 commits with version comments. When that workflow builds and pushes an image
-to GHCR, Buildx generates SBOM and build-provenance attestations for the
+to GHCR, Buildx generates SBOM and build-provenance attestations for that
 image as part of the build/push evidence. The workflow can be run manually or
 called from the release workflow when its Docker publishing input is selected.
 
 These attestations are evidence generation, not vulnerability scanning. The
 attestation configuration does **not** add or claim image signing, admission
-control, or runtime enforcement. Container vulnerability scanning is
-documented in the next section.
+control, or runtime enforcement. The workflow definition alone is also not
+execution evidence or anonymous-pull evidence: it does not prove that the new
+`adt-mcp` or `adt-server` GHCR packages have been published, made visible, or
+made anonymously available. Package visibility and anonymous availability
+must be verified after the first real publish. Container vulnerability
+scanning is documented in the next section.
 
 ## Container image vulnerability scanning evidence
 
-The repository defines a post-push Trivy scan lane in
+The repository defines a post-push Trivy scan lane for each of the three
+container matrix entries in
 [`.github/workflows/docker.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/docker.yml)
-after the existing build/push step:
+after that entry's build/push step:
 
-- the scan targets the exact pushed image digest
-  (`ghcr.io/<repository>@sha256:<digest>` captured from
-  `docker/build-push-action` outputs), not a mutable tag, so the evidence is
-  unambiguous about which artifact was scanned;
-- the exact scan target is written to `GITHUB_STEP_SUMMARY`, making the
-  scanned digest observable in the workflow run summary;
+- `ghcr.io/abapify/adt-cli` is scanned under the `container-image-cli`
+  code-scanning category;
+- `ghcr.io/abapify/adt-mcp` is scanned under the `container-image-mcp`
+  code-scanning category;
+- `ghcr.io/abapify/adt-server` is scanned under the `container-image-server`
+  code-scanning category.
+
+For every image lane:
+
+- the scan target is `<matrix-repository>@<build-digest>` — for example
+  `ghcr.io/abapify/adt-mcp@sha256:<digest>` — captured from that lane's
+  `docker/build-push-action` digest output, not a mutable tag, so the evidence
+  is unambiguous about which artifact was scanned;
+- the image name and exact scan target are written to `GITHUB_STEP_SUMMARY`,
+  making the scanned digest observable in the workflow run summary;
 - the scan uses
   [`aquasecurity/trivy-action`](https://github.com/aquasecurity/trivy-action)
   pinned to an immutable commit for upstream `v0.36.0`, with
@@ -214,10 +244,10 @@ after the existing build/push step:
   `10m0s` timeout;
 - results are emitted in SARIF and uploaded to GitHub code scanning with
   `github/codeql-action/upload-sarif` pinned to an immutable commit for
-  upstream `v4.39.6`, under the `container-image` category, so findings are
-  visible in the repository's code-scanning alerts. The upload still runs
-  when the Trivy step fails on detected vulnerabilities but is skipped when
-  no SARIF file was produced;
+  upstream `v4.39.6`, under the lane-specific category listed above, so
+  findings are visible in the repository's code-scanning alerts. The upload
+  still runs when the Trivy step fails on detected vulnerabilities but is
+  skipped when no SARIF file was produced;
 - because a called workflow's permissions can never exceed the caller job's
   permissions, the reusable-workflow caller in
   [`.github/workflows/release.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/release.yml)
@@ -225,19 +255,21 @@ after the existing build/push step:
   analysis key) and `security-events: write` alongside the existing
   `contents: read` and `packages: write`.
 
-This is a **post-publish detection lane, not pre-publish prevention**: the
-scan runs after the image has already been pushed to GHCR. A failing scan
-fails the workflow and records code-scanning evidence, but it does **not**
-remove, quarantine, or otherwise mutate the already-pushed image. The
-workflow definition alone is not scan execution evidence: it does not prove
-that any particular published image has been scanned or is vulnerability-free.
-Confirm current execution in the
+This is a **post-publish detection lane, not pre-publish prevention**: each
+scan runs after that lane's image has already been pushed to GHCR. A failing
+scan fails the workflow lane and records code-scanning evidence, but it does
+**not** remove, quarantine, or otherwise mutate the already-pushed image. The
+workflow definition alone is not scan execution evidence or anonymous-pull
+evidence: it does not prove that any particular published image has been
+scanned, is vulnerability-free, or is anonymously available. Confirm current
+execution in the
 [Docker workflow history](https://github.com/abapify/adt-cli/actions/workflows/docker.yml)
 and
 [code-scanning alerts](https://github.com/abapify/adt-cli/security/code-scanning)
-before relying on scan results. The severity gate is intentionally limited to
-HIGH/CRITICAL fixed vulnerabilities; it is not a full image scan and not a
-remediation commitment.
+before relying on scan results. New GHCR package visibility and anonymous
+availability must be verified after the first real publish. The severity gate
+is intentionally limited to HIGH/CRITICAL fixed vulnerabilities; it is not a
+full image scan and not a remediation commitment.
 
 ## Explicit non-claims
 
@@ -251,9 +283,10 @@ The current repository evidence does not establish any of the following:
   hosted-service commitment;
 - live SAP or SAP BTP validation of the documented behavior;
 - container image signing, admission control, or runtime enforcement;
-- evidence that any published GHCR image is vulnerability-free; workflow
-  definition alone is not evidence that the scan lane has executed for a
-  particular pushed image;
+- evidence that any published GHCR image is vulnerability-free, that the new
+  `adt-mcp` or `adt-server` GHCR packages are anonymously pullable, or that the
+  three-image matrix lane has executed; workflow definition alone is not
+  execution or anonymous-pull evidence for a particular pushed image;
 - prevention of publishing a vulnerable image — the Trivy lane runs
   post-push and does not remove or quarantine an already-pushed image;
 - verification of npm provenance for every historical published package;

@@ -114,7 +114,9 @@ const scorecardRows: ScorecardRowData[] = [
     position: (
       <>
         abapify documents local CLI use, stdio and Streamable HTTP MCP, and a
-        broker/destination-aware REST sidecar. Its security posture explicitly
+        broker/destination-aware REST sidecar. A bounded multi-image container
+        publishing lane defines CLI, MCP HTTP, and server image artifacts with
+        per-image exact-digest scanning lanes. Its security posture explicitly
         does not claim validated BTP Destination Service, Cloud Connector,
         XSUAA, or principal-propagation deployment evidence.
       </>
@@ -122,8 +124,11 @@ const scorecardRows: ScorecardRowData[] = [
     boundary: (
       <>
         Treat BTP hosted operation and end-user principal propagation as
-        unproven for abapify until landscape-specific evidence exists. ARC-1
-        publishes detailed deployment and acceptance runbooks in this area.
+        unproven for abapify until landscape-specific evidence exists. The
+        multi-image lane is deployment-artifact workflow evidence only:
+        first-publish execution and anonymous-pull availability for the new GHCR
+        packages are not yet established. ARC-1 publishes detailed deployment
+        and acceptance runbooks in this area.
       </>
     ),
     links: (
@@ -183,10 +188,11 @@ const scorecardRows: ScorecardRowData[] = [
         stability and upgrade boundaries and adds dependency-review workflow
         coverage plus Docker attestation configuration, but its npm publish
         pipeline is currently failing and npm package versions lag repository
-        release tags. A post-push Trivy scan lane in the Docker workflow scans
-        the exact pushed image digest for HIGH/CRITICAL fixed vulnerabilities
-        and uploads SARIF evidence to code scanning — it is post-publish
-        detection, not prevention, and does not remove an already-pushed image.
+        release tags. A bounded multi-image post-push Trivy scan lane in the
+        Docker workflow scans each exact pushed image digest for HIGH/CRITICAL
+        fixed vulnerabilities and uploads SARIF evidence to per-image code
+        scanning categories — it is post-publish detection, not prevention, and
+        does not remove an already-pushed image.
       </>
     ),
     boundary: (
@@ -544,8 +550,12 @@ function DeploymentRow(): React.JSX.Element {
       <th scope="row">Deployment, BTP, and principal propagation</th>
       <td>
         Documented local CLI, stdio and Streamable HTTP MCP, and a
-        destination-aware REST sidecar. This comparison makes no validated BTP
-        or principal-propagation claim for abapify; treat those scenarios as
+        destination-aware REST sidecar. A bounded multi-image publishing lane
+        defines CLI, MCP HTTP, and server GHCR artifacts with per-image
+        exact-digest scanning lanes. This comparison makes no validated BTP
+        Destination Service, Cloud Connector, XSUAA, or principal-propagation
+        claim for abapify; first-publish execution and anonymous-pull evidence
+        for the new GHCR packages are absent, so treat those scenarios as
         requiring your own proof.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP deployment</Evidence>
@@ -622,12 +632,13 @@ function ReleaseMaturityRow(): React.JSX.Element {
         a stable public API/CLI compatibility guarantee. Workflow evidence
         covers conventional-commit-driven Nx releases, tags and GitHub releases,
         npm trusted-publishing/provenance configuration, pull-request dependency
-        review, Docker SBOM/provenance attestation configuration, and a
-        post-push Trivy scan lane that scans the exact pushed image digest for
-        HIGH/CRITICAL fixed vulnerabilities and uploads SARIF evidence to GitHub
-        code scanning. The scan is post-publish detection — it does not prevent
-        publishing or remove an already-pushed image, and workflow definition
-        alone is not scan execution evidence for a particular image. Current
+        review, Docker SBOM/provenance attestation configuration, and a bounded
+        multi-image post-push Trivy scan lane that scans each exact pushed image
+        digest for HIGH/CRITICAL fixed vulnerabilities and uploads SARIF
+        evidence to per-image GitHub code scanning categories. The scan is
+        post-publish detection — it does not prevent publishing or remove an
+        already-pushed image, and workflow definition alone is not scan
+        execution or anonymous-pull evidence for a particular image. Current
         operational evidence is still negative: <code>publish.yml</code> is
         repeatedly failing before publication because a new package has not been
         bootstrapped for OIDC trusted publishing, so npm package versions lag

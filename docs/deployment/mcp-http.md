@@ -25,6 +25,26 @@ Key properties:
 
 ### Docker (one-liner)
 
+The pull-based path requires the selected `ghcr.io/abapify/adt-mcp` tag to
+exist and be visible to your pull credentials (or anonymously visible for an
+unauthenticated pull). The multi-image publishing workflow definition alone is
+not evidence that the first real publish or anonymous package visibility has
+already succeeded. Verify availability first, for example:
+
+```bash
+docker pull ghcr.io/abapify/adt-mcp:latest
+```
+
+If the package/tag is not yet available or visible in your environment, use
+the source-build fallback instead and substitute `adt-mcp:local` for the GHCR
+image in the run command below:
+
+```bash
+git clone https://github.com/abapify/adt-cli.git
+cd adt-cli
+docker build -f Dockerfile.mcp -t adt-mcp:local .
+```
+
 TLS material is mandatory — mount a certificate and key into the container:
 
 ```bash

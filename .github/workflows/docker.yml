@@ -11,13 +11,29 @@ on:
 
 jobs:
   docker:
-    name: Build and push Docker image
+    name: Build and push ${{ matrix.image_name }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write # needed to push to GHCR
       actions: read # needed by upload-sarif to resolve the workflow analysis key
       security-events: write # needed to upload Trivy SARIF to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image_name: adt-cli
+            repository: ghcr.io/abapify/adt-cli
+            dockerfile: Dockerfile
+            scan_category: container-image-cli
+          - image_name: adt-mcp
+            repository: ghcr.io/abapify/adt-mcp
+            dockerfile: Dockerfile.mcp
+            scan_category: container-image-mcp
+          - image_name: adt-server
+            repository: ghcr.io/abapify/adt-server
+            dockerfile: Dockerfile.adt-server
+            scan_category: container-image-server
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +54,12 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ matrix.repository }}
+          # The reusable workflow checks out `inputs.version` when a release
+          # calls it. Use the checked-out git context rather than the caller's
+          # workflow ref so semver, sha, and conditional latest metadata describe
+          # the exact release checkout.
+          context: git
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -50,25 +71,28 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           sbom: true
           provenance: mode=max
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image_name }}
 
       - name: Resolve exact scan target image digest
         # The scan targets the exact pushed image digest
-        # (`ghcr.io/<repo>@sha256:...`), not a mutable tag — this makes the
+        # (`<image-repository>@sha256:...`), not a mutable tag — this makes the
         # vulnerability evidence unambiguous about which artifact was scanned.
         id: scan-target
         env:
           INPUT_VERSION: ${{ inputs.version }}
           WORKFLOW_REF: ${{ github.ref }}
           BUILD_DIGEST: ${{ steps.build.outputs.digest }}
+          MATRIX_REPOSITORY: ${{ matrix.repository }}
+          IMAGE_NAME: ${{ matrix.image_name }}
         run: |
-          IMAGE_REF="ghcr.io/${GITHUB_REPOSITORY}@${BUILD_DIGEST}"
+          IMAGE_REF="${MATRIX_REPOSITORY}@${BUILD_DIGEST}"
           CHECKOUT_SHA=$(git rev-parse HEAD)
           if [ -n "$INPUT_VERSION" ]; then
             SARIF_REF="refs/tags/$INPUT_VERSION"
@@ -81,7 +105,7 @@ jobs:
             echo "sarif-ref=$SARIF_REF"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "## Container scan target"
+            echo "## Container scan target: $IMAGE_NAME"
             echo ""
             echo "Exact image digest scanned by Trivy:"
             echo ""
@@ -118,6 +142,6 @@ jobs:
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-results.sarif
-          category: container-image
+          category: ${{ matrix.scan_category }}
           ref: ${{ steps.scan-target.outputs.sarif-ref }}
           sha: ${{ steps.scan-target.outputs.checkout-sha }}
