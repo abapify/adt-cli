@@ -1,3 +1,14 @@
+## 0.4.163 (2026-12-10)
+
+### 🚀 Features
+
+- **mcp:** harden HTTP request admission ([#536](https://github.com/abapify/adt-cli/pull/536))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.162 (2026-12-10)
 
 ### 🚀 Features

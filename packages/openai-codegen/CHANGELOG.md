@@ -1,3 +1,7 @@
+## 0.4.163 (2026-12-10)
+
+This was a version bump only for @abapify/openai-codegen to align it with other projects, there were no code changes.
+
 ## 0.4.162 (2026-12-10)
 
 This was a version bump only for @abapify/openai-codegen to align it with other projects, there were no code changes.
