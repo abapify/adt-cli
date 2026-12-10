@@ -270,6 +270,31 @@ function matchingExplicitDenyRule(
   return undefined;
 }
 
+function explicitDenialInputEffects(
+  match: ExactInventoryMatch | undefined,
+  invocation: WriteSafetyOperationInvocation,
+): InputEffects | undefined {
+  if (!match) return undefined;
+  return deriveInputEffects(match.entry, invocation.input, [
+    match.entry.riskClass,
+    ...(match.binding.additionalRiskClasses ?? []),
+  ]);
+}
+
+function explicitDenialFacts(
+  match: ExactInventoryMatch | undefined,
+  inputEffects: InputEffects | undefined,
+): DecisionFacts {
+  return {
+    ...(match?.entry ? { matchedEntry: match.entry } : {}),
+    ...(match?.binding ? { matchedBinding: match.binding } : {}),
+    effectiveRiskClasses: inputEffects?.riskClasses ?? [],
+    unknownOperation: match === undefined,
+    inputDependent: match?.entry.inputDependent !== undefined,
+    mutationSuppressed: inputEffects?.mutationSuppressed === true,
+  };
+}
+
 function explicitActionDenial(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
@@ -280,24 +305,10 @@ function explicitActionDenial(
   // The deny outcome is inventory-independent. Inventory metadata is attached
   // only as truthful evidence when an exact binding happens to exist.
   const match = findExactInventoryMatches(invocation)[0];
-  const inputEffects = match
-    ? deriveInputEffects(match.entry, invocation.input, [
-        match.entry.riskClass,
-        ...(match.binding.additionalRiskClasses ?? []),
-      ])
-    : undefined;
-  const facts: DecisionFacts = {
-    ...(match?.entry ? { matchedEntry: match.entry } : {}),
-    ...(match?.binding ? { matchedBinding: match.binding } : {}),
-    effectiveRiskClasses: inputEffects?.riskClasses ?? [],
-    unknownOperation: match === undefined,
-    inputDependent: match?.entry.inputDependent !== undefined,
-    mutationSuppressed: inputEffects?.mutationSuppressed === true,
-  };
   return deny(
     'WRITE_SAFETY_ACTION_DENIED',
     `Explicit write-safety deny rule ${JSON.stringify(rule)} denies this operation/action before any allow decision.`,
-    facts,
+    explicitDenialFacts(match, explicitDenialInputEffects(match, invocation)),
   );
 }
 

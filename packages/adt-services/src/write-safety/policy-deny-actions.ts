@@ -28,6 +28,8 @@ interface DenyActionRuleParts {
   readonly actionSegment?: string;
 }
 
+type DenyActionTrimmedRule = Pick<DenyActionRuleParts, 'trimmed'>;
+
 interface CharacterCountInput {
   readonly value: string;
   readonly character: string;
@@ -36,6 +38,11 @@ interface CharacterCountInput {
 interface DenyActionSeparatorScan {
   readonly separatorIndexes: readonly number[];
   readonly hasInvalidEscape: boolean;
+}
+
+interface DenyActionRuleSplitInput {
+  readonly trimmed: string;
+  readonly separatorIndexes: readonly number[];
 }
 
 function failPolicy(message: string): never {
@@ -51,9 +58,12 @@ function countCharacter(input: CharacterCountInput): number {
  * represents a literal dot inside either segment, which keeps dotted SDK
  * operation identities representable without regular expressions.
  */
-function scanDenyActionSeparators(trimmed: string): DenyActionSeparatorScan {
+function scanDenyActionSeparators(
+  rule: DenyActionTrimmedRule,
+): DenyActionSeparatorScan {
   const separatorIndexes: number[] = [];
   let hasInvalidEscape = false;
+  const trimmed = rule.trimmed;
   for (let index = 0; index < trimmed.length; index += 1) {
     const character = trimmed[index];
     if (character === '\\') {
@@ -69,39 +79,39 @@ function scanDenyActionSeparators(trimmed: string): DenyActionSeparatorScan {
   return { separatorIndexes, hasInvalidEscape };
 }
 
-function unescapeLiteralDots(value: string): string {
-  return value.replaceAll('\\.', '.');
-}
-
 function splitDenyActionRule(
-  trimmed: string,
-  separatorIndexes: readonly number[],
+  input: DenyActionRuleSplitInput,
 ): Pick<DenyActionRuleParts, 'operation' | 'actionSegment'> {
-  const separator = separatorIndexes[0];
+  const trimmed = input.trimmed;
+  const separator = input.separatorIndexes[0];
   const operationSource =
     separator === undefined ? trimmed : trimmed.slice(0, separator);
   return {
-    operation: unescapeLiteralDots(operationSource.trim()),
+    operation: operationSource.trim().replaceAll('\\.', '.'),
     ...(separator === undefined
       ? {}
       : {
-          actionSegment: unescapeLiteralDots(
-            trimmed.slice(separator + 1).trim(),
-          ),
+          actionSegment: trimmed
+            .slice(separator + 1)
+            .trim()
+            .replaceAll('\\.', '.'),
         }),
   };
 }
 
 function denyActionRuleParts(rule: string): DenyActionRuleParts {
   const trimmed = rule.trim();
-  const separatorScan = scanDenyActionSeparators(trimmed);
+  const separatorScan = scanDenyActionSeparators({ trimmed });
   return {
     raw: rule,
     trimmed,
     separatorCount: separatorScan.separatorIndexes.length,
     wildcardCount: countCharacter({ value: trimmed, character: '*' }),
     hasInvalidEscape: separatorScan.hasInvalidEscape,
-    ...splitDenyActionRule(trimmed, separatorScan.separatorIndexes),
+    ...splitDenyActionRule({
+      trimmed,
+      separatorIndexes: separatorScan.separatorIndexes,
+    }),
   };
 }
 
