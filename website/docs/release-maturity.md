@@ -1,6 +1,6 @@
 ---
 title: Release maturity and supply-chain evidence
-description: Evidence-linked release stability, compatibility, npm publishing, dependency-review, and container-attestation boundaries for abapify/adt-cli.
+description: Evidence-linked release stability, compatibility, npm publishing, dependency-review, container-attestation, and container vulnerability-scanning boundaries for abapify/adt-cli.
 ---
 
 # Release maturity and supply-chain evidence
@@ -184,14 +184,60 @@ with upstream `docker/build-push-action` inputs:
 
 The GitHub and Docker actions used by the workflow are pinned to immutable
 commits with version comments. When that workflow builds and pushes an image
-to GHCR, Buildx now generates
-SBOM and build-provenance attestations for the image as part of the
-build/push evidence. The workflow can be run manually or called from the
-release workflow when its Docker publishing input is selected.
+to GHCR, Buildx generates SBOM and build-provenance attestations for the
+image as part of the build/push evidence. The workflow can be run manually or
+called from the release workflow when its Docker publishing input is selected.
 
-These attestations are evidence generation, not vulnerability scanning. This
-slice does **not** add or claim container vulnerability scanning, image
-signing, admission control, or runtime enforcement.
+These attestations are evidence generation, not vulnerability scanning. The
+attestation configuration does **not** add or claim image signing, admission
+control, or runtime enforcement. Container vulnerability scanning is
+documented in the next section.
+
+## Container image vulnerability scanning evidence
+
+The repository defines a post-push Trivy scan lane in
+[`.github/workflows/docker.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/docker.yml)
+after the existing build/push step:
+
+- the scan targets the exact pushed image digest
+  (`ghcr.io/<repository>@sha256:<digest>` captured from
+  `docker/build-push-action` outputs), not a mutable tag, so the evidence is
+  unambiguous about which artifact was scanned;
+- the exact scan target is written to `GITHUB_STEP_SUMMARY`, making the
+  scanned digest observable in the workflow run summary;
+- the scan uses
+  [`aquasecurity/trivy-action`](https://github.com/aquasecurity/trivy-action)
+  pinned to an immutable commit for upstream `v0.36.0`, with
+  `severity: HIGH,CRITICAL`, `scanners: vuln`, `vuln-type: os,library`,
+  `ignore-unfixed: true` (fixed-only semantics — vulnerabilities without an
+  available fix do not fail the gate), `exit-code: '1'`, and a bounded
+  `10m0s` timeout;
+- results are emitted in SARIF and uploaded to GitHub code scanning with
+  `github/codeql-action/upload-sarif` pinned to an immutable commit for
+  upstream `v4.39.6`, under the `container-image` category, so findings are
+  visible in the repository's code-scanning alerts. The upload still runs
+  when the Trivy step fails on detected vulnerabilities but is skipped when
+  no SARIF file was produced;
+- because a called workflow's permissions can never exceed the caller job's
+  permissions, the reusable-workflow caller in
+  [`.github/workflows/release.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/release.yml)
+  grants `actions: read` (needed by `upload-sarif` to resolve the workflow
+  analysis key) and `security-events: write` alongside the existing
+  `contents: read` and `packages: write`.
+
+This is a **post-publish detection lane, not pre-publish prevention**: the
+scan runs after the image has already been pushed to GHCR. A failing scan
+fails the workflow and records code-scanning evidence, but it does **not**
+remove, quarantine, or otherwise mutate the already-pushed image. The
+workflow definition alone is not scan execution evidence: it does not prove
+that any particular published image has been scanned or is vulnerability-free.
+Confirm current execution in the
+[Docker workflow history](https://github.com/abapify/adt-cli/actions/workflows/docker.yml)
+and
+[code-scanning alerts](https://github.com/abapify/adt-cli/security/code-scanning)
+before relying on scan results. The severity gate is intentionally limited to
+HIGH/CRITICAL fixed vulnerabilities; it is not a full image scan and not a
+remediation commitment.
 
 ## Explicit non-claims
 
@@ -204,7 +250,12 @@ The current repository evidence does not establish any of the following:
 - enterprise upgrade validation, production operations validation, or a
   hosted-service commitment;
 - live SAP or SAP BTP validation of the documented behavior;
-- container vulnerability scanning evidence;
+- container image signing, admission control, or runtime enforcement;
+- evidence that any published GHCR image is vulnerability-free; workflow
+  definition alone is not evidence that the scan lane has executed for a
+  particular pushed image;
+- prevention of publishing a vulnerable image — the Trivy lane runs
+  post-push and does not remove or quarantine an already-pushed image;
 - verification of npm provenance for every historical published package;
 - evidence that the current npm publish pipeline is green or that the latest
   repository release tag is installable from npm;

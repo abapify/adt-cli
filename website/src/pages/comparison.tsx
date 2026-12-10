@@ -183,16 +183,21 @@ const scorecardRows: ScorecardRowData[] = [
         stability and upgrade boundaries and adds dependency-review workflow
         coverage plus Docker attestation configuration, but its npm publish
         pipeline is currently failing and npm package versions lag repository
-        release tags.
+        release tags. A post-push Trivy scan lane in the Docker workflow scans
+        the exact pushed image digest for HIGH/CRITICAL fixed vulnerabilities
+        and uploads SARIF evidence to code scanning — it is post-publish
+        detection, not prevention, and does not remove an already-pushed image.
       </>
     ),
     boundary: (
       <>
         abapify still makes no 1.0, semver-stable API, LTS/backport, enterprise
-        upgrade validation, independent audit/SLSA, live SAP/BTP, or container
-        vulnerability scanning claim. It also does not claim that npm publishing
-        is currently green or that dependency review covers the full Bun
-        lockfile. Pin exact versions and validate the behavior you depend on.
+        upgrade validation, independent audit/SLSA, or live SAP/BTP claim. It
+        also does not claim that npm publishing is currently green, that
+        dependency review covers the full Bun lockfile, or that any published
+        GHCR image is vulnerability-free; workflow definition alone is not scan
+        execution evidence for a particular image. Pin exact versions and
+        validate the behavior you depend on.
       </>
     ),
     links: (
@@ -617,15 +622,20 @@ function ReleaseMaturityRow(): React.JSX.Element {
         a stable public API/CLI compatibility guarantee. Workflow evidence
         covers conventional-commit-driven Nx releases, tags and GitHub releases,
         npm trusted-publishing/provenance configuration, pull-request dependency
-        review, and Docker SBOM/provenance attestation configuration. Current
+        review, Docker SBOM/provenance attestation configuration, and a
+        post-push Trivy scan lane that scans the exact pushed image digest for
+        HIGH/CRITICAL fixed vulnerabilities and uploads SARIF evidence to GitHub
+        code scanning. The scan is post-publish detection — it does not prevent
+        publishing or remove an already-pushed image, and workflow definition
+        alone is not scan execution evidence for a particular image. Current
         operational evidence is still negative: <code>publish.yml</code> is
         repeatedly failing before publication because a new package has not been
         bootstrapped for OIDC trusted publishing, so npm package versions lag
         repository release tags. No LTS/backport line, enterprise upgrade
         validation, independent audit/SLSA claim, evidence that npm publishing
-        is currently green, or container vulnerability scanning evidence is
-        claimed; Bun lockfile dependency-review coverage is explicitly
-        incomplete.
+        is currently green, or evidence that any published image is
+        vulnerability-free is claimed; Bun lockfile dependency-review coverage
+        is explicitly incomplete.
         <EvidenceLine>
           <Evidence href="/release-maturity">
             release maturity evidence
