@@ -149,7 +149,17 @@ Evidence:
 ### HTTP transport and authentication
 
 The standalone Streamable HTTP server refuses to start without TLS
-certificate and key material. It validates the `Host` header against an
+certificate and key material. Certificate and key file paths are trusted
+operator-controlled local startup configuration, not requester-controlled
+input. Absolute paths are supported, and relative paths — including deliberate
+parent-relative paths — resolve from the server process working directory. The
+server does **not** sandbox or contain those file reads; filesystem
+permissions, container mounts, and the process user are the boundary. Missing,
+unreadable, or malformed PEM material fails startup before listener allocation.
+Explicit inline certificate/key content retains precedence over the
+corresponding file path for embedders.
+
+The server validates the `Host` header against an
 allow-list as DNS-rebinding protection, applies an operator-configured CORS
 allow-list, and supports these authentication modes:
 
