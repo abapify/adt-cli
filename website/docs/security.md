@@ -19,13 +19,13 @@ boundaries are documented in
 
 ## Surface model
 
-| Surface                        | Current security posture                                                                                                                                                                                                                                                 | Evidence                                                                                                                                                                                                                                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI and TypeScript SDK         | Run with the local operating-system user's authority and the SAP user's authorizations. There is no separate CLI privilege boundary. Local session files are owner-only, but their contents are local filesystem secrets rather than keychain- or HSM-protected secrets. | [file storage](https://github.com/abapify/adt-cli/blob/main/packages/adt-auth/src/storage/file-storage.ts), [authentication guide](/getting-started/auth)                                                                                                                                                |
-| REST sidecar                   | A broker-mediated integration sidecar with an explicitly enabled bearer-authenticated `/v1` surface. The public contract exposes canonical reads and bounded operational endpoints; it has no ABAP object write endpoints today.                                         | [REST/OpenAPI page](/rest-api), [OpenAPI source](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts)                                                                                                                                                                        |
-| MCP stdio                      | Runs as a local subprocess. Connection parameters are supplied in tool calls by the calling MCP client, and the stdio transport intentionally keeps no cross-call client state; transport security is the local process boundary.                                        | [MCP overview](/mcp/overview)                                                                                                                                                                                                                                                                            |
-| Standalone MCP Streamable HTTP | Requires TLS certificate and key material before startup. Supports operator-selected `none`, bearer-token, trusted-reverse-proxy, and OIDC/JWT authentication modes.                                                                                                     | [HTTP server](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts), [auth middleware](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/auth.ts), [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md) |
-| Destination-aware MCP sidecar  | The shared `adt-server` MCP endpoint is optional and, when configured, uses ADT-issued invocation credentials rather than a caller-selectable weaker mode. Scoped execution machinery exists here; it is not the default posture of every standalone MCP deployment.     | [sidecar MCP runtime](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/mcp-runtime.ts), [server options](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)                                                                                             |
+| Surface                        | Current security posture                                                                                                                                                                                                                                                                   | Evidence                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI and TypeScript SDK         | Run with the local operating-system user's authority and the SAP user's authorizations. There is no separate CLI privilege boundary. Local session files are owner-only, but their contents are local filesystem secrets rather than keychain- or HSM-protected secrets.                   | [file storage](https://github.com/abapify/adt-cli/blob/main/packages/adt-auth/src/storage/file-storage.ts), [authentication guide](/getting-started/auth)                                                                                                                                                |
+| REST sidecar                   | A broker-mediated integration sidecar with an explicitly enabled bearer-authenticated `/v1` surface. The public contract exposes canonical reads and bounded operational endpoints; it has no ABAP object write endpoints today.                                                           | [REST/OpenAPI page](/rest-api), [OpenAPI source](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/openapi.ts)                                                                                                                                                                        |
+| MCP stdio                      | Runs as a local subprocess. Connection parameters are supplied in tool calls by the calling MCP client, and the stdio transport intentionally keeps no cross-call client state; transport security is the local process boundary.                                                          | [MCP overview](/mcp/overview)                                                                                                                                                                                                                                                                            |
+| Standalone MCP Streamable HTTP | Requires TLS certificate and key material before startup. Supports operator-selected `none`, bearer-token, trusted-reverse-proxy, and OIDC/JWT authentication modes. Bounds uncompressed JSON request bodies, rejects encoded request bodies, and emits baseline browser/security headers. | [HTTP server](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts), [auth middleware](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/auth.ts), [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md) |
+| Destination-aware MCP sidecar  | The shared `adt-server` MCP endpoint is optional and, when configured, uses ADT-issued invocation credentials rather than a caller-selectable weaker mode. Scoped execution machinery exists here; it is not the default posture of every standalone MCP deployment.                       | [sidecar MCP runtime](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/mcp-runtime.ts), [server options](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/server.ts)                                                                                             |
 
 ## REST controls present today
 
@@ -173,6 +173,63 @@ Evidence:
 - [OAuth validator](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/oauth.ts)
 - [HTTP auth tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-auth.test.ts)
 - [OAuth tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-oauth.test.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
+### HTTP admission and response-header baseline
+
+The standalone HTTP transport admits uncompressed MCP JSON request bodies up
+to 102400 bytes (100 KiB) by default. The cap can be adjusted within a 16 MiB
+hard ceiling with precedence explicit embedding `maxRequestBodyBytes` >
+`--max-request-body-bytes` > `MCP_MAX_REQUEST_BODY_BYTES` > default; malformed
+or out-of-range values fail startup. Bytes
+are counted before parsing and as chunked bodies stream. Over-limit requests
+receive deterministic JSON 413 responses containing the configured
+`maxBytes` but no payload echo. Non-identity `Content-Encoding` receives
+deterministic JSON 415 because the implementation does not decompress inbound
+bodies and therefore cannot enforce an uncompressed post-decompression size.
+Malformed JSON errors are deterministic and do not reflect parser-controlled
+payload fragments. The configurable 100 KiB default is a deliberate pre-1.0
+tightening of the previous unconfigurable internal 4 MiB parser cap; large
+source writes may need to be split into smaller method/section edits or be
+covered by an explicit operator-approved higher cap.
+
+Early admission rejections — streaming or declared over-limit 413 and
+non-identity-encoding 415 — are emitted before the request body has been, or
+can be, fully consumed. They carry an explicit `Connection: close` header and
+the server closes the socket after the response rather than attempting
+keep-alive reuse of a connection with an ambiguous unread upload, which a
+slow or nonterminating client could otherwise hold open indefinitely. Errors
+raised after the body was fully consumed (in-cap JSON parse failures) keep
+normal keep-alive semantics.
+
+Responses always include `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+`Cross-Origin-Opener-Policy: same-origin`, and
+`Cross-Origin-Resource-Policy: same-origin`. TLS responses additionally carry
+`Strict-Transport-Security: max-age=15552000`; plaintext embedded handlers do
+not send HSTS. Although user agents ignore plaintext HSTS, the handler does
+not use that behavior to hide deployment ambiguity: HSTS is an origin-wide
+HTTPS promise, while an internal plaintext socket cannot prove the public
+scheme or other routes behind a TLS-terminating proxy. A proxy that owns the
+public HTTPS boundary can add HSTS there. CORP is appropriate for this
+non-embedded JSON/SSE API because
+it blocks cross-origin `no-cors` embedding while explicit CORS remains the
+browser access-control mechanism. These headers apply across success, error,
+health, CORS, and session responses without replacing SSE content types or
+CORS exposure headers.
+
+Evidence is static, unit, and in-process mock/loopback HTTP coverage only; no
+live SAP or BTP validation is claimed. This control is not hosted governance,
+per-user quota, central audit, or SAP-bound concurrency control.
+
+Evidence:
+
+- [HTTP pipeline integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [bounded admission implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/request-admission.ts)
+- [security-header implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/security-headers.ts)
+- [CLI/env configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/bin/adt-mcp-http.ts)
+- [in-memory admission/security regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-admission-security.test.ts)
 - [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
 
 ### Destination-aware scoped execution

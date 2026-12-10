@@ -17,6 +17,9 @@
  *                         (x-forwarded-user) trust mode.
  *   MCP_CORS_ORIGIN       Comma-separated CORS allow-list.
  *   MCP_TOOL_SURFACE      full/facade/both. Default facade; --tool-surface wins.
+ *   MCP_MAX_REQUEST_BODY_BYTES
+ *                         Maximum uncompressed MCP JSON body in bytes
+ *                         (default 102400, maximum 16777216).
  *   SAP_SYSTEMS_JSON      Inline multi-system config as JSON.
  *   SAP_SYSTEMS_FILE      Path to a multi-system config JSON file.
  *   ADT_CONFIG_FILE       Path to adt.config.ts/json. When set, system
@@ -28,7 +31,11 @@
  *                         and scope restrictions.
  */
 
-import { startHttpServer, type HttpServerOptions } from '../lib/http/server.js';
+import {
+  resolveMaxRequestBodyBytes,
+  startHttpServer,
+  type HttpServerOptions,
+} from '../lib/http/server.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
@@ -55,6 +62,7 @@ interface ParsedArgs {
   tlsKey?: string;
   toolSurface?: string;
   writeSafetyAuditLog?: string;
+  maxRequestBodyBytes?: string;
 }
 
 type FlagHandler = (out: ParsedArgs, next: () => string) => void;
@@ -117,9 +125,12 @@ function printUsage(): void {
       '                    (default facade; MCP_TOOL_SURFACE applies when the flag is absent)\n' +
       '                    [--write-safety-audit-log ABSOLUTE_PATH]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
+      '                    [--max-request-body-bytes BYTES]\n' +
       '\n' +
       'Audit env: ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path enables the local JSONL\n' +
       'write-safety audit sink (disabled by default). The CLI flag wins when set.\n' +
+      'Body limit env: MCP_MAX_REQUEST_BODY_BYTES (default 102400, max 16777216);\n' +
+      '--max-request-body-bytes wins. Invalid explicit values fail startup.\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
       'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
       'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
@@ -190,6 +201,14 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
     (out, next) => {
       // Preserve an explicit empty value so shared audit validation fails fast.
       out.writeSafetyAuditLog = next() ?? '';
+    },
+  ],
+  [
+    '--max-request-body-bytes',
+    (out, next) => {
+      // Preserve malformed/empty explicit input so startup validation fails
+      // closed instead of silently falling back to the environment/default.
+      out.maxRequestBodyBytes = next() ?? '';
     },
   ],
   ['--tls-cert', setString('tlsCert')],
@@ -362,6 +381,11 @@ async function main(): Promise<void> {
   const oauthOptions =
     authMode === 'oauth' && oauth.issuer ? buildOAuthOptions(oauth) : undefined;
 
+  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
+    cliValue: args.maxRequestBodyBytes,
+    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
+  });
+
   const host = args.host ?? process.env.MCP_HOST ?? '127.0.0.1';
   warnInsecureBinding(authMode, host);
 
@@ -387,6 +411,7 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
+    maxRequestBodyBytes,
     ...writeSafetyAuditLogOption(args.writeSafetyAuditLog),
     toolSurface: resolveMcpToolSurface(args.toolSurface),
   });

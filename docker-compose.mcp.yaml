@@ -63,6 +63,11 @@ services:
       OAUTH_JWKS_URI: '${OAUTH_JWKS_URI:-}'
       OAUTH_REQUIRED_SCOPES: '${OAUTH_REQUIRED_SCOPES:-}'
       OAUTH_USER_CLAIM: '${OAUTH_USER_CLAIM:-}'
+      # ── request admission ────────────────────────────────────────
+      # Maximum uncompressed MCP JSON request body in bytes. The hyphen form
+      # intentionally preserves an explicitly empty operator value so startup
+      # fails closed instead of silently reverting to the default.
+      MCP_MAX_REQUEST_BODY_BYTES: '${MCP_MAX_REQUEST_BODY_BYTES-102400}'
       # ── tool surface ─────────────────────────────────────────────
       # Canonical production default is facade. Set MCP_TOOL_SURFACE=full in
       # .env.mcp only for clients that still require fine-grained tool names;

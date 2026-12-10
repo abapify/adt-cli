@@ -65,6 +65,22 @@ import {
 import { validateMcpWriteSafetyPolicyForSurface } from '../write-safety-surface-validation';
 import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
 import { createCorsHandler } from './cors';
+import {
+  hasOnlyIdentityContentEncoding,
+  readJsonBody,
+  RequestBodyTooLargeError,
+  resolveMaxRequestBodyBytes,
+  writeBodyTooLarge,
+  writeUnsupportedContentEncoding,
+} from './request-admission';
+import { applySecurityHeaders } from './security-headers';
+
+export {
+  DEFAULT_MAX_REQUEST_BODY_BYTES,
+  MAX_REQUEST_BODY_BYTES_CEILING,
+  resolveMaxRequestBodyBytes,
+  type MaxRequestBodyBytesConfigInput,
+} from './request-admission';
 
 export interface HttpServerOptions {
   /** Port to listen on. Default: `MCP_PORT` env or 3000. */
@@ -172,6 +188,12 @@ export interface HttpServerOptions {
    * surface cannot serve also fail listener startup.
    */
   toolSurface?: McpToolSurface;
+  /**
+   * Maximum uncompressed MCP JSON request body size in bytes. Defaults to
+   * `MCP_MAX_REQUEST_BODY_BYTES` or 100 KiB. Values must be positive safe
+   * integers no greater than 16 MiB; invalid values fail handler startup.
+   */
+  maxRequestBodyBytes?: number;
   /** Inject a logger that writes to stderr by default. */
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -570,38 +592,6 @@ function makeHostValidator(allowed: Set<string>): Middleware {
   };
 }
 
-async function readJsonBody(
-  req: http.IncomingMessage,
-  limitBytes = 4 * 1024 * 1024,
-): Promise<unknown> {
-  return await new Promise((resolve, reject) => {
-    let total = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > limitBytes) {
-        reject(new Error('Request body too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      if (chunks.length === 0) {
-        resolve(undefined);
-        return;
-      }
-      const raw = Buffer.concat(chunks).toString('utf8');
-      try {
-        resolve(raw.length === 0 ? undefined : JSON.parse(raw));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function isInitializeRequest(body: unknown): boolean {
   if (!body) return false;
   const msgs = Array.isArray(body) ? body : [body];
@@ -712,6 +702,10 @@ export function createHttpMcpHandler(
 ): HttpMcpHandler {
   const host = options.host ?? process.env.MCP_HOST ?? '127.0.0.1';
   const log = options.log ?? defaultLog;
+  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
+    serverOption: options.maxRequestBodyBytes,
+    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
+  });
 
   const registry =
     options.registry ??
@@ -915,17 +909,23 @@ export function createHttpMcpHandler(
   ): Promise<void> => {
     // Body must be parsed up-front to decide whether this is an
     // `initialize` request that should spawn a new transport.
+    if (!hasOnlyIdentityContentEncoding(req)) {
+      writeUnsupportedContentEncoding(res);
+      return;
+    }
+
     let body: unknown;
     try {
-      body = await readJsonBody(req);
+      body = await readJsonBody(req, maxRequestBodyBytes);
     } catch (err) {
-      writeJsonError(
-        res,
-        400,
-        `Invalid JSON body: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+      if (err instanceof RequestBodyTooLargeError) {
+        writeBodyTooLarge(res, err.limitBytes);
+        return;
+      }
+      // JSON parser diagnostics can quote a portion of the malformed input on
+      // some runtimes. Keep parse failures deterministic and do not reflect
+      // attacker-controlled payload bytes into the response.
+      writeJsonError(res, 400, 'Invalid JSON body');
       return;
     }
 
@@ -1013,7 +1013,9 @@ export function createHttpMcpHandler(
     res: http.ServerResponse,
   ): Promise<void> => {
     try {
+      applySecurityHeaders(req, res);
       // Pipeline order (security-critical):
+      //   0. Baseline security headers — already applied above.
       //   1. CORS — handles preflight short-circuit.
       //   2. Host-header validation — DNS-rebind protection.
       //   3. /healthz — NOT behind auth so monitoring probes work.

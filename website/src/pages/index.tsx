@@ -99,7 +99,7 @@ const proofItems: ProofItem[] = [
   },
   {
     claim:
-      'Generated compatibility matrix covers 99 object rows; live SAP evidence is explicitly absent',
+      'Generated compatibility matrix covers 100 object rows; live SAP evidence is explicitly absent',
     evidence: 'Compatibility matrix',
     href: '/compatibility',
   },

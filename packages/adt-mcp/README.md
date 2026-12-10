@@ -40,7 +40,7 @@ For Claude Desktop / Cursor / Windsurf (`mcpServers` format):
 }
 ```
 
-For a shared, session-aware server run `adt-mcp-http` (Streamable HTTP). See [MCP setup](https://adt-cli.netlify.app/getting-started/mcp-setup) for client-specific configuration details.
+For a shared, session-aware server run `adt-mcp-http` (Streamable HTTP). See [MCP setup](https://adt-cli.netlify.app/getting-started/mcp-setup) for client-specific configuration details. The HTTP transport bounds uncompressed MCP JSON request bodies to 102400 bytes (100 KiB) by default; embedded servers can set the `maxRequestBodyBytes` server option, while the standalone binary accepts `--max-request-body-bytes` or `MCP_MAX_REQUEST_BODY_BYTES` within the 16 MiB ceiling. Non-identity request content encodings are rejected with 415. The 100 KiB default deliberately tightens the previous unconfigurable internal 4 MiB parser cap (a pre-1.0 breaking behavior change): large source writes may need to be split into smaller method/section edits or be covered by an explicit operator-approved higher cap. Early admission rejections (413/415) close the connection with an explicit `Connection: close` response rather than reusing a keep-alive connection whose unread upload is ambiguous; fully-consumed in-cap JSON parse errors keep normal keep-alive semantics. See `docs/deployment/mcp-http.md` for exact precedence, failure, connection, and security-header behavior.
 
 ## Tool surface selection
 
