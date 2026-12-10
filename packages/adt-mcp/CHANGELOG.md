@@ -1,3 +1,14 @@
+## 0.4.164 (2026-12-10)
+
+### 🩹 Fixes
+
+- **mcp:** correct trusted TLS path handling ([#537](https://github.com/abapify/adt-cli/pull/537))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.163 (2026-12-10)
 
 ### 🚀 Features
