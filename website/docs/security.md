@@ -349,6 +349,86 @@ Evidence:
 - [user quota regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/user-rate-limit.test.ts)
 - [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md#per-user-mcp-tool-call-quota)
 
+### SAP-bound concurrency control
+
+Supported MCP composition enables a separate Layer-3 backend-protection
+semaphore by default: **10 concurrent logical SAP operations per MCP server
+or HTTP handler**. Unlike the Layer-1 and Layer-2 quotas, this is not a
+rejection control. Excess admitted SAP-bound work waits in a FIFO in-memory
+queue rather than receiving a rate-limit error.
+
+Operators can tune the positive limit with precedence embedded
+`sapMaxConcurrentRequests` > `--sap-max-concurrent-requests` >
+`MCP_SAP_MAX_CONCURRENT_REQUESTS` > default `10`. Values must be strict
+base-10 safe integers from 1 through 1000; malformed, zero, negative,
+fractional, signed, exponent-form, non-finite, unsafe, or over-ceiling values
+fail startup. Zero is invalid, so supported MCP composition has no disable
+path. Direct embedding or advanced client ownership is the only escape hatch.
+
+`createHttpMcpHandler` creates exactly one semaphore per handler and shares
+it across all MCP sessions and all default-created `AdtClient` instances.
+`createMcpServer` similarly creates one per embedded/stdio server and passes
+it through the default client factory, so parallel stdio or embedded calls
+are bounded. Reads, writes, connect/disconnect/session
+lifecycle operations, destination/scoped operations using supported or
+injected clients, raw `client.fetch`, and typed contract calls count while
+SAP-bound. A logical write includes the security-session/CSRF handshake,
+bounded handshake failure cleanup, network request, response body/error
+consumption, existing bounded-read retry behavior where applicable, and SAML
+retry network work; SAML retry cannot recursively deadlock the slot. Local
+XML/JSON parsing and response plugins run after slot release. `initialize`,
+`tools/list`, health, non-tool methods, local validation failures, and calls
+denied before client resolution do not consume SAP concurrency merely through
+MCP transport processing. If session close, TTL eviction, or lifecycle cleanup
+triggered by those paths performs SAP network work, that lifecycle work still
+counts.
+
+Queued waits honor the active execution/destination cancellation signal: if a
+deadline aborts before a slot is granted, the queued operation is removed and
+no new network work starts. The queue is in-memory per MCP server or HTTP
+handler only. Independent servers/handlers in one process and separate
+deployment instances do not coordinate globally, so `N` independent limiter
+instances can produce up to `N × limit` aggregate concurrency; size each
+limiter instance against SAP dialog work processes. ARC-derived guidance is
+`floor(0.6 × rdisp/wp_no_dia / N_instances)`, but it is guidance rather than
+a guarantee because other consumers share the same SAP pool.
+
+Destination-aware scoped execution keeps its existing admission order: a
+one-shot authorization grant is consumed before the tool handler runs, while
+SAP queueing begins inside that handler's first adapter operation. A hard
+deadline can therefore expire after grant consumption but before a slot is
+granted; deployment-owned outcome hooks remain authoritative and no refund or
+rate-limit denial is invented.
+
+A custom `clientFactory` replaces the default client construction and must
+preserve or inject the shared semaphore itself. Externally constructed
+destination clients carry the same embedding ownership responsibility. The
+supported signed ADT Server MCP runtime is not manual custom wiring:
+`createAdtServerMcpOptions` resolves one semaphore once, injects it into
+broker-created destination-context clients, exposes it on
+`AdtServerMcpOptions`, and passes the same instance to the embedded HTTP MCP
+handler. Manually constructed/custom destination registries are not silently
+upgraded. Direct `registerTools` composition is an advanced escape hatch and
+does not silently acquire semaphore semantics.
+
+Evidence is static, deterministic unit, in-memory MCP composition, controlled
+adapter fake-fetch/deferred, and loopback HTTP coverage only; no live SAP or
+BTP validation is claimed. This slice does not add SAP `Retry-After` retry
+behavior beyond the pre-existing bounded-read path, circuit breakers, cost
+weighting, or a distributed/global limiter.
+
+Evidence:
+
+- [FIFO semaphore implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-client/src/utils/semaphore.ts)
+- [adapter integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-client/src/adapter.ts)
+- [MCP concurrency configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/sap-concurrency.ts)
+- [HTTP composition integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [adapter concurrency regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-client/tests/adapter-sap-concurrency.test.ts)
+- [MCP concurrency regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/sap-concurrency.test.ts)
+- [ADT Server destination runtime wiring](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/src/mcp-runtime.ts)
+- [ADT Server concurrency regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-server/tests/server-mcp-concurrency.test.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md#sap-bound-concurrency-control)
+
 ### Destination-aware scoped execution
 
 The MCP package contains a server-enforced operation catalogue that classifies

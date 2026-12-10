@@ -18,6 +18,25 @@ export type SessionFetchFn = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+/** Controls how best-effort security-session failure cleanup is scheduled. */
+export interface SessionManagerOptions {
+  /**
+   * Await bounded cleanup inside the caller's logical operation. Adapter
+   * concurrency wiring enables this so failure cleanup cannot bypass the SAP
+   * backend bound; standalone direct use keeps the historical detached mode.
+   */
+  inlineFailureCleanup?: boolean;
+}
+
+interface SecuritySessionCleanupInput {
+  sessionPath: string;
+  baseUrl: string;
+  authHeader?: string;
+  client?: string;
+  language?: string;
+  signal?: AbortSignal;
+}
+
 /**
  * Push `current` onto `cookies` when it carries a non-empty name=value pair.
  */
@@ -307,6 +326,7 @@ export class SessionManager {
   constructor(
     private readonly logger?: Logger,
     private readonly fetchFn: SessionFetchFn = globalThis.fetch,
+    private readonly options: SessionManagerOptions = {},
   ) {}
 
   /**
@@ -525,13 +545,13 @@ export class SessionManager {
       );
       if (!sessionPath) return false;
       if (!(await this.acquireCsrfToken(sessionsUrl, authHeader, signal))) {
-        this.deleteSecuritySessionWithFallback({
+        await this.cleanupFailedSecuritySession({
           sessionPath,
           baseUrl,
           authHeader,
           client,
           language,
-        }).catch(() => undefined);
+        });
         return false;
       }
 
@@ -550,7 +570,7 @@ export class SessionManager {
 
       return true;
     } catch (error) {
-      return this.handleCsrfInitializationError(error, {
+      return await this.handleCsrfInitializationError(error, {
         baseUrl,
         authHeader,
         client,
@@ -743,6 +763,19 @@ export class SessionManager {
     }
   }
 
+  private async cleanupFailedSecuritySession(
+    input: SecuritySessionCleanupInput,
+  ): Promise<void> {
+    const cleanup = this.deleteSecuritySessionWithFallback(input).catch(
+      () => undefined,
+    );
+    if (this.options.inlineFailureCleanup) {
+      await cleanup;
+      return;
+    }
+    void cleanup;
+  }
+
   private async deleteSecuritySessionWithFallback({
     sessionPath,
     baseUrl,
@@ -750,14 +783,7 @@ export class SessionManager {
     client,
     language,
     signal,
-  }: {
-    sessionPath: string;
-    baseUrl: string;
-    authHeader?: string;
-    client?: string;
-    language?: string;
-    signal?: AbortSignal;
-  }): Promise<void> {
+  }: SecuritySessionCleanupInput): Promise<void> {
     // Always fetch a fresh cleanup token; the shared cache may contain a
     // stale value and cleanup must never pollute shared CSRF/session state.
     const token = await this.fetchSecuritySessionCsrfToken({
@@ -779,7 +805,7 @@ export class SessionManager {
     }
   }
 
-  private handleCsrfInitializationError(
+  private async handleCsrfInitializationError(
     error: unknown,
     {
       baseUrl,
@@ -796,17 +822,19 @@ export class SessionManager {
       sessionPath?: string;
       signal?: AbortSignal;
     },
-  ): boolean {
+  ): Promise<boolean> {
     if (sessionPath) {
-      // Use a detached timeout for cleanup; the caller signal may already
-      // be aborted and we still want to free the SAP session slot.
-      this.deleteSecuritySessionWithFallback({
+      // Do not pass the caller signal here: it may already be aborted and the
+      // SAP session slot still needs cleanup. The helper awaits inline only
+      // when the adapter configured concurrency protection; direct use keeps
+      // the historical detached best-effort behavior.
+      await this.cleanupFailedSecuritySession({
         sessionPath,
         baseUrl,
         authHeader,
         client,
         language,
-      }).catch(() => undefined);
+      });
     }
     if (signal?.aborted) {
       throw error;

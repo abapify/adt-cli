@@ -12,6 +12,7 @@ import { SessionManager } from './utils/session';
 import { createAdtError } from './errors';
 import { activeAdtAbortSignal } from './cancellation';
 import { applyAdtBeforeRequestHooks } from './before-request';
+import type { SapRequestSemaphore } from './utils/semaphore';
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
 
 // Re-export HttpAdapter type for consumers
@@ -26,6 +27,11 @@ export interface AdtAdapterConfig extends AdtConnectionConfig {
    * Return new cookie header to retry the request, or throw to abort
    */
   onSessionExpired?: () => Promise<string>;
+  /**
+   * Optional shared FIFO semaphore bounding SAP-bound logical adapter
+   * operations. When omitted, this adapter introduces no queueing behavior.
+   */
+  sapRequestSemaphore?: SapRequestSemaphore;
 }
 
 /** Options for an authenticated GET that returns plain text. */
@@ -398,6 +404,31 @@ function parseResponseBody(
   return rawText;
 }
 
+/** Raw response material retained after the bounded SAP network phase. */
+interface SapNetworkResponse {
+  contentType: string;
+  rawText: string;
+}
+
+/** One logical SAP network execution with its already-materialized inputs. */
+interface SapNetworkExecution {
+  options: HttpRequestOptions;
+  url: URL;
+  method: string;
+  requestBody: () => string | undefined;
+  executionSignal: AbortSignal | undefined;
+}
+
+interface SapOperationRunner {
+  run<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+}
+
+const directSapOperationRunner: SapOperationRunner = {
+  async run<T>(operation: () => Promise<T>): Promise<T> {
+    return operation();
+  },
+};
+
 /**
  * Create ADT HTTP adapter with Basic or SAML Authentication and plugin support
  */
@@ -427,7 +458,11 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     headersTimeoutMs,
     connectTimeoutMs,
     insecure,
+    sapRequestSemaphore,
   } = config;
+
+  const sapOperationRunner: SapOperationRunner =
+    sapRequestSemaphore ?? directSapOperationRunner;
 
   const dispatcher =
     headersTimeoutMs === undefined &&
@@ -608,6 +643,15 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     );
   }
 
+  /** Materialize the local schema/log/body portion of one request. */
+  function materializeRequestBody(
+    options: HttpRequestOptions,
+  ): string | undefined {
+    const bodySerializableSchema = bodySchemaOf(options);
+    logPreBodyDebug(options, bodySerializableSchema);
+    return buildRequestBody(options.body, bodySerializableSchema);
+  }
+
   /** Build the request body using the schema if available. */
   function buildRequestBody(
     body: unknown,
@@ -730,9 +774,9 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
    * Handle a SAML redirect (expired session cookie): clear the session,
    * optionally re-authenticate and retry through `retry`.
    */
-  async function handleSamlRedirect<TResponse>(
-    retry: () => Promise<TResponse>,
-  ): Promise<TResponse> {
+  async function handleSamlRedirect(
+    retry: () => Promise<SapNetworkResponse>,
+  ): Promise<SapNetworkResponse> {
     sessionManager.clear();
     logger?.warn('SAML redirect detected - session expired');
 
@@ -801,7 +845,9 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       : `Basic ${Buffer.from(basicCredentials).toString('base64')}`);
 
   // Create session manager for stateful sessions
-  const sessionManager = new SessionManager(logger, sessionFetch);
+  const sessionManager = new SessionManager(logger, sessionFetch, {
+    inlineFailureCleanup: sapRequestSemaphore !== undefined,
+  });
 
   // Inject SAML cookie if provided
   if (cookieHeader) {
@@ -908,6 +954,162 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     }
   }
 
+  function logNetworkRequestStart(
+    options: HttpRequestOptions,
+    method: string,
+  ): void {
+    logger?.debug('=== ADAPTER REQUEST START ===');
+    logger?.debug('options.url:', options.url);
+    logger?.debug('options.method:', method);
+    logger?.debug('options.body:', options.body ? 'present' : 'undefined');
+    logger?.debug(
+      'options.bodySchema:',
+      options.bodySchema ? 'present' : 'undefined',
+    );
+  }
+
+  /** Initialize the security-session CSRF handshake for one write attempt. */
+  async function initializeCsrfForWrite(
+    method: string,
+    executionSignal: AbortSignal | undefined,
+  ): Promise<void> {
+    const needsCsrf = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(
+      method.toUpperCase(),
+    );
+    if (needsCsrf && !sessionManager.hasCsrfToken()) {
+      logger?.debug('Adapter: Initializing CSRF token before write operation');
+      await sessionManager.initializeCsrf(baseUrl, {
+        authHeader, // undefined for cookie auth — SessionManager uses stored cookies
+        client,
+        language,
+        signal: executionSignal,
+      });
+    }
+  }
+
+  /** Build headers per network attempt, including ETag/session state. */
+  function buildNetworkHeaders(
+    method: string,
+    url: URL,
+    options: HttpRequestOptions,
+  ): Record<string, string> {
+    const headers: Record<string, string> = {
+      'X-sap-adt-sessiontype': sessionManager.getSessionTypeHeader(),
+      ...sessionManager.getRequestHeaders(method, url.pathname),
+      ...options.headers,
+    };
+    if (authHeader) headers.Authorization = authHeader;
+    return headers;
+  }
+
+  function logNetworkRequest(
+    method: string,
+    url: URL,
+    headers: Record<string, string>,
+  ): void {
+    logger?.debug(
+      `Adapter auth: mode=${isSamlAuth ? 'cookie' : 'basic'}, ` +
+        `authorizationHeader=${authorizationHeader ? 'present' : 'none'}, ` +
+        `basicCredentials=${basicCredentials ? 'present' : 'none'}, ` +
+        `authHeader=${authHeader ? 'set' : 'unset'}, ` +
+        `cookieHeader=${cookieHeader ? 'present' : 'none'}`,
+    );
+    logger?.debug(`HTTP ${method} ${url.toString()}`);
+    const headerNames = Object.keys(headers).sort((a, b) => a.localeCompare(b));
+    logger?.debug(
+      'Request headers (names only): ' + JSON.stringify(headerNames),
+    );
+  }
+
+  /** Dispatch one network attempt and retain SAP session/ETag response state. */
+  async function dispatchNetworkRequest(
+    execution: SapNetworkExecution,
+    headers: Record<string, string>,
+  ): Promise<Response> {
+    const { url, method, executionSignal } = execution;
+    const response = await requestFetch(
+      url.toString(),
+      withDispatcher({
+        method,
+        headers,
+        body: execution.requestBody(),
+        signal: executionSignal,
+      }),
+    );
+
+    sessionManager.processResponse(response, url.pathname);
+    logger?.debug(`Response: ${response.status} ${response.statusText}`);
+    logger?.debug(
+      'Response headers: ' +
+        JSON.stringify(Object.fromEntries(response.headers.entries()), null, 2),
+    );
+    return response;
+  }
+
+  /**
+   * Execute the SAP-bound network phase of one logical request. SAML retry
+   * recursively re-enters this inner function only; it must never re-enter the
+   * public wrapper because the semaphore slot is already held by the outer
+   * network phase.
+   */
+  async function executeRequestNetwork({
+    options,
+    url,
+    method,
+    requestBody,
+    executionSignal,
+  }: SapNetworkExecution): Promise<SapNetworkResponse> {
+    logNetworkRequestStart(options, method);
+
+    // The write handshake is deliberately inside the outer logical operation's
+    // slot; SessionManager itself does not acquire the semaphore independently.
+    await initializeCsrfForWrite(method, executionSignal);
+
+    const headers = buildNetworkHeaders(method, url, options);
+    logNetworkRequest(method, url, headers);
+    const response = await dispatchNetworkRequest(
+      { options, url, method, requestBody, executionSignal },
+      headers,
+    );
+
+    // HTTP error body consumption remains inside the network slot.
+    if (!response.ok) {
+      await throwResponseError(response, url, options, headers);
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    const rawText = await response.text();
+
+    // Detect SAML redirect (server returns 200 OK with HTML containing
+    // SAMLRequest form). The retry remains inside this network phase.
+    if (contentType.includes('text/html') && rawText.includes('SAMLRequest')) {
+      return handleSamlRedirect(async () => {
+        // Guards remain pre-dispatch for the retried network attempt as well.
+        // The outer logical operation already holds the semaphore slot.
+        await applyAdtBeforeRequestHooks(options);
+        return await executeRequestNetwork({
+          options,
+          url,
+          method,
+          requestBody,
+          executionSignal,
+        });
+      });
+    }
+
+    return { contentType, rawText };
+  }
+
+  async function runRequestNetwork(
+    execution: SapNetworkExecution,
+  ): Promise<SapNetworkResponse> {
+    const networkOperation = () => executeRequestNetwork(execution);
+    return await sapOperationRunner.run(
+      networkOperation,
+      execution.executionSignal,
+    );
+  }
+
   return {
     async request<TResponse = unknown>(
       options: HttpRequestOptions,
@@ -916,116 +1118,31 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       await applyAdtBeforeRequestHooks(hookOptions);
       const executionSignal = activeAdtAbortSignal();
       executionSignal?.throwIfAborted();
-      logger?.debug('=== ADAPTER REQUEST START ===');
-      logger?.debug('options.url:', options.url);
-      logger?.debug('options.method:', method);
-      logger?.debug('options.body:', options.body ? 'present' : 'undefined');
-      logger?.debug(
-        'options.bodySchema:',
-        options.bodySchema ? 'present' : 'undefined',
-      );
 
-      // For write operations, ensure CSRF token is initialized
-      // Uses the 3-step Eclipse ADT security session flow:
-      // create session → fetch CSRF → delete session
-      const needsCsrf = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(
-        method.toUpperCase(),
-      );
-      if (needsCsrf && !sessionManager.hasCsrfToken()) {
-        logger?.debug(
-          'Adapter: Initializing CSRF token before write operation',
-        );
-        await sessionManager.initializeCsrf(baseUrl, {
-          authHeader, // undefined for cookie auth — SessionManager uses stored cookies
-          client,
-          language,
-          signal: executionSignal,
-        });
-      }
+      // With a configured semaphore, local schema serialization/inspection
+      // happens before queueing so local failures never consume SAP slots.
+      // Without one, defer it until after the CSRF handshake inside the
+      // network phase, preserving the direct adapter's historical ordering.
+      const serializedBody = sapRequestSemaphore
+        ? materializeRequestBody(hookOptions)
+        : undefined;
+      const serializableSchema = responseSchemaOf(hookOptions);
+      const requestBody = () =>
+        sapRequestSemaphore
+          ? serializedBody
+          : materializeRequestBody(hookOptions);
 
-      // Prepare headers (pass URL for ETag lookup on PUT/PATCH)
-      const headers: Record<string, string> = {
-        'X-sap-adt-sessiontype': sessionManager.getSessionTypeHeader(),
-        ...sessionManager.getRequestHeaders(method, url.pathname),
-        ...options.headers,
-      };
-
-      // Add Authorization header only for Basic Auth
-      if (authHeader) {
-        headers.Authorization = authHeader;
-      }
-      logger?.debug(
-        `Adapter auth: mode=${isSamlAuth ? 'cookie' : 'basic'}, ` +
-          `authorizationHeader=${authorizationHeader ? 'present' : 'none'}, ` +
-          `basicCredentials=${basicCredentials ? 'present' : 'none'}, ` +
-          `authHeader=${authHeader ? 'set' : 'unset'}, ` +
-          `cookieHeader=${cookieHeader ? 'present' : 'none'}`,
-      );
-
-      // Get schemas from speci's standard fields
-      const bodySerializableSchema = bodySchemaOf(options);
-      const serializableSchema = responseSchemaOf(options);
-
-      // Build request body using schema if available
-      logPreBodyDebug(options, bodySerializableSchema);
-      const requestBody = buildRequestBody(
-        options.body,
-        bodySerializableSchema,
-      );
-
-      // Make request
-      logger?.debug(`HTTP ${method} ${url.toString()}`);
-      {
-        const headerNames = Object.keys(headers).sort((a, b) =>
-          a.localeCompare(b),
-        );
-        logger?.debug(
-          'Request headers (names only): ' + JSON.stringify(headerNames),
-        );
-      }
-      const response = await requestFetch(
-        url.toString(),
-        withDispatcher({
-          method,
-          headers,
-          body: requestBody,
-          signal: executionSignal,
-        }),
-      );
-
-      // Process response for session management (cookies, CSRF, ETags)
-      sessionManager.processResponse(response, url.pathname);
-      logger?.debug(`Response: ${response.status} ${response.statusText}`);
-      logger?.debug(
-        'Response headers: ' +
-          JSON.stringify(
-            Object.fromEntries(response.headers.entries()),
-            null,
-            2,
-          ),
-      );
-
-      // Check for HTTP errors
-      if (!response.ok) {
-        await throwResponseError(response, url, options, headers);
-      }
-
-      // Parse response
-      const contentType = response.headers.get('content-type') || '';
-      const rawText = await response.text();
-
-      // Detect SAML redirect (server returns 200 OK with HTML containing SAMLRequest form)
-      // This happens when the session cookie has expired
-      if (
-        contentType.includes('text/html') &&
-        rawText.includes('SAMLRequest')
-      ) {
-        return handleSamlRedirect(() => this.request<TResponse>(options));
-      }
+      const { contentType, rawText } = await runRequestNetwork({
+        options: hookOptions,
+        url,
+        method,
+        requestBody,
+        executionSignal,
+      });
 
       const data = parseResponseBody(contentType, rawText, serializableSchema);
 
-      // Apply plugins if any
+      // Apply plugins after the SAP network slot has been released.
       return (await applyPlugins(
         data,
         rawText,
@@ -1055,34 +1172,39 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       const { maxAttempts, delayMs, sleep } = resolveBoundedRetryOptions(
         options.retry,
       );
-      let retryDelayMs = 0;
+      const readAttempts = async (): Promise<string> => {
+        let retryDelayMs = 0;
 
-      // Immutable source versions are read with an idempotent GET, so when
-      // the caller opts in to retries (maxAttempts > 1), a single transient
-      // status or socket blip must not abort the read. The default is one
-      // attempt: no implicit retries.
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        // Cancellation wins before any new network work, matching request().
-        if (executionSignal?.aborted) {
-          throw executionAbortError(executionSignal);
+        // Immutable source versions are read with an idempotent GET, so when
+        // the caller opts in to retries (maxAttempts > 1), a single transient
+        // status or socket blip must not abort the read. The default is one
+        // attempt: no implicit retries. Backoff and every attempt form one
+        // logical semaphore-bounded operation.
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          // Cancellation wins before any new network work, matching request().
+          if (executionSignal?.aborted) {
+            throw executionAbortError(executionSignal);
+          }
+          if (attempt > 1) {
+            await sleep(retryDelayMs, executionSignal);
+          }
+          const outcome = await attemptBoundedGet(
+            options,
+            url,
+            executionSignal,
+            maxBytes,
+            attempt,
+            maxAttempts,
+            delayMs,
+          );
+          if (outcome.kind === 'done') return outcome.text;
+          retryDelayMs = outcome.delayMs;
         }
-        if (attempt > 1) {
-          await sleep(retryDelayMs, executionSignal);
-        }
-        const outcome = await attemptBoundedGet(
-          options,
-          url,
-          executionSignal,
-          maxBytes,
-          attempt,
-          maxAttempts,
-          delayMs,
-        );
-        if (outcome.kind === 'done') return outcome.text;
-        retryDelayMs = outcome.delayMs;
-      }
-      /* Every settled attempt above returns or throws; the loop cannot end. */
-      throw new Error('Bounded read retry loop did not settle.');
+        /* Every settled attempt above returns or throws; the loop cannot end. */
+        throw new Error('Bounded read retry loop did not settle.');
+      };
+
+      return await sapOperationRunner.run(readAttempts, executionSignal);
     },
   };
 }

@@ -4,6 +4,7 @@ import {
   type DestinationContextRegistry,
   type McpInvocationVerifier,
 } from '@abapify/adt-mcp';
+import type { SapRequestSemaphore } from '@abapify/adt-client';
 import { createRestAtcDocumentationCapabilityService } from './atc-documentation-capabilities';
 import { createRestSourceCapabilityService } from './source-capabilities';
 import { assertSecret } from './sealed-capability';
@@ -160,6 +161,12 @@ export interface AdtServerMcpOptions {
   executeWithDeadline?: NonNullable<
     import('@abapify/adt-mcp').ToolContext['executeWithDeadline']
   >;
+  /**
+   * Shared SAP-bound concurrency semaphore for the MCP handler and, in the
+   * supported broker runtime, destination-context clients. Manually composed
+   * destination registries remain responsible for their own client injection.
+   */
+  sapRequestSemaphore?: SapRequestSemaphore;
   allowedHosts?: string[];
 }
 
@@ -297,6 +304,7 @@ function createServerMcpHandler(
     allowedHosts: mcpOptions.allowedHosts,
     authMode: 'invocation',
     invocationVerifier: mcpOptions.invocationVerifier,
+    sapRequestSemaphore: mcpOptions.sapRequestSemaphore,
     // Invocation constraints authorize exact fine-grained operation names
     // such as get_object. Keep this embedded execution surface explicit and
     // independent of the canonical facade default.

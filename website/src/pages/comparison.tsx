@@ -449,9 +449,13 @@ function McpRow(): React.JSX.Element {
         per-client-IP fixed-window edge rate limit (600 requests per minute by
         default) before authentication. HTTP also has an optional,
         default-disabled, in-memory per-process per-authenticated-principal
-        tool-call quota for Layer-2 fairness. This is edge/dispatch hardening,
-        not hosted governance, multi-instance fairness, or SAP-bound concurrency
-        evidence.
+        tool-call quota for Layer-2 fairness. Supported stdio/embedded and HTTP
+        MCP composition additionally uses a default-on Layer-3 SAP-bound FIFO
+        semaphore (10 concurrent logical SAP operations per MCP server or HTTP
+        handler), where excess work queues rather than fails. That evidence is
+        deterministic local/mock/loopback coverage only: not hosted governance,
+        multi-instance fairness, distributed concurrency control, SAP
+        Retry-After/circuit-breaker behavior, or live SAP proof.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
           <Evidence href="/mcp/ergonomics-benchmark">
@@ -465,6 +469,9 @@ function McpRow(): React.JSX.Element {
           </Evidence>
           <Evidence href="/security#per-user-mcp-tool-call-quota">
             per-user tool-call quota
+          </Evidence>
+          <Evidence href="/security#sap-bound-concurrency-control">
+            SAP-bound concurrency control
           </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             CLI↔MCP parity tests
@@ -750,11 +757,13 @@ function ArcStrengths(): React.JSX.Element {
               evaluator, MCP read-only-safe defaults, exact operation/action
               deny enforcement, opt-in CLI enforcement, optional local audit
               events, static deny-driven MCP discovery projection, per-client-IP
-              HTTP-edge rate limiting, and an optional default-disabled
-              per-principal MCP tool-call quota, but not centrally governed
-              multi-instance user quotas, SAP-bound concurrency control, dynamic
-              schema pruning, or an equivalent hosted multi-user governance and
-              audit control plane.
+              HTTP-edge rate limiting, an optional default-disabled
+              per-principal MCP tool-call quota, and SAP-bound FIFO concurrency
+              control scoped to each MCP server or HTTP handler, but not
+              centrally governed multi-instance user quotas, distributed/global
+              SAP concurrency control, SAP Retry-After or circuit-breaker
+              behavior, dynamic schema pruning, or an equivalent hosted
+              multi-user governance and audit control plane.
             </p>
           </div>
           <div className={styles.pointCard}>

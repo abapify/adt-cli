@@ -20,6 +20,7 @@ export {
   createHttpBrokerReadinessProbe,
   createHttpDestinationContexts,
   type HttpBrokerOptions,
+  type HttpDestinationContextsOptions,
 } from './broker';
 export {
   loadRestRuntimeSecurity,

@@ -33,6 +33,45 @@ describe('ADT client pre-dispatch hooks', () => {
       release();
     }
   });
+
+  it('runs the guard again for a SAML re-authentication retry dispatch', async () => {
+    const hook = vi.fn();
+    const release = registerAdtBeforeRequestHook(hook);
+    let fetchCount = 0;
+    const fetch = vi.fn().mockImplementation(() => {
+      fetchCount += 1;
+      if (fetchCount === 1) {
+        return Promise.resolve(
+          new Response('<html><form>SAMLRequest</form></html>', {
+            headers: { 'content-type': 'text/html' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response('reauthenticated', {
+          headers: { 'content-type': 'text/plain' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    try {
+      const adapter = createAdtAdapter({
+        baseUrl: 'https://sap.example.test',
+        cookieHeader: 'sap-session=expired',
+        onSessionExpired: async () => 'sap-session=refreshed',
+      });
+
+      await expect(
+        adapter.request({ method: 'GET', url: '/sap/bc/adt/example' }),
+      ).resolves.toBe('reauthenticated');
+      expect(hook).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+    }
+  });
+
   it('also covers direct shared-adapter consumers', async () => {
     const marker = new Error('denied before dispatch');
     const release = registerAdtBeforeRequestHook(() => {
