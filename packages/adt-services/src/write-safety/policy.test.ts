@@ -5,6 +5,7 @@ import {
   WRITE_SAFETY_POLICY_SCHEMA_VERSION,
   WriteSafetyPolicyError,
   evaluateWriteSafetyPolicy,
+  matchesWriteSafetyDenyAction,
   matchesWriteSafetyPackagePattern,
   resolveWriteSafetyPolicy,
   type WriteSafetyOperationInvocation,
@@ -604,5 +605,215 @@ describe('write-safety policy evaluator', () => {
         schemaVersion: 'write-safety-policy/v0' as never,
       }),
     ).toThrow(WriteSafetyPolicyError);
+  });
+
+  it('denies an operation-only rule regardless of action and preserves surrounding-space trimming', () => {
+    const withoutAction = evaluateWriteSafetyPolicy(
+      invocation('update_source'),
+      { ...writesEnabled, denyActions: [' update_source '] },
+    );
+    expect(withoutAction).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      unknownOperation: false,
+    });
+    expect(withoutAction.reason).toContain('"update_source"');
+
+    const withActionMetadata = evaluateWriteSafetyPolicy(
+      invocation('update_source', { action: 'local-input-action' }),
+      { ...writesEnabled, denyActions: ['update_source'] },
+    );
+    expect(withActionMetadata).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+    });
+  });
+
+  it('accepts spaces inside a CLI command-path operation identity', () => {
+    const decision = evaluateWriteSafetyPolicy(
+      invocation('source put', { surface: 'cli' }),
+      { ...writesEnabled, denyActions: ['source put'] },
+    );
+    expect(decision).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+    });
+  });
+
+  it('matches exact actions case-sensitively without denying sibling actions', () => {
+    const policy: WriteSafetyPolicy = {
+      ...allRisksEnabled,
+      denyActions: ['sap_write.delete_object'],
+    };
+    const denied = evaluateWriteSafetyPolicy(
+      invocation('sap_write', { action: 'delete_object' }),
+      policy,
+    );
+    expect(denied).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+    });
+
+    const sibling = evaluateWriteSafetyPolicy(
+      invocation('sap_write', { action: 'update_source' }),
+      policy,
+    );
+    expect(sibling.reasonCode).not.toBe('WRITE_SAFETY_ACTION_DENIED');
+
+    const wrongCase = evaluateWriteSafetyPolicy(
+      invocation('sap_write', { action: 'DELETE_OBJECT' }),
+      policy,
+    );
+    expect(wrongCase.reasonCode).not.toBe('WRITE_SAFETY_ACTION_DENIED');
+
+    const fineGrainedOperation = evaluateWriteSafetyPolicy(
+      invocation('delete_object'),
+      policy,
+    );
+    expect(fineGrainedOperation).toMatchObject({
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED',
+    });
+  });
+
+  it('matches an action prefix wildcard only in the action segment', () => {
+    const policy: WriteSafetyPolicy = {
+      ...allRisksEnabled,
+      denyActions: ['sap_admin.gcts_*'],
+    };
+    const denied = evaluateWriteSafetyPolicy(
+      invocation('sap_admin', { action: 'gcts_push' }),
+      policy,
+    );
+    expect(denied.reasonCode).toBe('WRITE_SAFETY_ACTION_DENIED');
+
+    const notMatched = evaluateWriteSafetyPolicy(
+      invocation('sap_admin', { action: 'system_info' }),
+      policy,
+    );
+    expect(notMatched.reasonCode).not.toBe('WRITE_SAFETY_ACTION_DENIED');
+  });
+
+  it('denies inventoried reads before the read allow shortcut', () => {
+    const decision = evaluateWriteSafetyPolicy(
+      invocation('sap_read', { action: 'source' }),
+      { denyActions: ['sap_read.source'] },
+    );
+    expect(decision).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+    });
+  });
+
+  it('denies unknown read-shaped operations before the unknown-read allow shortcut', () => {
+    const decision = evaluateWriteSafetyPolicy(
+      invocation('get_custom_catalogue', {
+        action: 'source',
+        surface: 'mcp',
+      }),
+      { denyActions: ['get_custom_catalogue.source'] },
+    );
+    expect(decision).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      unknownOperation: true,
+    });
+  });
+
+  it('makes explicit denies win over scope allows and every high-risk gate', () => {
+    const decision = evaluateWriteSafetyPolicy(
+      invocation('delete_object', {
+        objectType: 'CLAS',
+        packageName: 'ZPACKAGE',
+        transportRequest: 'DEVK900001',
+      }),
+      {
+        ...allRisksEnabled,
+        allowObjectTypes: ['CLAS'],
+        allowPackagePatterns: ['Z*'],
+        allowTransports: ['DEVK900001'],
+        denyActions: ['delete_object'],
+      },
+    );
+    expect(decision).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+    });
+  });
+
+  it('matches wildcard-all-actions only when canonical action metadata exists', () => {
+    expect(
+      matchesWriteSafetyDenyAction('sap_admin.*', 'sap_admin', 'connect'),
+    ).toBe(true);
+    expect(matchesWriteSafetyDenyAction('sap_admin.*', 'sap_admin')).toBe(
+      false,
+    );
+    expect(matchesWriteSafetyDenyAction('sap_admin.connect', 'sap_admin')).toBe(
+      false,
+    );
+  });
+
+  it.each(['cli', 'mcp', 'sdk', 'rest'] as const)(
+    'applies exact operation/action rules independent of invocation surface %s',
+    (surface) => {
+      const decision = evaluateWriteSafetyPolicy(
+        invocation('shared_operation', { surface, action: 'mutate' }),
+        { denyActions: ['shared_operation.mutate'] },
+      );
+      expect(decision).toMatchObject({
+        decision: 'deny',
+        reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      });
+    },
+  );
+
+  it.each([
+    '',
+    '   ',
+    '.delete_object',
+    'sap_write.',
+    'sap_*write.delete_object',
+    'sap_write.delete*_object',
+    'sap_write.**',
+    'sap_write*',
+    'too.many.separators',
+  ])('rejects malformed deny action rule %j fail-closed', (rule) => {
+    expect(() => resolveWriteSafetyPolicy({ denyActions: [rule] })).toThrow(
+      WriteSafetyPolicyError,
+    );
+    expect(() =>
+      evaluateWriteSafetyPolicy(invocation('get_source'), {
+        denyActions: [rule],
+      }),
+    ).toThrow(WriteSafetyPolicyError);
+  });
+
+  it('rejects non-array and non-string denyActions policy values', () => {
+    expect(() =>
+      resolveWriteSafetyPolicy({ denyActions: 'sap_write' as never }),
+    ).toThrow(WriteSafetyPolicyError);
+    expect(() =>
+      resolveWriteSafetyPolicy({ denyActions: [42] as never }),
+    ).toThrow(WriteSafetyPolicyError);
+  });
+
+  it('keeps no-rule behavior unchanged and treats duplicate equivalent rules as harmless', () => {
+    const baseline = evaluateWriteSafetyPolicy(
+      invocation('update_source'),
+      writesEnabled,
+    );
+    expect(baseline).toMatchObject({
+      decision: 'allow',
+      reasonCode: 'WRITE_SAFETY_ALLOWED',
+    });
+
+    const duplicateDeny = evaluateWriteSafetyPolicy(
+      invocation('update_source'),
+      {
+        ...writesEnabled,
+        denyActions: ['update_source', ' update_source '],
+      },
+    );
+    expect(duplicateDeny.reasonCode).toBe('WRITE_SAFETY_ACTION_DENIED');
   });
 });

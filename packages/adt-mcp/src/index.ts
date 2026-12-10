@@ -15,6 +15,7 @@ export {
 export {
   MCP_WRITE_SAFETY_ENV,
   McpWriteSafetyConfigError,
+  resolveMcpWriteSafetyPolicy,
   writeSafetyPolicyFromEnv,
 } from './lib/write-safety-config';
 

@@ -179,10 +179,18 @@ Available variables are:
 - `ADT_WRITE_SAFETY_ALLOW_OBJECT_TYPES` / `ADT_WRITE_SAFETY_DENY_OBJECT_TYPES`
 - `ADT_WRITE_SAFETY_ALLOW_PACKAGE_PATTERNS` / `ADT_WRITE_SAFETY_DENY_PACKAGE_PATTERNS`
 - `ADT_WRITE_SAFETY_ALLOW_TRANSPORTS` / `ADT_WRITE_SAFETY_DENY_TRANSPORTS`
+- `ADT_WRITE_SAFETY_DENY_ACTIONS`
 - `ADT_WRITE_SAFETY_UNKNOWN_OPERATIONS` (`deny-unless-read-shaped` or `deny`)
 
 List values are comma-separated. Package patterns use the shared write-safety
-pattern semantics. Environment values override individual file values.
+pattern semantics. `ADT_WRITE_SAFETY_DENY_ACTIONS` entries are case-sensitive
+exact operation rules (`source put`), exact action rules (`gcts config.set`
+when a canonical dynamic action exists), or action-prefix rules
+(`gcts config.un*`); CLI operation segments are command paths and may contain
+internal spaces. Matching deny rules win over reads, write enablement, risk
+gates, scopes, and unknown-operation read-shaped fallback. Malformed entries
+fail closed instead of being ignored. Environment values override individual
+file values.
 
 `adt.config.ts` may use the same shared policy contract. File-based write
 safety is bounded to the executable command-plugin config formats
@@ -197,6 +205,7 @@ export default {
     allowWrites: true,
     allowObjectTypes: ['CLAS', 'INTF'],
     denyTransports: ['DEVK900999'],
+    denyActions: ['source put'],
   },
 };
 ```

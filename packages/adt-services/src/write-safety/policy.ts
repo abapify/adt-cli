@@ -17,11 +17,18 @@ import {
   type WriteSafetyPolicyReasonCode,
 } from './policy-types';
 import { hasPositiveReadShape } from './policy-unknown-operation';
-import { resolveWriteSafetyPolicy } from './policy-validation';
+import {
+  matchesWriteSafetyDenyAction,
+  resolveWriteSafetyPolicy,
+} from './policy-validation';
 import type { WriteSafetyRiskClass } from './types';
 
-export { matchesWriteSafetyPackagePattern } from './policy-validation';
-export { resolveWriteSafetyPolicy } from './policy-validation';
+export {
+  matchesWriteSafetyDenyAction,
+  matchesWriteSafetyPackagePattern,
+  parseWriteSafetyDenyAction,
+  resolveWriteSafetyPolicy,
+} from './policy-validation';
 
 const RISK_CONTROLS = [
   {
@@ -247,6 +254,56 @@ function evaluateInventoriedOperation(
   );
 }
 
+function explicitActionDenial(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+): WriteSafetyPolicyDecision | undefined {
+  const rule = policy.denyActions.find((candidate) =>
+    matchesWriteSafetyDenyAction(
+      candidate,
+      invocation.operation,
+      invocation.action,
+    ),
+  );
+  if (rule === undefined) return undefined;
+
+  // The deny outcome is inventory-independent. Inventory metadata is attached
+  // only as truthful evidence when an exact binding happens to exist.
+  const match = findExactInventoryMatches(invocation)[0];
+  const facts: DecisionFacts = {
+    ...(match?.entry ? { matchedEntry: match.entry } : {}),
+    ...(match?.binding ? { matchedBinding: match.binding } : {}),
+    effectiveRiskClasses: match
+      ? [
+          ...new Set<WriteSafetyRiskClass>([
+            match.entry.riskClass,
+            ...(match.binding.additionalRiskClasses ?? []),
+          ]),
+        ]
+      : [],
+    unknownOperation: match === undefined,
+    inputDependent: match?.entry.inputDependent !== undefined,
+    mutationSuppressed: false,
+  };
+  return deny(
+    'WRITE_SAFETY_ACTION_DENIED',
+    `Explicit write-safety deny rule ${JSON.stringify(rule)} denies this operation/action before any allow decision.`,
+    facts,
+  );
+}
+
+/**
+ * Evaluate only the explicit operation/action deny list. MCP uses this shared
+ * seam before its transport-control lifecycle carveout; ordinary evaluation
+ * already applies the same check before every allow path.
+ */
+export function evaluateWriteSafetyActionDenial(
+  invocation: WriteSafetyOperationInvocation,
+  policy: WriteSafetyPolicy = {},
+): WriteSafetyPolicyDecision | undefined {
+  return explicitActionDenial(invocation, resolveWriteSafetyPolicy(policy));
+}
+
 function createUnknownFacts(readShaped: boolean): DecisionFacts {
   return {
     effectiveRiskClasses: readShaped ? ['read'] : [],
@@ -294,6 +351,8 @@ export function evaluateWriteSafetyPolicy(
   evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision {
   const resolvedPolicy = resolveWriteSafetyPolicy(policy);
+  const actionDenial = explicitActionDenial(invocation, resolvedPolicy);
+  if (actionDenial) return actionDenial;
   const matches = findExactInventoryMatches(invocation);
   if (matches.length === 0) {
     return evaluateUnknownOperation(

@@ -69,6 +69,34 @@ describe('CLI write-safety configuration', () => {
     expect(policy?.allowTransports).toEqual(['DEVK900001']);
   });
 
+  it('merges denyActions from file and lets the environment override the whole list', () => {
+    const fileOnly = resolveCliWriteSafetyPolicy(
+      { denyActions: ['source put'] },
+      NO_ENV,
+    );
+    expect(fileOnly?.denyActions).toEqual(['source put']);
+
+    const overridden = resolveCliWriteSafetyPolicy(
+      { denyActions: ['source put'] },
+      { [CLI_WRITE_SAFETY_ENV.denyActions]: 'import transport,gcts config' },
+    );
+    expect(overridden?.denyActions).toEqual([
+      'import transport',
+      'gcts config',
+    ]);
+  });
+
+  it('validates denyActions grammar through the shared policy contract', () => {
+    expect(() =>
+      resolveCliWriteSafetyPolicy({ denyActions: ['source*'] }, NO_ENV),
+    ).toThrow(CliWriteSafetyConfigError);
+    expect(() =>
+      resolveCliWriteSafetyPolicy(undefined, {
+        [CLI_WRITE_SAFETY_ENV.denyActions]: 'source put,,import transport',
+      }),
+    ).toThrow('without empty entries');
+  });
+
   it.each([
     [
       'boolean',
@@ -175,6 +203,7 @@ describe('CLI write-safety configuration', () => {
           '  writeSafety: {',
           '    allowWrites: true,',
           "    allowObjectTypes: ['CLAS'],",
+          "    denyActions: ['source put'],",
           '  },',
           '};',
         ].join('\n'),
@@ -184,12 +213,17 @@ describe('CLI write-safety configuration', () => {
       expect(fileOnly?.allowWrites).toBe(true);
       expect(fileOnly?.readOnly).toBe(false);
       expect(fileOnly?.allowObjectTypes).toEqual(['CLAS']);
+      expect(fileOnly?.denyActions).toEqual(['source put']);
 
       const overridden = await loadCliWriteSafetyPolicy({
         cwd,
-        env: { [CLI_WRITE_SAFETY_ENV.allowObjectTypes]: 'PROG' },
+        env: {
+          [CLI_WRITE_SAFETY_ENV.allowObjectTypes]: 'PROG',
+          [CLI_WRITE_SAFETY_ENV.denyActions]: 'import transport',
+        },
       });
       expect(overridden?.allowObjectTypes).toEqual(['PROG']);
+      expect(overridden?.denyActions).toEqual(['import transport']);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

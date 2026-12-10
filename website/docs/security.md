@@ -227,6 +227,36 @@ layer, not SAP authorization. The optional local audit sink described below is
 separate evidence capture around those decisions, not a centralized audit
 pipeline.
 
+Operators can add exact deny rules through `denyActions`. Rules are
+case-sensitive and deterministic: `<operation>` denies that exact surface
+operation regardless of action; `<operation>.<action>` denies one canonical
+action; `<operation>.<prefix>*` is a prefix wildcard only in the action
+segment. `<operation>.*` is legal for invocations that have a canonical action;
+no action-qualified rule matches when the canonical action is undefined. Rules
+do not include a surface qualifier; MCP and CLI use separate surface-specific
+configuration, and a shared policy reused across surfaces applies the same
+exact operation/action rule in each surface. Facade and fine-grained MCP tool
+identities remain distinct: `sap_write.delete_object` does not deny the
+fine-grained `delete_object` operation when the explicit `full`/`both` surface
+serves both forms. CLI operations are command paths, so internal spaces are
+significant and allowed (for example `source put`). Examples are
+`sap_write.delete_object`, `sap_admin.gcts_*`, and `update_source`. Wildcards
+in the operation segment, non-final or multiple wildcards, extra dot
+separators, and empty entries or segments are startup/configuration errors
+rather than being ignored. Matching explicit denies win over reads, unknown
+read-shaped allows, write enablement, risk gates, scopes, and the MCP session
+connect/disconnect control-plane carveout, and use
+`WRITE_SAFETY_ACTION_DENIED`. This is enforcement only: it does not prune
+advertised schemas or `tools/list` entries.
+
+MCP validates these rules at startup against its static catalogue. The
+operation must be catalogued, action-qualified rules require a dynamic-action
+tool, and exact or prefix actions must match declared actions; CLI validation
+uses the shared grammar only because the CLI command inventory is sparse. MCP
+uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI uses
+`ADT_WRITE_SAFETY_DENY_ACTIONS` or `writeSafety.denyActions`, with the
+environment list overriding the file list.
+
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety
 controls such as `MCP_WRITE_SAFETY_ALLOW_WRITES=1`; activation, destructive

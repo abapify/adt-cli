@@ -43,9 +43,11 @@ const scorecardRows: ScorecardRowData[] = [
         A shared <code>write-safety-policy/v1</code> evaluator exists. MCP
         registration is read-only-safe by default with separate write,
         activation, transport-mutation, destructive-delete, and
-        external-side-effect gates. The CLI evaluates the same policy in one
-        central pre-action boundary when explicitly configured, and optional
-        local JSONL audit events are available.
+        external-side-effect gates. Exact operation/action deny rules are
+        enforced before allows, while advertised-schema and tools/list pruning
+        remain absent. The CLI evaluates the same policy in one central
+        pre-action boundary when explicitly configured, and optional local JSONL
+        audit events are available.
       </>
     ),
     boundary: (
@@ -55,8 +57,9 @@ const scorecardRows: ScorecardRowData[] = [
         and local audit is not a centralized audit pipeline. Destination-aware
         scoped invocation already provides narrower operation/tool filtering;
         abapify still lacks ARC-1-style hosted multi-user governance, per-user
-        rate limiting, identity/feature/deny-driven tool pruning across the
-        general MCP surface, and validated BTP operation evidence.
+        rate limiting, schema pruning/hyperfocused mode, identity-, feature-,
+        and deny-driven tool pruning across the general MCP surface, and
+        validated BTP operation evidence.
       </>
     ),
     links: (
@@ -505,13 +508,14 @@ function WriteSafetyRow(): React.JSX.Element {
         CLI/SDK/MCP object-source write workflows use SAP lock and ETag handling
         where applicable, while the REST server has no object writes. A shared{' '}
         <code>write-safety-policy/v1</code> evaluator now exists: MCP
-        registration is read-only-safe by default with separate risk gates, CLI
-        pre-action enforcement uses the same evaluator when explicitly
-        configured, and optional local JSONL audit events can be enabled. The
-        remaining boundary is material: CLI enforcement is opt-in, plugin
-        sandboxing is incomplete, direct SDK/service calls and future REST
-        writes are outside that CLI boundary, and local audit is not a
-        centralized audit pipeline.
+        registration is read-only-safe by default with separate risk gates and
+        exact operation/action deny enforcement. CLI pre-action enforcement uses
+        the same evaluator when explicitly configured, and optional local JSONL
+        audit events can be enabled. Schema pruning and hyperfocused mode are
+        still absent. The remaining boundary is material: CLI enforcement is
+        opt-in, plugin sandboxing is incomplete, direct SDK/service calls and
+        future REST writes are outside that CLI boundary, and local audit is not
+        a centralized audit pipeline.
         <EvidenceLine>
           <Evidence href="/security#shared-write-safety-policy-enforcement">
             write-safety posture
@@ -721,9 +725,10 @@ function ArcStrengths(): React.JSX.Element {
               ARC-1 has a documented hosted control plane: server ceilings,
               identity-aware scopes, deny rules, audit events, rate limits, and
               dynamic tool pruning. abapify now has a shared write-policy
-              evaluator, MCP read-only-safe defaults, opt-in CLI enforcement,
-              and optional local audit events, but not an equivalent hosted
-              multi-user governance and audit control plane.
+              evaluator, MCP read-only-safe defaults, exact operation/action
+              deny enforcement, opt-in CLI enforcement, and optional local audit
+              events, but not schema pruning or an equivalent hosted multi-user
+              governance and audit control plane.
             </p>
           </div>
           <div className={styles.pointCard}>

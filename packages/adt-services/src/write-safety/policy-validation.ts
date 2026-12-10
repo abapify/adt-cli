@@ -122,6 +122,116 @@ function validatePackagePatterns(policy: WriteSafetyPolicy): void {
   }
 }
 
+export type WriteSafetyDenyActionMatcher =
+  | { readonly kind: 'operation'; readonly operation: string }
+  | {
+      readonly kind: 'exact-action';
+      readonly operation: string;
+      readonly action: string;
+    }
+  | {
+      readonly kind: 'action-prefix';
+      readonly operation: string;
+      readonly actionPrefix: string;
+    };
+
+/**
+ * Parse one deterministic deny-action rule. The operation segment may contain
+ * spaces because CLI operations are command paths; only surrounding whitespace
+ * is trimmed. Matching itself is case-sensitive and never uses regular
+ * expressions.
+ */
+export function parseWriteSafetyDenyAction(
+  rule: string,
+): WriteSafetyDenyActionMatcher {
+  const trimmed = rule.trim();
+  if (trimmed === '') {
+    failPolicy('Write-safety denyActions entries must not be empty.');
+  }
+
+  const dotCount = trimmed.split('').filter((char) => char === '.').length;
+  if (dotCount > 1) {
+    failPolicy(
+      `Unsupported write-safety denyActions rule "${rule}". Use <operation> or one <operation>.<action> separator.`,
+    );
+  }
+
+  const separator = trimmed.indexOf('.');
+  const operation = (
+    separator === -1 ? trimmed : trimmed.slice(0, separator)
+  ).trim();
+  const actionSegment =
+    separator === -1 ? undefined : trimmed.slice(separator + 1).trim();
+  if (operation === '') {
+    failPolicy(
+      `Unsupported write-safety denyActions rule "${rule}". Operation segment must not be empty.`,
+    );
+  }
+  if (actionSegment === '') {
+    failPolicy(
+      `Unsupported write-safety denyActions rule "${rule}". Action segment must not be empty.`,
+    );
+  }
+
+  const wildcardCount = trimmed.split('').filter((char) => char === '*').length;
+  if (wildcardCount > 1) {
+    failPolicy(
+      `Unsupported write-safety denyActions rule "${rule}". At most one wildcard is allowed.`,
+    );
+  }
+  if (operation.includes('*')) {
+    failPolicy(
+      `Unsupported write-safety denyActions rule "${rule}". Wildcards are not allowed in the operation segment.`,
+    );
+  }
+  if (wildcardCount === 1) {
+    if (actionSegment === undefined || !actionSegment.endsWith('*')) {
+      failPolicy(
+        `Unsupported write-safety denyActions rule "${rule}". A wildcard is allowed only as the final action character.`,
+      );
+    }
+    return {
+      kind: 'action-prefix',
+      operation,
+      actionPrefix: actionSegment.slice(0, -1),
+    };
+  }
+  if (actionSegment !== undefined) {
+    return { kind: 'exact-action', operation, action: actionSegment };
+  }
+  return { kind: 'operation', operation };
+}
+
+/** Case-sensitive exact matcher for one validated deny-action rule. */
+export function matchesWriteSafetyDenyAction(
+  rule: string,
+  operation: string,
+  action?: string,
+): boolean {
+  const matcher = parseWriteSafetyDenyAction(rule);
+  if (matcher.operation !== operation) return false;
+  if (matcher.kind === 'operation') return true;
+  if (action === undefined) return false;
+  if (matcher.kind === 'exact-action') return action === matcher.action;
+  return action.startsWith(matcher.actionPrefix);
+}
+
+function validateDenyActions(policy: WriteSafetyPolicy): void {
+  const values = policy.denyActions;
+  if (values === undefined) return;
+  if (!Array.isArray(values)) {
+    failPolicy('Write-safety policy field denyActions must be an array.');
+  }
+  for (const value of values) {
+    if (typeof value !== 'string') {
+      failPolicy(
+        'Write-safety policy field denyActions must contain non-empty strings.',
+      );
+    }
+    parseWriteSafetyDenyAction(value);
+  }
+}
+
 function validateUnknownOperations(policy: WriteSafetyPolicy): void {
   const unknownOperations =
     policy.unknownOperations ?? DEFAULT_WRITE_SAFETY_POLICY.unknownOperations;
@@ -145,6 +255,7 @@ function validatePolicy(policy: WriteSafetyPolicy): void {
   validateBooleanFields(policy);
   validateArrayFields(policy);
   validatePackagePatterns(policy);
+  validateDenyActions(policy);
   validateUnknownOperations(policy);
 }
 
@@ -191,6 +302,9 @@ export function resolveWriteSafetyPolicy(
     denyPackagePatterns: resolveArrayField(policy, 'denyPackagePatterns'),
     allowTransports: resolveArrayField(policy, 'allowTransports'),
     denyTransports: resolveArrayField(policy, 'denyTransports'),
+    denyActions: (
+      policy.denyActions ?? DEFAULT_WRITE_SAFETY_POLICY.denyActions
+    ).map((rule) => rule.trim()),
     unknownOperations:
       policy.unknownOperations ?? DEFAULT_WRITE_SAFETY_POLICY.unknownOperations,
   };

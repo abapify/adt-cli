@@ -388,6 +388,8 @@ const TRANSPORT_SCOPE_REMEDIATION =
 const REMEDIATION_BY_REASON_CODE: Partial<
   Record<WriteSafetyPolicyReasonCode, string>
 > = {
+  WRITE_SAFETY_ACTION_DENIED:
+    'Remove or correct the configured writeSafety.denyActions or ADT_WRITE_SAFETY_DENY_ACTIONS rule only when this operation or action is intended.',
   WRITE_SAFETY_READ_ONLY_MODE:
     'If this mutation is intended, explicitly clear ADT_WRITE_SAFETY_READ_ONLY and set ADT_WRITE_SAFETY_ALLOW_WRITES=1; applicable high-risk gates remain separate.',
   WRITE_SAFETY_WRITES_NOT_ENABLED:

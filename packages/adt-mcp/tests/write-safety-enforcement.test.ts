@@ -288,6 +288,87 @@ describe('MCP write-safety enforcement', () => {
     assert.equal((payload(result) as { status?: string }).status, 'updated');
   });
 
+  it('denies sap_write.delete_object before client resolution even when writes and destructive delete are enabled', async () => {
+    const outcome = await callOnce(
+      {
+        ...WRITE_OPT_IN,
+        allowDestructiveDelete: true,
+        denyActions: ['sap_write.delete_object'],
+      },
+      'sap_write',
+      {
+        ...connArgs(),
+        action: 'delete_object',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+        transport: 'DEVK900001',
+      },
+      'facade',
+    );
+
+    assert.equal(outcome.result.isError, true);
+    assert.equal(outcome.clientFactoryCalls, 0);
+    assert.equal(denialCode(outcome.result), 'WRITE_SAFETY_ACTION_DENIED');
+    assert.ok(
+      outcome.result.content[0]?.text.includes('sap_write.delete_object'),
+    );
+  });
+
+  it('denies a matching sap_admin gCTS mutation through an action prefix wildcard', async () => {
+    const outcome = await callOnce(
+      { ...WRITE_OPT_IN, denyActions: ['sap_admin.gcts_*'] },
+      'sap_admin',
+      {
+        ...connArgs(),
+        action: 'gcts_push',
+        rid: 'example-repo',
+      },
+      'facade',
+    );
+
+    assert.equal(outcome.result.isError, true);
+    assert.equal(outcome.clientFactoryCalls, 0);
+    assert.equal(denialCode(outcome.result), 'WRITE_SAFETY_ACTION_DENIED');
+  });
+
+  it('denies sap_read.source explicitly despite its read-only inventory classification', async () => {
+    const outcome = await callOnce(
+      { denyActions: ['sap_read.source'] },
+      'sap_read',
+      {
+        ...connArgs(),
+        action: 'source',
+        objectName: 'ZCL_EXAMPLE',
+        objectType: 'CLAS',
+      },
+      'facade',
+    );
+
+    assert.equal(outcome.result.isError, true);
+    assert.equal(outcome.clientFactoryCalls, 0);
+    assert.equal(denialCode(outcome.result), 'WRITE_SAFETY_ACTION_DENIED');
+  });
+
+  it('denies sap_admin.connect explicitly while preserving the lifecycle carveout without the rule', () => {
+    const denied = writeSafetyInterceptionWithRuntimeContext(
+      'sap_admin',
+      { action: 'connect', username: 'DEVELOPER' },
+      { denyActions: ['sap_admin.connect'] },
+    );
+    assert.equal(denied?.isError, true);
+    assert.equal(
+      denialCode(denied ?? { content: [] }),
+      'WRITE_SAFETY_ACTION_DENIED',
+    );
+
+    const allowed = writeSafetyInterceptionWithRuntimeContext(
+      'sap_admin',
+      { action: 'connect', username: 'DEVELOPER' },
+      {},
+    );
+    assert.equal(allowed, undefined);
+  });
+
   it('evaluates the SAP-returned parent correlation before dispatching the mutation', async () => {
     const inputTask = 'DEVK900002';
     const parentRequest = 'DEVK900001';
@@ -4928,6 +5009,81 @@ describe('MCP write-safety environment configuration', () => {
           writeSafetyPolicy: { allowPackagePatterns: ['Z**'] },
         }),
       /wildcard/i,
+    );
+  });
+
+  it('parses exact deny-action rules from the MCP environment', () => {
+    const policy = writeSafetyPolicyFromEnv({
+      [MCP_WRITE_SAFETY_ENV.denyActions]:
+        'sap_write.delete_object, sap_admin.gcts_*',
+    });
+    assert.deepEqual(policy.denyActions, [
+      'sap_write.delete_object',
+      'sap_admin.gcts_*',
+    ]);
+  });
+
+  it('rejects empty and malformed MCP deny-action env entries', () => {
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]:
+            'sap_write.delete_object,,sap_read.source',
+        }),
+      /without empty entries/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'sap_*write.delete_object',
+        }),
+      /operation segment/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'sap_write.delete*_object',
+        }),
+      /final action character/,
+    );
+  });
+
+  it('fails fast for MCP deny-action catalogue typos and invalid static action qualifiers', () => {
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'sap_write.delete_objct',
+        }),
+      /does not match any declared action/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'sap_admin.gcts_missing_*',
+        }),
+      /does not match any declared action/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'update_source.some_action',
+        }),
+      /no dynamic action catalogue/,
+    );
+    assert.throws(
+      () =>
+        writeSafetyPolicyFromEnv({
+          [MCP_WRITE_SAFETY_ENV.denyActions]: 'missing_tool.delete_object',
+        }),
+      /not present in MCP_TOOL_SCOPE_CATALOGUE/,
+    );
+    assert.throws(
+      () =>
+        createMcpServer({
+          toolSurface: 'facade',
+          writeSafetyPolicy: { denyActions: ['sap_write.delete_objct'] },
+        }),
+      /does not match any declared action/,
     );
   });
 });

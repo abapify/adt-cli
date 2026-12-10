@@ -24,11 +24,13 @@ import {
   installDestinationModeToolListProjection,
 } from './tools/destination-mode.js';
 import type { McpRequestAccess } from './tools/scope-catalogue.js';
-import { writeSafetyPolicyFromEnv } from './write-safety-config';
+import {
+  resolveMcpWriteSafetyPolicy,
+  writeSafetyPolicyFromEnv,
+} from './write-safety-config';
 import {
   createJsonlWriteSafetyAuditSink,
   resolveWriteSafetyAuditLogPath,
-  resolveWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
@@ -100,7 +102,7 @@ function resolveServerWriteSafetyPolicy(
 ): WriteSafetyPolicy {
   return writeSafetyPolicy === undefined
     ? writeSafetyPolicyFromEnv()
-    : resolveWriteSafetyPolicy(writeSafetyPolicy);
+    : resolveMcpWriteSafetyPolicy(writeSafetyPolicy);
 }
 
 /**
