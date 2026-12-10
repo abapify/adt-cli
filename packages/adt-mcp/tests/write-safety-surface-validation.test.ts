@@ -296,6 +296,14 @@ describe('MCP write-safety active-surface validation', () => {
         }),
       /does not match any declared action/u,
     );
+    assert.throws(
+      () =>
+        validateMcpWriteSafetyPolicyForSurface(
+          { denyActions: ['missing_tool.delete_object'] },
+          'both',
+        ),
+      /not present in MCP_TOOL_SCOPE_CATALOGUE/u,
+    );
     assert.doesNotThrow(() =>
       validateMcpWriteSafetyPolicyForSurface(
         resolveMcpWriteSafetyPolicy({
