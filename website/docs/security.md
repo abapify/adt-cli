@@ -272,7 +272,8 @@ direct-call schemas are not mutated, so a direct call to a hidden operation or
 action still reaches write-safety enforcement and returns
 `WRITE_SAFETY_ACTION_DENIED`. In custom direct composition, tools registered
 outside the ADT write-safety wrapper are outside that enforcement boundary and
-remain visible unchanged.
+remain visible unchanged, even if their names collide with catalogued
+operations absent from the selected ADT surface.
 
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety

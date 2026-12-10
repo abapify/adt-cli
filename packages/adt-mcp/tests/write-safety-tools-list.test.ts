@@ -342,6 +342,34 @@ describe('write-safety deny-action tools/list projection', () => {
     assert.equal(toolNames(tools).includes('update_source'), false);
   });
 
+  it('preserves a same-named embedding-owned tool outside wrapper ownership', async () => {
+    const server = createRawServer();
+    server.tool('update_source', {}, async () => ({
+      content: [{ type: 'text' as const, text: 'embedding-owned' }],
+    }));
+    registerTools(
+      server,
+      offlineContext(),
+      { denyActions: ['update_source'] },
+      'facade',
+    );
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.ok(toolNames(tools).includes('update_source'));
+
+      const directCall = await client.callTool({
+        name: 'update_source',
+        arguments: {},
+      });
+      assert.equal(directCall.isError, undefined);
+      assert.deepEqual(directCall.content[0], {
+        type: 'text',
+        text: 'embedding-owned',
+      });
+    });
+  });
+
   it('keeps facade and fine-grained delete_object identities distinct in explicit both mode', async () => {
     const tools = await listTools(
       createOfflineMcpServer(
@@ -377,6 +405,15 @@ describe('write-safety deny-action tools/list projection', () => {
     });
 
     assert.doesNotThrow(() => installWriteSafetyToolListProjection(guarded));
+  });
+
+  it('fails closed instead of nesting write-safety server wrappers', () => {
+    const guarded = writeSafetyServer(createRawServer(), { denyActions: [] });
+
+    assert.throws(
+      () => writeSafetyServer(guarded, { denyActions: ['update_source'] }),
+      /must not be nested or repeated/,
+    );
   });
 
   it('installs discovery projection at the serving boundary for direct writeSafetyServer embeddings', async () => {

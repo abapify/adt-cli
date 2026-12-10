@@ -103,7 +103,7 @@ In destination/scoped composition, write-safety action pruning SHALL compose wit
 #### Scenario: Embedding-owned non-ADT tools remain discoverable in direct composition
 
 - **WHEN** direct `registerTools` composition shares one MCP server with tools registered outside the ADT write-safety wrapper
-- **THEN** those embedding-owned tools remain visible and structurally unchanged in `tools/list`
+- **THEN** those embedding-owned tools remain visible and structurally unchanged in `tools/list`, even when such a tool has the same name as a catalogued operation absent from the selected ADT surface
 - **AND** denied ADT operations or actions are still pruned according to their exact registered identities
 
 ### Requirement: Empty deny policy is discovery-identical

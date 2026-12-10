@@ -24,6 +24,7 @@ import {
   setCurrentWriteSafetyRuntimeContext,
   type WriteSafetyAuditRuntimeContext,
   type WriteSafetyAuditSink,
+  type WriteSafetyDenyActionMatcher,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
   type WriteSafetyPolicyDecision,
@@ -33,6 +34,7 @@ import { operationClassForMcpTool } from './scope-catalogue';
 import {
   parseWriteSafetyDenyActionMatchers,
   projectWriteSafetyDeniedToolListEntriesWithMatchers,
+  projectWriteSafetyDeniedToolListEntry,
 } from './write-safety-projection';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
@@ -1382,15 +1384,10 @@ function writeSafetyToolListState(
   policy: WriteSafetyPolicy,
 ): WriteSafetyToolListState {
   const configuredRules = (policy.denyActions ?? []).map((rule) => rule.trim());
-  const existing = writeSafetyToolListStates.get(server);
-  if (existing) {
-    // Nested wrappers are not a production composition, but unioning their
-    // static exact denies keeps discovery truthful if an embedding creates
-    // them anyway; enforcement likewise cannot be weakened by the outer wrap.
-    for (const rule of configuredRules) {
-      if (!existing.denyActions.includes(rule)) existing.denyActions.push(rule);
-    }
-    return existing;
+  if (writeSafetyToolListStates.has(server)) {
+    throw new Error(
+      'Write-safety MCP server wrappers must not be nested or repeated',
+    );
   }
   const state: WriteSafetyToolListState = {
     tools: new Map<string, RegisteredTool>(),
@@ -1455,18 +1452,26 @@ type SdkRegisteredToolInventory = {
  * read-side tool inventory, but direct registerTools composition may share a
  * server with embedding-owned tools registered outside this wrapper. Reading
  * the live inventory preserves those tools instead of replacing discovery
- * with only the ADT subset. The tracked inventory remains a fallback for
- * minimal registration test doubles.
+ * with only the ADT subset. Exact object identity limits deny projection to
+ * tools registered through this wrapper, so same-named embedding-owned tools
+ * remain outside both enforcement and discovery pruning. The tracked inventory
+ * remains a fallback for minimal registration test doubles.
  */
-function sdkSerializedToolListEntries(
+function projectSdkSerializedToolListEntries(
   server: McpServer,
+  state: WriteSafetyToolListState,
+  matchers: readonly WriteSafetyDenyActionMatcher[],
 ): WriteSafetyToolListEntry[] | undefined {
   const registeredTools = (server as unknown as SdkRegisteredToolInventory)
     ._registeredTools;
   if (!registeredTools || typeof registeredTools !== 'object') return undefined;
-  return Object.entries(registeredTools)
-    .filter(([, tool]) => tool.enabled)
-    .map(([name, tool]) => serializeRegisteredToolListEntry(name, tool));
+  return Object.entries(registeredTools).flatMap(([name, tool]) => {
+    if (!tool.enabled) return [];
+    const entry = serializeRegisteredToolListEntry(name, tool);
+    if (state.tools.get(name) !== tool) return [entry];
+    const projected = projectWriteSafetyDeniedToolListEntry(entry, matchers);
+    return projected ? [projected] : [];
+  });
 }
 
 function trackedSerializedToolListEntries(
@@ -1498,11 +1503,12 @@ export function installWriteSafetyToolListProjection(server: McpServer): void {
   ]);
   state.projectionInstalled = true;
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: projectWriteSafetyDeniedToolListEntriesWithMatchers(
-      sdkSerializedToolListEntries(server) ??
+    tools:
+      projectSdkSerializedToolListEntries(server, state, denyMatchers) ??
+      projectWriteSafetyDeniedToolListEntriesWithMatchers(
         trackedSerializedToolListEntries(state),
-      denyMatchers,
-    ),
+        denyMatchers,
+      ),
   }));
 }
 
@@ -1628,7 +1634,8 @@ export function writeSafetyServer(
     },
   }) as McpServer;
   // Explicit composition may pass either the original server or this wrapper to
-  // the installer. Aliasing the same state also keeps nested wrappers truthful.
+  // the installer. Aliasing the same state also makes nested wrapper attempts
+  // fail fast instead of silently forking policy/discovery behavior.
   writeSafetyToolListStates.set(proxy, toolListState);
   return proxy;
 }
