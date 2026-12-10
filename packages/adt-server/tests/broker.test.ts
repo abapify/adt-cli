@@ -175,6 +175,70 @@ test('redeems a frozen source reference through the private ADT broker', async (
   }
 });
 
+test('applies the UAA host allowlist to broker destination-context clients', async () => {
+  const contexts = createHttpDestinationContexts({
+    baseUrl: 'http://adt-api.internal',
+    tokenFile: '/unused-broker-token',
+    allowedUaaHosts: ['uaa.example.test'],
+  });
+
+  await assert.rejects(
+    contexts.contextFactory.create({
+      mcpSessionId: 'mcp-session',
+      destination: 'dev',
+      lease: {
+        destination: 'dev',
+        version: 1,
+        expiresAt: Date.now() + 60_000,
+        material: {
+          baseUrl: 'https://sap.example.test',
+          sapClient: null,
+          authMethod: 'btp_service_key',
+          authConfig: {
+            serviceKey: {
+              uaa: {
+                url: 'https://evil.example.test',
+                clientid: 'test-client',
+                clientsecret: 'test-secret',
+              },
+            },
+          },
+        },
+        release: async () => undefined,
+      },
+    }),
+    /uaa\.url host evil\.example\.test is not allow-listed/u,
+  );
+});
+
+test('honors an advanced destination-context client factory as embedding-owned wiring', async () => {
+  const expectedClient = { marker: 'custom' } as never;
+  const contexts = createHttpDestinationContexts({
+    baseUrl: 'http://adt-api.internal',
+    tokenFile: '/unused-broker-token',
+    createClient: async () => expectedClient,
+  });
+
+  const context = await contexts.contextFactory.create({
+    mcpSessionId: 'mcp-session',
+    destination: 'dev',
+    lease: {
+      destination: 'dev',
+      version: 1,
+      expiresAt: Date.now() + 60_000,
+      material: {
+        baseUrl: 'https://sap.example.test',
+        sapClient: null,
+        authMethod: 'basic',
+        authConfig: { username: 'service', password: 'secret' },
+      },
+      release: async () => undefined,
+    },
+  });
+
+  assert.strictEqual(context.client, expectedClient);
+});
+
 test('preserves a sidecar-issued source capability for local redemption', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'adt-server-broker-'));
   const tokenFile = path.join(directory, 'broker-token');

@@ -26,6 +26,9 @@
  *   MCP_USER_RATE_LIMIT_PER_MINUTE
  *                         Optional per-authenticated-principal MCP tool-call
  *                         quota (default 0/disabled, maximum 1000000).
+ *   MCP_SAP_MAX_CONCURRENT_REQUESTS
+ *                         Shared FIFO SAP-bound concurrency limit (default 10,
+ *                         maximum 1000). Excess SAP work queues; zero invalid.
  *   MCP_TRUST_PROXY       Set to "1" / "true" to key the rate limiter on the
  *                         leftmost X-Forwarded-For entry. Only valid behind a
  *                         proxy that strips client-supplied forwarding headers.
@@ -52,6 +55,7 @@ import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
 import { resolveMcpToolSurface } from '../lib/tool-surface';
+import { resolveSapMaxConcurrentRequests } from '../lib/sap-concurrency';
 
 type AuthMode = 'none' | 'bearer' | 'proxy' | 'oauth';
 
@@ -77,6 +81,7 @@ interface ParsedArgs {
   maxRequestBodyBytes?: string;
   httpRateLimitPerMinute?: string;
   userRateLimitPerMinute?: string;
+  sapMaxConcurrentRequests?: string;
   trustProxy?: boolean;
 }
 
@@ -143,6 +148,7 @@ function printUsage(): void {
       '                    [--max-request-body-bytes BYTES]\n' +
       '                    [--http-rate-limit-per-minute N] [--trust-proxy]\n' +
       '                    [--user-rate-limit-per-minute N]\n' +
+      '                    [--sap-max-concurrent-requests N]\n' +
       '\n' +
       'Audit env: ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path enables the local JSONL\n' +
       'write-safety audit sink (disabled by default). The CLI flag wins when set.\n' +
@@ -155,6 +161,9 @@ function printUsage(): void {
       'client-supplied forwarding headers.\n' +
       'User quota env: MCP_USER_RATE_LIMIT_PER_MINUTE (default 0/disabled, max\n' +
       '1000000); --user-rate-limit-per-minute wins. Invalid values fail startup.\n' +
+      'SAP concurrency env: MCP_SAP_MAX_CONCURRENT_REQUESTS (default 10, max\n' +
+      '1000); --sap-max-concurrent-requests wins. Excess SAP work queues FIFO;\n' +
+      'zero is invalid. Invalid values fail startup.\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
       'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
       'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
@@ -249,6 +258,14 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
       // Preserve malformed/empty explicit input so startup validation fails
       // closed instead of silently falling back to the environment/default.
       out.userRateLimitPerMinute = next() ?? '';
+    },
+  ],
+  [
+    '--sap-max-concurrent-requests',
+    (out, next) => {
+      // Preserve malformed/empty explicit input so startup validation fails
+      // closed instead of silently falling back to the environment/default.
+      out.sapMaxConcurrentRequests = next() ?? '';
     },
   ],
   [
@@ -408,6 +425,7 @@ interface HttpAdmissionSettings {
   readonly maxRequestBodyBytes: number;
   readonly mcpHttpRateLimitPerMinute: number;
   readonly mcpUserRateLimitPerMinute: number;
+  readonly sapMaxConcurrentRequests: number;
   readonly trustProxy: boolean;
 }
 
@@ -424,6 +442,10 @@ function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
     cliValue: args.userRateLimitPerMinute,
     envValue: process.env.MCP_USER_RATE_LIMIT_PER_MINUTE,
   });
+  const sapMaxConcurrentRequests = resolveSapMaxConcurrentRequests({
+    cliValue: args.sapMaxConcurrentRequests,
+    envValue: process.env.MCP_SAP_MAX_CONCURRENT_REQUESTS,
+  });
   const trustProxy = resolveMcpHttpTrustProxy({
     explicitValue: args.trustProxy,
     envValue: process.env.MCP_TRUST_PROXY,
@@ -439,6 +461,7 @@ function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
     maxRequestBodyBytes,
     mcpHttpRateLimitPerMinute,
     mcpUserRateLimitPerMinute,
+    sapMaxConcurrentRequests,
     trustProxy,
   };
 }

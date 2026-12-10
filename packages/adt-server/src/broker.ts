@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
 import {
   AdtResponseTooLargeError,
   assertAdtUri,
   createAdtClient,
   SourceVersionTooLargeError,
   type AdtClient,
+  type SapRequestSemaphore,
 } from '@abapify/adt-client';
 import { ExactSourceHistoryService, BadiService } from '@abapify/adt-services';
 import {
@@ -25,6 +25,7 @@ import type {
   ReadinessProbe,
 } from './server';
 import { resolveMountedSecretPath } from './mounted-secret';
+import { postFormForJson } from './http-form';
 import {
   destinationSummaryResponse,
   MAX_PACKAGE_SEARCH_RESULTS,
@@ -39,7 +40,11 @@ export interface HttpBrokerOptions {
   baseUrl: string;
   tokenFile: string;
   fetch?: typeof globalThis.fetch;
-  /** Test seam; production derives the client from broker credentials. */
+  /**
+   * Test/advanced-embedding seam; production derives the client from broker
+   * credentials. When supplied for destination contexts, the factory owner is
+   * responsible for preserving UAA and SAP concurrency controls itself.
+   */
   createClient?: (connection: BrokerConnection) => Promise<AdtClient>;
   /**
    * Optional allow-list of UAA hosts (exact hostnames, no scheme/port) for
@@ -1155,7 +1160,9 @@ export function createHttpBrokerOperations(
   const createClient =
     options.createClient ??
     ((connection: BrokerConnection) =>
-      clientFromConnection(connection, options.allowedUaaHosts));
+      clientFromConnection(connection, {
+        allowedUaaHosts: options.allowedUaaHosts,
+      }));
   const request = async (path: string): Promise<Response> => {
     const token = await readBrokerToken();
     const response = await fetcher(new URL(path, options.baseUrl), {
@@ -1590,45 +1597,16 @@ function validateUaaUrl(
   return url;
 }
 
-function postFormForJson<T>(
-  url: URL,
-  headers: Record<string, string>,
-  body: string,
-): Promise<{
-  ok: boolean;
-  status: number;
-  statusText: string;
-  json(): Promise<T>;
-}> {
-  return new Promise((resolve, reject) => {
-    const req = httpsRequest(url, { method: 'POST', headers }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve({
-          ok:
-            response.statusCode !== undefined &&
-            response.statusCode >= 200 &&
-            response.statusCode < 300,
-          status: response.statusCode ?? 0,
-          statusText: response.statusMessage ?? '',
-          json() {
-            return Promise.resolve(JSON.parse(text) as T);
-          },
-        });
-      });
-    });
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
+interface BrokerClientFactoryOptions {
+  allowedUaaHosts?: string[];
+  sapRequestSemaphore?: SapRequestSemaphore;
 }
 
 async function clientFromConnection(
   connection: BrokerConnection,
-  allowedUaaHosts?: string[],
+  options: BrokerClientFactoryOptions = {},
 ): Promise<AdtClient> {
+  const { allowedUaaHosts, sapRequestSemaphore } = options;
   if (connection.authMethod === 'basic') {
     const username = connection.authConfig.username;
     const password = connection.authConfig.password;
@@ -1639,6 +1617,7 @@ async function clientFromConnection(
       client: connection.sapClient ?? undefined,
       username,
       password,
+      sapRequestSemaphore,
     });
   }
   const serviceKey = connection.authConfig.serviceKey as
@@ -1674,11 +1653,19 @@ async function clientFromConnection(
     baseUrl: connection.baseUrl,
     client: connection.sapClient ?? undefined,
     authorizationHeader: `${token.token_type ?? 'Bearer'} ${token.access_token}`,
+    sapRequestSemaphore,
   });
 }
 
+export interface HttpDestinationContextsOptions extends HttpBrokerOptions {
+  /** Shared semaphore injected into broker-created SAP destination clients. */
+  sapRequestSemaphore?: SapRequestSemaphore;
+}
+
 /** Creates the opaque lease/provider pair consumed by shared MCP mode. */
-export function createHttpDestinationContexts(options: HttpBrokerOptions): {
+export function createHttpDestinationContexts(
+  options: HttpDestinationContextsOptions,
+): {
   leaseProvider: DestinationLeaseProvider;
   contextFactory: DestinationContextFactory;
   resolveFrozenSource(input: {
@@ -1689,6 +1676,13 @@ export function createHttpDestinationContexts(options: HttpBrokerOptions): {
 } {
   const { fetcher, readBrokerToken, acquireLease, releaseLease } =
     brokerLeaseHelpers(options);
+  const createClient =
+    options.createClient ??
+    ((connection: BrokerConnection) =>
+      clientFromConnection(connection, {
+        allowedUaaHosts: options.allowedUaaHosts,
+        sapRequestSemaphore: options.sapRequestSemaphore,
+      }));
   return {
     leaseProvider: {
       async acquire({ destination }) {
@@ -1714,9 +1708,7 @@ export function createHttpDestinationContexts(options: HttpBrokerOptions): {
     contextFactory: {
       async create({ lease }) {
         return {
-          client: await clientFromConnection(
-            lease.material as BrokerConnection,
-          ),
+          client: await createClient(lease.material as BrokerConnection),
           close: () => Promise.resolve(undefined),
         };
       },

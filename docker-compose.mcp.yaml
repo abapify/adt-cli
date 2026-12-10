@@ -76,6 +76,10 @@ services:
       # Optional per-authenticated-principal fixed-window MCP tool-call quota.
       # Default 0 disables; maximum 1000000. In-memory per-process only.
       MCP_USER_RATE_LIMIT_PER_MINUTE: '${MCP_USER_RATE_LIMIT_PER_MINUTE-0}'
+      # Shared FIFO SAP-bound concurrency limit (default 10, valid 1..1000).
+      # Excess SAP work queues in memory; 0 is invalid. Per MCP server/handler
+      # only — size each independent instance against SAP dialog work processes.
+      MCP_SAP_MAX_CONCURRENT_REQUESTS: '${MCP_SAP_MAX_CONCURRENT_REQUESTS-10}'
       # Set to 1 only behind a proxy that strips client-supplied forwarding
       # headers; keys the limiter on the leftmost X-Forwarded-For entry.
       MCP_TRUST_PROXY: '${MCP_TRUST_PROXY:-}'

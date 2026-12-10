@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { SignJWT } from 'jose';
 import {
   createAdtServerMcpOptions,
@@ -15,6 +15,19 @@ const brokerOptions = {
   baseUrl: 'http://adt-api.internal',
   tokenFile: '/run/secrets/adt-server-broker-token',
 };
+
+async function writeInvocationPublicKey(directory: string): Promise<string> {
+  const publicKeyPath = path.join(directory, 'public.pem');
+  const { publicKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  });
+  await writeFile(
+    publicKeyPath,
+    publicKey.export({ type: 'spki', format: 'pem' }),
+    'utf8',
+  );
+  return publicKeyPath;
+}
 
 test('leaves MCP disabled when every invocation setting is absent', async () => {
   const options = await createAdtServerMcpOptions({
@@ -35,6 +48,96 @@ test('rejects partial MCP invocation configuration before serving traffic', asyn
     }),
     /must be configured together/i,
   );
+});
+
+test('creates one strict semaphore and injects it into broker destination clients', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'adt-server-mcp-'));
+  const publicKeyPath = await writeInvocationPublicKey(directory);
+  const tokenFile = path.join(directory, 'broker-token');
+  await writeFile(tokenFile, 'broker-token\n', 'utf8');
+  const originalFetch = globalThis.fetch;
+  const sapFetch = vi.fn(
+    async () =>
+      new Response('sap-ok', {
+        headers: { 'content-type': 'text/plain' },
+      }),
+  );
+  globalThis.fetch = sapFetch as typeof globalThis.fetch;
+
+  try {
+    const options = await createAdtServerMcpOptions({
+      env: {
+        ADT_SERVER_MCP_PUBLIC_KEY_FILE: publicKeyPath,
+        ADT_SERVER_MCP_KEY_ID: 'adt-mcp-test',
+        ADT_SERVER_MCP_ISSUER: 'adt-api',
+        MCP_SAP_MAX_CONCURRENT_REQUESTS: '1',
+      },
+      brokerOptions: {
+        baseUrl: 'http://adt-api.internal',
+        tokenFile,
+        fetch: async (input) => {
+          if (!String(input).endsWith(':acquire')) {
+            throw new Error(`unexpected broker request ${String(input)}`);
+          }
+          return new Response(
+            JSON.stringify({
+              leaseId: '44444444-4444-4444-8444-444444444444',
+              destination: 'dev',
+              version: 1,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              connection: {
+                baseUrl: 'https://sap.example.test',
+                sapClient: null,
+                authMethod: 'basic',
+                authConfig: { username: 'service', password: 'secret' },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        },
+      },
+    });
+
+    assert.ok(options?.sapRequestSemaphore);
+    const acquire = vi.spyOn(options.sapRequestSemaphore, 'acquire');
+    const context = await options.destinationRegistry.getOrCreate(
+      'mcp-session',
+      'dev',
+      { principal: 'runtime-test-user' },
+    );
+
+    assert.equal(acquire.mock.calls.length, 0);
+    assert.equal(await context.client.fetch('/sap/bc/adt/ping'), 'sap-ok');
+    assert.equal(acquire.mock.calls.length, 1);
+    assert.equal(sapFetch.mock.calls.length, 1);
+    await options.destinationRegistry.shutdown();
+  } finally {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('fails signed MCP startup for invalid SAP concurrency configuration', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'adt-server-mcp-'));
+  const publicKeyPath = await writeInvocationPublicKey(directory);
+
+  try {
+    await assert.rejects(
+      createAdtServerMcpOptions({
+        env: {
+          ADT_SERVER_MCP_PUBLIC_KEY_FILE: publicKeyPath,
+          ADT_SERVER_MCP_KEY_ID: 'adt-mcp-test',
+          ADT_SERVER_MCP_ISSUER: 'adt-api',
+          MCP_SAP_MAX_CONCURRENT_REQUESTS: '0',
+        },
+        brokerOptions,
+      }),
+      /Invalid SAP max concurrent requests/u,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('accepts a dedicated P-256 public key without accepting a private key path', async () => {

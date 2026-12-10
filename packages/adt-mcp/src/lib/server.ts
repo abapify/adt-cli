@@ -5,7 +5,11 @@
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { createAdtClient, type AdtClient } from '@abapify/adt-client';
+import {
+  createAdtClient,
+  type AdtClient,
+  type SapRequestSemaphore,
+} from '@abapify/adt-client';
 import { registerToolDefinitions } from './tools/index';
 import {
   installWriteSafetyToolListProjection,
@@ -38,10 +42,23 @@ import {
 } from '@abapify/adt-services';
 import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
 import type { McpToolCallAdmissionHook } from './tools/tool-admission';
+import { resolveSapRequestSemaphore } from './sap-concurrency';
 
 export interface McpServerOptions {
   /** Override the client factory – useful for injecting a mock client in tests. */
   clientFactory?: (params: ConnectionParams) => AdtClient;
+  /**
+   * Positive SAP-bound concurrency limit for default-created clients.
+   * Defaults to MCP_SAP_MAX_CONCURRENT_REQUESTS or 10. Cannot be combined
+   * with `sapRequestSemaphore`.
+   */
+  sapMaxConcurrentRequests?: number;
+  /**
+   * Advanced embedder-owned shared SAP request semaphore. Cannot be combined
+   * with `sapMaxConcurrentRequests`. A custom `clientFactory` must preserve or
+   * inject this semaphore itself because it replaces the default factory.
+   */
+  sapRequestSemaphore?: SapRequestSemaphore;
   /**
    * Session registry, present only in HTTP mode. When supplied, the
    * ToolContext exposes `registry` and a `getSession` closure so that
@@ -119,12 +136,16 @@ function resolveServerWriteSafetyPolicy(
 /**
  * Build an AdtClient from connection parameters using the real HTTP adapter.
  */
-function defaultClientFactory(params: ConnectionParams): AdtClient {
+function defaultClientFactory(
+  params: ConnectionParams,
+  sapRequestSemaphore: SapRequestSemaphore,
+): AdtClient {
   return createAdtClient({
     baseUrl: params.baseUrl,
     username: params.username ?? '',
     password: params.password ?? '',
     client: params.client,
+    sapRequestSemaphore,
   });
 }
 
@@ -222,7 +243,10 @@ function resolveMcpWriteSafetyAudit(
   };
 }
 
-function createMcpToolContext(options: McpServerOptions): ToolContext {
+function createMcpToolContext(
+  options: McpServerOptions,
+  sapRequestSemaphore: SapRequestSemaphore,
+): ToolContext {
   const {
     registry,
     clientFactory,
@@ -239,7 +263,10 @@ function createMcpToolContext(options: McpServerOptions): ToolContext {
   } = options;
 
   return {
-    getClient: clientFactory ?? defaultClientFactory,
+    getClient:
+      clientFactory ??
+      ((params: ConnectionParams) =>
+        defaultClientFactory(params, sapRequestSemaphore)),
     sourceCapabilities: createSourceCapabilityRegistry(),
     ...(workspaceRoots ? { workspaceRoots } : {}),
     ...(flowConfig ? { flowConfig } : {}),
@@ -267,11 +294,20 @@ function createMcpToolContext(options: McpServerOptions): ToolContext {
 }
 
 export function createMcpServer(options?: McpServerOptions): McpServer {
+  const serverOptions = options ?? {};
+  const sapRequestSemaphore = resolveSapRequestSemaphore({
+    ...(serverOptions.sapMaxConcurrentRequests !== undefined
+      ? { serverOption: serverOptions.sapMaxConcurrentRequests }
+      : {}),
+    ...(serverOptions.sapRequestSemaphore
+      ? { semaphore: serverOptions.sapRequestSemaphore }
+      : {}),
+    envValue: process.env.MCP_SAP_MAX_CONCURRENT_REQUESTS,
+  });
   const server = new McpServer(
     { name: 'adt-mcp', version: '0.1.0' },
     { capabilities: { tools: {} } },
   );
-  const serverOptions = options ?? {};
   const effectiveWriteSafetyPolicy = resolveServerWriteSafetyPolicy(
     serverOptions.writeSafetyPolicy,
   );
@@ -285,15 +321,19 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     serverOptions.requestIdentity,
   );
 
-  registerGuardedTools(server, createMcpToolContext(serverOptions), {
-    writeSafetyPolicy: effectiveWriteSafetyPolicy,
-    writeSafetyAudit,
-    accessControl: serverOptions,
-    toolSurface: effectiveToolSurface,
-    ...(serverOptions.toolCallAdmission
-      ? { toolCallAdmission: serverOptions.toolCallAdmission }
-      : {}),
-  });
+  registerGuardedTools(
+    server,
+    createMcpToolContext(serverOptions, sapRequestSemaphore),
+    {
+      writeSafetyPolicy: effectiveWriteSafetyPolicy,
+      writeSafetyAudit,
+      accessControl: serverOptions,
+      toolSurface: effectiveToolSurface,
+      ...(serverOptions.toolCallAdmission
+        ? { toolCallAdmission: serverOptions.toolCallAdmission }
+        : {}),
+    },
+  );
 
   return server;
 }

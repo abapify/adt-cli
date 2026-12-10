@@ -87,6 +87,8 @@ import {
   resolveMcpUserRateLimitPerMinute,
 } from './user-rate-limit';
 import type { McpToolCallAdmissionHook } from '../tools/tool-admission';
+import type { SapRequestSemaphore } from '@abapify/adt-client';
+import { resolveSapRequestSemaphore } from '../sap-concurrency';
 
 export {
   DEFAULT_MAX_REQUEST_BODY_BYTES,
@@ -253,6 +255,21 @@ export interface HttpServerOptions {
    * fairness is not provided.
    */
   mcpUserRateLimitPerMinute?: number;
+  /**
+   * Positive SAP-bound concurrency limit shared by every MCP session and
+   * default-created AdtClient in this handler. Defaults to
+   * `MCP_SAP_MAX_CONCURRENT_REQUESTS` or 10; valid values are 1 through 1000.
+   * Excess SAP work queues FIFO rather than failing. Cannot be combined with
+   * `sapRequestSemaphore`.
+   */
+  sapMaxConcurrentRequests?: number;
+  /**
+   * Advanced embedder-owned shared SAP request semaphore. Exactly one instance
+   * must be shared by all sessions in this handler; a per-session or
+   * per-client limiter is a correctness bug. Cannot be combined with
+   * `sapMaxConcurrentRequests`.
+   */
+  sapRequestSemaphore?: SapRequestSemaphore;
   /**
    * Explicit trusted-proxy opt-in for rate-limit client keying. When true,
    * the leftmost `X-Forwarded-For` entry keys the bucket; malformed input
@@ -807,6 +824,18 @@ export function createHttpMcpHandler(
     serverOption: options.mcpUserRateLimitPerMinute,
     envValue: process.env.MCP_USER_RATE_LIMIT_PER_MINUTE,
   });
+  // Resolve exactly once at handler startup. This one instance is injected
+  // into every per-session server below; per-session or per-client SAP
+  // limiters would multiply backend concurrency and are correctness bugs.
+  const sapRequestSemaphore = resolveSapRequestSemaphore({
+    ...(options.sapMaxConcurrentRequests !== undefined
+      ? { serverOption: options.sapMaxConcurrentRequests }
+      : {}),
+    ...(options.sapRequestSemaphore
+      ? { semaphore: options.sapRequestSemaphore }
+      : {}),
+    envValue: process.env.MCP_SAP_MAX_CONCURRENT_REQUESTS,
+  });
   // A resolved value of 0 explicitly disables either limiter. The user
   // limiter is shared across every MCP session created by this handler.
   const rateLimiter =
@@ -927,6 +956,7 @@ export function createHttpMcpHandler(
       // make createMcpServer re-read process.env for every new session.
       writeSafetyAuditLogPath: writeSafetyAuditLogPath ?? null,
       toolSurface,
+      sapRequestSemaphore,
       ...(toolCallAdmission ? { toolCallAdmission } : {}),
     };
     if (!destinationServer) return base;

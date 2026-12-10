@@ -22,6 +22,14 @@ export {
   writeSafetyPolicyFromEnv,
 } from './lib/write-safety-config';
 export { validateMcpWriteSafetyPolicyForSurface } from './lib/write-safety-surface-validation';
+export {
+  DEFAULT_SAP_MAX_CONCURRENT_REQUESTS,
+  SAP_MAX_CONCURRENT_REQUESTS_CEILING,
+  resolveSapMaxConcurrentRequests,
+  resolveSapRequestSemaphore,
+  type SapMaxConcurrentRequestsConfigInput,
+  type SapRequestSemaphoreConfigInput,
+} from './lib/sap-concurrency';
 
 export { registerTools } from './lib/tools/index';
 /**

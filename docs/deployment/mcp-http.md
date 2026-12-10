@@ -153,6 +153,7 @@ curl -k -sf https://127.0.0.1:3000/healthz
 | `--max-request-body-bytes <bytes>`        | `MCP_MAX_REQUEST_BODY_BYTES`                                                                                            | `102400`                  | Maximum uncompressed MCP JSON request body in bytes. Must be a positive base-10 safe integer no greater than `16777216` (16 MiB); invalid values fail startup.                                                                                                                  |
 | `--http-rate-limit-per-minute <n>`        | `MCP_HTTP_RATE_LIMIT_PER_MINUTE`                                                                                        | `600`                     | Per-client-IP fixed-window (60 second) edge rate limit for `/mcp` traffic. `0` disables; must be a base-10 integer no greater than `1000000`; invalid values fail startup. Per-process only — not a per-user quota or multi-instance limit.                                     |
 | `--user-rate-limit-per-minute <n>`        | `MCP_USER_RATE_LIMIT_PER_MINUTE`                                                                                        | `0` (disabled)            | Optional per-authenticated-principal fixed-window (60 second) MCP tool-call quota. `0` disables; must be a base-10 integer no greater than `1000000`; invalid values fail startup. In-memory per-process only.                                                                  |
+| `--sap-max-concurrent-requests <n>`       | `MCP_SAP_MAX_CONCURRENT_REQUESTS`                                                                                       | `10`                      | Shared FIFO SAP-bound concurrency limit for default-created clients. Must be a base-10 integer from `1` through `1000`; `0` is invalid because this protection cannot be disabled in supported MCP composition. In-memory per MCP server/handler only; excess work queues.      |
 | `--trust-proxy`                           | `MCP_TRUST_PROXY`                                                                                                       | `false`                   | Key the edge rate limiter on the leftmost `X-Forwarded-For` entry instead of the socket address. Valid ONLY behind a proxy that strips client-supplied forwarding headers. Independent of `--trust-forwarded-auth`.                                                             |
 | `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | Local path to the PEM-encoded server certificate. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | Local path to the PEM-encoded server private key. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
@@ -422,6 +423,86 @@ that does not silently acquire quota semantics. This pre-1.0 additive control
 is optional and off by default, so existing deployments need no migration;
 operators of multi-user HTTP deployments decide whether shared anonymous
 buckets are acceptable or identity-bearing auth is required for fairness.
+
+## SAP-bound concurrency control
+
+Layer 3 is separate from both rejection quotas above and is **enabled by
+default at 10 concurrent logical SAP operations**. Its purpose is SAP backend
+protection: when all slots are occupied, excess admitted SAP-bound work waits
+in a FIFO in-memory queue rather than receiving a rate-limit error.
+
+```bash
+adt-mcp-http --sap-max-concurrent-requests 8
+# or
+MCP_SAP_MAX_CONCURRENT_REQUESTS=8 adt-mcp-http
+```
+
+Configuration precedence is explicit embedded server option
+(`sapMaxConcurrentRequests`) > `--sap-max-concurrent-requests` >
+`MCP_SAP_MAX_CONCURRENT_REQUESTS` > the default `10`. Values must be unsigned
+base-10 safe integers from `1` through `1000`. Empty, malformed, signed,
+fractional, exponent-form, zero, negative, non-finite, unsafe, and
+over-ceiling values fail startup. Zero is deliberately invalid: supported MCP
+composition has no disable path. Direct embedding/advanced client ownership is
+the only escape hatch.
+
+`createHttpMcpHandler` creates exactly one semaphore per handler and shares
+it across every MCP session and every default-created `AdtClient` in those
+sessions. A per-session or per-client limiter would multiply the effective
+SAP concurrency and is a correctness bug. The stdio binary uses
+`createMcpServer`, so parallel stdio tool calls in that process receive the
+same per-server default/env-configured protection.
+
+Reads, writes, connect/disconnect/session lifecycle work, destination/scoped
+operations using supported or injected clients, raw `client.fetch`, and typed
+contract calls count while they are SAP-bound. A logical write operation
+includes its security-session/CSRF handshake, bounded handshake failure
+cleanup, request dispatch, response body/error consumption, existing
+bounded-read retry/backoff where that path already exists, and SAML retry
+network work. SAML retry cannot recursively acquire and deadlock the same slot.
+Local XML/JSON parsing and response plugins run after the network slot is
+released so slow or adapter-reentrant plugin work does not block it.
+`initialize`, `tools/list`, health checks, non-tool JSON-RPC methods, local
+validation failures, and calls denied before client resolution do not consume
+SAP concurrency merely through MCP transport processing. If session close, TTL
+eviction, or lifecycle cleanup triggered by those paths performs SAP network
+work, that lifecycle network work still counts.
+
+Queued waits use the active execution/destination cancellation signal. If a
+scoped or destination deadline aborts while a call is still queued, the waiter
+is removed and rejects as cancellation before any new network work starts.
+Queueing is in-memory per MCP server or HTTP handler only; independent
+servers/handlers in one process and separate deployment instances do not
+coordinate. It is not a distributed or multi-instance fairness mechanism.
+With `N` independent limiter instances, aggregate MCP-originated SAP
+concurrency can be `N × limit`, so size each limiter instance against the SAP
+system's dialog work processes. ARC-derived sizing guidance is
+`floor(0.6 × rdisp/wp_no_dia / N_instances)`; treat this as guidance rather
+than a guarantee because Eclipse, other MCP instances, and external consumers
+share the same SAP work-process pool.
+
+Destination-aware scoped execution keeps its existing admission order: a
+one-shot authorization grant is consumed before the tool handler runs, while
+SAP queueing begins inside that handler's first adapter operation. A hard
+deadline can therefore expire after grant consumption but before a slot is
+granted; the deployment-owned outcome hooks remain authoritative and no refund
+or rate-limit denial is invented. Reordering admission behind backend queueing
+would require a separate operation-lifecycle redesign.
+
+A custom `clientFactory` replaces the default factory and is advanced
+embedding-owned behavior: it must preserve or inject the shared semaphore
+itself (for example by closing over the same injected `sapRequestSemaphore`).
+Destination context factories that construct clients externally have the same
+ownership responsibility. The supported signed ADT Server MCP runtime is not
+manual custom wiring: `createAdtServerMcpOptions` resolves one instance and
+passes it both to broker-created destination-context clients and to
+`createHttpMcpHandler`. Manually constructed/custom destination registries do
+not silently acquire that wiring. Direct `registerTools` composition remains
+an advanced escape hatch and does not silently acquire semaphore semantics.
+
+This slice does **not** add SAP `Retry-After` retry behavior beyond the
+pre-existing bounded-read path, circuit breakers, cost weighting, a distributed
+or global limiter, or live SAP/BTP proof.
 
 ## Authentication modes
 

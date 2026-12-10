@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import {
   createDestinationContextRegistry,
   createMcpInvocationVerifier,
+  resolveSapRequestSemaphore,
   type ToolContext,
 } from '@abapify/adt-mcp';
 import { runWithAdtAbortSignal } from '@abapify/adt-client';
@@ -284,9 +285,19 @@ export async function createAdtServerMcpOptions(
     };
   })();
 
+  // Resolve exactly once for the whole signed MCP sidecar. The same instance
+  // bounds default handler clients and broker-created destination-context
+  // clients; custom/manual registries remain advanced embedding-owned wiring.
+  const sapRequestSemaphore = resolveSapRequestSemaphore({
+    envValue: options.env.MCP_SAP_MAX_CONCURRENT_REQUESTS,
+  });
+
   const publicKey = await loadP256PublicKey(invocation.publicKeyFile);
   const { leaseProvider, contextFactory, resolveFrozenSource } =
-    createHttpDestinationContexts(options.brokerOptions);
+    createHttpDestinationContexts({
+      ...options.brokerOptions,
+      sapRequestSemaphore,
+    });
   return {
     invocationVerifier: createMcpInvocationVerifier({
       publicKey,
@@ -298,6 +309,7 @@ export async function createAdtServerMcpOptions(
       leaseProvider,
       contextFactory,
     }),
+    sapRequestSemaphore,
     resolveFrozenSource,
     ...safeExecuteOptions,
     allowedHosts: allowedHostsFromEnv(options.env),

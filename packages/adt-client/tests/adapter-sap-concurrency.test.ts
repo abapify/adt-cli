@@ -1,0 +1,512 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAdtAdapter, type AdtAdapterConfig } from '../src/adapter';
+import { runWithAdtAbortSignal } from '../src/cancellation';
+import { SapRequestSemaphore } from '../src/utils/semaphore';
+
+function deferred<T = void>(): {
+  promise: Promise<T>;
+  resolve: (value?: T | PromiseLike<T>) => void;
+  reject: (error: unknown) => void;
+} {
+  let resolve!: (value?: T | PromiseLike<T>) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks(times = 4): Promise<void> {
+  for (let index = 0; index < times; index++) await Promise.resolve();
+}
+
+function textResponse(
+  text: string,
+  headers?: Record<string, string>,
+): Response {
+  return new Response(text, {
+    headers: { 'content-type': 'text/plain', ...headers },
+  });
+}
+
+function securitySessionCreateResponse(sessionPath: string): Response {
+  return textResponse(
+    `<atom:entry xmlns:atom="http://www.w3.org/2005/Atom"><atom:link href="${sessionPath}" rel="http://www.sap.com/adt/categories/core/http/sessions/securitysession"/></atom:entry>`,
+  );
+}
+
+function adapterFor(
+  semaphore: SapRequestSemaphore,
+  overrides: Partial<AdtAdapterConfig> = {},
+) {
+  return createAdtAdapter({
+    baseUrl: 'https://sap.example.test',
+    username: 'test',
+    password: 'test',
+    sapRequestSemaphore: semaphore,
+    ...overrides,
+  });
+}
+
+describe('ADT adapter SAP request semaphore integration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('introduces no queueing when no semaphore is configured', async () => {
+    const firstResponse = deferred<Response>();
+    const firstStarted = deferred();
+    const secondStarted = deferred();
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/first')) {
+        firstStarted.resolve();
+        return firstResponse.promise;
+      }
+      if (url.includes('/second')) {
+        secondStarted.resolve();
+        return Promise.resolve(textResponse('second'));
+      }
+      return Promise.reject(new Error(`unexpected URL ${url}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+
+    const first = adapter.request({ method: 'GET', url: '/first' });
+    await firstStarted.promise;
+    const second = adapter.request({ method: 'GET', url: '/second' });
+    await secondStarted.promise;
+
+    firstResponse.resolve(textResponse('first'));
+    await expect(first).resolves.toBe('first');
+    await expect(second).resolves.toBe('second');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves CSRF-before-body-serialization ordering without a semaphore', async () => {
+    const calls: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let callCountAtBuild = -1;
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const securityMode = (init?.headers as Record<string, string>)?.[
+        'x-sap-security-session'
+      ];
+      calls.push(`${method} ${url.pathname}`);
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions' &&
+        securityMode === 'create'
+      ) {
+        return Promise.resolve(securitySessionCreateResponse(sessionPath));
+      }
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions'
+      ) {
+        return Promise.resolve(
+          textResponse('', { 'x-csrf-token': 'csrf-token' }),
+        );
+      }
+      if (method === 'DELETE' && url.pathname === sessionPath) {
+        return Promise.resolve(textResponse(''));
+      }
+      if (method === 'POST' && url.pathname === '/write') {
+        return Promise.resolve(textResponse('written'));
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+
+    await expect(
+      adapter.request({
+        method: 'POST',
+        url: '/write',
+        body: { valid: true },
+        bodySchema: {
+          build: () => {
+            callCountAtBuild = calls.length;
+            return '<write />';
+          },
+        },
+      }),
+    ).resolves.toBe('written');
+
+    expect(callCountAtBuild).toBe(3);
+    expect(calls).toEqual([
+      'GET /sap/bc/adt/core/http/sessions',
+      'GET /sap/bc/adt/core/http/sessions',
+      `DELETE ${sessionPath}`,
+      'POST /write',
+    ]);
+  });
+
+  it('fails local body serialization before acquiring a semaphore slot', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const acquire = vi.spyOn(semaphore, 'acquire');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+
+    await expect(
+      adapter.request({
+        method: 'POST',
+        url: '/write',
+        body: { invalid: true },
+        bodySchema: {
+          build: () => {
+            throw new Error('invalid local body');
+          },
+        },
+      }),
+    ).rejects.toThrow('invalid local body');
+
+    expect(acquire).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('serializes concurrent adapter.request and readTextBounded network work', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const firstResponse = deferred<Response>();
+    const firstStarted = deferred();
+    const secondStarted = deferred();
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/first')) {
+        firstStarted.resolve();
+        return firstResponse.promise;
+      }
+      if (url.includes('/second')) {
+        secondStarted.resolve();
+        return Promise.resolve(textResponse('second'));
+      }
+      return Promise.reject(new Error(`unexpected URL ${url}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+
+    const first = adapter.request({ method: 'GET', url: '/first' });
+    await firstStarted.promise;
+    const second = adapter.readTextBounded({ url: '/second' }, 1024);
+    await flushMicrotasks();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(semaphore.inflight).toBe(1);
+    expect(semaphore.waiting).toBe(1);
+
+    firstResponse.resolve(textResponse('first'));
+    await expect(first).resolves.toBe('first');
+    await secondStarted.promise;
+    await expect(second).resolves.toBe('second');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(semaphore.inflight).toBe(0);
+  });
+
+  it('keeps bounded-read backoff and retry inside the same logical operation', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const backoff = deferred();
+    const retryDispatched = deferred();
+    const afterStarted = deferred();
+    let flakyCalls = 0;
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/flaky')) {
+        flakyCalls += 1;
+        if (flakyCalls === 1) {
+          return Promise.resolve(
+            new Response('temporarily unavailable', {
+              status: 503,
+              headers: { 'content-type': 'text/plain' },
+            }),
+          );
+        }
+        retryDispatched.resolve();
+        return Promise.resolve(textResponse('retried'));
+      }
+      if (url.includes('/after')) {
+        afterStarted.resolve();
+        return Promise.resolve(textResponse('after'));
+      }
+      return Promise.reject(new Error(`unexpected URL ${url}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+    const sleep = vi.fn(async () => backoff.promise);
+
+    const first = adapter.readTextBounded(
+      {
+        url: '/flaky',
+        retry: { maxAttempts: 2, sleep },
+      },
+      1024,
+    );
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    const after = adapter.request({ method: 'GET', url: '/after' });
+    await flushMicrotasks();
+
+    expect(semaphore.inflight).toBe(1);
+    expect(semaphore.waiting).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    backoff.resolve();
+    await retryDispatched.promise;
+    await expect(first).resolves.toBe('retried');
+    await afterStarted.promise;
+    await expect(after).resolves.toBe('after');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('keeps a write security-session handshake inside the same logical operation', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const writeResponse = deferred<Response>();
+    const writeStarted = deferred();
+    const afterStarted = deferred();
+    const calls: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url.pathname}`);
+
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions' &&
+        (init?.headers as Record<string, string>)?.[
+          'x-sap-security-session'
+        ] === 'create'
+      ) {
+        return Promise.resolve(securitySessionCreateResponse(sessionPath));
+      }
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions'
+      ) {
+        return Promise.resolve(
+          textResponse('', { 'x-csrf-token': 'csrf-token' }),
+        );
+      }
+      if (method === 'DELETE' && url.pathname === sessionPath) {
+        return Promise.resolve(textResponse(''));
+      }
+      if (method === 'POST' && url.pathname === '/write') {
+        writeStarted.resolve();
+        return writeResponse.promise;
+      }
+      if (method === 'GET' && url.pathname === '/after') {
+        afterStarted.resolve();
+        return Promise.resolve(textResponse('after'));
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+
+    const write = adapter.request({
+      method: 'POST',
+      url: '/write',
+      body: '<write />',
+    });
+    await writeStarted.promise;
+    const after = adapter.request({ method: 'GET', url: '/after' });
+    await flushMicrotasks();
+
+    expect(calls).toEqual([
+      'GET /sap/bc/adt/core/http/sessions',
+      'GET /sap/bc/adt/core/http/sessions',
+      `DELETE ${sessionPath}`,
+      'POST /write',
+    ]);
+    expect(semaphore.waiting).toBe(1);
+
+    writeResponse.resolve(textResponse('written'));
+    await expect(write).resolves.toBe('written');
+    await afterStarted.promise;
+    await expect(after).resolves.toBe('after');
+    expect(calls.at(-1)).toBe('GET /after');
+  });
+
+  it('keeps failed write-session cleanup inside the same logical operation', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const calls: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let csrfUseCount = 0;
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const securityMode = (init?.headers as Record<string, string>)?.[
+        'x-sap-security-session'
+      ];
+      calls.push(`${method} ${url.pathname}`);
+
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions' &&
+        securityMode === 'create'
+      ) {
+        return Promise.resolve(securitySessionCreateResponse(sessionPath));
+      }
+      if (
+        method === 'GET' &&
+        url.pathname === '/sap/bc/adt/core/http/sessions'
+      ) {
+        csrfUseCount += 1;
+        return Promise.resolve(
+          csrfUseCount === 1
+            ? textResponse('')
+            : textResponse('', { 'x-csrf-token': 'cleanup-csrf' }),
+        );
+      }
+      if (method === 'DELETE' && url.pathname === sessionPath) {
+        return Promise.resolve(textResponse(''));
+      }
+      if (method === 'POST' && url.pathname === '/write') {
+        return Promise.resolve(textResponse('written'));
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+
+    await expect(
+      adapter.request({ method: 'POST', url: '/write', body: '<write />' }),
+    ).resolves.toBe('written');
+
+    expect(calls).toEqual([
+      'GET /sap/bc/adt/core/http/sessions',
+      'GET /sap/bc/adt/core/http/sessions',
+      'GET /sap/bc/adt/core/http/sessions',
+      `DELETE ${sessionPath}`,
+      'POST /write',
+    ]);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('retries SAML re-authentication inside the held network slot without deadlock', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    let samlFetchCount = 0;
+    const fetch = vi.fn().mockImplementation((input) => {
+      if (!String(input).includes('/saml-protected')) {
+        return Promise.reject(new Error('unexpected URL'));
+      }
+      samlFetchCount += 1;
+      if (samlFetchCount === 1) {
+        return Promise.resolve(
+          new Response('<html><form>SAMLRequest</form></html>', {
+            headers: { 'content-type': 'text/html' },
+          }),
+        );
+      }
+      return Promise.resolve(textResponse('reauthenticated'));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore, {
+      cookieHeader: 'sap-session=expired',
+      onSessionExpired: async () => 'sap-session=refreshed',
+    });
+
+    await expect(
+      adapter.request({ method: 'GET', url: '/saml-protected' }),
+    ).resolves.toBe('reauthenticated');
+
+    expect(samlFetchCount).toBe(2);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('releases the network slot before adapter-reentrant plugin execution', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    let inflightDuringPlugin = -1;
+    let nestedResult: unknown;
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/plugin')) {
+        return Promise.resolve(textResponse('plugin response'));
+      }
+      if (url.includes('/nested')) {
+        return Promise.resolve(textResponse('nested response'));
+      }
+      return Promise.reject(new Error(`unexpected URL ${url}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore, {
+      plugins: [
+        {
+          name: 'capture-slot-state',
+          process: async (context) => {
+            if (!context.url.includes('/plugin')) return undefined;
+            inflightDuringPlugin = semaphore.inflight;
+            nestedResult = await adapter.request({
+              method: 'GET',
+              url: '/nested',
+            });
+            return undefined;
+          },
+        },
+      ],
+    });
+
+    await expect(
+      adapter.request({ method: 'GET', url: '/plugin' }),
+    ).resolves.toBe('plugin response');
+    expect(inflightDuringPlugin).toBe(0);
+    expect(nestedResult).toBe('nested response');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('aborts a queued operation before dispatching any network work for it', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const firstResponse = deferred<Response>();
+    const firstStarted = deferred();
+    const fetch = vi.fn().mockImplementation((input) => {
+      if (!String(input).includes('/first')) {
+        return Promise.reject(new Error('queued operation reached network'));
+      }
+      firstStarted.resolve();
+      return firstResponse.promise;
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+    const abortController = new AbortController();
+
+    const first = adapter.request({ method: 'GET', url: '/first' });
+    await firstStarted.promise;
+    const second = runWithAdtAbortSignal(abortController.signal, () =>
+      adapter.request({ method: 'GET', url: '/second' }),
+    );
+    await flushMicrotasks();
+    expect(semaphore.waiting).toBe(1);
+
+    abortController.abort(new Error('execution deadline exceeded'));
+    await expect(second).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'execution deadline exceeded',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    firstResponse.resolve(textResponse('first'));
+    await expect(first).resolves.toBe('first');
+    await flushMicrotasks();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+});
