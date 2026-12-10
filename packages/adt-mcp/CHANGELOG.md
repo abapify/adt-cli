@@ -1,3 +1,14 @@
+## 0.4.160 (2026-12-10)
+
+### 🚀 Features
+
+- **write-safety:** add exact deny action rules ([#533](https://github.com/abapify/adt-cli/pull/533))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.159 (2026-12-10)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.

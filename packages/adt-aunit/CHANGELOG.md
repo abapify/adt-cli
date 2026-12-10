@@ -1,3 +1,7 @@
+## 0.4.160 (2026-12-10)
+
+This was a version bump only for adt-aunit to align it with other projects, there were no code changes.
+
 ## 0.4.159 (2026-12-10)
 
 This was a version bump only for adt-aunit to align it with other projects, there were no code changes.
