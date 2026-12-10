@@ -404,6 +404,34 @@ describe('MCP HTTP admission and security headers', () => {
     assert.equal(response.headers.connection, 'close');
   });
 
+  it('treats empty content-encoding list members as no encoding while rejecting actual codings', async () => {
+    const { port } = await startPlainHandler();
+    const initialize = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'empty-encoding-test', version: '1' },
+      },
+    });
+    const emptyEncoding = await rawPost(port, [initialize], {
+      'content-encoding': '',
+    });
+    assert.equal(emptyEncoding.status, 200);
+
+    const mixedEmpty = await rawPost(port, ['{}'], {
+      'content-encoding': ' , ',
+    });
+    assert.notEqual(mixedEmpty.status, 415);
+
+    const actualCoding = await rawPost(port, ['{}'], {
+      'content-encoding': 'identity, br',
+    });
+    assert.equal(actualCoding.status, 415);
+  });
+
   it('does not echo malformed payload bytes in JSON parse errors', async () => {
     const { port } = await startPlainHandler();
     const marker = 'MALFORMED_PAYLOAD_MARKER';

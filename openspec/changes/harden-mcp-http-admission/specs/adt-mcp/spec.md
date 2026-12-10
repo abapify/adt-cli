@@ -87,16 +87,24 @@ be downgraded to connection close.
 ### Requirement: Encoded request bodies are rejected
 
 The transport SHALL reject `POST /mcp` request bodies carrying a non-identity
-`Content-Encoding` with a deterministic JSON HTTP 415 response before parsing.
-This rejection is required because the implementation does not decompress
-request bodies and therefore cannot enforce the configured uncompressed byte
-size after decompression.
+content coding with a deterministic JSON HTTP 415 response before parsing.
+Empty `Content-Encoding` list members declare no coding and SHALL be treated
+as uncompressed. This rejection is required because the implementation does
+not decompress request bodies and therefore cannot enforce the configured
+uncompressed byte size after decompression.
 
 #### Scenario: gzip request body
 
 - **WHEN** a client sends `Content-Encoding: gzip` to `POST /mcp`
 - **THEN** the server responds with HTTP 415 and JSON indicating that only
   identity request encoding is accepted
+
+#### Scenario: empty encoding list member
+
+- **WHEN** a client sends an empty `Content-Encoding` value or empty list
+  member without an actual non-identity coding
+- **THEN** the request is treated as uncompressed rather than rejected as an
+  encoded body
 
 #### Scenario: uncompressed request behavior preserved
 

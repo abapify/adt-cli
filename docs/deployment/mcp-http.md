@@ -219,10 +219,12 @@ response does not echo request payload bytes. Declared over-limit
 also deterministic and do not reflect parser-controlled payload fragments.
 
 Request compression is not enabled for inbound MCP bodies. Any non-identity
-`Content-Encoding` (for example `gzip` or `br`) receives a deterministic JSON
-**415** response with `Accept-Encoding: identity`. This fail-closed choice is
-deliberate: the server cannot enforce an uncompressed byte cap after
-decompression it does not perform. Send plain `application/json` instead.
+content coding (for example `gzip` or `br`) receives a deterministic JSON
+**415** response with `Accept-Encoding: identity`. Empty `Content-Encoding`
+list members declare no coding and are treated as uncompressed. This
+fail-closed choice is deliberate: the server cannot enforce an uncompressed
+byte cap after decompression it does not perform. Send plain
+`application/json` instead.
 
 **Early admission rejections close the connection.** The 413 responses
 (streaming or declared over-limit) and the 415 response are emitted before the

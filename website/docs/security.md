@@ -184,9 +184,11 @@ hard ceiling with precedence explicit embedding `maxRequestBodyBytes` >
 or out-of-range values fail startup. Bytes
 are counted before parsing and as chunked bodies stream. Over-limit requests
 receive deterministic JSON 413 responses containing the configured
-`maxBytes` but no payload echo. Non-identity `Content-Encoding` receives
+`maxBytes` but no payload echo. Non-identity content codings receive
 deterministic JSON 415 because the implementation does not decompress inbound
-bodies and therefore cannot enforce an uncompressed post-decompression size.
+bodies and therefore cannot enforce an uncompressed post-decompression size;
+empty `Content-Encoding` list members declare no coding and are treated as
+uncompressed.
 Malformed JSON errors are deterministic and do not reflect parser-controlled
 payload fragments. The configurable 100 KiB default is a deliberate pre-1.0
 tightening of the previous unconfigurable internal 4 MiB parser cap; large

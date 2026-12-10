@@ -164,8 +164,9 @@ export function hasOnlyIdentityContentEncoding(
   const values = Array.isArray(raw) ? raw : [raw];
   const encodings = values
     .flatMap((value) => value.split(','))
-    .map((value) => value.trim().toLowerCase());
-  return encodings.length > 0 && encodings.every((v) => v === 'identity');
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => value.length > 0);
+  return encodings.every((v) => v === 'identity');
 }
 
 /**
