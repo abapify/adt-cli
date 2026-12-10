@@ -81,6 +81,12 @@ import {
   resolveMcpHttpTrustProxy,
   writeRateLimited,
 } from './rate-limit';
+import {
+  createMcpUserRateLimitAdmission,
+  mcpUserRateLimitBucketKey,
+  resolveMcpUserRateLimitPerMinute,
+} from './user-rate-limit';
+import type { McpToolCallAdmissionHook } from '../tools/tool-admission';
 
 export {
   DEFAULT_MAX_REQUEST_BODY_BYTES,
@@ -99,6 +105,13 @@ export {
   type McpHttpRateLimitConfigInput,
   type RateLimitDecision,
 } from './rate-limit';
+
+export {
+  DEFAULT_MCP_USER_RATE_LIMIT_PER_MINUTE,
+  MCP_USER_RATE_LIMIT_PER_MINUTE_CEILING,
+  resolveMcpUserRateLimitPerMinute,
+  type McpUserRateLimitConfigInput,
+} from './user-rate-limit';
 
 export interface HttpServerOptions {
   /** Port to listen on. Default: `MCP_PORT` env or 3000. */
@@ -230,6 +243,16 @@ export interface HttpServerOptions {
    * coordination for a global limit.
    */
   mcpHttpRateLimitPerMinute?: number;
+  /**
+   * Optional per-authenticated-principal fixed-window (60 second) MCP
+   * tool-call quota. Defaults to `MCP_USER_RATE_LIMIT_PER_MINUTE` or 0
+   * (disabled). `0` explicitly disables the quota even when the environment
+   * is positive. Values must be non-negative safe integers no greater than
+   * 1000000; invalid values fail handler startup. One in-memory limiter is
+   * shared by all sessions in this process/handler; multi-instance global
+   * fairness is not provided.
+   */
+  mcpUserRateLimitPerMinute?: number;
   /**
    * Explicit trusted-proxy opt-in for rate-limit client keying. When true,
    * the leftmost `X-Forwarded-For` entry keys the bucket; malformed input
@@ -780,10 +803,21 @@ export function createHttpMcpHandler(
     serverOption: options.mcpHttpRateLimitPerMinute,
     envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
   });
-  // A resolved value of 0 explicitly disables the edge limiter.
+  const userRateLimitPerMinute = resolveMcpUserRateLimitPerMinute({
+    serverOption: options.mcpUserRateLimitPerMinute,
+    envValue: process.env.MCP_USER_RATE_LIMIT_PER_MINUTE,
+  });
+  // A resolved value of 0 explicitly disables either limiter. The user
+  // limiter is shared across every MCP session created by this handler.
   const rateLimiter =
     rateLimitPerMinute > 0
       ? new FixedWindowRateLimiter({ limitPerMinute: rateLimitPerMinute })
+      : undefined;
+  const userRateLimiter =
+    userRateLimitPerMinute > 0
+      ? new FixedWindowRateLimiter({
+          limitPerMinute: userRateLimitPerMinute,
+        })
       : undefined;
   const trustProxy = resolveMcpHttpTrustProxy({
     explicitValue: options.trustProxy,
@@ -883,6 +917,7 @@ export function createHttpMcpHandler(
   const buildServerOptions = (
     sessionIdentity: RequestIdentity | undefined,
     sessionAccess: McpRequestAccess | undefined,
+    toolCallAdmission: McpToolCallAdmissionHook | undefined,
   ) => {
     const base = {
       registry,
@@ -892,6 +927,7 @@ export function createHttpMcpHandler(
       // make createMcpServer re-read process.env for every new session.
       writeSafetyAuditLogPath: writeSafetyAuditLogPath ?? null,
       toolSurface,
+      ...(toolCallAdmission ? { toolCallAdmission } : {}),
     };
     if (!destinationServer) return base;
     return {
@@ -966,8 +1002,22 @@ export function createHttpMcpHandler(
       initializedSessionBinding = derived.binding;
     }
 
+    // Derive the quota identity exactly once for this MCP session from the
+    // already-authenticated transport evidence. Later requests never
+    // re-derive it, so credential handoff cannot reset the allowance.
+    const toolCallAdmission = userRateLimiter
+      ? createMcpUserRateLimitAdmission({
+          limiter: userRateLimiter,
+          bucketKey: mcpUserRateLimitBucketKey({
+            authMode,
+            ...(userHint ? { userHint } : {}),
+            ...(invocation ? { invocation } : {}),
+          }),
+        })
+      : undefined;
+
     const mcp = createMcpServer(
-      buildServerOptions(sessionIdentity, sessionAccess),
+      buildServerOptions(sessionIdentity, sessionAccess, toolCallAdmission),
     );
     await mcp.connect(transport);
     // Store under the generated session id as soon as it exists.

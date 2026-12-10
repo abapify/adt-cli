@@ -37,6 +37,7 @@ import {
   projectWriteSafetyDeniedToolListEntriesWithMatchers,
 } from './write-safety-projection';
 import { safeExecuteLimitResult, scopeDeniedResult } from './utils.js';
+import type { McpToolCallAdmissionHook } from './tool-admission';
 
 const destination = z
   .string()
@@ -110,6 +111,13 @@ export interface DestinationModeOptions {
   requestAccess?: (extra: {
     sessionId?: string;
   }) => McpRequestAccess | undefined;
+  /**
+   * Optional pre-scope admission inside registered tool dispatch. It runs
+   * before trusted access resolution, write-safety evaluation/audit,
+   * counters, one-shot grant consumption, or handler I/O. A non-undefined
+   * result is terminal; undefined continues normal dispatch.
+   */
+  beforeAdmission?: McpToolCallAdmissionHook;
   /**
    * Optional interception after trusted scope admission but before counters,
    * one-shot grant consumption, or handler I/O. A non-undefined result is the
@@ -384,6 +392,13 @@ function wrapToolHandler(
       createWriteSafetyRuntimeScope(),
       async () => {
         const { toolArguments, extra } = parseHandlerArgs(handlerArgs);
+        const beforeAdmissionResult = await options.beforeAdmission?.({
+          name,
+          toolArguments,
+          extra,
+        });
+        if (beforeAdmissionResult !== undefined) return beforeAdmissionResult;
+
         let access: McpRequestAccess | undefined;
         try {
           access = options.requestAccess?.(extra);

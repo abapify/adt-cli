@@ -4,11 +4,12 @@
  * validation, key normalization, window accounting, and the deterministic
  * over-limit response have one small ownership boundary.
  *
- * This is deliberately only an edge control: it is not a per-user quota, not
- * SAP-bound concurrency control, and not a multi-instance/global limiter. The
- * store is in-memory and per-process with deterministic expiry-bounded
- * cleanup; multi-instance deployments need edge/proxy coordination for a
- * global limit.
+ * The edge pipeline is not by itself a per-user quota, SAP-bound concurrency
+ * control, or multi-instance/global limiter. The fixed-window store is generic
+ * and is also reused by the optional authenticated-principal tool-call quota;
+ * every store remains in-memory and per-process with deterministic
+ * expiry-bounded cleanup. Multi-instance deployments need edge/proxy
+ * coordination for a global limit.
  */
 import http from 'node:http';
 import { performance } from 'node:perf_hooks';

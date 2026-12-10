@@ -287,10 +287,10 @@ with bounded deterministic expiry cleanup. Windows use a monotonic clock and
 clamp backwards wall-clock movement so a backward clock step cannot reset an
 exhausted allowance early. It reserves one aggregate overflow bucket so
 same-window key churn cannot evict and reset established active client
-buckets. This control is not a per-user quota (Layer-2), not SAP-bound
-concurrency control (Layer-3), not a central or multi-instance global limiter
-(multi-instance deployments need edge/proxy coordination), not hosted
-governance, and not central audit.
+buckets. This control is distinct from the optional per-user tool-call quota
+(Layer-2), is not SAP-bound concurrency control (Layer-3), is not a central or
+multi-instance global limiter (multi-instance deployments need edge/proxy
+coordination), and is not hosted governance or central audit.
 
 Evidence:
 
@@ -298,6 +298,56 @@ Evidence:
 - [HTTP pipeline integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
 - [rate-limit regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-rate-limit.test.ts)
 - [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
+### Per-user MCP tool-call quota
+
+Streamable HTTP also supports an optional Layer-2 quota for MCP `tools/call`
+dispatches. Unlike Layer 1, it is **disabled by default** and is an explicit
+multi-user operator decision. A positive `mcpUserRateLimitPerMinute` /
+`--user-rate-limit-per-minute` / `MCP_USER_RATE_LIMIT_PER_MINUTE` value grants
+each authenticated principal that many tool-call dispatches per fixed 60-second
+window, with no cost weighting. Precedence is explicit embedded server option
+(including explicit `0`) > CLI flag > environment > disabled default;
+malformed, negative, unsafe, or over-ceiling values fail startup.
+
+Quota identity is derived once at MCP session initialization from authentication
+evidence already accepted by the transport — trusted proxy `x-forwarded-user`,
+OAuth `UserHint.user`, or verified invocation principal — never from tool
+arguments or requester-controlled MCP input. The session key remains stable even
+if later requests present different credentials. Accepted sessions without a
+supported distinct identity (shared bearer, auth mode `none`, or identity-less
+accepted credentials) share one explicit anonymous bucket. The canonical
+identity tuple is hashed to a fixed-length SHA-256 hex key so raw principal PII
+is not retained in the in-memory limiter map and composite key parts cannot
+collide by concatenation.
+
+The shared process/handler limiter counts every registered tool-call dispatch
+once, including reads, writes, transport/session lifecycle tools, and calls
+later denied by write safety or scope. `tools/list`, initialize, health, and
+other non-tool methods do not count. Enforcement runs before write-safety
+evaluation/audit, destination/scoped admission, counters or one-shot grants,
+destination leases, client resolution, and SAP/network I/O. Over-limit output is
+an MCP tool error result, not HTTP 429 or a transport/session failure, with only
+`error: "rate_limited"`, `retryAfterSeconds`, `limitPerMinute`, and a generic
+`message`; it excludes tool arguments, credentials, raw identity, and bucket key
+material. Denied calls do not consume downstream write/scope authorization state
+and perform no lease or SAP I/O.
+
+Evidence is static, unit, and in-process mock/loopback HTTP coverage only; no
+live SAP or BTP validation is claimed. The store is bounded in-memory and
+per-process, using a reserved overflow bucket so same-window key churn cannot
+evict and reset active users. It is not a multi-instance global fairness
+mechanism, hosted governance, central audit, or SAP-bound concurrency control.
+The stdio transport is exempt; direct embedded use of `registerTools` remains an
+escape hatch without quota semantics.
+
+Evidence:
+
+- [user quota implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/user-rate-limit.ts)
+- [HTTP pipeline integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [pre-dispatch composition](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/destination-mode.ts)
+- [user quota regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/user-rate-limit.test.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md#per-user-mcp-tool-call-quota)
 
 ### Destination-aware scoped execution
 
@@ -606,8 +656,11 @@ around them today rather than assuming undocumented controls exist.
    can express write/risk gates plus object, package, and transport scopes, and
    MCP tool registration applies it across the registered tool surface. There
    is still no ARC-1-style hosted governance layer combining server ceilings,
-   identity-aware user role scopes, per-user rate limiting, dynamic tool
-   pruning, centralized audit, and validated BTP operation. Existing OAuth and
+   identity-aware user role scopes, centrally governed per-user quota policy,
+   dynamic tool pruning, centralized audit, and validated BTP operation. The
+   HTTP MCP transport now has an optional local per-process per-principal
+   tool-call quota, but it is disabled by default and is not a hosted or
+   multi-instance governance control. Existing OAuth and
    destination-aware scoped-invocation machinery is narrower and
    deployment-specific.
 3. **No validated BTP principal-propagation or enterprise deployment proof.**

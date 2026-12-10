@@ -73,6 +73,9 @@ services:
       # 0 disables; maximum 1000000. Per-process only — not a per-user quota
       # or a multi-instance global limit.
       MCP_HTTP_RATE_LIMIT_PER_MINUTE: '${MCP_HTTP_RATE_LIMIT_PER_MINUTE-600}'
+      # Optional per-authenticated-principal fixed-window MCP tool-call quota.
+      # Default 0 disables; maximum 1000000. In-memory per-process only.
+      MCP_USER_RATE_LIMIT_PER_MINUTE: '${MCP_USER_RATE_LIMIT_PER_MINUTE-0}'
       # Set to 1 only behind a proxy that strips client-supplied forwarding
       # headers; keys the limiter on the leftmost X-Forwarded-For entry.
       MCP_TRUST_PROXY: '${MCP_TRUST_PROXY:-}'
