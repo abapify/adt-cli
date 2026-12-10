@@ -1,3 +1,14 @@
+## 0.4.166 (2026-12-10)
+
+### 🚀 Features
+
+- **mcp:** add per-user tool-call quota ([#539](https://github.com/abapify/adt-cli/pull/539))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.165 (2026-12-10)
 
 ### 🚀 Features
