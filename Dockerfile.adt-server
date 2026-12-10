@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM oven/bun:1.3.14 AS bun
+FROM oven/bun:1.4.2 AS bun
 
 FROM node:24-bookworm AS builder
 ARG BUN_CONFIG_REGISTRY
@@ -21,16 +21,12 @@ COPY samples/ ./samples/
 COPY website/package.json ./website/package.json
 RUN bun --use-system-ca install --frozen-lockfile --ignore-scripts
 ENV NX_DAEMON=false NX_TUI=false
-# The sidecar's emitted ESM keeps workspace packages external. Build its
-# verified runtime closure in dependency order; `dist/` is excluded from the
-# Docker context, so relying on source-tree artifacts would be unsafe.
-RUN for package in \
-      ts-xsd speci acds adt-config adt-lint adt-rfc \
-      adt-schemas adt-contracts adt-client adt-locks adk adt-plugin adt-atc \
-      adt-plugin-abapgit adt-plugin-gcts adt-tui adt-proxy \
-      adt-plugin-gcts-cli adt-auth adt-aunit adt-cli adt-mcp adt-server; do \
-      bun x tsdown --config "packages/$package/tsdown.config.ts"; \
-    done
+# The sidecar's emitted ESM keeps workspace packages external. Build it through
+# Nx so the build target's `dependsOn: ["^build"]` graph builds the verified
+# runtime closure in dependency order; a hand-maintained package list can drift
+# from the package dependencies. `dist/` is excluded from the Docker context,
+# so relying on source-tree artifacts would be unsafe.
+RUN ./node_modules/.bin/nx build adt-server
 
 FROM node:24-bookworm-slim AS runtime
 LABEL org.opencontainers.image.title="adt-server" org.opencontainers.image.description="Destination-aware ADT Server"

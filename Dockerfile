@@ -6,7 +6,7 @@ FROM node:24-bookworm AS builder
 # Install bun (matches the version used in CI). npm lifecycle scripts are
 # suppressed except bun's own install step, which only places its pinned
 # platform binary — nothing else gets to run code at install time.
-RUN npm install -g --ignore-scripts bun@1.3.14 \
+RUN npm install -g --ignore-scripts bun@1.4.2 \
  && (cd "$(npm root -g)/bun" && node install.js)
 
 WORKDIR /build
