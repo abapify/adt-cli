@@ -1,3 +1,14 @@
+## 0.4.167 (2026-12-10)
+
+### 🚀 Features
+
+- **mcp:** add SAP-bound concurrency control ([#540](https://github.com/abapify/adt-cli/pull/540))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.166 (2026-12-10)
 
 ### 🚀 Features
