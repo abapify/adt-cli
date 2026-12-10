@@ -12,7 +12,9 @@ vi.mock('node:https', () => ({
     request.end = vi.fn(() => {
       const response = new EventEmitter();
       callback(response);
-      response.emit('error', new Error('socket reset'));
+      queueMicrotask(() => {
+        response.emit('error', new Error('socket reset'));
+      });
     });
     return request;
   }),
