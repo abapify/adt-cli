@@ -249,8 +249,7 @@ backslash escapes, and empty entries or segments are startup/configuration
 errors rather than being ignored. Matching explicit denies win over reads, unknown
 read-shaped allows, write enablement, risk gates, scopes, and the MCP session
 connect/disconnect control-plane carveout, and use
-`WRITE_SAFETY_ACTION_DENIED`. This is enforcement only: it does not prune
-advertised schemas or `tools/list` entries.
+`WRITE_SAFETY_ACTION_DENIED`.
 
 MCP validates these rules at startup against its static catalogue. The
 operation must be catalogued, action-qualified rules require a dynamic-action
@@ -259,6 +258,22 @@ uses the shared grammar only because the CLI command inventory is sparse. MCP
 uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI uses
 `ADT_WRITE_SAFETY_DENY_ACTIONS` or `writeSafety.denyActions`, with the
 environment list overriding the file list.
+
+For MCP, the resolved static startup/embedding policy is also projected into
+`tools/list` discovery. An operation-only rule omits the exactly named
+registered tool. Exact and prefix action rules remove matching entries from a
+dynamic action enum, and the whole dynamic tool is omitted when every otherwise advertised action is denied. `gcts_config` uses the same generic action projection as the
+facade tools. Rules for catalogued operations absent from the selected surface
+are discovery no-ops. In destination/scoped composition this pruning is
+additional to class, scoped, safe-execute, frozen-source, and destination
+filtering rather than a replacement. Discovery is not enforcement and is not a
+per-request dynamic policy or hyperfocused mode: registered handlers and
+direct-call schemas are not mutated, so a direct call to a hidden operation or
+action still reaches write-safety enforcement and returns
+`WRITE_SAFETY_ACTION_DENIED`. In custom direct composition, tools registered
+outside the ADT write-safety wrapper are outside that enforcement boundary and
+remain visible unchanged, even if their names collide with catalogued
+operations absent from the selected ADT surface.
 
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety
