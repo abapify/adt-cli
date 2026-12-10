@@ -3,15 +3,19 @@ import { createAdtAdapter, type AdtAdapterConfig } from '../src/adapter';
 import { runWithAdtAbortSignal } from '../src/cancellation';
 import { SapRequestSemaphore } from '../src/utils/semaphore';
 
+type DeferredResolve<T> = undefined extends T
+  ? (value?: T | PromiseLike<T>) => void
+  : (value: T | PromiseLike<T>) => void;
+
 function deferred<T = void>(): {
   promise: Promise<T>;
-  resolve: (value?: T | PromiseLike<T>) => void;
+  resolve: DeferredResolve<T>;
   reject: (error: unknown) => void;
 } {
-  let resolve!: (value?: T | PromiseLike<T>) => void;
+  let resolve!: DeferredResolve<T>;
   let reject!: (error: unknown) => void;
   const promise = new Promise<T>((res, rej) => {
-    resolve = res;
+    resolve = res as DeferredResolve<T>;
     reject = rej;
   });
   return { promise, resolve, reject };
