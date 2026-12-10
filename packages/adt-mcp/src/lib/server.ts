@@ -37,6 +37,7 @@ import {
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
+import type { McpToolCallAdmissionHook } from './tools/tool-admission';
 
 export interface McpServerOptions {
   /** Override the client factory – useful for injecting a mock client in tests. */
@@ -99,6 +100,12 @@ export interface McpServerOptions {
    * rules whose operations this surface cannot serve fail construction.
    */
   toolSurface?: McpToolSurface;
+  /**
+   * Trusted transport-owned admission hook for registered tool dispatch.
+   * HTTP composition uses this for the session-lifetime per-principal quota;
+   * stdio and direct registerTools composition intentionally omit it.
+   */
+  toolCallAdmission?: McpToolCallAdmissionHook;
 }
 
 function resolveServerWriteSafetyPolicy(
@@ -135,6 +142,7 @@ interface GuardedToolRegistration {
   writeSafetyAudit: McpWriteSafetyAuditOptions;
   accessControl: AccessControlOptions;
   toolSurface: McpToolSurface;
+  toolCallAdmission?: McpToolCallAdmissionHook;
 }
 
 function registerGuardedTools(
@@ -142,8 +150,13 @@ function registerGuardedTools(
   ctx: ToolContext,
   registration: GuardedToolRegistration,
 ): void {
-  const { writeSafetyPolicy, writeSafetyAudit, accessControl, toolSurface } =
-    registration;
+  const {
+    writeSafetyPolicy,
+    writeSafetyAudit,
+    accessControl,
+    toolSurface,
+    toolCallAdmission,
+  } = registration;
   const {
     destinationRegistry,
     requestAccess,
@@ -151,12 +164,14 @@ function registerGuardedTools(
     reportExecutionOutcome,
     executeWithDeadline,
   } = accessControl;
-  // Destination admission stays authoritative first. Write safety then runs
-  // before scoped counters, one-shot grant consumption, or handler I/O; in
-  // non-destination mode it is the registration wrapper around every tool.
+  // Trusted transport admission (when present) runs before destination scope
+  // resolution and before write-safety audit/evaluation. Write safety itself
+  // keeps its existing post-scope beforeExecution order in destination mode;
+  // in non-destination mode it is the registration wrapper around every tool.
   const registrationServer = destinationRegistry
     ? destinationModeServer(server, {
         requestAccess,
+        ...(toolCallAdmission ? { beforeAdmission: toolCallAdmission } : {}),
         beforeExecution: ({ name, toolArguments, extra }) =>
           writeSafetyInterceptionWithRuntimeContext(
             name,
@@ -169,7 +184,9 @@ function registerGuardedTools(
         reportExecutionOutcome,
         executeWithDeadline,
       })
-    : writeSafetyServer(server, writeSafetyPolicy, writeSafetyAudit);
+    : writeSafetyServer(server, writeSafetyPolicy, writeSafetyAudit, {
+        ...(toolCallAdmission ? { beforeWriteSafety: toolCallAdmission } : {}),
+      });
   registerToolDefinitions(registrationServer, ctx, toolSurface);
   if (destinationRegistry) {
     installDestinationModeToolListProjection(server, {
@@ -205,12 +222,7 @@ function resolveMcpWriteSafetyAudit(
   };
 }
 
-export function createMcpServer(options?: McpServerOptions): McpServer {
-  const server = new McpServer(
-    { name: 'adt-mcp', version: '0.1.0' },
-    { capabilities: { tools: {} } },
-  );
-
+function createMcpToolContext(options: McpServerOptions): ToolContext {
   const {
     registry,
     clientFactory,
@@ -224,28 +236,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     resolveFrozenSource,
     workspaceRoots,
     flowConfig,
-    writeSafetyPolicy,
-    writeSafetyAuditLogPath,
-    toolSurface,
-  } = options ?? {};
+  } = options;
 
-  const effectiveWriteSafetyPolicy =
-    resolveServerWriteSafetyPolicy(writeSafetyPolicy);
-  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
-  validateMcpWriteSafetyPolicyForSurface(
-    effectiveWriteSafetyPolicy,
-    effectiveToolSurface,
-  );
-  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
-    writeSafetyAuditLogPath,
-    requestIdentity,
-  );
-
-  const sourceCapabilities = createSourceCapabilityRegistry();
-
-  const ctx: ToolContext = {
+  return {
     getClient: clientFactory ?? defaultClientFactory,
-    sourceCapabilities,
+    sourceCapabilities: createSourceCapabilityRegistry(),
     ...(workspaceRoots ? { workspaceRoots } : {}),
     ...(flowConfig ? { flowConfig } : {}),
     ...(registry
@@ -269,12 +264,35 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
         }
       : {}),
   };
+}
 
-  registerGuardedTools(server, ctx, {
+export function createMcpServer(options?: McpServerOptions): McpServer {
+  const server = new McpServer(
+    { name: 'adt-mcp', version: '0.1.0' },
+    { capabilities: { tools: {} } },
+  );
+  const serverOptions = options ?? {};
+  const effectiveWriteSafetyPolicy = resolveServerWriteSafetyPolicy(
+    serverOptions.writeSafetyPolicy,
+  );
+  const effectiveToolSurface = resolveMcpToolSurface(serverOptions.toolSurface);
+  validateMcpWriteSafetyPolicyForSurface(
+    effectiveWriteSafetyPolicy,
+    effectiveToolSurface,
+  );
+  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
+    serverOptions.writeSafetyAuditLogPath,
+    serverOptions.requestIdentity,
+  );
+
+  registerGuardedTools(server, createMcpToolContext(serverOptions), {
     writeSafetyPolicy: effectiveWriteSafetyPolicy,
     writeSafetyAudit,
-    accessControl: options ?? {},
+    accessControl: serverOptions,
     toolSurface: effectiveToolSurface,
+    ...(serverOptions.toolCallAdmission
+      ? { toolCallAdmission: serverOptions.toolCallAdmission }
+      : {}),
   });
 
   return server;

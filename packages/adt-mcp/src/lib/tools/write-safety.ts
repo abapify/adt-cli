@@ -36,6 +36,7 @@ import {
   projectWriteSafetyDeniedToolListEntriesWithMatchers,
   projectWriteSafetyDeniedToolListEntry,
 } from './write-safety-projection';
+import type { McpToolCallAdmissionHook } from './tool-admission';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
 
@@ -53,6 +54,21 @@ export interface McpWriteSafetyAuditOptions {
   readonly requestIdentity?: (
     extra: McpToolExtra,
   ) => McpWriteSafetyIdentity | undefined;
+}
+
+/** Backward-compatible composition seams around write-safety admission. */
+export interface McpWriteSafetyCompositionOptions {
+  /**
+   * Runs inside registered tool dispatch before write-safety audit runtime
+   * creation or policy evaluation. A defined result is terminal; undefined
+   * continues normal write-safety admission.
+   */
+  readonly beforeWriteSafety?: McpToolCallAdmissionHook;
+}
+
+interface WriteSafetyHandlerOptions extends McpWriteSafetyCompositionOptions {
+  readonly policy: WriteSafetyPolicy;
+  readonly auditOptions: McpWriteSafetyAuditOptions;
 }
 
 interface McpSurfaceEvaluation {
@@ -1534,8 +1550,7 @@ function parseToolExtra(value: unknown): McpToolExtra {
 function wrapHandler(
   name: string,
   handler: ToolHandler,
-  policy: WriteSafetyPolicy,
-  auditOptions: McpWriteSafetyAuditOptions,
+  options: WriteSafetyHandlerOptions,
 ): ToolHandler {
   return async (...handlerArgs: unknown[]) =>
     runWithWriteSafetyRuntimeScope(
@@ -1543,18 +1558,26 @@ function wrapHandler(
       async () => {
         const toolArguments = parseToolArguments(handlerArgs[0]);
         const extra = parseToolExtra(handlerArgs[1]);
+        const beforeWriteSafetyResult = await options.beforeWriteSafety?.({
+          name,
+          toolArguments,
+          extra,
+        });
+        if (beforeWriteSafetyResult !== undefined) {
+          return beforeWriteSafetyResult;
+        }
         const audit = createMcpAuditRuntime(
           name,
           toolArguments,
           extra,
-          auditOptions,
+          options.auditOptions,
         );
         let evaluation: McpSurfaceEvaluation;
         try {
           evaluation = evaluateMcpWriteSafetyDetailed(
             name,
             toolArguments,
-            policy,
+            options.policy,
             audit,
           );
         } catch (error) {
@@ -1565,10 +1588,15 @@ function wrapHandler(
         if (evaluation.decision?.decision === 'deny') {
           return writeSafetyDenialResult(name, evaluation.decision);
         }
-        activateMcpWriteSafetyRuntimeContext(name, toolArguments, policy, {
-          invocations: evaluation.invocations,
-          audit,
-        });
+        activateMcpWriteSafetyRuntimeContext(
+          name,
+          toolArguments,
+          options.policy,
+          {
+            invocations: evaluation.invocations,
+            audit,
+          },
+        );
         return await handler(...handlerArgs);
       },
     );
@@ -1589,8 +1617,14 @@ export function writeSafetyServer(
   server: McpServer,
   policy: WriteSafetyPolicy,
   auditOptions: McpWriteSafetyAuditOptions = {},
+  compositionOptions: McpWriteSafetyCompositionOptions = {},
 ): McpServer {
   const toolListState = writeSafetyToolListState(server, policy);
+  const handlerOptions: WriteSafetyHandlerOptions = {
+    ...compositionOptions,
+    policy,
+    auditOptions,
+  };
   const proxy = new Proxy(server, {
     get(target, property, receiver) {
       if (property === 'connect') {
@@ -1609,8 +1643,7 @@ export function writeSafetyServer(
           wrapped[wrapped.length - 1] = wrapHandler(
             name,
             handler as ToolHandler,
-            policy,
-            auditOptions,
+            handlerOptions,
           );
           const registeredTool = Reflect.apply(
             target.tool,
@@ -1630,7 +1663,7 @@ export function writeSafetyServer(
           const registeredTool = target.registerTool(
             name,
             config as never,
-            wrapHandler(name, handler, policy, auditOptions) as never,
+            wrapHandler(name, handler, handlerOptions) as never,
           );
           trackRegisteredTool(toolListState, name, registeredTool);
           return registeredTool;

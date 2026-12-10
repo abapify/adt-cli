@@ -57,10 +57,12 @@ const scorecardRows: ScorecardRowData[] = [
         SDK/service calls and future REST writes are outside the CLI boundary,
         and local audit is not a centralized audit pipeline. Destination-aware
         scoped invocation already provides narrower operation/tool filtering;
-        abapify still lacks ARC-1-style hosted multi-user governance, per-user
-        rate limiting, hyperfocused mode, dynamic per-request identity- and
-        feature-driven schema pruning across the general MCP surface, and
-        validated BTP operation evidence.
+        abapify still lacks ARC-1-style hosted multi-user governance, centrally
+        governed per-user quota policy, hyperfocused mode, dynamic per-request
+        identity- and feature-driven schema pruning across the general MCP
+        surface, and validated BTP operation evidence. Its optional local HTTP
+        per-principal tool-call quota is disabled by default and per-process,
+        not hosted governance.
       </>
     ),
     links: (
@@ -445,8 +447,11 @@ function McpRow(): React.JSX.Element {
         KiB default, 16 MiB ceiling), rejects non-identity request encodings,
         emits baseline browser/security headers, and applies a configurable
         per-client-IP fixed-window edge rate limit (600 requests per minute by
-        default) before authentication. This is edge hardening, not hosted
-        governance, per-user quota, or SAP-bound concurrency evidence.
+        default) before authentication. HTTP also has an optional,
+        default-disabled, in-memory per-process per-authenticated-principal
+        tool-call quota for Layer-2 fairness. This is edge/dispatch hardening,
+        not hosted governance, multi-instance fairness, or SAP-bound concurrency
+        evidence.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
           <Evidence href="/mcp/ergonomics-benchmark">
@@ -457,6 +462,9 @@ function McpRow(): React.JSX.Element {
           </Evidence>
           <Evidence href="/security#http-edge-rate-limiting">
             edge rate limiting
+          </Evidence>
+          <Evidence href="/security#per-user-mcp-tool-call-quota">
+            per-user tool-call quota
           </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             CLI↔MCP parity tests
@@ -741,10 +749,12 @@ function ArcStrengths(): React.JSX.Element {
               dynamic tool pruning. abapify now has a shared write-policy
               evaluator, MCP read-only-safe defaults, exact operation/action
               deny enforcement, opt-in CLI enforcement, optional local audit
-              events, static deny-driven MCP discovery projection, and
-              per-client-IP HTTP-edge rate limiting, but not per-user quota,
-              SAP-bound concurrency control, dynamic schema pruning, or an
-              equivalent hosted multi-user governance and audit control plane.
+              events, static deny-driven MCP discovery projection, per-client-IP
+              HTTP-edge rate limiting, and an optional default-disabled
+              per-principal MCP tool-call quota, but not centrally governed
+              multi-instance user quotas, SAP-bound concurrency control, dynamic
+              schema pruning, or an equivalent hosted multi-user governance and
+              audit control plane.
             </p>
           </div>
           <div className={styles.pointCard}>

@@ -152,7 +152,8 @@ curl -k -sf https://127.0.0.1:3000/healthz
 | `--write-safety-audit-log <path>`         | `ADT_WRITE_SAFETY_AUDIT_LOG`                                                                                            | disabled                  | Absolute local JSONL path for security-relevant write-safety decisions. CLI flag wins; empty/relative values fail startup.                                                                                                                                                      |
 | `--max-request-body-bytes <bytes>`        | `MCP_MAX_REQUEST_BODY_BYTES`                                                                                            | `102400`                  | Maximum uncompressed MCP JSON request body in bytes. Must be a positive base-10 safe integer no greater than `16777216` (16 MiB); invalid values fail startup.                                                                                                                  |
 | `--http-rate-limit-per-minute <n>`        | `MCP_HTTP_RATE_LIMIT_PER_MINUTE`                                                                                        | `600`                     | Per-client-IP fixed-window (60 second) edge rate limit for `/mcp` traffic. `0` disables; must be a base-10 integer no greater than `1000000`; invalid values fail startup. Per-process only — not a per-user quota or multi-instance limit.                                     |
-| `--trust-proxy`                           | `MCP_TRUST_PROXY`                                                                                                       | `false`                   | Key the rate limiter on the leftmost `X-Forwarded-For` entry instead of the socket address. Valid ONLY behind a proxy that strips client-supplied forwarding headers. Independent of `--trust-forwarded-auth`.                                                                  |
+| `--user-rate-limit-per-minute <n>`        | `MCP_USER_RATE_LIMIT_PER_MINUTE`                                                                                        | `0` (disabled)            | Optional per-authenticated-principal fixed-window (60 second) MCP tool-call quota. `0` disables; must be a base-10 integer no greater than `1000000`; invalid values fail startup. In-memory per-process only.                                                                  |
+| `--trust-proxy`                           | `MCP_TRUST_PROXY`                                                                                                       | `false`                   | Key the edge rate limiter on the leftmost `X-Forwarded-For` entry instead of the socket address. Valid ONLY behind a proxy that strips client-supplied forwarding headers. Independent of `--trust-forwarded-auth`.                                                             |
 | `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | Local path to the PEM-encoded server certificate. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | Local path to the PEM-encoded server private key. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | —                                         | `SAP_SYSTEMS_JSON`                                                                                                      | —                         | Inline multi-system registry as JSON (see [Multi-system configuration](#multi-system-configuration)).                                                                                                                                                                           |
@@ -326,8 +327,8 @@ backwards wall-clock movement so a backward clock step cannot lower the active
 window boundary or reset an exhausted allowance early. The bounded store
 reserves one aggregate overflow bucket: if same-window key churn fills regular
 capacity, additional new keys share that bucket instead of evicting and
-resetting established client buckets. It is not a per-user MCP quota, not a
-central or
+resetting established client buckets. It is not itself the optional per-user
+MCP quota described below, not a central or
 multi-instance global limiter (multi-instance deployments need edge/proxy
 coordination for a global limit), not SAP-bound concurrency control, and not
 hosted governance.
@@ -352,8 +353,75 @@ success, authentication failure, JSON errors, 404/405, CORS responses and
 preflights, initialize/session responses, and `/healthz`.
 
 This is request-admission and browser-header hardening only. It is not a
-per-user quota, hosted governance control plane, central audit mechanism,
+hosted governance control plane, central audit mechanism,
 SAP-bound concurrency limiter, or BTP validation claim.
+
+## Per-user MCP tool-call quota
+
+Layer 2 is separate from the Layer-1 edge limiter and is **disabled by
+default** (`mcpUserRateLimitPerMinute: 0`). When an operator opts in with a
+positive value, every authenticated-principal bucket receives that many MCP
+`tools/call` dispatches per fixed 60-second window. There is no per-operation
+cost weighting.
+
+```bash
+adt-mcp-http --user-rate-limit-per-minute 120
+# or
+MCP_USER_RATE_LIMIT_PER_MINUTE=120 adt-mcp-http
+```
+
+Configuration precedence is explicit embedded server option
+(`mcpUserRateLimitPerMinute`, including explicit `0`) >
+`--user-rate-limit-per-minute` > `MCP_USER_RATE_LIMIT_PER_MINUTE` > the
+disabled default. Empty, non-numeric, fractional, exponent-form, signed,
+negative, non-finite, or over-ceiling (1000000) values fail startup. Setting
+`0` performs no per-key bookkeeping and leaves dispatch behavior unchanged.
+
+Identity comes once, at MCP session initialization, from authentication
+evidence the HTTP transport has already accepted: the trusted proxy
+`x-forwarded-user`, accepted OAuth user hint, or verified invocation principal.
+Tool arguments and later MCP request input never select the bucket. The key is
+fixed for the lifetime of that MCP session even if a later HTTP request carries
+different credentials. Shared bearer mode, `--auth-mode=none`, or accepted
+identity-less credentials deliberately share one explicit anonymous bucket.
+The canonical identity tuple is never stored directly: it is encoded canonically
+and reduced to a fixed-length SHA-256 hex bucket key, so raw principal PII is
+not retained in the limiter map and composite key parts cannot collide by
+concatenation.
+
+One limiter instance is shared by all HTTP MCP sessions owned by that server
+process/handler. A separate per-session limiter would be a correctness bug.
+The store is bounded in-memory per-process: same-window key churn shares a
+reserved overflow bucket rather than evicting and resetting active users. This
+is not a multi-instance global fairness mechanism.
+
+Quota is enforced inside registered MCP tool dispatch before write-safety
+evaluation/audit, destination/scoped admission, write counters or one-shot
+grant consumption, destination lease lookup/creation, client resolution, and
+any SAP/network I/O. Every registered tool-call dispatch counts once —
+including reads, writes, transport/session lifecycle tools, and calls later
+denied by write safety or scope. MCP envelope or input-schema rejections that
+never reach registered tool dispatch remain outside this seam and are bounded
+by Layer 1. `tools/list`, initialize, health checks, CORS, and non-tool
+JSON-RPC methods do not count. Denial is an MCP tool error result (not HTTP
+429 and not a session/transport failure) containing only:
+
+```json
+{
+  "error": "rate_limited",
+  "retryAfterSeconds": 60,
+  "limitPerMinute": 120,
+  "message": "Per-user MCP tool-call rate limit exceeded"
+}
+```
+
+A denied call does not consume write-safety or scoped-execution authorization
+state and performs no lease, client-resolution, or SAP I/O. The stdio transport
+is exempt, and direct embedded use of `registerTools` remains an escape hatch
+that does not silently acquire quota semantics. This pre-1.0 additive control
+is optional and off by default, so existing deployments need no migration;
+operators of multi-user HTTP deployments decide whether shared anonymous
+buckets are acceptable or identity-bearing auth is required for fairness.
 
 ## Authentication modes
 

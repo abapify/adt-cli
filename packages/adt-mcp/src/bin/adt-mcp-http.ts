@@ -23,6 +23,9 @@
  *   MCP_HTTP_RATE_LIMIT_PER_MINUTE
  *                         Per-client-IP edge rate limit for /mcp traffic
  *                         (default 600, 0 disables, maximum 1000000).
+ *   MCP_USER_RATE_LIMIT_PER_MINUTE
+ *                         Optional per-authenticated-principal MCP tool-call
+ *                         quota (default 0/disabled, maximum 1000000).
  *   MCP_TRUST_PROXY       Set to "1" / "true" to key the rate limiter on the
  *                         leftmost X-Forwarded-For entry. Only valid behind a
  *                         proxy that strips client-supplied forwarding headers.
@@ -40,6 +43,7 @@
 import {
   resolveMaxRequestBodyBytes,
   resolveMcpHttpRateLimitPerMinute,
+  resolveMcpUserRateLimitPerMinute,
   startHttpServer,
   type HttpServerOptions,
 } from '../lib/http/server.js';
@@ -72,6 +76,7 @@ interface ParsedArgs {
   writeSafetyAuditLog?: string;
   maxRequestBodyBytes?: string;
   httpRateLimitPerMinute?: string;
+  userRateLimitPerMinute?: string;
   trustProxy?: boolean;
 }
 
@@ -137,6 +142,7 @@ function printUsage(): void {
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
       '                    [--max-request-body-bytes BYTES]\n' +
       '                    [--http-rate-limit-per-minute N] [--trust-proxy]\n' +
+      '                    [--user-rate-limit-per-minute N]\n' +
       '\n' +
       'Audit env: ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path enables the local JSONL\n' +
       'write-safety audit sink (disabled by default). The CLI flag wins when set.\n' +
@@ -147,6 +153,8 @@ function printUsage(): void {
       'fail startup. --trust-proxy / MCP_TRUST_PROXY=1 keys the limiter on the\n' +
       'leftmost X-Forwarded-For entry — only valid behind a proxy that strips\n' +
       'client-supplied forwarding headers.\n' +
+      'User quota env: MCP_USER_RATE_LIMIT_PER_MINUTE (default 0/disabled, max\n' +
+      '1000000); --user-rate-limit-per-minute wins. Invalid values fail startup.\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
       'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
       'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
@@ -233,6 +241,14 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
       // Preserve malformed/empty explicit input so startup validation fails
       // closed instead of silently falling back to the environment/default.
       out.httpRateLimitPerMinute = next() ?? '';
+    },
+  ],
+  [
+    '--user-rate-limit-per-minute',
+    (out, next) => {
+      // Preserve malformed/empty explicit input so startup validation fails
+      // closed instead of silently falling back to the environment/default.
+      out.userRateLimitPerMinute = next() ?? '';
     },
   ],
   [
@@ -391,6 +407,7 @@ function writeSafetyAuditLogOption(
 interface HttpAdmissionSettings {
   readonly maxRequestBodyBytes: number;
   readonly mcpHttpRateLimitPerMinute: number;
+  readonly mcpUserRateLimitPerMinute: number;
   readonly trustProxy: boolean;
 }
 
@@ -403,6 +420,10 @@ function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
     cliValue: args.httpRateLimitPerMinute,
     envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
   });
+  const mcpUserRateLimitPerMinute = resolveMcpUserRateLimitPerMinute({
+    cliValue: args.userRateLimitPerMinute,
+    envValue: process.env.MCP_USER_RATE_LIMIT_PER_MINUTE,
+  });
   const trustProxy = resolveMcpHttpTrustProxy({
     explicitValue: args.trustProxy,
     envValue: process.env.MCP_TRUST_PROXY,
@@ -414,7 +435,12 @@ function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
         'forwarding headers; otherwise clients can rotate keys and bypass the rate limit.\n',
     );
   }
-  return { maxRequestBodyBytes, mcpHttpRateLimitPerMinute, trustProxy };
+  return {
+    maxRequestBodyBytes,
+    mcpHttpRateLimitPerMinute,
+    mcpUserRateLimitPerMinute,
+    trustProxy,
+  };
 }
 
 async function main(): Promise<void> {
