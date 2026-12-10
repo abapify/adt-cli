@@ -66,6 +66,11 @@ export interface McpWriteSafetyCompositionOptions {
   readonly beforeWriteSafety?: McpToolCallAdmissionHook;
 }
 
+interface WriteSafetyHandlerOptions extends McpWriteSafetyCompositionOptions {
+  readonly policy: WriteSafetyPolicy;
+  readonly auditOptions: McpWriteSafetyAuditOptions;
+}
+
 interface McpSurfaceEvaluation {
   readonly invocations: readonly WriteSafetyOperationInvocation[];
   readonly decision?: WriteSafetyPolicyDecision;
@@ -1545,9 +1550,7 @@ function parseToolExtra(value: unknown): McpToolExtra {
 function wrapHandler(
   name: string,
   handler: ToolHandler,
-  policy: WriteSafetyPolicy,
-  auditOptions: McpWriteSafetyAuditOptions,
-  compositionOptions: McpWriteSafetyCompositionOptions,
+  options: WriteSafetyHandlerOptions,
 ): ToolHandler {
   return async (...handlerArgs: unknown[]) =>
     runWithWriteSafetyRuntimeScope(
@@ -1555,12 +1558,11 @@ function wrapHandler(
       async () => {
         const toolArguments = parseToolArguments(handlerArgs[0]);
         const extra = parseToolExtra(handlerArgs[1]);
-        const beforeWriteSafetyResult =
-          await compositionOptions.beforeWriteSafety?.({
-            name,
-            toolArguments,
-            extra,
-          });
+        const beforeWriteSafetyResult = await options.beforeWriteSafety?.({
+          name,
+          toolArguments,
+          extra,
+        });
         if (beforeWriteSafetyResult !== undefined) {
           return beforeWriteSafetyResult;
         }
@@ -1568,14 +1570,14 @@ function wrapHandler(
           name,
           toolArguments,
           extra,
-          auditOptions,
+          options.auditOptions,
         );
         let evaluation: McpSurfaceEvaluation;
         try {
           evaluation = evaluateMcpWriteSafetyDetailed(
             name,
             toolArguments,
-            policy,
+            options.policy,
             audit,
           );
         } catch (error) {
@@ -1586,10 +1588,15 @@ function wrapHandler(
         if (evaluation.decision?.decision === 'deny') {
           return writeSafetyDenialResult(name, evaluation.decision);
         }
-        activateMcpWriteSafetyRuntimeContext(name, toolArguments, policy, {
-          invocations: evaluation.invocations,
-          audit,
-        });
+        activateMcpWriteSafetyRuntimeContext(
+          name,
+          toolArguments,
+          options.policy,
+          {
+            invocations: evaluation.invocations,
+            audit,
+          },
+        );
         return await handler(...handlerArgs);
       },
     );
@@ -1613,6 +1620,11 @@ export function writeSafetyServer(
   compositionOptions: McpWriteSafetyCompositionOptions = {},
 ): McpServer {
   const toolListState = writeSafetyToolListState(server, policy);
+  const handlerOptions: WriteSafetyHandlerOptions = {
+    ...compositionOptions,
+    policy,
+    auditOptions,
+  };
   const proxy = new Proxy(server, {
     get(target, property, receiver) {
       if (property === 'connect') {
@@ -1631,9 +1643,7 @@ export function writeSafetyServer(
           wrapped[wrapped.length - 1] = wrapHandler(
             name,
             handler as ToolHandler,
-            policy,
-            auditOptions,
-            compositionOptions,
+            handlerOptions,
           );
           const registeredTool = Reflect.apply(
             target.tool,
@@ -1653,13 +1663,7 @@ export function writeSafetyServer(
           const registeredTool = target.registerTool(
             name,
             config as never,
-            wrapHandler(
-              name,
-              handler,
-              policy,
-              auditOptions,
-              compositionOptions,
-            ) as never,
+            wrapHandler(name, handler, handlerOptions) as never,
           );
           trackRegisteredTool(toolListState, name, registeredTool);
           return registeredTool;

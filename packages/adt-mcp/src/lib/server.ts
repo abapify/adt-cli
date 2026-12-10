@@ -222,12 +222,7 @@ function resolveMcpWriteSafetyAudit(
   };
 }
 
-export function createMcpServer(options?: McpServerOptions): McpServer {
-  const server = new McpServer(
-    { name: 'adt-mcp', version: '0.1.0' },
-    { capabilities: { tools: {} } },
-  );
-
+function createMcpToolContext(options: McpServerOptions): ToolContext {
   const {
     registry,
     clientFactory,
@@ -241,29 +236,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     resolveFrozenSource,
     workspaceRoots,
     flowConfig,
-    writeSafetyPolicy,
-    writeSafetyAuditLogPath,
-    toolSurface,
-    toolCallAdmission,
-  } = options ?? {};
+  } = options;
 
-  const effectiveWriteSafetyPolicy =
-    resolveServerWriteSafetyPolicy(writeSafetyPolicy);
-  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
-  validateMcpWriteSafetyPolicyForSurface(
-    effectiveWriteSafetyPolicy,
-    effectiveToolSurface,
-  );
-  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
-    writeSafetyAuditLogPath,
-    requestIdentity,
-  );
-
-  const sourceCapabilities = createSourceCapabilityRegistry();
-
-  const ctx: ToolContext = {
+  return {
     getClient: clientFactory ?? defaultClientFactory,
-    sourceCapabilities,
+    sourceCapabilities: createSourceCapabilityRegistry(),
     ...(workspaceRoots ? { workspaceRoots } : {}),
     ...(flowConfig ? { flowConfig } : {}),
     ...(registry
@@ -287,13 +264,35 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
         }
       : {}),
   };
+}
 
-  registerGuardedTools(server, ctx, {
+export function createMcpServer(options?: McpServerOptions): McpServer {
+  const server = new McpServer(
+    { name: 'adt-mcp', version: '0.1.0' },
+    { capabilities: { tools: {} } },
+  );
+  const serverOptions = options ?? {};
+  const effectiveWriteSafetyPolicy = resolveServerWriteSafetyPolicy(
+    serverOptions.writeSafetyPolicy,
+  );
+  const effectiveToolSurface = resolveMcpToolSurface(serverOptions.toolSurface);
+  validateMcpWriteSafetyPolicyForSurface(
+    effectiveWriteSafetyPolicy,
+    effectiveToolSurface,
+  );
+  const writeSafetyAudit = resolveMcpWriteSafetyAudit(
+    serverOptions.writeSafetyAuditLogPath,
+    serverOptions.requestIdentity,
+  );
+
+  registerGuardedTools(server, createMcpToolContext(serverOptions), {
     writeSafetyPolicy: effectiveWriteSafetyPolicy,
     writeSafetyAudit,
-    accessControl: options ?? {},
+    accessControl: serverOptions,
     toolSurface: effectiveToolSurface,
-    ...(toolCallAdmission ? { toolCallAdmission } : {}),
+    ...(serverOptions.toolCallAdmission
+      ? { toolCallAdmission: serverOptions.toolCallAdmission }
+      : {}),
   });
 
   return server;
