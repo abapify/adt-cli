@@ -641,6 +641,67 @@ describe('write-safety policy evaluator', () => {
     });
   });
 
+  it('targets dotted SDK operation identities through literal-dot escapes', () => {
+    expect(parseWriteSafetyDenyAction('CheckinService\\.checkin')).toEqual({
+      kind: 'operation',
+      operation: 'CheckinService.checkin',
+    });
+    expect(
+      parseWriteSafetyDenyAction('CheckinService\\.checkin.apply'),
+    ).toEqual({
+      kind: 'exact-action',
+      operation: 'CheckinService.checkin',
+      action: 'apply',
+    });
+    expect(
+      matchesWriteSafetyDenyAction(
+        parseWriteSafetyDenyAction('CheckinService.checkin'),
+        { operation: 'CheckinService.checkin' },
+      ),
+    ).toBe(false);
+
+    const decision = evaluateWriteSafetyPolicy(
+      invocation('CheckinService.checkin', { surface: 'sdk' }),
+      { denyActions: ['CheckinService\\.checkin'] },
+    );
+    expect(decision).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      unknownOperation: false,
+    });
+    expect(decision.matchedBinding).toMatchObject({
+      surface: 'sdk',
+      operation: 'CheckinService.checkin',
+    });
+  });
+
+  it('preserves input-derived evidence on explicit denials', () => {
+    const activationDeny = evaluateWriteSafetyPolicy(
+      invocation('update_source', { input: { activate: true } }),
+      { ...allRisksEnabled, denyActions: ['update_source'] },
+    );
+    expect(activationDeny).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      mutationSuppressed: false,
+    });
+    expect(activationDeny.effectiveRiskClasses).toEqual([
+      'write',
+      'activation',
+    ]);
+
+    const dryRunDeny = evaluateWriteSafetyPolicy(
+      invocation('checkin', { input: { dryRun: true } }),
+      { ...allRisksEnabled, denyActions: ['checkin'] },
+    );
+    expect(dryRunDeny).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      mutationSuppressed: true,
+    });
+    expect(dryRunDeny.effectiveRiskClasses).toEqual(['read']);
+  });
+
   it('matches exact actions case-sensitively without denying sibling actions', () => {
     const policy: WriteSafetyPolicy = {
       ...allRisksEnabled,
@@ -786,6 +847,8 @@ describe('write-safety policy evaluator', () => {
     'sap_write.**',
     'sap_write*',
     'too.many.separators',
+    'CheckinService\\q.checkin',
+    'CheckinService.checkin\\',
   ])('rejects malformed deny action rule %j fail-closed', (rule) => {
     expect(() => resolveWriteSafetyPolicy({ denyActions: [rule] })).toThrow(
       WriteSafetyPolicyError,

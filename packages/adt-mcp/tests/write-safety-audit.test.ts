@@ -167,6 +167,7 @@ describe('MCP write-safety audit wrapper', () => {
     };
     const sensitiveInput = {
       ...updateSourceArgs(),
+      activate: true,
       ...sensitiveInputMarkers,
     };
     const result = (await handlers.get('update_source')?.(sensitiveInput, {
@@ -185,6 +186,7 @@ describe('MCP write-safety audit wrapper', () => {
       objectType: 'CLAS',
       objectName: 'ZCL_AUDIT_TEST',
       transportRequest: 'DEVK900002',
+      effectiveRiskClasses: ['write', 'activation'],
     });
     expect(events[0]?.reason).toContain('"update_source"');
     const serialized = JSON.stringify(events[0]);

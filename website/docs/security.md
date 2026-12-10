@@ -239,11 +239,14 @@ exact operation/action rule in each surface. Facade and fine-grained MCP tool
 identities remain distinct: `sap_write.delete_object` does not deny the
 fine-grained `delete_object` operation when the explicit `full`/`both` surface
 serves both forms. CLI operations are command paths, so internal spaces are
-significant and allowed (for example `source put`). Examples are
-`sap_write.delete_object`, `sap_admin.gcts_*`, and `update_source`. Wildcards
-in the operation segment, non-final or multiple wildcards, extra dot
-separators, and empty entries or segments are startup/configuration errors
-rather than being ignored. Matching explicit denies win over reads, unknown
+significant and allowed (for example `source put`). One unescaped dot separates
+operation and action; a literal dot inside either segment is written as `\.`,
+so a dotted SDK operation such as `CheckinService.checkin` is targeted as
+`CheckinService\.checkin`. Examples are `sap_write.delete_object`,
+`sap_admin.gcts_*`, and `update_source`. Wildcards in the operation segment,
+non-final or multiple wildcards, extra unescaped dot separators, invalid
+backslash escapes, and empty entries or segments are startup/configuration
+errors rather than being ignored. Matching explicit denies win over reads, unknown
 read-shaped allows, write enablement, risk gates, scopes, and the MCP session
 connect/disconnect control-plane carveout, and use
 `WRITE_SAFETY_ACTION_DENIED`. This is enforcement only: it does not prune

@@ -187,10 +187,11 @@ pattern semantics. `ADT_WRITE_SAFETY_DENY_ACTIONS` entries are case-sensitive
 exact operation rules (`source put`), exact action rules (`gcts config.set`
 when a canonical dynamic action exists), or action-prefix rules
 (`gcts config.un*`); CLI operation segments are command paths and may contain
-internal spaces. Matching deny rules win over reads, write enablement, risk
-gates, scopes, and unknown-operation read-shaped fallback. Malformed entries
-fail closed instead of being ignored. Environment values override individual
-file values.
+internal spaces. One unescaped dot separates operation and action; a literal
+dot inside either segment is written as `\.` in the shared grammar. Matching
+deny rules win over reads, write enablement, risk gates, scopes, and
+unknown-operation read-shaped fallback. Malformed entries fail closed instead
+of being ignored. Environment values override individual file values.
 
 `adt.config.ts` may use the same shared policy contract. File-based write
 safety is bounded to the executable command-plugin config formats

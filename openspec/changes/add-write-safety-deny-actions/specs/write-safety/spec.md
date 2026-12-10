@@ -27,6 +27,16 @@ The shared policy SHALL support optional case-sensitive `denyActions` rules, def
 - **THEN** `sap_admin` with action `gcts_push` is denied
 - **AND** `sap_admin` with action `system_info` is not denied by that rule
 
+### Requirement: Literal dots in operation identities are explicit
+
+One unescaped dot SHALL be the operation/action separator. A literal dot inside either segment SHALL be written as `\.`; backslash SHALL be valid only in that escape.
+
+#### Scenario: Escaped literal dot targets a dotted SDK operation identity
+
+- **WHEN** policy contains `denyActions: ["CheckinService\\.checkin"]`
+- **THEN** an SDK invocation whose exact operation identity is `CheckinService.checkin` is denied
+- **AND** unescaped `CheckinService.checkin` remains an operation/action rule rather than that dotted operation identity
+
 ### Requirement: Deny rules are surface-independent exact identities
 
 Rules SHALL NOT include a surface qualifier. MCP and CLI policies are configured through surface-specific operator configuration; if one shared policy object is reused across surfaces, a matching exact operation/action rule SHALL apply in each surface. Matching SHALL NOT depend on inventory presence.
@@ -84,9 +94,15 @@ The shared evaluator SHALL evaluate matching `denyActions` before inventoried re
 - **THEN** facade action `connect` is denied even though it is normally admitted as MCP transport-control infrastructure
 - **AND** without that explicit rule the existing lifecycle carveout remains unchanged
 
+#### Scenario: Explicit denial evidence preserves input-derived facts
+
+- **WHEN** an explicitly denied inventoried invocation carries documented input effects such as `activate: true` or `dryRun: true`
+- **THEN** the denial remains enforced before any allow shortcut
+- **AND** decision/audit evidence preserves the same input-derived risk classes and mutation-suppression facts that ordinary evaluation would report
+
 ### Requirement: Malformed deny rules fail closed at startup
 
-Policy resolution SHALL reject empty entries, wildcards in the operation segment, wildcards outside final action position, empty operation or action segments, more than one dot separator, multiple wildcard characters, non-array values, and non-string entries using the existing policy/config error type. Typo-shaped security configuration SHALL NOT be silently ignored. Duplicate equivalent entries are harmless.
+Policy resolution SHALL reject empty entries, wildcards in the operation segment, wildcards outside final action position, empty operation or action segments, more than one unescaped dot separator, invalid backslash escapes, multiple wildcard characters, non-array values, and non-string entries using the existing policy/config error type. Typo-shaped security configuration SHALL NOT be silently ignored. Duplicate equivalent entries are harmless.
 
 #### Scenario: Operation wildcard is rejected
 
@@ -101,6 +117,11 @@ Policy resolution SHALL reject empty entries, wildcards in the operation segment
 #### Scenario: Empty segments are rejected
 
 - **WHEN** configuration contains an empty entry, `.delete_object`, `sap_write.`, or a comma-separated env list with an empty item
+- **THEN** startup/policy resolution fails loudly
+
+#### Scenario: Invalid backslash escapes are rejected
+
+- **WHEN** configuration contains a backslash outside the literal-dot escape `\.`
 - **THEN** startup/policy resolution fails loudly
 
 ### Requirement: MCP validates deny rules against the static catalogue

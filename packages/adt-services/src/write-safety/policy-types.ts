@@ -35,6 +35,8 @@ export type WriteSafetyUnknownOperationPolicy =
  * - Deny entries take precedence over allow entries.
  * - `denyActions` entries are exact, case-sensitive operation or
  *   operation/action rules; they are evaluated before every allow/read path.
+ *   One unescaped dot separates operation and action; literal dots inside a
+ *   segment are written as `\.`.
  *
  * Boundary: this is a decision contract only. It does not authenticate the
  * operator, prove SAP permissions, enforce the decision, or fully classify

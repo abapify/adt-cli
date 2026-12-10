@@ -280,20 +280,19 @@ function explicitActionDenial(
   // The deny outcome is inventory-independent. Inventory metadata is attached
   // only as truthful evidence when an exact binding happens to exist.
   const match = findExactInventoryMatches(invocation)[0];
+  const inputEffects = match
+    ? deriveInputEffects(match.entry, invocation.input, [
+        match.entry.riskClass,
+        ...(match.binding.additionalRiskClasses ?? []),
+      ])
+    : undefined;
   const facts: DecisionFacts = {
     ...(match?.entry ? { matchedEntry: match.entry } : {}),
     ...(match?.binding ? { matchedBinding: match.binding } : {}),
-    effectiveRiskClasses: match
-      ? [
-          ...new Set<WriteSafetyRiskClass>([
-            match.entry.riskClass,
-            ...(match.binding.additionalRiskClasses ?? []),
-          ]),
-        ]
-      : [],
+    effectiveRiskClasses: inputEffects?.riskClasses ?? [],
     unknownOperation: match === undefined,
     inputDependent: match?.entry.inputDependent !== undefined,
-    mutationSuppressed: false,
+    mutationSuppressed: inputEffects?.mutationSuppressed === true,
   };
   return deny(
     'WRITE_SAFETY_ACTION_DENIED',

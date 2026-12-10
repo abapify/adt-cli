@@ -23,6 +23,7 @@ interface DenyActionRuleParts {
   readonly trimmed: string;
   readonly separatorCount: number;
   readonly wildcardCount: number;
+  readonly hasInvalidEscape: boolean;
   readonly operation: string;
   readonly actionSegment?: string;
 }
@@ -30,6 +31,11 @@ interface DenyActionRuleParts {
 interface CharacterCountInput {
   readonly value: string;
   readonly character: string;
+}
+
+interface DenyActionSeparatorScan {
+  readonly separatorIndexes: readonly number[];
+  readonly hasInvalidEscape: boolean;
 }
 
 function failPolicy(message: string): never {
@@ -40,28 +46,62 @@ function countCharacter(input: CharacterCountInput): number {
   return input.value.split(input.character).length - 1;
 }
 
+/**
+ * `.` separates operation and action. `\.` is the one supported escape and
+ * represents a literal dot inside either segment, which keeps dotted SDK
+ * operation identities representable without regular expressions.
+ */
+function scanDenyActionSeparators(trimmed: string): DenyActionSeparatorScan {
+  const separatorIndexes: number[] = [];
+  let hasInvalidEscape = false;
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const character = trimmed[index];
+    if (character === '\\') {
+      if (trimmed[index + 1] === '.') {
+        index += 1;
+      } else {
+        hasInvalidEscape = true;
+      }
+      continue;
+    }
+    if (character === '.') separatorIndexes.push(index);
+  }
+  return { separatorIndexes, hasInvalidEscape };
+}
+
+function unescapeLiteralDots(value: string): string {
+  return value.replaceAll('\\.', '.');
+}
+
 function splitDenyActionRule(
   trimmed: string,
+  separatorIndexes: readonly number[],
 ): Pick<DenyActionRuleParts, 'operation' | 'actionSegment'> {
-  const separator = trimmed.indexOf('.');
+  const separator = separatorIndexes[0];
   const operationSource =
-    separator === -1 ? trimmed : trimmed.slice(0, separator);
+    separator === undefined ? trimmed : trimmed.slice(0, separator);
   return {
-    operation: operationSource.trim(),
-    ...(separator === -1
+    operation: unescapeLiteralDots(operationSource.trim()),
+    ...(separator === undefined
       ? {}
-      : { actionSegment: trimmed.slice(separator + 1).trim() }),
+      : {
+          actionSegment: unescapeLiteralDots(
+            trimmed.slice(separator + 1).trim(),
+          ),
+        }),
   };
 }
 
 function denyActionRuleParts(rule: string): DenyActionRuleParts {
   const trimmed = rule.trim();
+  const separatorScan = scanDenyActionSeparators(trimmed);
   return {
     raw: rule,
     trimmed,
-    separatorCount: countCharacter({ value: trimmed, character: '.' }),
+    separatorCount: separatorScan.separatorIndexes.length,
     wildcardCount: countCharacter({ value: trimmed, character: '*' }),
-    ...splitDenyActionRule(trimmed),
+    hasInvalidEscape: separatorScan.hasInvalidEscape,
+    ...splitDenyActionRule(trimmed, separatorScan.separatorIndexes),
   };
 }
 
@@ -76,9 +116,14 @@ const DENY_ACTION_RULE_VALIDATIONS: readonly DenyActionRuleValidation[] = [
     message: () => 'Write-safety denyActions entries must not be empty.',
   },
   {
+    invalid: (parts) => parts.hasInvalidEscape,
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". Backslashes are supported only in the "\\." escape sequence for literal dots.`,
+  },
+  {
     invalid: (parts) => parts.separatorCount > 1,
     message: (parts) =>
-      `Unsupported write-safety denyActions rule "${parts.raw}". Use <operation> or one <operation>.<action> separator.`,
+      `Unsupported write-safety denyActions rule "${parts.raw}". Use <operation> or one <operation>.<action> separator; escape literal dots as "\\.".`,
   },
   {
     invalid: (parts) => parts.operation === '',
