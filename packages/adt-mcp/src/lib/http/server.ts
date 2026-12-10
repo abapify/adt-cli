@@ -74,6 +74,12 @@ import {
   writeUnsupportedContentEncoding,
 } from './request-admission';
 import { applySecurityHeaders } from './security-headers';
+import {
+  clientIpKeyFromRequest,
+  FixedWindowRateLimiter,
+  resolveMcpHttpRateLimitPerMinute,
+  writeRateLimited,
+} from './rate-limit';
 
 export {
   DEFAULT_MAX_REQUEST_BODY_BYTES,
@@ -81,6 +87,17 @@ export {
   resolveMaxRequestBodyBytes,
   type MaxRequestBodyBytesConfigInput,
 } from './request-admission';
+
+export {
+  DEFAULT_MCP_HTTP_RATE_LIMIT_PER_MINUTE,
+  MCP_HTTP_RATE_LIMIT_PER_MINUTE_CEILING,
+  RATE_LIMIT_WINDOW_MS,
+  resolveMcpHttpRateLimitPerMinute,
+  normalizeClientIpKey,
+  FixedWindowRateLimiter,
+  type McpHttpRateLimitConfigInput,
+  type RateLimitDecision,
+} from './rate-limit';
 
 export interface HttpServerOptions {
   /** Port to listen on. Default: `MCP_PORT` env or 3000. */
@@ -202,6 +219,27 @@ export interface HttpServerOptions {
    * integers no greater than 16 MiB; invalid values fail handler startup.
    */
   maxRequestBodyBytes?: number;
+  /**
+   * Per-client-IP fixed-window (60 second) edge rate limit for `/mcp`
+   * traffic, in requests per minute. Defaults to
+   * `MCP_HTTP_RATE_LIMIT_PER_MINUTE` or 600. `0` explicitly disables the
+   * limiter. Values must be non-negative safe integers no greater than
+   * 1000000; invalid values fail handler startup. The store is in-memory
+   * and per-process — multi-instance deployments need edge/proxy
+   * coordination for a global limit.
+   */
+  mcpHttpRateLimitPerMinute?: number;
+  /**
+   * Explicit trusted-proxy opt-in for rate-limit client keying. When true,
+   * the leftmost `X-Forwarded-For` entry keys the bucket; malformed input
+   * fails closed to the socket remote address. Valid ONLY behind a proxy
+   * that strips client-supplied forwarding headers — otherwise clients can
+   * rotate keys and bypass the limit. Independent of `trustForwardedAuth`:
+   * network-layer proxy trust and identity-layer forwarded authentication
+   * are separate operator decisions. Default false: only the socket remote
+   * address is used and forwarding headers are never trusted implicitly.
+   */
+  trustProxy?: boolean;
   /** Inject a logger that writes to stderr by default. */
   log?: (level: 'info' | 'warn' | 'error', msg: string) => void;
 }
@@ -734,6 +772,16 @@ export function createHttpMcpHandler(
     serverOption: options.maxRequestBodyBytes,
     envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
   });
+  const rateLimitPerMinute = resolveMcpHttpRateLimitPerMinute({
+    serverOption: options.mcpHttpRateLimitPerMinute,
+    envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
+  });
+  // A resolved value of 0 explicitly disables the edge limiter.
+  const rateLimiter =
+    rateLimitPerMinute > 0
+      ? new FixedWindowRateLimiter({ limitPerMinute: rateLimitPerMinute })
+      : undefined;
+  const trustProxy = options.trustProxy === true;
 
   const registry =
     options.registry ??
@@ -1047,8 +1095,10 @@ export function createHttpMcpHandler(
       //   1. CORS — handles preflight short-circuit.
       //   2. Host-header validation — DNS-rebind protection.
       //   3. /healthz — NOT behind auth so monitoring probes work.
-      //   4. Auth — bearer / proxy / none.
-      //   5. Route to /mcp.
+      //   4. Edge rate limit for /mcp — before auth so credential probing is
+      //      bounded, after the cheap control-plane paths above.
+      //   5. Auth — bearer / proxy / none.
+      //   6. Route to /mcp.
       if (cors.handle(req, res)) return;
       if (hostValidator(req, res)) return;
 
@@ -1066,10 +1116,31 @@ export function createHttpMcpHandler(
         return;
       }
 
+      // Layer-1 edge rate limiting for MCP traffic. Evaluated AFTER CORS
+      // preflight, Host validation, and /healthz (cheap control-plane paths
+      // that must not consume the bucket) but BEFORE authentication so
+      // bearer/OAuth/proxy credential probing is bounded. Non-MCP paths are
+      // not counted either.
+      const isMcpPath = pathOnly === '/mcp' || pathOnly === '/mcp/';
+      if (isMcpPath && rateLimiter) {
+        const decision = rateLimiter.check(
+          clientIpKeyFromRequest(req, trustProxy),
+        );
+        // Reflect the post-decrement fixed-window state on in-cap responses
+        // as well; writeHead merges these with later per-route headers.
+        res.setHeader('RateLimit-Limit', String(decision.limit));
+        res.setHeader('RateLimit-Remaining', String(decision.remaining));
+        res.setHeader('RateLimit-Reset', String(decision.resetSeconds));
+        if (!decision.allowed) {
+          writeRateLimited(res, decision);
+          return;
+        }
+      }
+
       const authResult = await authMw(req, res);
       if (!authResult.allowed) return;
       // Accept /mcp and /mcp/ — ignore query string.
-      if (pathOnly === '/mcp' || pathOnly === '/mcp/') {
+      if (isMcpPath) {
         await handleMcp(req, res, authResult.userHint, authResult.invocation);
         return;
       }

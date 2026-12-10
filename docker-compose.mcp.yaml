@@ -68,6 +68,14 @@ services:
       # intentionally preserves an explicitly empty operator value so startup
       # fails closed instead of silently reverting to the default.
       MCP_MAX_REQUEST_BODY_BYTES: '${MCP_MAX_REQUEST_BODY_BYTES-102400}'
+      # ── edge rate limiting ──────────────────────────────────────
+      # Per-client-IP fixed-window (60s) edge rate limit for /mcp traffic.
+      # 0 disables; maximum 1000000. Per-process only — not a per-user quota
+      # or a multi-instance global limit.
+      MCP_HTTP_RATE_LIMIT_PER_MINUTE: '${MCP_HTTP_RATE_LIMIT_PER_MINUTE-600}'
+      # Set to 1 only behind a proxy that strips client-supplied forwarding
+      # headers; keys the limiter on the leftmost X-Forwarded-For entry.
+      MCP_TRUST_PROXY: '${MCP_TRUST_PROXY:-}'
       # ── tool surface ─────────────────────────────────────────────
       # Canonical production default is facade. Set MCP_TOOL_SURFACE=full in
       # .env.mcp only for clients that still require fine-grained tool names;

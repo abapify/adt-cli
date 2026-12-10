@@ -31,8 +31,8 @@
   ],
   "dependencies": {
     "@abapify/adk": "0.4.163",
-    "@abapify/adt-aunit": "0.4.163",
     "@abapify/adt-atc": "0.4.163",
+    "@abapify/adt-aunit": "0.4.163",
     "@abapify/adt-client": "0.4.163",
     "@abapify/adt-config": "0.4.163",
     "@abapify/adt-contracts": "0.4.163",
@@ -45,6 +45,7 @@
     "@abapify/adt-schemas": "0.4.163",
     "@abapify/adt-services": "0.4.163",
     "@modelcontextprotocol/sdk": "^1.27.0",
+    "ipaddr.js": "^2.5.0",
     "jose": "^6.2.1",
     "zod": "^4.6.7"
   },
