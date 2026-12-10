@@ -15,7 +15,7 @@ Use one clearly named seam for trusted operator path resolution. It applies ordi
 - `..` segments are normalized as ordinary path syntax, not rejected as traversal;
 - no containment result is implied by resolution.
 
-The file-read seam is the place for the scanner justification. A type or helper cannot prove trust to a static scanner, so the `lgtm[js/path-injection]` suppression remains only there and must state the concrete reason: the path is trusted operator-controlled local TLS configuration, not requester-controlled input, and process filesystem permissions are the boundary.
+The file-read seam is the place for the scanner justification. A type or helper cannot prove trust to a static scanner, so the current `codeql[js/path-injection]` suppression is localized only there and must state the concrete reason: the path is trusted operator-controlled local TLS configuration, not requester-controlled input, and process filesystem permissions are the boundary.
 
 ## Startup validation ordering and precedence
 

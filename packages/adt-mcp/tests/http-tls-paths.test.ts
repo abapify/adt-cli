@@ -32,14 +32,18 @@ interface TlsFilePair {
   material: TestTlsMaterial;
 }
 
-async function makeTempDir(): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), 'adt-mcp-tls-paths-'));
+async function makeTempDir(rootDirectory = tmpdir()): Promise<string> {
+  const directory = await mkdtemp(
+    path.join(rootDirectory, 'adt-mcp-tls-paths-'),
+  );
   tempDirs.push(directory);
   return directory;
 }
 
-async function writeTlsFilePair(): Promise<TlsFilePair> {
-  const directory = await makeTempDir();
+async function writeTlsFilePair(
+  rootDirectory = tmpdir(),
+): Promise<TlsFilePair> {
+  const directory = await makeTempDir(rootDirectory);
   const material = getTestTlsMaterial();
   const certPath = path.join(directory, 'cert.pem');
   const keyPath = path.join(directory, 'key.pem');
@@ -123,7 +127,10 @@ describe('adt-mcp HTTPS trusted operator TLS paths', () => {
   });
 
   it('starts successfully with deliberate parent-relative certificate and key paths', async () => {
-    const pair = await writeTlsFilePair();
+    // Create the pair beside the process working directory so the relative
+    // path is parent-relative even on platforms where the OS temp directory
+    // is on a different drive or volume.
+    const pair = await writeTlsFilePair(path.dirname(process.cwd()));
     const relativeCertPath = path.relative(process.cwd(), pair.certPath);
     const relativeKeyPath = path.relative(process.cwd(), pair.keyPath);
     const hasParentSegment = (value: string) =>

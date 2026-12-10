@@ -578,7 +578,8 @@ function resolveTrustedOperatorPath(configuredPath: string): string {
  * pseudo-containment policy around operator configuration.
  */
 async function readTrustedOperatorFile(filePath: string): Promise<string> {
-  return await readFile(filePath, 'utf8'); // lgtm[js/path-injection] -- trusted operator config, not requester input
+  // codeql[js/path-injection] -- trusted operator config, not requester input
+  return await readFile(filePath, 'utf8');
 }
 
 function normaliseHostAllowlist(
