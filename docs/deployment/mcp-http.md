@@ -151,6 +151,8 @@ curl -k -sf https://127.0.0.1:3000/healthz
 | `--tool-surface <mode>`                   | `MCP_TOOL_SURFACE`                                                                                                      | `facade`                  | Tool surface: `facade` (canonical intent facade only — the default production surface), `full` (explicit advanced escape hatch: fine-grained tools only), or `both` (explicit transitional/debug surface). The CLI flag wins over the environment. Invalid values fail startup. |
 | `--write-safety-audit-log <path>`         | `ADT_WRITE_SAFETY_AUDIT_LOG`                                                                                            | disabled                  | Absolute local JSONL path for security-relevant write-safety decisions. CLI flag wins; empty/relative values fail startup.                                                                                                                                                      |
 | `--max-request-body-bytes <bytes>`        | `MCP_MAX_REQUEST_BODY_BYTES`                                                                                            | `102400`                  | Maximum uncompressed MCP JSON request body in bytes. Must be a positive base-10 safe integer no greater than `16777216` (16 MiB); invalid values fail startup.                                                                                                                  |
+| `--http-rate-limit-per-minute <n>`        | `MCP_HTTP_RATE_LIMIT_PER_MINUTE`                                                                                        | `600`                     | Per-client-IP fixed-window (60 second) edge rate limit for `/mcp` traffic. `0` disables; must be a base-10 integer no greater than `1000000`; invalid values fail startup. Per-process only — not a per-user quota or multi-instance limit.                                     |
+| `--trust-proxy`                           | `MCP_TRUST_PROXY`                                                                                                       | `false`                   | Key the rate limiter on the leftmost `X-Forwarded-For` entry instead of the socket address. Valid ONLY behind a proxy that strips client-supplied forwarding headers. Independent of `--trust-forwarded-auth`.                                                                  |
 | `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | Local path to the PEM-encoded server certificate. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | Local path to the PEM-encoded server private key. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | —                                         | `SAP_SYSTEMS_JSON`                                                                                                      | —                         | Inline multi-system registry as JSON (see [Multi-system configuration](#multi-system-configuration)).                                                                                                                                                                           |
@@ -257,6 +259,78 @@ Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Resource-Policy: same-origin
 ```
+
+## Edge rate limiting
+
+`/mcp` traffic (all methods routed to MCP) is bounded by a per-client-IP
+fixed-window (60 second) edge rate limit of **600 requests per minute** by
+default, matching the ARC-1 Layer-1 MCP-edge default. The limiter runs
+**before authentication** so bearer/OAuth/proxy credential probing is bounded,
+but after CORS preflight, Host-header validation, and `/healthz`, so those
+cheap control-plane paths — and non-MCP not-found requests — never consume a
+client's allowance.
+
+```bash
+adt-mcp-http --http-rate-limit-per-minute 1200
+# or
+MCP_HTTP_RATE_LIMIT_PER_MINUTE=1200 adt-mcp-http
+# disable entirely (explicit operator choice):
+adt-mcp-http --http-rate-limit-per-minute 0
+```
+
+Configuration precedence is explicit embedding server option
+(`mcpHttpRateLimitPerMinute`) > `--http-rate-limit-per-minute` >
+`MCP_HTTP_RATE_LIMIT_PER_MINUTE` > the default — mirroring request-body
+admission. Empty, non-numeric, fractional, exponent-form, signed, negative,
+non-finite, or over-ceiling (1000000) values fail startup rather than falling
+back silently.
+
+> **Migration note (pre-1.0 behavior change):** MCP clients that previously
+> made more than 600 `/mcp` requests per minute from one client IP may now
+> receive HTTP 429. Operators can approve a higher explicit cap or set `0` to
+> disable the limiter, but the default is enabled intentionally so credential
+> probing and accidental tight loops are bounded without operator action.
+
+Over-limit requests receive a deterministic JSON **429** response with
+`Retry-After` and `RateLimit-Limit` / `RateLimit-Remaining` /
+`RateLimit-Reset` headers (in-cap responses carry the same `RateLimit-*`
+window state). The 429 never echoes request payload bytes, and — because the
+request body may not have been consumed — it uses the same early-admission
+connection-close semantics as 413/415 rejections: `Connection: close` plus
+socket close after the response. HTTP clients transparently open a new
+connection, so well-behaved MCP clients are unaffected. In-cap keep-alive and
+SSE behavior is unchanged.
+
+**Client keying resists naive IP rotation.** IPv4 and IPv4-mapped IPv6
+addresses share one plain IPv4 bucket; other IPv6 clients are keyed by their
+**/56 prefix**, so rotation inside a single end-site allocation shares one
+bucket while distinct prefixes remain independent. Missing or unparseable
+remote addresses share one `unknown` bucket.
+
+**Proxy trust is explicit and off by default.** The limiter keys on the
+socket remote address and never trusts `X-Forwarded-For` implicitly. Behind a
+reverse proxy that strips client-supplied forwarding headers, operators can
+opt in with `--trust-proxy` / `MCP_TRUST_PROXY=1` / the `trustProxy` server
+option; embedded handlers honor truthy `MCP_TRUST_PROXY` when the server
+option is omitted, while explicit `trustProxy: false` wins over the
+environment. The leftmost forwarding entry then keys the bucket and malformed
+forwarding input fails closed to the socket address. Never enable this on a
+directly exposed listener — clients could rotate header values and bypass the
+limit entirely. This network-layer trust decision is independent of
+`--trust-forwarded-auth` (identity-layer trust); enabling one does not imply
+the other.
+
+**Scope honesty:** this is a per-process, in-memory, Layer-1 HTTP-edge control
+with bounded deterministic cleanup. Windows use a monotonic clock and clamp
+backwards wall-clock movement so a backward clock step cannot lower the active
+window boundary or reset an exhausted allowance early. The bounded store
+reserves one aggregate overflow bucket: if same-window key churn fills regular
+capacity, additional new keys share that bucket instead of evicting and
+resetting established client buckets. It is not a per-user MCP quota, not a
+central or
+multi-instance global limiter (multi-instance deployments need edge/proxy
+coordination for a global limit), not SAP-bound concurrency control, and not
+hosted governance.
 
 On real TLS sockets the server additionally sends
 `Strict-Transport-Security: max-age=15552000`; plaintext embedded handlers do

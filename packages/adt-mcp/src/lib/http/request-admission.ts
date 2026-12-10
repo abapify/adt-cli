@@ -185,7 +185,7 @@ export function hasOnlyIdentityContentEncoding(
  * after the body was fully consumed (e.g. in-cap JSON parse errors) keep
  * normal keep-alive semantics and must not go through this path.
  */
-function writeEarlyAdmissionRejection(
+export function writeEarlyAdmissionRejection(
   res: http.ServerResponse,
   status: number,
   extraHeaders: Record<string, string>,

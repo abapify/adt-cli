@@ -20,6 +20,12 @@
  *   MCP_MAX_REQUEST_BODY_BYTES
  *                         Maximum uncompressed MCP JSON body in bytes
  *                         (default 102400, maximum 16777216).
+ *   MCP_HTTP_RATE_LIMIT_PER_MINUTE
+ *                         Per-client-IP edge rate limit for /mcp traffic
+ *                         (default 600, 0 disables, maximum 1000000).
+ *   MCP_TRUST_PROXY       Set to "1" / "true" to key the rate limiter on the
+ *                         leftmost X-Forwarded-For entry. Only valid behind a
+ *                         proxy that strips client-supplied forwarding headers.
  *   SAP_SYSTEMS_JSON      Inline multi-system config as JSON.
  *   SAP_SYSTEMS_FILE      Path to a multi-system config JSON file.
  *   ADT_CONFIG_FILE       Path to adt.config.ts/json. When set, system
@@ -33,9 +39,11 @@
 
 import {
   resolveMaxRequestBodyBytes,
+  resolveMcpHttpRateLimitPerMinute,
   startHttpServer,
   type HttpServerOptions,
 } from '../lib/http/server.js';
+import { resolveMcpHttpTrustProxy } from '../lib/http/rate-limit.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
@@ -63,6 +71,8 @@ interface ParsedArgs {
   toolSurface?: string;
   writeSafetyAuditLog?: string;
   maxRequestBodyBytes?: string;
+  httpRateLimitPerMinute?: string;
+  trustProxy?: boolean;
 }
 
 type FlagHandler = (out: ParsedArgs, next: () => string) => void;
@@ -126,11 +136,17 @@ function printUsage(): void {
       '                    [--write-safety-audit-log ABSOLUTE_PATH]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +
       '                    [--max-request-body-bytes BYTES]\n' +
+      '                    [--http-rate-limit-per-minute N] [--trust-proxy]\n' +
       '\n' +
       'Audit env: ADT_WRITE_SAFETY_AUDIT_LOG=/absolute/path enables the local JSONL\n' +
       'write-safety audit sink (disabled by default). The CLI flag wins when set.\n' +
       'Body limit env: MCP_MAX_REQUEST_BODY_BYTES (default 102400, max 16777216);\n' +
       '--max-request-body-bytes wins. Invalid explicit values fail startup.\n' +
+      'Rate limit env: MCP_HTTP_RATE_LIMIT_PER_MINUTE (default 600 per client IP,\n' +
+      '0 disables, max 1000000); --http-rate-limit-per-minute wins. Invalid values\n' +
+      'fail startup. --trust-proxy / MCP_TRUST_PROXY=1 keys the limiter on the\n' +
+      'leftmost X-Forwarded-For entry — only valid behind a proxy that strips\n' +
+      'client-supplied forwarding headers.\n' +
       'Write safety env: default read-only-safe. Set MCP_WRITE_SAFETY_ALLOW_WRITES=1\n' +
       'to opt in to ordinary writes; activation/transport/destructive/external gates\n' +
       'remain separate MCP_WRITE_SAFETY_ALLOW_* switches. See package README.\n',
@@ -209,6 +225,20 @@ const FLAG_HANDLERS = new Map<string, FlagHandler>([
       // Preserve malformed/empty explicit input so startup validation fails
       // closed instead of silently falling back to the environment/default.
       out.maxRequestBodyBytes = next() ?? '';
+    },
+  ],
+  [
+    '--http-rate-limit-per-minute',
+    (out, next) => {
+      // Preserve malformed/empty explicit input so startup validation fails
+      // closed instead of silently falling back to the environment/default.
+      out.httpRateLimitPerMinute = next() ?? '';
+    },
+  ],
+  [
+    '--trust-proxy',
+    (out) => {
+      out.trustProxy = true;
     },
   ],
   ['--tls-cert', setString('tlsCert')],
@@ -358,6 +388,35 @@ function writeSafetyAuditLogOption(
   return { writeSafetyAuditLogPath: path };
 }
 
+interface HttpAdmissionSettings {
+  readonly maxRequestBodyBytes: number;
+  readonly mcpHttpRateLimitPerMinute: number;
+  readonly trustProxy: boolean;
+}
+
+function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
+  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
+    cliValue: args.maxRequestBodyBytes,
+    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
+  });
+  const mcpHttpRateLimitPerMinute = resolveMcpHttpRateLimitPerMinute({
+    cliValue: args.httpRateLimitPerMinute,
+    envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
+  });
+  const trustProxy = resolveMcpHttpTrustProxy({
+    explicitValue: args.trustProxy,
+    envValue: process.env.MCP_TRUST_PROXY,
+  });
+  if (trustProxy) {
+    process.stderr.write(
+      '[adt-mcp-http] WARN: --trust-proxy enabled — the edge rate limiter keys on the leftmost\n' +
+        'X-Forwarded-For entry. This is only safe behind a proxy that strips client-supplied\n' +
+        'forwarding headers; otherwise clients can rotate keys and bypass the rate limit.\n',
+    );
+  }
+  return { maxRequestBodyBytes, mcpHttpRateLimitPerMinute, trustProxy };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const envAllowed = parseCsvEnv(process.env.MCP_ALLOWED_HOSTS);
@@ -381,10 +440,7 @@ async function main(): Promise<void> {
   const oauthOptions =
     authMode === 'oauth' && oauth.issuer ? buildOAuthOptions(oauth) : undefined;
 
-  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
-    cliValue: args.maxRequestBodyBytes,
-    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
-  });
+  const admissionSettings = resolveHttpAdmissionSettings(args);
 
   const host = args.host ?? process.env.MCP_HOST ?? '127.0.0.1';
   warnInsecureBinding(authMode, host);
@@ -411,7 +467,7 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
-    maxRequestBodyBytes,
+    ...admissionSettings,
     ...writeSafetyAuditLogOption(args.writeSafetyAuditLog),
     toolSurface: resolveMcpToolSurface(args.toolSurface),
   });

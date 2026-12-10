@@ -443,8 +443,10 @@ function McpRow(): React.JSX.Element {
         round trips — not real LLM tool-selection success rates. Streamable HTTP
         admission is bounded to a configurable uncompressed JSON body cap (100
         KiB default, 16 MiB ceiling), rejects non-identity request encodings,
-        and emits baseline browser/security headers; this is edge hardening, not
-        hosted governance or per-user quota evidence.
+        emits baseline browser/security headers, and applies a configurable
+        per-client-IP fixed-window edge rate limit (600 requests per minute by
+        default) before authentication. This is edge hardening, not hosted
+        governance, per-user quota, or SAP-bound concurrency evidence.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
           <Evidence href="/mcp/ergonomics-benchmark">
@@ -452,6 +454,9 @@ function McpRow(): React.JSX.Element {
           </Evidence>
           <Evidence href="/security#http-admission-and-response-header-baseline">
             HTTP admission hardening
+          </Evidence>
+          <Evidence href="/security#http-edge-rate-limiting">
+            edge rate limiting
           </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             CLI↔MCP parity tests
@@ -735,10 +740,11 @@ function ArcStrengths(): React.JSX.Element {
               identity-aware scopes, deny rules, audit events, rate limits, and
               dynamic tool pruning. abapify now has a shared write-policy
               evaluator, MCP read-only-safe defaults, exact operation/action
-              deny enforcement, opt-in CLI enforcement, and optional local audit
-              events and static deny-driven MCP discovery projection, but not
-              dynamic schema pruning or an equivalent hosted multi-user
-              governance and audit control plane.
+              deny enforcement, opt-in CLI enforcement, optional local audit
+              events, static deny-driven MCP discovery projection, and
+              per-client-IP HTTP-edge rate limiting, but not per-user quota,
+              SAP-bound concurrency control, dynamic schema pruning, or an
+              equivalent hosted multi-user governance and audit control plane.
             </p>
           </div>
           <div className={styles.pointCard}>

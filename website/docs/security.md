@@ -244,6 +244,61 @@ Evidence:
 - [in-memory admission/security regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-admission-security.test.ts)
 - [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
 
+### HTTP edge rate limiting
+
+`/mcp` traffic (all methods routed to MCP) is bounded by a per-client-IP
+fixed-window (60 second) edge rate limit, defaulting to 600 requests per
+minute per client key — matching ARC-1's effective Layer-1 MCP-edge default.
+Operators can tune the value with precedence explicit embedding
+`mcpHttpRateLimitPerMinute` > `--http-rate-limit-per-minute` >
+`MCP_HTTP_RATE_LIMIT_PER_MINUTE` > default; `0` explicitly disables the
+limiter and malformed/out-of-range values (including anything above the
+1000000 ceiling) fail startup. The limiter is evaluated before authentication
+so bearer/OAuth/proxy credential probing is bounded, but after CORS preflight,
+Host-header validation, and `/healthz`, so cheap control-plane paths and
+non-MCP not-found requests never consume the bucket.
+
+Client keys resist naive address rotation: IPv4 and IPv4-mapped IPv6 forms
+share one IPv4 bucket, other IPv6 clients key by their /56 prefix (rotation
+inside one end-site allocation shares a bucket; distinct prefixes do not),
+and missing/unparseable remote addresses share one `unknown` bucket. By
+default only the socket remote address is used and `X-Forwarded-For` is never
+trusted implicitly. The explicit `trustProxy` / `--trust-proxy` /
+`MCP_TRUST_PROXY` opt-in keys on the leftmost forwarding entry; embedded
+handlers honor truthy `MCP_TRUST_PROXY` when the server option is omitted,
+while explicit `trustProxy: false` wins over the environment. Forwarded input
+fails closed to the socket address on malformed input, and the mode is valid
+only behind a proxy that strips client-supplied forwarding headers — it is a
+separate network-layer trust decision from `trustForwardedAuth` and neither
+implies the other.
+
+Over-limit requests receive deterministic JSON HTTP 429 before authentication
+with no payload echo, `Retry-After`, and `RateLimit-Limit` /
+`RateLimit-Remaining` / `RateLimit-Reset` headers plus the baseline security
+headers. Because the request body may not have been consumed, the 429 uses
+the same early-admission connection-close semantics as 413/415 rejections
+(`Connection: close` and socket close) rather than leaving an ambiguous
+unread upload on a keep-alive socket. In-cap `/mcp` responses carry the same
+`RateLimit-*` window state and keep normal keep-alive/SSE semantics.
+
+Evidence is static, unit, and in-process mock/loopback HTTP coverage only; no
+live SAP or BTP validation is claimed. The store is in-memory and per-process
+with bounded deterministic expiry cleanup. Windows use a monotonic clock and
+clamp backwards wall-clock movement so a backward clock step cannot reset an
+exhausted allowance early. It reserves one aggregate overflow bucket so
+same-window key churn cannot evict and reset established active client
+buckets. This control is not a per-user quota (Layer-2), not SAP-bound
+concurrency control (Layer-3), not a central or multi-instance global limiter
+(multi-instance deployments need edge/proxy coordination), not hosted
+governance, and not central audit.
+
+Evidence:
+
+- [rate-limit implementation](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/rate-limit.ts)
+- [HTTP pipeline integration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/http/server.ts)
+- [rate-limit regression tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/tests/http-rate-limit.test.ts)
+- [deployment guide](https://github.com/abapify/adt-cli/blob/main/docs/deployment/mcp-http.md)
+
 ### Destination-aware scoped execution
 
 The MCP package contains a server-enforced operation catalogue that classifies
