@@ -137,9 +137,17 @@ export interface HttpServerOptions {
   multiSystem?: MultiSystemConfig;
   /** Override the session registry (mainly for tests). */
   registry?: SessionRegistry;
-  /** Path to the PEM-encoded TLS certificate; also read from MCP_TLS_CERT. */
+  /**
+   * Path to the PEM-encoded TLS certificate; also read from MCP_TLS_CERT.
+   * This is trusted operator-controlled local configuration, not a sandboxed
+   * requester-controlled input.
+   */
   tlsCert?: string;
-  /** Path to the PEM-encoded TLS private key; also read from MCP_TLS_KEY. */
+  /**
+   * Path to the PEM-encoded TLS private key; also read from MCP_TLS_KEY.
+   * This is trusted operator-controlled local configuration, not a sandboxed
+   * requester-controlled input.
+   */
   tlsKey?: string;
   /** Inline PEM-encoded TLS certificate (useful for embedders and tests). */
   tlsCertContent?: string;
@@ -552,6 +560,25 @@ function defaultLog(level: 'info' | 'warn' | 'error', msg: string): void {
   // same process.
   const line = `[adt-mcp-http] ${level}: ${msg}\n`;
   process.stderr.write(line);
+}
+
+/**
+ * Resolve operator-configured local TLS paths with ordinary CLI semantics:
+ * absolute paths stay absolute, while relative paths resolve from the server
+ * process working directory. These paths are trusted deployment configuration,
+ * so parent-relative segments are valid and no containment boundary is claimed.
+ */
+function resolveTrustedOperatorPath(configuredPath: string): string {
+  return path.resolve(process.cwd(), configuredPath);
+}
+
+/**
+ * Read a trusted operator-configured local TLS file. The process filesystem
+ * authority is the boundary; this helper deliberately does not implement a
+ * pseudo-containment policy around operator configuration.
+ */
+async function readTrustedOperatorFile(filePath: string): Promise<string> {
+  return await readFile(filePath, 'utf8'); // lgtm[js/path-injection] -- trusted operator config, not requester input
 }
 
 function normaliseHostAllowlist(
@@ -1123,23 +1150,22 @@ export async function startHttpServer(
   // missing or malformed certificate must not leak the session registry.
   const certPath = options.tlsCert ?? process.env.MCP_TLS_CERT;
   const keyPath = options.tlsKey ?? process.env.MCP_TLS_KEY;
-  const baseDir = path.parse(process.cwd()).root;
   const resolvedCertPath = certPath
-    ? path.resolve(baseDir, certPath)
+    ? resolveTrustedOperatorPath(certPath)
     : undefined;
-  const resolvedKeyPath = keyPath ? path.resolve(baseDir, keyPath) : undefined;
-  if (resolvedCertPath && !resolvedCertPath.startsWith(baseDir)) {
-    throw new Error('MCP_TLS_CERT must not contain path traversal segments');
-  }
-  if (resolvedKeyPath && !resolvedKeyPath.startsWith(baseDir)) {
-    throw new Error('MCP_TLS_KEY must not contain path traversal segments');
-  }
+  const resolvedKeyPath = keyPath
+    ? resolveTrustedOperatorPath(keyPath)
+    : undefined;
   const cert =
     options.tlsCertContent ??
-    (resolvedCertPath ? await readFile(resolvedCertPath, 'utf8') : undefined); // lgtm[js/path-injection]
+    (resolvedCertPath
+      ? await readTrustedOperatorFile(resolvedCertPath)
+      : undefined);
   const key =
     options.tlsKeyContent ??
-    (resolvedKeyPath ? await readFile(resolvedKeyPath, 'utf8') : undefined); // lgtm[js/path-injection]
+    (resolvedKeyPath
+      ? await readTrustedOperatorFile(resolvedKeyPath)
+      : undefined);
 
   if (!cert || !key) {
     throw new Error(

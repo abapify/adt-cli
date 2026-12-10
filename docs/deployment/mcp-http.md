@@ -151,8 +151,8 @@ curl -k -sf https://127.0.0.1:3000/healthz
 | `--tool-surface <mode>`                   | `MCP_TOOL_SURFACE`                                                                                                      | `facade`                  | Tool surface: `facade` (canonical intent facade only — the default production surface), `full` (explicit advanced escape hatch: fine-grained tools only), or `both` (explicit transitional/debug surface). The CLI flag wins over the environment. Invalid values fail startup. |
 | `--write-safety-audit-log <path>`         | `ADT_WRITE_SAFETY_AUDIT_LOG`                                                                                            | disabled                  | Absolute local JSONL path for security-relevant write-safety decisions. CLI flag wins; empty/relative values fail startup.                                                                                                                                                      |
 | `--max-request-body-bytes <bytes>`        | `MCP_MAX_REQUEST_BODY_BYTES`                                                                                            | `102400`                  | Maximum uncompressed MCP JSON request body in bytes. Must be a positive base-10 safe integer no greater than `16777216` (16 MiB); invalid values fail startup.                                                                                                                  |
-| `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | PEM-encoded server certificate. Required for the HTTPS listener.                                                                                                                                                                                                                |
-| `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | PEM-encoded server private key. Required for the HTTPS listener.                                                                                                                                                                                                                |
+| `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | Local path to the PEM-encoded server certificate. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
+| `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | Local path to the PEM-encoded server private key. Required for the HTTPS listener. Relative paths resolve from the server process working directory.                                                                                                                            |
 | —                                         | `SAP_SYSTEMS_JSON`                                                                                                      | —                         | Inline multi-system registry as JSON (see [Multi-system configuration](#multi-system-configuration)).                                                                                                                                                                           |
 | —                                         | `SAP_SYSTEMS_FILE`                                                                                                      | `~/.adt/systems.json`     | Path to a JSON systems registry.                                                                                                                                                                                                                                                |
 | —                                         | `MCP_WRITE_SAFETY_ALLOW_WRITES`                                                                                         | `false`                   | Explicit general write opt-in. Default posture denies inventoried mutating tools before SAP dispatch.                                                                                                                                                                           |
@@ -168,9 +168,18 @@ Run `adt-mcp-http --help` for the authoritative list.
 In the default canonical facade surface, connect and disconnect are exact actions on `sap_admin` (`action: "connect"` / `action: "disconnect"`). The fine-grained `sap_connect` and `sap_disconnect` tool names exist only in the explicit `full`/`both` surfaces. Examples below use the default facade alias unless a section explicitly requires the advanced fine-grained surface.
 
 TLS is mandatory. The server refuses to start without a certificate and private
-key; configure both paths with the flags or environment variables above. MCP
-clients and health checks must use `https://` URLs. For local development,
-generate a short-lived self-signed certificate, for example:
+key; configure both paths with the flags or environment variables above. These
+paths are trusted operator-controlled local configuration, not input supplied by
+MCP requesters. Absolute paths are valid, and relative paths — including
+deliberate parent-relative paths such as `../../cert.pem` — resolve from the
+server process working directory. The server does not sandbox or contain these
+file reads; filesystem permissions, container mounts, and the process user are
+the boundary. Protect the private key accordingly.
+
+Missing, unreadable, or malformed PEM material fails startup before the HTTPS
+listener is allocated. MCP clients and health checks must use `https://` URLs.
+For local development, generate a short-lived self-signed certificate, for
+example:
 
 ```bash
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \

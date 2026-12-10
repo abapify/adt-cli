@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-10
+goal: Correct MCP TLS certificate/key path handling to match the trusted-operator configuration boundary without pseudo-containment
