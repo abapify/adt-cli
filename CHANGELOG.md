@@ -1,3 +1,14 @@
+## 0.4.161 (2026-12-10)
+
+### 🚀 Features
+
+- **mcp:** project deny actions into tool discovery ([#534](https://github.com/abapify/adt-cli/pull/534))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.160 (2026-12-10)
 
 ### 🚀 Features

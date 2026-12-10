@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-plugin-gcts-blob",
-  "version": "0.4.160",
+  "version": "0.4.161",
   "description": "Evidence-backed reader contract for gCTS database-blob .asx.json files — serialization not implemented yet",
   "license": "MIT",
   "publishConfig": {
@@ -27,7 +27,7 @@
     "asx"
   ],
   "dependencies": {
-    "@abapify/adt-plugin": "0.4.160",
+    "@abapify/adt-plugin": "0.4.161",
     "zod": "^4.6.7"
   },
   "repository": {
