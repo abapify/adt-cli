@@ -35,6 +35,7 @@ straight to the script — no `--args="..."` wrapping required.
 | `--prepare`          | Publishes a `0.0.0` placeholder for brand-new packages + `npm trust github …`.             | yes + 2FA       |
 | `--require-existing` | CI gate: fails when the package is not on npm yet — OIDC cannot bootstrap a new package.   | no              |
 | `--pack-check`       | CI gate: `npm pack --dry-run` must contain `dist/` files (empty-tarball guard).            | no              |
+| `--verbose`          | Print the structured JSON report after the human summary, including probe diagnostics.     | no              |
 | `--trust-workflow=…` | GitHub Actions workflow filename (default `publish.yml`).                                  | —               |
 | `--trust-repo=…`     | `<owner>/<repo>` allowed to publish via OIDC. Auto-detected from `git remote`.             | —               |
 | `--trust-provider=…` | `github` (default) or `gitlab`. GitLab also needs `--trust-namespace` + `--trust-project`. | —               |
@@ -50,7 +51,12 @@ For each non-private publishable workspace:
 4. `npm access list collaborators <name>` — who can publish via classic
    tokens.
 5. `npm trust list <name>` — currently registered trusted publishers
-   (GitHub Actions / GitLab / CircleCI OIDC) — requires npm ≥ 11.5.1.
+   (GitHub Actions / GitLab / CircleCI OIDC) — requires npm ≥ 11.5.1 and
+   registry authentication. Probe failures are reported as unavailable
+   diagnostics, not as proof that no trusted publisher is configured. These
+   diagnostics stay out of the one-line summary because they are non-blocking;
+   rerun with `--verbose` to inspect `checks.trustedPublishers` in the
+   structured JSON report.
 
 Exits non-zero when required metadata is missing or
 `publishConfig.access` is wrong. **First publish** (package not yet on
@@ -89,7 +95,7 @@ publish via OIDC without any long-lived `NPM_TOKEN` secret.
 
 Requirements:
 
-- npm CLI ≥ 11.5.1 (`npm install -g npm@^11.10.0`)
+- npm CLI ≥ 11.10.0 (`npm install -g npm@^11.10.0`)
 - Node.js ≥ 22.14.0
 - 2FA on the npm account
 - `npm login` completed in the current shell
