@@ -10,6 +10,7 @@ import { z } from 'zod';
 import {
   createWriteSafetyRuntimeScope,
   runWithWriteSafetyRuntimeScope,
+  type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import type {
@@ -19,16 +20,22 @@ import type {
 import type { ToolContext } from '../types.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
-  actionClassesForMcpTool,
   assertMcpToolIsClassified,
   isMcpDestinationAllowed,
   isMcpToolAllowed,
   isMcpToolResourceAllowed,
   isMcpToolListed,
   safeExecuteOperationForSurfaceAction,
-  type McpOperationClass,
   type McpRequestAccess,
 } from './scope-catalogue.js';
+import {
+  assertActionSchemaProjection as actionSchemaProjection,
+  inputSchemaWithActionEnum,
+} from './action-schema-projection';
+import {
+  parseWriteSafetyDenyActionMatchers,
+  projectWriteSafetyDeniedToolListEntriesWithMatchers,
+} from './write-safety-projection';
 import { safeExecuteLimitResult, scopeDeniedResult } from './utils.js';
 
 const destination = z
@@ -116,6 +123,14 @@ export interface DestinationModeOptions {
   executeWithDeadline?: NonNullable<ToolContext['executeWithDeadline']>;
 }
 
+export interface DestinationModeToolListProjectionOptions extends DestinationModeOptions {
+  /**
+   * Static startup/embedding write-safety policy used only for discovery
+   * projection. Enforcement remains in beforeExecution/registered handlers.
+   */
+  writeSafetyPolicy?: WriteSafetyPolicy;
+}
+
 type DestinationToolListEntry = {
   name: string;
   description?: string;
@@ -151,57 +166,6 @@ function toolListEntry(
     ...(tool.description ? { description: tool.description } : {}),
     inputSchema: toJsonSchemaCompat(tool.inputSchema),
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
-  };
-}
-
-type ActionSchemaProjection = {
-  actionClasses: Readonly<Record<string, McpOperationClass>>;
-  actionSchema: Record<string, unknown>;
-  properties: Record<string, unknown>;
-};
-
-/**
- * Validates that a mixed-action tool's public action enum exactly matches the
- * catalogue. This makes an unclassified new action fail closed at startup.
- */
-function actionSchemaProjection(
-  name: string,
-  inputSchema: Record<string, unknown>,
-): ActionSchemaProjection | undefined {
-  const actionClasses = actionClassesForMcpTool(name);
-  if (!actionClasses) return undefined;
-
-  const properties = inputSchema.properties;
-  const actionSchema =
-    properties && typeof properties === 'object' && !Array.isArray(properties)
-      ? (properties as Record<string, unknown>).action
-      : undefined;
-  const actionEnum =
-    actionSchema &&
-    typeof actionSchema === 'object' &&
-    !Array.isArray(actionSchema)
-      ? (actionSchema as Record<string, unknown>).enum
-      : undefined;
-  const catalogueActions = Object.keys(actionClasses);
-
-  if (
-    !Array.isArray(actionEnum) ||
-    actionEnum.length !== catalogueActions.length ||
-    new Set(actionEnum).size !== actionEnum.length ||
-    !actionEnum.every(
-      (action) =>
-        typeof action === 'string' && Object.hasOwn(actionClasses, action),
-    )
-  ) {
-    throw new Error(
-      `MCP tool ${name} action schema does not match its scope catalogue`,
-    );
-  }
-
-  return {
-    actionClasses,
-    actionSchema: actionSchema as Record<string, unknown>,
-    properties: properties as Record<string, unknown>,
   };
 }
 
@@ -514,27 +478,26 @@ function toolListEntryForAccess(
   const projection = actionSchemaProjection(tool.name, tool.inputSchema);
   if (!projection) return tool;
 
-  const visibleActions = Object.entries(projection.actionClasses)
-    .filter(([action, operationClass]) => {
-      if (!access?.classes.includes(operationClass)) return false;
-      const policyOperation = access.scoped?.safeExecutePolicy?.operationId;
-      if (operationClass !== 'safe_execute' || !policyOperation) return true;
-      return (
-        safeExecuteOperationForSurfaceAction(tool.name, action) ===
-        policyOperation
-      );
-    })
-    .map(([action]) => action);
+  const visibleActions = projection.actionEnum.filter((action) => {
+    const operationClass = projection.actionClasses[action];
+    if (!operationClass || !access?.classes.includes(operationClass)) {
+      return false;
+    }
+    const policyOperation = access.scoped?.safeExecutePolicy?.operationId;
+    if (operationClass !== 'safe_execute' || !policyOperation) return true;
+    return (
+      safeExecuteOperationForSurfaceAction(tool.name, action) ===
+      policyOperation
+    );
+  });
 
   return {
     ...tool,
-    inputSchema: {
-      ...tool.inputSchema,
-      properties: {
-        ...projection.properties,
-        action: { ...projection.actionSchema, enum: visibleActions },
-      },
-    },
+    inputSchema: inputSchemaWithActionEnum(
+      tool.inputSchema,
+      projection,
+      visibleActions,
+    ),
   };
 }
 
@@ -688,12 +651,17 @@ export function destinationModeServer(
  */
 export function installDestinationModeToolListProjection(
   server: McpServer,
-  options: DestinationModeOptions = {},
+  options: DestinationModeToolListProjectionOptions = {},
 ): void {
   const inventory = destinationToolInventories.get(server);
   if (!inventory) {
     throw new Error('Destination MCP tool inventory is not initialized');
   }
+  // Discovery reflects the startup/embedding policy snapshot. Access itself
+  // remains request-aware through the trusted requestAccess hook.
+  const writeSafetyDenyMatchers = parseWriteSafetyDenyActionMatchers([
+    ...(options.writeSafetyPolicy?.denyActions ?? []),
+  ]);
   server.server.setRequestHandler(ListToolsRequestSchema, (_request, extra) => {
     let access: McpRequestAccess | undefined;
     try {
@@ -701,20 +669,24 @@ export function installDestinationModeToolListProjection(
     } catch {
       access = undefined;
     }
+    const accessVisibleTools = Array.from(inventory.values())
+      .filter((tool) => {
+        if (!isMcpToolListed(access, tool.name)) return false;
+        if (access?.scoped?.operationClass === 'safe_execute') {
+          return (
+            typeof options.consumeExecutionAuthorization === 'function' &&
+            typeof options.reportExecutionOutcome === 'function' &&
+            typeof options.executeWithDeadline === 'function'
+          );
+        }
+        return true;
+      })
+      .map((tool) => toolListEntryForAccess(tool, access));
     return {
-      tools: Array.from(inventory.values())
-        .filter((tool) => {
-          if (!isMcpToolListed(access, tool.name)) return false;
-          if (access?.scoped?.operationClass === 'safe_execute') {
-            return (
-              typeof options.consumeExecutionAuthorization === 'function' &&
-              typeof options.reportExecutionOutcome === 'function' &&
-              typeof options.executeWithDeadline === 'function'
-            );
-          }
-          return true;
-        })
-        .map((tool) => toolListEntryForAccess(tool, access)),
+      tools: projectWriteSafetyDeniedToolListEntriesWithMatchers(
+        accessVisibleTools,
+        writeSafetyDenyMatchers,
+      ),
     };
   });
 }

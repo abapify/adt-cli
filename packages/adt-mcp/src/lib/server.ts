@@ -8,6 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createAdtClient, type AdtClient } from '@abapify/adt-client';
 import { registerToolDefinitions } from './tools/index';
 import {
+  installWriteSafetyToolListProjection,
   writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
   type McpWriteSafetyAuditOptions,
@@ -173,7 +174,10 @@ function registerGuardedTools(
       consumeExecutionAuthorization,
       reportExecutionOutcome,
       executeWithDeadline,
+      writeSafetyPolicy,
     });
+  } else {
+    installWriteSafetyToolListProjection(server);
   }
 }
 

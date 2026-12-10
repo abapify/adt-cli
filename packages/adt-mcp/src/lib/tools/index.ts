@@ -134,7 +134,10 @@ import { registerSapActivateTool } from './sap-activate';
 import { registerSapWriteTool } from './sap-write';
 import { registerSapTransportTool } from './sap-transport';
 import { registerSapAdminTool } from './sap-admin';
-import { writeSafetyServer } from './write-safety';
+import {
+  installWriteSafetyToolListProjection,
+  writeSafetyServer,
+} from './write-safety';
 import type { WriteSafetyPolicy } from '@abapify/adt-services';
 import {
   resolveMcpWriteSafetyPolicy,
@@ -316,4 +319,5 @@ export function registerTools(
     ctx,
     toolSurface,
   );
+  installWriteSafetyToolListProjection(server);
 }

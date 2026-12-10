@@ -8,6 +8,9 @@ import type {
   McpServer,
   RegisteredTool,
 } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
+import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import {
   createWriteSafetyRuntimeScope,
   evaluateWriteSafetyActionDenial,
@@ -27,6 +30,10 @@ import {
   type WriteSafetyRiskClass,
 } from '@abapify/adt-services';
 import { operationClassForMcpTool } from './scope-catalogue';
+import {
+  parseWriteSafetyDenyActionMatchers,
+  projectWriteSafetyDeniedToolListEntriesWithMatchers,
+} from './write-safety-projection';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
 
@@ -1348,6 +1355,157 @@ function parseToolArguments(value: unknown): ToolArguments {
   return isRecord(value) ? value : {};
 }
 
+type WriteSafetyToolListEntry = {
+  readonly name: string;
+  readonly title?: string;
+  readonly description?: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly annotations?: RegisteredTool['annotations'];
+  readonly execution?: RegisteredTool['execution'];
+  readonly _meta?: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+};
+
+type WriteSafetyToolListState = {
+  readonly tools: Map<string, RegisteredTool>;
+  readonly denyActions: string[];
+  projectionInstalled: boolean;
+};
+
+const writeSafetyToolListStates = new WeakMap<
+  McpServer,
+  WriteSafetyToolListState
+>();
+
+function writeSafetyToolListState(
+  server: McpServer,
+  policy: WriteSafetyPolicy,
+): WriteSafetyToolListState {
+  const configuredRules = (policy.denyActions ?? []).map((rule) => rule.trim());
+  const existing = writeSafetyToolListStates.get(server);
+  if (existing) {
+    // Nested wrappers are not a production composition, but unioning their
+    // static exact denies keeps discovery truthful if an embedding creates
+    // them anyway; enforcement likewise cannot be weakened by the outer wrap.
+    for (const rule of configuredRules) {
+      if (!existing.denyActions.includes(rule)) existing.denyActions.push(rule);
+    }
+    return existing;
+  }
+  const state: WriteSafetyToolListState = {
+    tools: new Map<string, RegisteredTool>(),
+    denyActions: [...configuredRules],
+    projectionInstalled: false,
+  };
+  writeSafetyToolListStates.set(server, state);
+  return state;
+}
+
+function objectJsonSchema(
+  schema: RegisteredTool['inputSchema'],
+  pipeStrategy: 'input' | 'output',
+): Record<string, unknown> | undefined {
+  const objectSchema = normalizeObjectSchema(schema);
+  return objectSchema
+    ? (toJsonSchemaCompat(objectSchema, {
+        strictUnions: true,
+        pipeStrategy,
+      }) as Record<string, unknown>)
+    : undefined;
+}
+
+function serializeRegisteredToolListEntry(
+  name: string,
+  tool: RegisteredTool,
+): WriteSafetyToolListEntry {
+  const inputSchema = objectJsonSchema(tool.inputSchema, 'input') ?? {
+    type: 'object',
+    properties: {},
+  };
+  const outputSchema = objectJsonSchema(tool.outputSchema, 'output');
+  return {
+    name,
+    title: tool.title,
+    description: tool.description,
+    inputSchema,
+    annotations: tool.annotations,
+    execution: tool.execution,
+    _meta: tool._meta,
+    ...(outputSchema ? { outputSchema } : {}),
+  };
+}
+
+function trackRegisteredTool(
+  state: WriteSafetyToolListState,
+  name: string,
+  registeredTool: RegisteredTool | undefined,
+): void {
+  // Minimal registration test doubles may return void. Production MCP servers
+  // always return RegisteredTool; untracked doubles use the tracked fallback.
+  if (!registeredTool) return;
+  state.tools.set(name, registeredTool);
+}
+
+type SdkRegisteredToolInventory = {
+  readonly _registeredTools?: Record<string, RegisteredTool>;
+};
+
+/**
+ * Mirror the SDK's default list serialization. The SDK exposes no public
+ * read-side tool inventory, but direct registerTools composition may share a
+ * server with embedding-owned tools registered outside this wrapper. Reading
+ * the live inventory preserves those tools instead of replacing discovery
+ * with only the ADT subset. The tracked inventory remains a fallback for
+ * minimal registration test doubles.
+ */
+function sdkSerializedToolListEntries(
+  server: McpServer,
+): WriteSafetyToolListEntry[] | undefined {
+  const registeredTools = (server as unknown as SdkRegisteredToolInventory)
+    ._registeredTools;
+  if (!registeredTools || typeof registeredTools !== 'object') return undefined;
+  return Object.entries(registeredTools)
+    .filter(([, tool]) => tool.enabled)
+    .map(([name, tool]) => serializeRegisteredToolListEntry(name, tool));
+}
+
+function trackedSerializedToolListEntries(
+  state: WriteSafetyToolListState,
+): WriteSafetyToolListEntry[] {
+  return Array.from(state.tools.entries())
+    .filter(([, registeredTool]) => registeredTool.enabled)
+    .map(([name, registeredTool]) =>
+      serializeRegisteredToolListEntry(name, registeredTool),
+    );
+}
+
+/**
+ * Install the non-authoritative deny-action discovery view after tools have
+ * been registered through writeSafetyServer. The install order is explicit:
+ * the wrapper must first observe registrations; this function then replaces
+ * only the list handler while the authoritative SDK registry and direct-call
+ * validation/enforcement path remain intact. An empty deny list intentionally
+ * leaves the SDK's original list handler untouched.
+ */
+export function installWriteSafetyToolListProjection(server: McpServer): void {
+  const state = writeSafetyToolListStates.get(server);
+  if (!state) {
+    throw new Error('Write-safety MCP tool inventory is not initialized');
+  }
+  if (state.denyActions.length === 0 || state.projectionInstalled) return;
+  const denyMatchers = parseWriteSafetyDenyActionMatchers([
+    ...state.denyActions,
+  ]);
+  state.projectionInstalled = true;
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: projectWriteSafetyDeniedToolListEntriesWithMatchers(
+      sdkSerializedToolListEntries(server) ??
+        trackedSerializedToolListEntries(state),
+      denyMatchers,
+    ),
+  }));
+}
+
 function normalizeToolArgs(args: readonly unknown[]): {
   name: string;
   handler: unknown;
@@ -1420,8 +1578,18 @@ export function writeSafetyServer(
   policy: WriteSafetyPolicy,
   auditOptions: McpWriteSafetyAuditOptions = {},
 ): McpServer {
-  return new Proxy(server, {
+  const toolListState = writeSafetyToolListState(server, policy);
+  const proxy = new Proxy(server, {
     get(target, property, receiver) {
+      if (property === 'connect') {
+        return async (...args: unknown[]) => {
+          // Registration is complete at the normal serving boundary. Installing
+          // here also protects direct embeddings that compose writeSafetyServer
+          // themselves instead of using registerTools/createMcpServer.
+          installWriteSafetyToolListProjection(server);
+          return await Reflect.apply(target.connect, target, args);
+        };
+      }
       if (property === 'tool') {
         return (...args: unknown[]): RegisteredTool => {
           const { name, handler } = normalizeToolArgs(args);
@@ -1432,7 +1600,13 @@ export function writeSafetyServer(
             policy,
             auditOptions,
           );
-          return Reflect.apply(target.tool, target, wrapped) as RegisteredTool;
+          const registeredTool = Reflect.apply(
+            target.tool,
+            target,
+            wrapped,
+          ) as RegisteredTool;
+          trackRegisteredTool(toolListState, name, registeredTool);
+          return registeredTool;
         };
       }
       if (property === 'registerTool') {
@@ -1440,14 +1614,21 @@ export function writeSafetyServer(
           name: string,
           config: Record<string, unknown>,
           handler: ToolHandler,
-        ): RegisteredTool =>
-          target.registerTool(
+        ): RegisteredTool => {
+          const registeredTool = target.registerTool(
             name,
             config as never,
             wrapHandler(name, handler, policy, auditOptions) as never,
           );
+          trackRegisteredTool(toolListState, name, registeredTool);
+          return registeredTool;
+        };
       }
       return Reflect.get(target, property, receiver);
     },
   }) as McpServer;
+  // Explicit composition may pass either the original server or this wrapper to
+  // the installer. Aliasing the same state also keeps nested wrappers truthful.
+  writeSafetyToolListStates.set(proxy, toolListState);
+  return proxy;
 }
