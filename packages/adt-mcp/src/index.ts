@@ -58,9 +58,13 @@ export {
 } from './lib/session/registry';
 export {
   createHttpMcpHandler,
+  DEFAULT_MAX_REQUEST_BODY_BYTES,
+  MAX_REQUEST_BODY_BYTES_CEILING,
+  resolveMaxRequestBodyBytes,
   startHttpServer,
   type HttpMcpHandler,
   type HttpServerOptions,
+  type MaxRequestBodyBytesConfigInput,
   type RunningHttpServer,
 } from './lib/http/server';
 export {

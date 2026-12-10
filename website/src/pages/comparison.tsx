@@ -44,10 +44,11 @@ const scorecardRows: ScorecardRowData[] = [
         registration is read-only-safe by default with separate write,
         activation, transport-mutation, destructive-delete, and
         external-side-effect gates. Exact operation/action deny rules are
-        enforced before allows, while advertised-schema and tools/list pruning
-        remain absent. The CLI evaluates the same policy in one central
-        pre-action boundary when explicitly configured, and optional local JSONL
-        audit events are available.
+        enforced before allows and are also projected into static startup MCP
+        tools/list discovery by omitting denied operations or enum actions. The
+        CLI evaluates the same policy in one central pre-action boundary when
+        explicitly configured, and optional local JSONL audit events are
+        available.
       </>
     ),
     boundary: (
@@ -57,8 +58,8 @@ const scorecardRows: ScorecardRowData[] = [
         and local audit is not a centralized audit pipeline. Destination-aware
         scoped invocation already provides narrower operation/tool filtering;
         abapify still lacks ARC-1-style hosted multi-user governance, per-user
-        rate limiting, schema pruning/hyperfocused mode, identity-, feature-,
-        and deny-driven tool pruning across the general MCP surface, and
+        rate limiting, hyperfocused mode, dynamic per-request identity- and
+        feature-driven schema pruning across the general MCP surface, and
         validated BTP operation evidence.
       </>
     ),
@@ -154,8 +155,8 @@ const scorecardRows: ScorecardRowData[] = [
     status: 'Partial',
     position: (
       <>
-        The generated compatibility matrix snapshot reports 99 object rows, 36
-        ADK registrations, 85 rows with passing AFF fixture examples, and 214
+        The generated compatibility matrix snapshot reports 100 object rows, 37
+        ADK registrations, 85 rows with passing AFF fixture examples, and 215
         native operation/surface cells. CLI↔MCP parity tests and the offline MCP
         benchmark add repository-level evidence.
       </>
@@ -439,11 +440,18 @@ function McpRow(): React.JSX.Element {
         hatches; no capability is removed. The offline benchmark compares the
         120-tool explicit full surface with the eight-tool facade, including
         serialized schema size, approximate token cost, and minimum scripted
-        round trips — not real LLM tool-selection success rates.
+        round trips — not real LLM tool-selection success rates. Streamable HTTP
+        admission is bounded to a configurable uncompressed JSON body cap (100
+        KiB default, 16 MiB ceiling), rejects non-identity request encodings,
+        and emits baseline browser/security headers; this is edge hardening, not
+        hosted governance or per-user quota evidence.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
           <Evidence href="/mcp/ergonomics-benchmark">
             ergonomics benchmark
+          </Evidence>
+          <Evidence href="/security#http-admission-and-response-header-baseline">
+            HTTP admission hardening
           </Evidence>
           <Evidence href="https://github.com/abapify/adt-cli/tree/main/packages/adt-cli/tests/e2e">
             CLI↔MCP parity tests
@@ -511,7 +519,8 @@ function WriteSafetyRow(): React.JSX.Element {
         registration is read-only-safe by default with separate risk gates and
         exact operation/action deny enforcement. CLI pre-action enforcement uses
         the same evaluator when explicitly configured, and optional local JSONL
-        audit events can be enabled. Schema pruning and hyperfocused mode are
+        audit events can be enabled. Static startup deny-driven MCP discovery
+        projection exists, but dynamic schema pruning and hyperfocused mode are
         still absent. The remaining boundary is material: CLI enforcement is
         opt-in, plugin sandboxing is incomplete, direct SDK/service calls and
         future REST writes are outside that CLI boundary, and local audit is not
@@ -727,7 +736,8 @@ function ArcStrengths(): React.JSX.Element {
               dynamic tool pruning. abapify now has a shared write-policy
               evaluator, MCP read-only-safe defaults, exact operation/action
               deny enforcement, opt-in CLI enforcement, and optional local audit
-              events, but not schema pruning or an equivalent hosted multi-user
+              events and static deny-driven MCP discovery projection, but not
+              dynamic schema pruning or an equivalent hosted multi-user
               governance and audit control plane.
             </p>
           </div>

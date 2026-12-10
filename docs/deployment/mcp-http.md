@@ -150,6 +150,7 @@ curl -k -sf https://127.0.0.1:3000/healthz
 | `--cors-origin <origin>` (repeatable)     | `MCP_CORS_ORIGIN` (CSV)                                                                                                 | —                         | CORS allow-list. Omit to block cross-origin browser clients.                                                                                                                                                                                                                    |
 | `--tool-surface <mode>`                   | `MCP_TOOL_SURFACE`                                                                                                      | `facade`                  | Tool surface: `facade` (canonical intent facade only — the default production surface), `full` (explicit advanced escape hatch: fine-grained tools only), or `both` (explicit transitional/debug surface). The CLI flag wins over the environment. Invalid values fail startup. |
 | `--write-safety-audit-log <path>`         | `ADT_WRITE_SAFETY_AUDIT_LOG`                                                                                            | disabled                  | Absolute local JSONL path for security-relevant write-safety decisions. CLI flag wins; empty/relative values fail startup.                                                                                                                                                      |
+| `--max-request-body-bytes <bytes>`        | `MCP_MAX_REQUEST_BODY_BYTES`                                                                                            | `102400`                  | Maximum uncompressed MCP JSON request body in bytes. Must be a positive base-10 safe integer no greater than `16777216` (16 MiB); invalid values fail startup.                                                                                                                  |
 | `--tls-cert <path>`                       | `MCP_TLS_CERT`                                                                                                          | —                         | PEM-encoded server certificate. Required for the HTTPS listener.                                                                                                                                                                                                                |
 | `--tls-key <path>`                        | `MCP_TLS_KEY`                                                                                                           | —                         | PEM-encoded server private key. Required for the HTTPS listener.                                                                                                                                                                                                                |
 | —                                         | `SAP_SYSTEMS_JSON`                                                                                                      | —                         | Inline multi-system registry as JSON (see [Multi-system configuration](#multi-system-configuration)).                                                                                                                                                                           |
@@ -180,6 +181,96 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
 
 Repo-root `key.pem`/`cert.pem` files are covered by `.gitignore` — the
 private key cannot be committed accidentally.
+
+## HTTP request admission and security headers
+
+`POST /mcp` accepts uncompressed JSON bodies up to **102400 bytes (100 KiB)**
+by default. Operators can raise or lower that cap within the hard ceiling of
+**16777216 bytes (16 MiB)**.
+
+> **Migration note (pre-1.0 breaking behavior change):** the configurable
+> 100 KiB default deliberately tightens the previous unconfigurable internal
+> 4 MiB parser cap. Clients that previously pushed large single-request
+> payloads — most commonly large source writes — may now receive a 413.
+> Operators who intentionally need larger requests can approve that explicitly
+> by setting `--max-request-body-bytes` / `MCP_MAX_REQUEST_BODY_BYTES` (up to
+> the 16 MiB ceiling); alternatively, large writes can be split into smaller
+> method/section edits that fit the default cap.
+
+```bash
+adt-mcp-http --max-request-body-bytes 262144
+# or
+MCP_MAX_REQUEST_BODY_BYTES=262144 adt-mcp-http
+```
+
+Configuration precedence is explicit embedding server option
+(`maxRequestBodyBytes`) > `--max-request-body-bytes` >
+`MCP_MAX_REQUEST_BODY_BYTES` > the default. The standalone CLI has no separate
+embedding option, so its observable order is CLI flag > environment > default.
+Empty, non-numeric, fractional, exponent-form, signed, zero, negative,
+non-finite, unsafe, or over-ceiling values fail startup rather than falling
+back silently.
+
+Bytes are counted before JSON parsing and while the request streams, including
+chunked transfer encoding. A body that crosses the configured cap receives a
+deterministic JSON **413** response whose error data contains `maxBytes`; the
+response does not echo request payload bytes. Declared over-limit
+`Content-Length` values are rejected before parsing. JSON parse failures are
+also deterministic and do not reflect parser-controlled payload fragments.
+
+Request compression is not enabled for inbound MCP bodies. Any non-identity
+content coding (for example `gzip` or `br`) receives a deterministic JSON
+**415** response with `Accept-Encoding: identity`. Empty `Content-Encoding`
+list members declare no coding and are treated as uncompressed. This
+fail-closed choice is deliberate: the server cannot enforce an uncompressed
+byte cap after decompression it does not perform. Send plain
+`application/json` instead.
+
+**Early admission rejections close the connection.** The 413 responses
+(streaming or declared over-limit) and the 415 response are emitted before the
+request body has been — or can be — fully consumed, so the remainder of the
+upload is ambiguous: the server cannot know where a following request on the
+same connection would start, and draining a slow or nonterminating upload would
+hold connection and memory resources indefinitely. These responses therefore
+carry an explicit `Connection: close` header and the server closes the socket
+after the response rather than supporting keep-alive reuse of the connection.
+HTTP clients transparently open a new connection for the next request, so
+well-behaved MCP clients are unaffected; in-cap requests that fail JSON parsing
+after their body was fully consumed keep normal keep-alive semantics.
+
+Every HTTP response carries this baseline browser/security header set:
+
+```text
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+```
+
+On real TLS sockets the server additionally sends
+`Strict-Transport-Security: max-age=15552000`; plaintext embedded handlers do
+not receive HSTS because they cannot truthfully promise an HTTPS-only origin.
+User agents ignore HSTS received over plaintext, but this implementation does
+not rely on the fact that user agents ignore plaintext HSTS to mask deployment ambiguity:
+HSTS is an origin-wide policy, and an embedded plaintext handler cannot know whether it
+is behind a TLS-terminating proxy or whether that proxy also serves other
+plaintext routes. When a proxy owns the public HTTPS boundary and the operator
+intends HTTPS-only access, the proxy is the correct place to add HSTS. The
+direct standalone listener already requires TLS, so genuine TLS responses carry
+the header. The JSON API has no browser-rendered static content, so the
+restrictive CSP, frame denial, referrer suppression, and content-type sniffing controls are
+low-cost baseline defenses. `Cross-Origin-Resource-Policy: same-origin` blocks
+cross-origin `no-cors` embedding; credentialed browser MCP access remains
+governed by the explicit CORS allow-list. These headers do not replace the SSE
+content type, disable streaming, or add cache policy, and they apply to
+success, authentication failure, JSON errors, 404/405, CORS responses and
+preflights, initialize/session responses, and `/healthz`.
+
+This is request-admission and browser-header hardening only. It is not a
+per-user quota, hosted governance control plane, central audit mechanism,
+SAP-bound concurrency limiter, or BTP validation claim.
 
 ## Authentication modes
 
