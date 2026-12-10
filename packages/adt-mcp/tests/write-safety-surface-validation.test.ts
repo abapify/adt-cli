@@ -14,8 +14,8 @@ import {
   MCP_WRITE_SAFETY_ENV,
   McpWriteSafetyConfigError,
   resolveMcpWriteSafetyPolicy,
-  validateMcpWriteSafetyPolicyForSurface,
 } from '../src/lib/write-safety-config';
+import { validateMcpWriteSafetyPolicyForSurface } from '../src/lib/write-safety-surface-validation';
 import type { ToolContext } from '../src/lib/types';
 
 function offlineContext(): ToolContext {

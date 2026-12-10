@@ -27,9 +27,9 @@ import {
 import type { McpRequestAccess } from './tools/scope-catalogue';
 import {
   resolveMcpWriteSafetyPolicy,
-  validateMcpWriteSafetyPolicyForSurface,
   writeSafetyPolicyFromEnv,
 } from './write-safety-config';
+import { validateMcpWriteSafetyPolicyForSurface } from './write-safety-surface-validation';
 import {
   createJsonlWriteSafetyAuditSink,
   resolveWriteSafetyAuditLogPath,

@@ -19,9 +19,9 @@ export {
   MCP_WRITE_SAFETY_ENV,
   McpWriteSafetyConfigError,
   resolveMcpWriteSafetyPolicy,
-  validateMcpWriteSafetyPolicyForSurface,
   writeSafetyPolicyFromEnv,
 } from './lib/write-safety-config';
+export { validateMcpWriteSafetyPolicyForSurface } from './lib/write-safety-surface-validation';
 
 export { registerTools } from './lib/tools/index';
 /**

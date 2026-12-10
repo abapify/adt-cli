@@ -60,9 +60,9 @@ import {
 } from '@abapify/adt-services';
 import {
   resolveMcpWriteSafetyPolicy,
-  validateMcpWriteSafetyPolicyForSurface,
   writeSafetyPolicyFromEnv,
 } from '../write-safety-config';
+import { validateMcpWriteSafetyPolicyForSurface } from '../write-safety-surface-validation';
 import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
 import { createCorsHandler } from './cors';
 
