@@ -41,5 +41,9 @@ COPY --chown=root:root --chmod=755 docker-entrypoint.adt-server.sh /usr/local/bi
 ENV HOME=/home/appuser NODE_ENV=production ADT_SERVER_HOST=0.0.0.0 ADT_SERVER_PORT=3002
 EXPOSE 3002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD wget -q -O- http://127.0.0.1:3002/readyz || exit 1
+# The entrypoint starts as root only long enough to copy file-backed secrets
+# into private temporary files, then execs setpriv as appuser. Adding USER here
+# would break that runtime secret handoff while not improving the final process
+# privilege boundary.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.adt-server.sh"]
 CMD ["node", "/app/packages/adt-server/dist/bin/adt-server.mjs"]
