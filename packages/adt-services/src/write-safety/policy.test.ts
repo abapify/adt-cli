@@ -700,6 +700,18 @@ describe('write-safety policy evaluator', () => {
       mutationSuppressed: true,
     });
     expect(dryRunDeny.effectiveRiskClasses).toEqual(['read']);
+
+    const materializedDryRunDeny = evaluateWriteSafetyPolicy(
+      invocation('checkin', { input: { dryRun: true } }),
+      { ...allRisksEnabled, denyActions: ['checkin'] },
+      { mutationMaterialized: true },
+    );
+    expect(materializedDryRunDeny).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'WRITE_SAFETY_ACTION_DENIED',
+      mutationSuppressed: false,
+    });
+    expect(materializedDryRunDeny.effectiveRiskClasses).toEqual(['activation']);
   });
 
   it('matches exact actions case-sensitively without denying sibling actions', () => {

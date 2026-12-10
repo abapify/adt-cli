@@ -273,12 +273,15 @@ function matchingExplicitDenyRule(
 function explicitDenialInputEffects(
   match: ExactInventoryMatch | undefined,
   invocation: WriteSafetyOperationInvocation,
+  evaluationOptions: WriteSafetyEvaluationOptions,
 ): InputEffects | undefined {
   if (!match) return undefined;
-  return deriveInputEffects(match.entry, invocation.input, [
-    match.entry.riskClass,
-    ...(match.binding.additionalRiskClasses ?? []),
-  ]);
+  return deriveInputEffects(
+    match.entry,
+    invocation.input,
+    [match.entry.riskClass, ...(match.binding.additionalRiskClasses ?? [])],
+    { honorMutationSuppression: !evaluationOptions.mutationMaterialized },
+  );
 }
 
 function explicitDenialFacts(
@@ -298,6 +301,7 @@ function explicitDenialFacts(
 function explicitActionDenial(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision | undefined {
   const rule = matchingExplicitDenyRule(invocation, policy);
   if (rule === undefined) return undefined;
@@ -308,7 +312,10 @@ function explicitActionDenial(
   return deny(
     'WRITE_SAFETY_ACTION_DENIED',
     `Explicit write-safety deny rule ${JSON.stringify(rule)} denies this operation/action before any allow decision.`,
-    explicitDenialFacts(match, explicitDenialInputEffects(match, invocation)),
+    explicitDenialFacts(
+      match,
+      explicitDenialInputEffects(match, invocation, evaluationOptions),
+    ),
   );
 }
 
@@ -320,8 +327,13 @@ function explicitActionDenial(
 export function evaluateWriteSafetyActionDenial(
   invocation: WriteSafetyOperationInvocation,
   policy: WriteSafetyPolicy = {},
+  evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision | undefined {
-  return explicitActionDenial(invocation, resolveWriteSafetyPolicy(policy));
+  return explicitActionDenial(
+    invocation,
+    resolveWriteSafetyPolicy(policy),
+    evaluationOptions,
+  );
 }
 
 function createUnknownFacts(readShaped: boolean): DecisionFacts {
@@ -371,7 +383,11 @@ export function evaluateWriteSafetyPolicy(
   evaluationOptions: WriteSafetyEvaluationOptions = {},
 ): WriteSafetyPolicyDecision {
   const resolvedPolicy = resolveWriteSafetyPolicy(policy);
-  const actionDenial = explicitActionDenial(invocation, resolvedPolicy);
+  const actionDenial = explicitActionDenial(
+    invocation,
+    resolvedPolicy,
+    evaluationOptions,
+  );
   if (actionDenial) return actionDenial;
   const matches = findExactInventoryMatches(invocation);
   if (matches.length === 0) {
