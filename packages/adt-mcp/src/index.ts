@@ -7,8 +7,11 @@
 
 export { createMcpServer, type McpServerOptions } from './lib/server';
 export {
+  MCP_CANONICAL_FACADE_TOOL_NAMES,
   MCP_TOOL_SURFACE_MODES,
+  isMcpOperationServedBySurface,
   McpToolSurfaceConfigError,
+  mcpSurfacesServingOperation,
   resolveMcpToolSurface,
   type McpToolSurface,
 } from './lib/tool-surface';
@@ -18,6 +21,7 @@ export {
   resolveMcpWriteSafetyPolicy,
   writeSafetyPolicyFromEnv,
 } from './lib/write-safety-config';
+export { validateMcpWriteSafetyPolicyForSurface } from './lib/write-safety-surface-validation';
 
 export { registerTools } from './lib/tools/index';
 /**

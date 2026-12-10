@@ -17,6 +17,9 @@ import {
   actionClassesForMcpTool,
   MCP_TOOL_SCOPE_CATALOGUE,
 } from './tools/scope-catalogue';
+import { McpWriteSafetyConfigError } from './write-safety-config-error';
+
+export { McpWriteSafetyConfigError };
 
 export const MCP_WRITE_SAFETY_ENV = {
   readOnly: 'MCP_WRITE_SAFETY_READ_ONLY',
@@ -36,10 +39,6 @@ export const MCP_WRITE_SAFETY_ENV = {
 } as const;
 
 type Env = Readonly<Record<string, string | undefined>>;
-
-export class McpWriteSafetyConfigError extends Error {
-  override readonly name = 'McpWriteSafetyConfigError';
-}
 
 function parseBooleanEnv(
   env: Env,

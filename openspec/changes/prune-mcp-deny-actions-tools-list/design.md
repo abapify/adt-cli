@@ -4,7 +4,7 @@
 
 `tools/list` is a discovery projection of the static write-safety policy resolved when the MCP server/embedding composition is constructed. It is not enforcement and never mutates the registered handler, runtime policy, or direct-call input validation semantics. A direct call to a hidden tool or a call using a pruned action still reaches the existing write-safety interception path and returns `WRITE_SAFETY_ACTION_DENIED` when the exact deny rule matches.
 
-The projection is deterministic and side-effect free. It parses each configured rule once with the existing exported `parseWriteSafetyDenyAction` grammar from `@abapify/adt-services`; MCP does not duplicate the grammar or introduce regular-expression matching. Rules that cannot apply to a registered/served tool are projection no-ops. Normal MCP startup catalogue validation remains the fail-fast authority for typo-shaped configuration; this defensive no-op only prevents malformed or partially composed embedded registries from crashing discovery.
+The projection is deterministic and side-effect free. It parses each configured rule once with the existing exported `parseWriteSafetyDenyAction` grammar from `@abapify/adt-services`; MCP does not duplicate the grammar or introduce regular-expression matching. Rules that cannot apply to a registered/served tool are defensive projection no-ops only in low-level custom composition. Normal MCP startup catalogue validation remains the fail-fast authority for typo-shaped configuration, and supported production composition additionally fails closed for catalogued operations unserved by the active surface; this defensive no-op only prevents malformed or partially composed embedded registries from crashing discovery.
 
 ## Generic deny projection helper
 

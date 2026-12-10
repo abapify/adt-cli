@@ -13,25 +13,27 @@ import {
   writeSafetyServer,
   type McpWriteSafetyAuditOptions,
 } from './tools/write-safety';
-import { createSourceCapabilityRegistry } from './source-capabilities.js';
+import { createSourceCapabilityRegistry } from './source-capabilities';
 import type { ConnectionParams, ToolContext } from './types';
-import type { SessionRegistry } from './session/registry.js';
+import type { SessionRegistry } from './session/registry';
 import type {
   DestinationContextRegistry,
   RequestIdentity,
-} from './session/destination-registry.js';
+} from './session/destination-registry';
 import {
   destinationModeServer,
   installDestinationModeToolListProjection,
-} from './tools/destination-mode.js';
-import type { McpRequestAccess } from './tools/scope-catalogue.js';
+} from './tools/destination-mode';
+import type { McpRequestAccess } from './tools/scope-catalogue';
 import {
   resolveMcpWriteSafetyPolicy,
   writeSafetyPolicyFromEnv,
 } from './write-safety-config';
+import { validateMcpWriteSafetyPolicyForSurface } from './write-safety-surface-validation';
 import {
   createJsonlWriteSafetyAuditSink,
   resolveWriteSafetyAuditLogPath,
+  type ResolvedWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
@@ -93,14 +95,15 @@ export interface McpServerOptions {
   /**
    * Explicit tool surface. Defaults to the canonical `facade` surface when
    * neither the option nor `MCP_TOOL_SURFACE` is set; `full` and `both`
-   * remain explicit escape hatches. Invalid values throw.
+   * remain explicit escape hatches. Invalid values throw. Exact `denyActions`
+   * rules whose operations this surface cannot serve fail construction.
    */
   toolSurface?: McpToolSurface;
 }
 
 function resolveServerWriteSafetyPolicy(
   writeSafetyPolicy: WriteSafetyPolicy | undefined,
-): WriteSafetyPolicy {
+): ResolvedWriteSafetyPolicy {
   return writeSafetyPolicy === undefined
     ? writeSafetyPolicyFromEnv()
     : resolveMcpWriteSafetyPolicy(writeSafetyPolicy);
@@ -228,11 +231,15 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
 
   const effectiveWriteSafetyPolicy =
     resolveServerWriteSafetyPolicy(writeSafetyPolicy);
+  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
+  validateMcpWriteSafetyPolicyForSurface(
+    effectiveWriteSafetyPolicy,
+    effectiveToolSurface,
+  );
   const writeSafetyAudit = resolveMcpWriteSafetyAudit(
     writeSafetyAuditLogPath,
     requestIdentity,
   );
-  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
 
   const sourceCapabilities = createSourceCapabilityRegistry();
 

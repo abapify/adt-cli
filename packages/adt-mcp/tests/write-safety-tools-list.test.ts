@@ -163,7 +163,6 @@ describe('write-safety deny-action tools/list projection', () => {
           'sap_admin.gcts_*',
           'sap_admin.connect',
           'sap_read.source',
-          'gcts_config.set',
         ],
       },
       'facade',
@@ -196,11 +195,6 @@ describe('write-safety deny-action tools/list projection', () => {
       );
       assert.equal(adminActions.includes('system_info'), true);
       assert.equal(adminActions.includes('certificates_upload'), true);
-      assert.equal(
-        toolNames(tools).includes('gcts_config'),
-        false,
-        'the unserved fine-grained catalogued operation remains a projection no-op in facade mode',
-      );
 
       const hiddenDirectCall = await client.callTool({
         name: 'sap_write',
@@ -342,19 +336,16 @@ describe('write-safety deny-action tools/list projection', () => {
     assert.equal(toolNames(tools).includes('update_source'), false);
   });
 
-  it('preserves a same-named embedding-owned tool outside wrapper ownership', async () => {
+  it('preserves a same-named embedding-owned tool outside low-level wrapper ownership', async () => {
     const server = createRawServer();
     server.tool('update_source', {}, async () => ({
       content: [{ type: 'text' as const, text: 'embedding-owned' }],
     }));
-    registerTools(
-      server,
-      offlineContext(),
-      { denyActions: ['update_source'] },
-      'facade',
-    );
+    const guarded = writeSafetyServer(server, {
+      denyActions: ['update_source'],
+    });
 
-    await withClient(server, async (client) => {
+    await withClient(guarded, async (client) => {
       const tools = (await client.listTools()).tools;
       assert.ok(toolNames(tools).includes('update_source'));
 
@@ -367,6 +358,21 @@ describe('write-safety deny-action tools/list projection', () => {
         type: 'text',
         text: 'embedding-owned',
       });
+    });
+  });
+
+  it('treats an unregistered catalogued rule as a defensive projection no-op only in low-level composition', async () => {
+    const server = createRawServer();
+    const guarded = writeSafetyServer(server, {
+      denyActions: ['update_source'],
+    });
+    guarded.tool('embedding_action', {}, async () => ({
+      content: [{ type: 'text' as const, text: 'embedding-owned' }],
+    }));
+
+    await withClient(guarded, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.deepEqual(toolNames(tools), ['embedding_action']);
     });
   });
 

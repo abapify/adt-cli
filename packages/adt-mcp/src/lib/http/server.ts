@@ -20,13 +20,13 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createMcpServer } from '../server.js';
-import { createSessionRegistry } from '../session/registry.js';
-import type { SessionRegistry } from '../session/registry.js';
+import { createMcpServer } from '../server';
+import { createSessionRegistry } from '../session/registry';
+import type { SessionRegistry } from '../session/registry';
 import type {
   DestinationContextRegistry,
   RequestIdentity,
-} from '../session/destination-registry.js';
+} from '../session/destination-registry';
 import {
   isMcpDestinationKey,
   isMcpOperationClass,
@@ -34,16 +34,13 @@ import {
   type McpFrozenSourceAccess,
   type McpScopedAccess,
   type McpRequestAccess,
-} from '../tools/scope-catalogue.js';
-import {
-  loadMultiSystemConfig,
-  type MultiSystemConfig,
-} from './multi-system.js';
+} from '../tools/scope-catalogue';
+import { loadMultiSystemConfig, type MultiSystemConfig } from './multi-system';
 import {
   isSafeExecuteOperationId,
   isSafeExecuteSurfaceForOperation,
 } from '../safe-execute-operations';
-import { createAuthMiddleware, type AuthMode, type UserHint } from './auth.js';
+import { createAuthMiddleware, type AuthMode, type UserHint } from './auth';
 import {
   isMcpInvocationDispatchPolicySupported,
   parseAiReviewFrozenSourcePolicy,
@@ -51,12 +48,12 @@ import {
   parseFrozenSource,
   parseScopedAdtInvocationPolicy,
   parseSafeExecutePolicy,
-} from './invocation.js';
+} from './invocation';
 import type {
   McpInvocationVerifier,
   TrustedMcpInvocationClaims,
-} from './invocation.js';
-import type { OAuthOptions } from './oauth.js';
+} from './invocation';
+import type { OAuthOptions } from './oauth';
 import {
   resolveWriteSafetyAuditLogPath,
   type WriteSafetyPolicy,
@@ -65,8 +62,9 @@ import {
   resolveMcpWriteSafetyPolicy,
   writeSafetyPolicyFromEnv,
 } from '../write-safety-config';
+import { validateMcpWriteSafetyPolicyForSurface } from '../write-safety-surface-validation';
 import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
-import { createCorsHandler } from './cors.js';
+import { createCorsHandler } from './cors';
 
 export interface HttpServerOptions {
   /** Port to listen on. Default: `MCP_PORT` env or 3000. */
@@ -113,7 +111,7 @@ export interface HttpServerOptions {
    * Not part of the public API.
    * @internal
    */
-  onOAuthUserHint?: (hint: import('./auth.js').UserHint | undefined) => void;
+  onOAuthUserHint?: (hint: import('./auth').UserHint | undefined) => void;
   /**
    * CORS allow-list. Exact-match origins only (plus `'*'` for dev).
    * Undefined or empty = CORS disabled (no headers added).
@@ -147,16 +145,16 @@ export interface HttpServerOptions {
       invocation?: TrustedMcpInvocationClaims;
     }) => McpRequestAccess | undefined;
     resolveFrozenSource?: NonNullable<
-      import('../types.js').ToolContext['resolveFrozenSource']
+      import('../types').ToolContext['resolveFrozenSource']
     >;
     consumeExecutionAuthorization?: NonNullable<
-      import('../types.js').ToolContext['consumeExecutionAuthorization']
+      import('../types').ToolContext['consumeExecutionAuthorization']
     >;
     reportExecutionOutcome?: NonNullable<
-      import('../types.js').ToolContext['reportExecutionOutcome']
+      import('../types').ToolContext['reportExecutionOutcome']
     >;
     executeWithDeadline?: NonNullable<
-      import('../types.js').ToolContext['executeWithDeadline']
+      import('../types').ToolContext['executeWithDeadline']
     >;
   };
   /** Explicit write-safety posture for embedded/test servers; env is used when omitted. */
@@ -170,7 +168,8 @@ export interface HttpServerOptions {
    * Explicit MCP tool surface. Defaults to the canonical `facade` surface
    * when neither the option nor `MCP_TOOL_SURFACE` is set; `full` and
    * `both` remain explicit escape hatches. Invalid values throw before the
-   * HTTP listener starts.
+   * HTTP listener starts. Exact `denyActions` rules whose operations this
+   * surface cannot serve also fail listener startup.
    */
   toolSurface?: McpToolSurface;
   /** Inject a logger that writes to stderr by default. */
@@ -724,6 +723,8 @@ export function createHttpMcpHandler(
   const writeSafetyPolicy = resolveMcpWriteSafetyPolicy(
     options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
   );
+  const toolSurface = resolveMcpToolSurface(options.toolSurface);
+  validateMcpWriteSafetyPolicyForSurface(writeSafetyPolicy, toolSurface);
   // Validate/resolve once at listener startup. This keeps malformed explicit
   // or shared-environment audit configuration fail-fast instead of turning
   // the first MCP session initialization into a generic transport error.
@@ -733,7 +734,6 @@ export function createHttpMcpHandler(
       : {}),
     env: process.env,
   });
-  const toolSurface = resolveMcpToolSurface(options.toolSurface);
 
   // One transport per MCP session, plus the paired McpServer that owns it.
   // The SDK expects `server.connect(transport)` to be called once per pair.

@@ -234,16 +234,19 @@ action; `<operation>.<prefix>*` is a prefix wildcard only in the action
 segment. `<operation>.*` is legal for invocations that have a canonical action;
 no action-qualified rule matches when the canonical action is undefined. Rules
 do not include a surface qualifier; MCP and CLI use separate surface-specific
-configuration, and a shared policy reused across surfaces applies the same
-exact operation/action rule in each surface. Facade and fine-grained MCP tool
+configuration. A shared policy reused across surfaces keeps the same exact
+operation/action grammar and matching semantics, but surface-specific startup
+validation still decides whether that exact identity can be configured for the
+active surface. Facade and fine-grained MCP tool
 identities remain distinct: `sap_write.delete_object` does not deny the
 fine-grained `delete_object` operation when the explicit `full`/`both` surface
 serves both forms. CLI operations are command paths, so internal spaces are
 significant and allowed (for example `source put`). One unescaped dot separates
 operation and action; a literal dot inside either segment is written as `\.`,
 so a dotted SDK operation such as `CheckinService.checkin` is targeted as
-`CheckinService\.checkin`. Examples are `sap_write.delete_object`,
-`sap_admin.gcts_*`, and `update_source`. Wildcards in the operation segment,
+`CheckinService\.checkin`. MCP examples are `sap_write.delete_object` and
+`sap_admin.gcts_*` for `facade`/`both`, or `update_source` for `full`/`both`.
+Wildcards in the operation segment,
 non-final or multiple wildcards, extra unescaped dot separators, invalid
 backslash escapes, and empty entries or segments are startup/configuration
 errors rather than being ignored. Matching explicit denies win over reads, unknown
@@ -254,26 +257,38 @@ connect/disconnect control-plane carveout, and use
 MCP validates these rules at startup against its static catalogue. The
 operation must be catalogued, action-qualified rules require a dynamic-action
 tool, and exact or prefix actions must match declared actions; CLI validation
-uses the shared grammar only because the CLI command inventory is sparse. MCP
-uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI uses
-`ADT_WRITE_SAFETY_DENY_ACTIONS` or `writeSafety.denyActions`, with the
+uses the shared grammar only because the CLI command inventory is sparse.
+Supported production MCP composition (`createMcpServer`, direct
+`registerTools`, and HTTP listener startup) additionally validates exact
+operation membership in the resolved active tool surface before serving. A
+catalogued operation unserved by that surface is a fail-closed configuration
+error, not a portable discovery no-op: `delete_object` is invalid for
+`facade`, `sap_write.delete_object` is invalid for `full`, and both exact
+forms are valid for `both`. MCP uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI
+uses `ADT_WRITE_SAFETY_DENY_ACTIONS` or `writeSafety.denyActions`, with the
 environment list overriding the file list.
 
 For MCP, the resolved static startup/embedding policy is also projected into
 `tools/list` discovery. An operation-only rule omits the exactly named
 registered tool. Exact and prefix action rules remove matching entries from a
-dynamic action enum, and the whole dynamic tool is omitted when every otherwise advertised action is denied. `gcts_config` uses the same generic action projection as the
-facade tools. Rules for catalogued operations absent from the selected surface
-are discovery no-ops. In destination/scoped composition this pruning is
-additional to class, scoped, safe-execute, frozen-source, and destination
-filtering rather than a replacement. Discovery is not enforcement and is not a
-per-request dynamic policy or hyperfocused mode: registered handlers and
-direct-call schemas are not mutated, so a direct call to a hidden operation or
-action still reaches write-safety enforcement and returns
-`WRITE_SAFETY_ACTION_DENIED`. In custom direct composition, tools registered
-outside the ADT write-safety wrapper are outside that enforcement boundary and
-remain visible unchanged, even if their names collide with catalogued
-operations absent from the selected ADT surface.
+dynamic action enum, and the whole dynamic tool is omitted when every
+otherwise advertised action is denied. `gcts_config` uses the same generic
+action projection as the facade tools. In destination/scoped composition this
+pruning is additional to class, scoped, safe-execute, frozen-source, and
+destination filtering rather than a replacement. Discovery is not enforcement
+and is not a per-request dynamic policy or hyperfocused mode: registered
+handlers and direct-call schemas are not mutated, so a direct call to a hidden
+operation or action still reaches write-safety enforcement and returns
+`WRITE_SAFETY_ACTION_DENIED`.
+
+The low-level `writeSafetyServer` wrapper has no tool-surface parameter and
+does not invent one. Active-surface validation therefore belongs to the
+supported production registration/server composition boundaries; an embedder
+intentionally composing the low-level primitive must use those boundaries or
+perform equivalent validation against its actual registry. In low-level custom
+composition, tools registered outside the ADT write-safety wrapper are outside
+that enforcement boundary and remain visible unchanged, even if their names
+collide with catalogued operations.
 
 MCP tool registration is wrapped in that evaluator by default. MCP's default
 posture is read-only unless the operator explicitly sets MCP write-safety

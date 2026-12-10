@@ -143,7 +143,8 @@ import {
   resolveMcpWriteSafetyPolicy,
   writeSafetyPolicyFromEnv,
 } from '../write-safety-config';
-import type { McpToolSurface } from '../tool-surface';
+import { validateMcpWriteSafetyPolicyForSurface } from '../write-safety-surface-validation';
+import { resolveMcpToolSurface, type McpToolSurface } from '../tool-surface';
 
 function registerFineGrainedToolDefinitions(
   server: McpServer,
@@ -302,7 +303,8 @@ export function registerToolDefinitions(
  * Public direct-composition helper. Canonical server construction uses
  * `createMcpServer`, which composes this boundary in the correct order with
  * destination/scoped execution; direct embedders still receive the safe
- * default here.
+ * default here. Exact `denyActions` operation identities are validated against
+ * the selected surface before this function mutates the target server.
  */
 export function registerTools(
   server: McpServer,
@@ -314,10 +316,15 @@ export function registerTools(
     writeSafetyPolicy === undefined
       ? writeSafetyPolicyFromEnv()
       : resolveMcpWriteSafetyPolicy(writeSafetyPolicy);
+  const effectiveToolSurface = resolveMcpToolSurface(toolSurface);
+  validateMcpWriteSafetyPolicyForSurface(
+    effectiveWriteSafetyPolicy,
+    effectiveToolSurface,
+  );
   registerToolDefinitions(
     writeSafetyServer(server, effectiveWriteSafetyPolicy),
     ctx,
-    toolSurface,
+    effectiveToolSurface,
   );
   installWriteSafetyToolListProjection(server);
 }

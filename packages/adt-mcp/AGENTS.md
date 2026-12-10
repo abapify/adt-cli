@@ -111,6 +111,14 @@ shared write-safety inventory binding, and any exact argument mapping in that
 adapter in sync. Do not bypass the wrapper or implement a parallel per-tool
 policy check.
 
+`denyActions` production validation is surface-aware: canonical
+`createMcpServer`, direct `registerTools`, and HTTP listener startup reject a
+catalogued operation that the resolved `full`/`facade`/`both` surface cannot
+serve. The low-level `writeSafetyServer` wrapper intentionally has no surface
+parameter and does not perform that validation; do not invent a fake surface
+there. Embedders composing low-level primitives must use the production
+boundaries or validate against their actual registry themselves.
+
 ---
 
 ## Adding a New Tool
