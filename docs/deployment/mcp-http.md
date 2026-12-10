@@ -311,7 +311,9 @@ remote addresses share one `unknown` bucket.
 socket remote address and never trusts `X-Forwarded-For` implicitly. Behind a
 reverse proxy that strips client-supplied forwarding headers, operators can
 opt in with `--trust-proxy` / `MCP_TRUST_PROXY=1` / the `trustProxy` server
-option; the leftmost forwarding entry then keys the bucket and malformed
+option; embedded handlers honor truthy `MCP_TRUST_PROXY` when the server
+option is omitted, while explicit `trustProxy: false` wins over the
+environment. The leftmost forwarding entry then keys the bucket and malformed
 forwarding input fails closed to the socket address. Never enable this on a
 directly exposed listener — clients could rotate header values and bypass the
 limit entirely. This network-layer trust decision is independent of
@@ -319,10 +321,13 @@ limit entirely. This network-layer trust decision is independent of
 the other.
 
 **Scope honesty:** this is a per-process, in-memory, Layer-1 HTTP-edge control
-with bounded deterministic cleanup. The bounded store reserves one aggregate
-overflow bucket: if same-window key churn fills regular capacity, additional
-new keys share that bucket instead of evicting and resetting established
-client buckets. It is not a per-user MCP quota, not a central or
+with bounded deterministic cleanup. Windows use a monotonic clock and clamp
+backwards wall-clock movement so a backward clock step cannot lower the active
+window boundary or reset an exhausted allowance early. The bounded store
+reserves one aggregate overflow bucket: if same-window key churn fills regular
+capacity, additional new keys share that bucket instead of evicting and
+resetting established client buckets. It is not a per-user MCP quota, not a
+central or
 multi-instance global limiter (multi-instance deployments need edge/proxy
 coordination for a global limit), not SAP-bound concurrency control, and not
 hosted governance.

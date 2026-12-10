@@ -264,11 +264,13 @@ inside one end-site allocation shares a bucket; distinct prefixes do not),
 and missing/unparseable remote addresses share one `unknown` bucket. By
 default only the socket remote address is used and `X-Forwarded-For` is never
 trusted implicitly. The explicit `trustProxy` / `--trust-proxy` /
-`MCP_TRUST_PROXY` opt-in keys on the leftmost forwarding entry, fails closed
-to the socket address on malformed input, and is valid only behind a proxy
-that strips client-supplied forwarding headers — it is a separate
-network-layer trust decision from `trustForwardedAuth` and neither implies
-the other.
+`MCP_TRUST_PROXY` opt-in keys on the leftmost forwarding entry; embedded
+handlers honor truthy `MCP_TRUST_PROXY` when the server option is omitted,
+while explicit `trustProxy: false` wins over the environment. Forwarded input
+fails closed to the socket address on malformed input, and the mode is valid
+only behind a proxy that strips client-supplied forwarding headers — it is a
+separate network-layer trust decision from `trustForwardedAuth` and neither
+implies the other.
 
 Over-limit requests receive deterministic JSON HTTP 429 before authentication
 with no payload echo, `Retry-After`, and `RateLimit-Limit` /
@@ -281,9 +283,11 @@ unread upload on a keep-alive socket. In-cap `/mcp` responses carry the same
 
 Evidence is static, unit, and in-process mock/loopback HTTP coverage only; no
 live SAP or BTP validation is claimed. The store is in-memory and per-process
-with bounded deterministic expiry cleanup. It reserves one aggregate overflow
-bucket so same-window key churn cannot evict and reset established active
-client buckets. This control is not a per-user quota (Layer-2), not SAP-bound
+with bounded deterministic expiry cleanup. Windows use a monotonic clock and
+clamp backwards wall-clock movement so a backward clock step cannot reset an
+exhausted allowance early. It reserves one aggregate overflow bucket so
+same-window key churn cannot evict and reset established active client
+buckets. This control is not a per-user quota (Layer-2), not SAP-bound
 concurrency control (Layer-3), not a central or multi-instance global limiter
 (multi-instance deployments need edge/proxy coordination), not hosted
 governance, and not central audit.

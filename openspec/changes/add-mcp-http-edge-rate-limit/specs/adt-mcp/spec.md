@@ -88,8 +88,11 @@ keep-alive and SSE semantics.
 
 Each client key's allowance SHALL reset when the 60 second fixed window rolls
 over. `RateLimit-Reset` and `Retry-After` SHALL be derived from the same
-window-end calculation. Tests SHALL verify reset semantics with an injectable
-clock rather than wall-clock sleeps.
+window-end calculation. The production window clock SHALL be monotonic, and
+backwards movement of an underlying wall clock SHALL NOT lower the active
+window boundary or reset an exhausted allowance early. Tests SHALL verify
+reset and backwards-clock semantics with an injectable clock rather than
+wall-clock sleeps.
 
 #### Scenario: Window rollover restores allowance
 
@@ -97,6 +100,14 @@ clock rather than wall-clock sleeps.
 - **WHEN** the clock passes the end of window N
 - **THEN** the next request is counted against window N+1 with a full
   allowance
+
+#### Scenario: Backwards clock movement does not reset allowance
+
+- **GIVEN** a client key that exhausted window N
+- **WHEN** the underlying wall clock steps backward across the start of
+  window N before window N has elapsed
+- **THEN** the active window boundary does not move backward and the client
+  remains limited until the fixed window elapses
 
 ### Requirement: Bypass-resistant client key normalization
 
@@ -142,12 +153,11 @@ slice does not provide.
 ### Requirement: Explicit trusted-proxy opt-in with safe fallback
 
 By default the limiter SHALL use only the socket remote address and SHALL
-NOT trust `X-Forwarded-For` implicitly. The explicit operator opt-in
-(`trustProxy` server option, `--trust-proxy` CLI flag, `MCP_TRUST_PROXY`
-environment) keys on the leftmost forwarding entry; malformed or unparseable
-forwarding input SHALL fail closed to the socket remote address. This mode is
-valid only behind a proxy that strips client-supplied forwarding headers and
-SHALL be independent of `trustForwardedAuth`.
+NOT trust `X-Forwarded-For` implicitly. The explicit opt-in (`trustProxy`,
+`--trust-proxy`, or `MCP_TRUST_PROXY`) keys on the leftmost forwarding entry;
+malformed input SHALL fail closed to the socket address. The mode is valid
+only behind a proxy that strips client-supplied forwarding headers and is
+independent of `trustForwardedAuth`.
 
 #### Scenario: Default ignores forwarded headers
 
@@ -167,3 +177,23 @@ SHALL be independent of `trustForwardedAuth`.
 - **GIVEN** the trusted-proxy opt-in is enabled
 - **WHEN** the leftmost `X-Forwarded-For` entry is missing or unparseable
 - **THEN** the limiter keys on the socket remote address instead
+
+### Requirement: Trusted-proxy configuration precedence
+
+Embedded handlers SHALL honor truthy `MCP_TRUST_PROXY` only when no explicit
+`trustProxy` option exists. An explicit `trustProxy` boolean, including
+`false`, SHALL win over the environment.
+
+#### Scenario: Embedded environment opt-in unless explicitly overridden
+
+- **GIVEN** `MCP_TRUST_PROXY` is truthy and an embedded handler has no
+  explicit `trustProxy` option
+- **WHEN** a request carries a well-formed `X-Forwarded-For` list
+- **THEN** the limiter keys on the leftmost entry
+
+#### Scenario: Explicit embedded false wins over environment
+
+- **GIVEN** `MCP_TRUST_PROXY` is truthy and an embedded handler has explicit
+  `trustProxy: false`
+- **WHEN** a request carries a well-formed `X-Forwarded-For` list
+- **THEN** the limiter keys on the socket remote address only

@@ -11,6 +11,7 @@
  * global limit.
  */
 import http from 'node:http';
+import { performance } from 'node:perf_hooks';
 import ipaddr from 'ipaddr.js';
 import { writeEarlyAdmissionRejection } from './request-admission';
 
@@ -25,6 +26,26 @@ export interface McpHttpRateLimitConfigInput {
   cliValue?: string;
   /** Environment value; used only when neither higher-precedence value exists. */
   envValue?: string;
+}
+
+export interface McpHttpTrustProxyConfigInput {
+  /** Explicit server/CLI value; wins over the environment when defined. */
+  explicitValue?: boolean;
+  /** Environment value; used only when no explicit value exists. */
+  envValue?: string;
+}
+
+/**
+ * Resolve trusted-proxy keying without implicit trust. An explicit boolean
+ * value wins even when false; otherwise the same truthy environment spelling
+ * used by the standalone CLI is honored for embedded handlers.
+ */
+export function resolveMcpHttpTrustProxy(
+  input: McpHttpTrustProxyConfigInput = {},
+): boolean {
+  if (input.explicitValue !== undefined) return input.explicitValue;
+  if (!input.envValue) return false;
+  return ['1', 'true', 'yes', 'on'].includes(input.envValue.toLowerCase());
 }
 
 function parseRateLimitPerMinute(
@@ -180,6 +201,8 @@ export class FixedWindowRateLimiter {
   private readonly now: () => number;
   private readonly maxKeys: number;
   private readonly entries = new Map<string, WindowEntry>();
+  private lastNowMs: number | undefined;
+  private lastPurgedWindowStart: number | undefined;
   /**
    * Reserved aggregate bucket for keys that arrive after regular capacity is
    * reached. It cannot collide with normalized IP keys because those never
@@ -191,7 +214,7 @@ export class FixedWindowRateLimiter {
   constructor(options: FixedWindowRateLimiterOptions) {
     this.limit = options.limitPerMinute;
     this.windowMs = options.windowMs ?? RATE_LIMIT_WINDOW_MS;
-    this.now = options.now ?? (() => Date.now());
+    this.now = options.now ?? (() => performance.now());
     this.maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
   }
 
@@ -206,7 +229,12 @@ export class FixedWindowRateLimiter {
    * could reset a victim's allowance and turn the memory bound into a bypass.
    */
   check(key: string): RateLimitDecision {
-    const nowMs = this.now();
+    const observedNowMs = this.now();
+    // Clamp backwards clock movement instead of letting it lower the fixed
+    // window boundary and reset exhausted buckets. The production clock is
+    // monotonic; this guard also keeps injected/test clocks fail-closed.
+    const nowMs = Math.max(observedNowMs, this.lastNowMs ?? observedNowMs);
+    this.lastNowMs = nowMs;
     const windowStart = Math.floor(nowMs / this.windowMs) * this.windowMs;
     const resetSeconds = Math.max(
       1,
@@ -214,7 +242,13 @@ export class FixedWindowRateLimiter {
     );
     let entry = this.entries.get(key);
     if (!entry) {
-      this.purgeExpired(windowStart);
+      // Expiry cleanup is needed at most once per window. Overflow keys always
+      // miss their original key before aggregating, so an unconditional sweep
+      // here would scan the whole bounded store on every overflow request.
+      if (this.lastPurgedWindowStart !== windowStart) {
+        this.purgeExpired(windowStart);
+        this.lastPurgedWindowStart = windowStart;
+      }
       const regularCapacity = Math.max(0, this.maxKeys - 1);
       const bucketKey =
         this.entries.size < regularCapacity

@@ -78,6 +78,7 @@ import {
   clientIpKeyFromRequest,
   FixedWindowRateLimiter,
   resolveMcpHttpRateLimitPerMinute,
+  resolveMcpHttpTrustProxy,
   writeRateLimited,
 } from './rate-limit';
 
@@ -236,8 +237,11 @@ export interface HttpServerOptions {
    * that strips client-supplied forwarding headers — otherwise clients can
    * rotate keys and bypass the limit. Independent of `trustForwardedAuth`:
    * network-layer proxy trust and identity-layer forwarded authentication
-   * are separate operator decisions. Default false: only the socket remote
-   * address is used and forwarding headers are never trusted implicitly.
+   * are separate operator decisions. When this option is omitted,
+   * `MCP_TRUST_PROXY` is honored with the same truthy spelling as the
+   * standalone CLI; an explicit `false` wins over that environment. Default
+   * false: only the socket remote address is used and forwarding headers are
+   * never trusted implicitly.
    */
   trustProxy?: boolean;
   /** Inject a logger that writes to stderr by default. */
@@ -781,7 +785,10 @@ export function createHttpMcpHandler(
     rateLimitPerMinute > 0
       ? new FixedWindowRateLimiter({ limitPerMinute: rateLimitPerMinute })
       : undefined;
-  const trustProxy = options.trustProxy === true;
+  const trustProxy = resolveMcpHttpTrustProxy({
+    explicitValue: options.trustProxy,
+    envValue: process.env.MCP_TRUST_PROXY,
+  });
 
   const registry =
     options.registry ??

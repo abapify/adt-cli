@@ -43,6 +43,7 @@ import {
   startHttpServer,
   type HttpServerOptions,
 } from '../lib/http/server.js';
+import { resolveMcpHttpTrustProxy } from '../lib/http/rate-limit.js';
 import type { OAuthOptions } from '../lib/http/oauth.js';
 import type { MultiSystemConfig } from '../lib/http/multi-system.js';
 import { loadAdtConfigMultiSystem } from '../lib/http/adt-config-loader.js';
@@ -402,8 +403,10 @@ function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
     cliValue: args.httpRateLimitPerMinute,
     envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
   });
-  const trustProxy =
-    args.trustProxy || isTruthyEnv(process.env.MCP_TRUST_PROXY);
+  const trustProxy = resolveMcpHttpTrustProxy({
+    explicitValue: args.trustProxy,
+    envValue: process.env.MCP_TRUST_PROXY,
+  });
   if (trustProxy) {
     process.stderr.write(
       '[adt-mcp-http] WARN: --trust-proxy enabled — the edge rate limiter keys on the leftmost\n' +

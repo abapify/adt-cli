@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { describe, it, afterEach } from 'vitest';
+import { performance } from 'node:perf_hooks';
+import { describe, it, afterEach, vi } from 'vitest';
 import {
   createHttpMcpHandler,
   DEFAULT_MCP_HTTP_RATE_LIMIT_PER_MINUTE,
@@ -17,7 +18,10 @@ import {
   type HttpMcpHandler,
   type HttpServerOptions,
 } from '../src/lib/http/server.js';
-import { clientIpKeyFromRequest } from '../src/lib/http/rate-limit.js';
+import {
+  clientIpKeyFromRequest,
+  resolveMcpHttpTrustProxy,
+} from '../src/lib/http/rate-limit.js';
 import { createSessionRegistry } from '../src/lib/session/registry.js';
 
 const noopLog = () => undefined;
@@ -121,6 +125,29 @@ describe('MCP HTTP rate-limit configuration', () => {
         process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE = previous;
       }
     }
+  });
+});
+
+describe('trusted-proxy configuration resolution', () => {
+  it('uses truthy environment only when no explicit value exists', () => {
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: '1' }), true);
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: 'true' }), true);
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: 'yes' }), true);
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: 'on' }), true);
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: '0' }), false);
+    assert.equal(resolveMcpHttpTrustProxy({ envValue: 'false' }), false);
+    assert.equal(resolveMcpHttpTrustProxy(), false);
+  });
+
+  it('lets an explicit false server/CLI value win over a truthy environment', () => {
+    assert.equal(
+      resolveMcpHttpTrustProxy({ explicitValue: false, envValue: '1' }),
+      false,
+    );
+    assert.equal(
+      resolveMcpHttpTrustProxy({ explicitValue: true, envValue: '0' }),
+      true,
+    );
   });
 });
 
@@ -264,6 +291,22 @@ describe('FixedWindowRateLimiter window semantics', () => {
     assert.equal(beforeEnd.resetSeconds, 1);
   });
 
+  it('does not reset an exhausted bucket when the clock steps backward across a boundary', () => {
+    let nowMs = 61_000; // window [60000, 120000)
+    const limiter = new FixedWindowRateLimiter({
+      limitPerMinute: 1,
+      now: () => nowMs,
+    });
+    assert.equal(limiter.check('k').allowed, true);
+    // A backwards wall-clock step must not lower the fixed-window boundary
+    // and grant a fresh allowance before the window has elapsed.
+    nowMs = 59_999;
+    assert.equal(limiter.check('k').allowed, false);
+    // Forward rollover still restores the allowance.
+    nowMs = 120_000;
+    assert.equal(limiter.check('k').allowed, true);
+  });
+
   it('keeps memory bounded under key churn with deterministic expiry cleanup', () => {
     let nowMs = 0;
     const limiter = new FixedWindowRateLimiter({
@@ -287,6 +330,48 @@ describe('FixedWindowRateLimiter window semantics', () => {
     const size = (limiter as unknown as { entries: Map<string, unknown> })
       .entries.size;
     assert.equal(size <= 64, true);
+  });
+
+  it('sweeps expired entries at most once per window under repeated overflow keys', () => {
+    let nowMs = 0;
+    const limiter = new FixedWindowRateLimiter({
+      limitPerMinute: 1,
+      now: () => nowMs,
+      maxKeys: 4,
+    });
+    type LimiterInternals = {
+      entries: Map<string, unknown>;
+      purgeExpired: (currentWindowStart: number) => void;
+    };
+    const internals = limiter as unknown as LimiterInternals;
+    const originalPurge = internals.purgeExpired;
+    let sweeps = 0;
+    internals.purgeExpired = (currentWindowStart: number) => {
+      sweeps += 1;
+      originalPurge.call(limiter, currentWindowStart);
+    };
+
+    assert.equal(limiter.check('victim').allowed, true);
+    assert.equal(limiter.check('churn-1').allowed, true);
+    assert.equal(limiter.check('churn-2').allowed, true);
+    assert.equal(limiter.check('overflow-first').allowed, true);
+    const sweepsAfterFirstOverflow = sweeps;
+    for (let i = 0; i < 20; i++) {
+      limiter.check(`overflow-repeat-${i}`);
+    }
+    assert.equal(
+      sweeps,
+      sweepsAfterFirstOverflow,
+      'repeated same-window overflow misses must not resweep the bounded store',
+    );
+
+    nowMs = 60_000;
+    limiter.check('fresh-window-key');
+    assert.equal(
+      sweeps,
+      sweepsAfterFirstOverflow + 1,
+      'the first missing key in a later window still triggers expiry cleanup',
+    );
   });
 
   it('does not evict or reset active client buckets under same-window key churn', () => {
@@ -372,6 +457,22 @@ const PROBE_BODY = JSON.stringify({
   params: {},
 });
 
+/**
+ * Rate-limit integration assertions must not depend on whether a real clock
+ * minute rolls over in the middle of a test. Only `performance.now` is mocked;
+ * socket and timeout machinery continues to use real timers. Cleanup restores
+ * the real clock even when server startup fails.
+ */
+function useControlledPerformanceClock(
+  cleanups: Array<() => Promise<void>>,
+): void {
+  const currentMs = 60_000;
+  const spy = vi.spyOn(performance, 'now').mockImplementation(() => currentMs);
+  cleanups.push(async () => {
+    spy.mockRestore();
+  });
+}
+
 describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
@@ -409,6 +510,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   }
 
   it('passes requests at the cap through to normal handling with RateLimit headers', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 2,
     });
@@ -428,6 +530,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   });
 
   it('rejects cap+1 with a deterministic 429 carrying required headers and no payload echo', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 1,
     });
@@ -460,6 +563,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   });
 
   it('rejects over-limit requests before authentication', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 1,
       authMode: 'bearer',
@@ -482,6 +586,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   });
 
   it('does not consume the bucket for healthz, non-MCP 404, Host rejection, or CORS preflight', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 2,
       allowedOrigins: ['https://example.test'],
@@ -535,6 +640,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   });
 
   it('keeps counting trusted-proxy clients by their forwarded key', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 1,
       trustProxy: true,
@@ -562,6 +668,7 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
   });
 
   it('ignores X-Forwarded-For by default so clients cannot rotate keys', async () => {
+    useControlledPerformanceClock(cleanups);
     const { port } = await startPlainHandler({
       mcpHttpRateLimitPerMinute: 1,
     });
@@ -578,6 +685,77 @@ describe('MCP HTTP edge rate limiting (in-process loopback)', () => {
       headers: { 'x-forwarded-for': '198.51.100.99' },
     });
     assert.equal(rotated.status, 429);
+  });
+
+  it('honors MCP_TRUST_PROXY for embedded handlers when no explicit option exists', async () => {
+    useControlledPerformanceClock(cleanups);
+    const previous = process.env.MCP_TRUST_PROXY;
+    process.env.MCP_TRUST_PROXY = '1';
+    try {
+      const { port } = await startPlainHandler({
+        mcpHttpRateLimitPerMinute: 1,
+      });
+      const first = await request({
+        port,
+        body: PROBE_BODY,
+        headers: { 'x-forwarded-for': '198.51.100.1' },
+      });
+      assert.notEqual(first.status, 429);
+      // If the embedded handler ignored the env opt-in, this second forwarded
+      // identity would already be 429 because both requests share the socket
+      // key. A pass proves per-forwarded-client keying is active.
+      const second = await request({
+        port,
+        body: PROBE_BODY,
+        headers: { 'x-forwarded-for': '198.51.100.2' },
+      });
+      assert.notEqual(second.status, 429);
+      const overCap = await request({
+        port,
+        body: PROBE_BODY,
+        headers: { 'x-forwarded-for': '198.51.100.1' },
+      });
+      assert.equal(overCap.status, 429);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.MCP_TRUST_PROXY;
+      } else {
+        process.env.MCP_TRUST_PROXY = previous;
+      }
+    }
+  });
+
+  it('lets an explicit false embedded trustProxy option win over MCP_TRUST_PROXY', async () => {
+    useControlledPerformanceClock(cleanups);
+    const previous = process.env.MCP_TRUST_PROXY;
+    process.env.MCP_TRUST_PROXY = '1';
+    try {
+      const { port } = await startPlainHandler({
+        mcpHttpRateLimitPerMinute: 1,
+        trustProxy: false,
+      });
+      await request({
+        port,
+        body: PROBE_BODY,
+        headers: { 'x-forwarded-for': '198.51.100.1' },
+      });
+      const rotated = await request({
+        port,
+        body: PROBE_BODY,
+        headers: { 'x-forwarded-for': '198.51.100.2' },
+      });
+      assert.equal(
+        rotated.status,
+        429,
+        'explicit false keeps socket keying despite the environment',
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.MCP_TRUST_PROXY;
+      } else {
+        process.env.MCP_TRUST_PROXY = previous;
+      }
+    }
   });
 });
 
@@ -615,6 +793,7 @@ describe('MCP HTTP 429 connection-close semantics (raw socket)', () => {
   }
 
   it('closes the socket after a 429 even when the upload never terminates', async () => {
+    useControlledPerformanceClock(cleanups);
     const port = await startPlainHandler({ mcpHttpRateLimitPerMinute: 1 });
     // Consume the single-slot bucket with a normal request first.
     const warm = await request({ port, body: PROBE_BODY });
