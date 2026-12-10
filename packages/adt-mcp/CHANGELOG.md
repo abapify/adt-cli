@@ -1,3 +1,14 @@
+## 0.4.162 (2026-12-10)
+
+### 🚀 Features
+
+- **mcp:** validate deny actions against active surface ([#535](https://github.com/abapify/adt-cli/pull/535))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.161 (2026-12-10)
 
 ### 🚀 Features
