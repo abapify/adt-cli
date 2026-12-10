@@ -13,6 +13,7 @@ export function postFormForJson<T>(
   return new Promise((resolve, reject) => {
     const req = httpsRequest(url, { method: 'POST', headers }, (response) => {
       const chunks: Buffer[] = [];
+      response.on('error', reject);
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
