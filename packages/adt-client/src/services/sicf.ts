@@ -1,10 +1,11 @@
 import {
+  hasUnpairedSurrogate,
   sicfObjectPath,
   type AdtClientType,
   type HttpServiceResponse,
 } from '@abapify/adt-contracts';
 import {
-  hasInvalidDiscoveryObjectName,
+  isControlCharacter,
   resolveDiscoveryObjectCollectionUri,
   validateDiscoveryObjectCollectionHref,
 } from './discovery-object';
@@ -56,8 +57,31 @@ function unsupportedObjectName(): never {
   throw new HttpServiceUnsupportedError({
     code: 'SICF_OBJECT_NAME_INVALID',
     message:
-      'HTTP-service object name must be a non-empty object name without whitespace, control characters, dot segments, or backslashes.',
+      'HTTP service object name must be a non-empty object name without leading/trailing whitespace, control characters, path separators, or dot segments.',
   });
+}
+
+/**
+ * SICF names differ from the shared discovery object rule: the classic CTS
+ * `R3TR SICF` key is the ICF service name padded to 15 characters with
+ * internal ASCII spaces followed by the 25-character parent GUID, so internal
+ * spaces are valid and are URI-encoded into the one path segment.
+ */
+export function hasInvalidSicfServiceName(name: unknown): boolean {
+  if (typeof name !== 'string') return true;
+  if (name.length === 0) return true;
+  if (name !== name.trim()) return true;
+  if (isControlCharacter(name)) return true;
+  if (hasUnpairedSurrogate(name)) return true;
+  if (
+    name.includes('/') ||
+    name.includes('\\') ||
+    name.includes('?') ||
+    name.includes('#')
+  ) {
+    return true;
+  }
+  return name === '.' || name === '..';
 }
 
 export function validateHttpServiceCollectionHref(href: unknown): string {
@@ -107,7 +131,7 @@ export class HttpServicesService {
   }
 
   async get(name: string): Promise<HttpServiceReadResult> {
-    if (hasInvalidDiscoveryObjectName(name)) {
+    if (hasInvalidSicfServiceName(name)) {
       unsupportedObjectName();
     }
 

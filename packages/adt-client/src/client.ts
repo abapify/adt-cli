@@ -20,6 +20,7 @@ import {
   type HttpRequestOptions,
 } from '@abapify/adt-contracts';
 import {
+  createAuthorizationDefaultsService,
   createAuthorizationObjectsService,
   createEnhancementImplementationsService,
   createHttpServicesService,
@@ -28,6 +29,7 @@ import {
   createTransactionsService,
   createTransportService,
   createUsageReferencesService,
+  type AuthorizationDefaultsService,
   type AuthorizationObjectsService,
   type EnhancementImplementationsService,
   type HttpServicesService,
@@ -96,6 +98,7 @@ interface AdtServices {
   sourceHistory: SourceHistoryService;
   setGetParameters: SetGetParametersService;
   authorizationObjects: AuthorizationObjectsService;
+  authorizationDefaults: AuthorizationDefaultsService;
   httpServices: HttpServicesService;
   enhancementImplementations: EnhancementImplementationsService;
   transactions: TransactionsService;
@@ -165,6 +168,7 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
     ),
     setGetParameters: createSetGetParametersService(adtClient),
     authorizationObjects: createAuthorizationObjectsService(adtClient),
+    authorizationDefaults: createAuthorizationDefaultsService(adtClient),
     httpServices: createHttpServicesService(adtClient),
     enhancementImplementations:
       createEnhancementImplementationsService(adtClient),

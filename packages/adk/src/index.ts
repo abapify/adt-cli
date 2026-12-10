@@ -63,6 +63,8 @@ export type {
   SetGetParameterResponse,
   AuthorizationObjectResponse,
   AuthorizationObjectPayload,
+  AuthorizationDefaultResponse,
+  AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
   BadiResponse,
@@ -129,6 +131,12 @@ export {
   AdkAuthorizationObject,
   type AuthorizationObjectData,
 } from './objects/repository/suso';
+export {
+  AdkAuthorizationDefault,
+  type AuthorizationDefaultData,
+  type AuthorizationDefaultCheckFlagRow,
+  type AuthorizationDefaultValueRow,
+} from './objects/repository/sush';
 export { AdkIcfService, type HttpServiceData } from './objects/repository/sicf';
 export {
   AdkTransaction,

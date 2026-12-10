@@ -51,6 +51,7 @@ export const ServiceBinding = 'ServiceBinding' as const;
 // Other
 export const SetGetParameter = 'SetGetParameter' as const;
 export const AuthorizationObject = 'AuthorizationObject' as const;
+export const AuthorizationDefault = 'AuthorizationDefault' as const;
 export const IcfService = 'IcfService' as const;
 export const MessageClass = 'MessageClass' as const;
 export const EnhancementSpot = 'EnhancementSpot' as const;
@@ -91,6 +92,7 @@ export type AdkKind =
   | typeof ServiceBinding
   | typeof SetGetParameter
   | typeof AuthorizationObject
+  | typeof AuthorizationDefault
   | typeof IcfService
   | typeof MessageClass
   | typeof EnhancementSpot
@@ -110,6 +112,7 @@ import type { AdkProgramTextPool } from '../objects/repository/rept/rept.model';
 import type { AdkInclude } from '../objects/repository/incl/incl.model';
 import type { AdkSetGetParameter } from '../objects/repository/para/para.model';
 import type { AdkAuthorizationObject } from '../objects/repository/suso/suso.model';
+import type { AdkAuthorizationDefault } from '../objects/repository/sush/sush.model';
 import type { AdkIcfService } from '../objects/repository/sicf/sicf.model';
 import type { AdkMessageClass } from '../objects/repository/msag/msag.model';
 import type { AdkFunctionGroup } from '../objects/repository/fugr/fugr.model';
@@ -212,14 +215,16 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                             ? AdkSetGetParameter
                                                             : K extends typeof AuthorizationObject
                                                               ? AdkAuthorizationObject
-                                                              : K extends typeof IcfService
-                                                                ? AdkIcfService
-                                                                : K extends typeof MessageClass
-                                                                  ? AdkMessageClass
-                                                                  : K extends typeof ProgramTextPool
-                                                                    ? AdkProgramTextPool
-                                                                    : K extends typeof Badi
-                                                                      ? AdkBadi
-                                                                      : K extends typeof Transaction
-                                                                        ? AdkTransaction
-                                                                        : AdkObject; // fallback
+                                                              : K extends typeof AuthorizationDefault
+                                                                ? AdkAuthorizationDefault
+                                                                : K extends typeof IcfService
+                                                                  ? AdkIcfService
+                                                                  : K extends typeof MessageClass
+                                                                    ? AdkMessageClass
+                                                                    : K extends typeof ProgramTextPool
+                                                                      ? AdkProgramTextPool
+                                                                      : K extends typeof Badi
+                                                                        ? AdkBadi
+                                                                        : K extends typeof Transaction
+                                                                          ? AdkTransaction
+                                                                          : AdkObject; // fallback

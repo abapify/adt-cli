@@ -1,5 +1,13 @@
 import type { AdtClientType } from '@abapify/adt-contracts';
 import { AdtResponseTooLargeError } from '../adapter';
+import {
+  adtBasePath,
+  canonicalizeUriEncodingCase,
+  isStrictChildOfBase,
+  lastRawAdtPathSegment,
+  repeatsBaseSegment,
+  splitFirstSegment,
+} from './adt-uri-path';
 
 export type SourceHistoryProtocolErrorCode =
   | 'SOURCE_HISTORY_URI_UNSAFE'
@@ -75,6 +83,25 @@ const ADT_PATH_PREFIX = '/sap/bc/adt/';
 const TRAVERSAL_SEGMENT = /(?:^|\/)(?:\.{1,2}|%2e(?:%2e)?)(?:\/|$)/i;
 const TRANSPORT_NUMBER = /^[A-Z0-9]{10}$/;
 
+/**
+ * RFC 3986 scheme prefix: a colon that precedes any `/`, `?`, or `#` makes a
+ * relative href an absolute URI with a scheme (e.g. `http://evil.example` or
+ * `mailto:x`). A colon after the first `/`, `?`, or `#` is an ordinary path,
+ * query, or fragment character and stays allowed.
+ */
+const RELATIVE_URI_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Raw dot-dot traversal in a relative href. Single-dot segments are valid
+ * RFC 3986 current-directory notation and stay allowed here; the resolved
+ * path is still fail-closed through assertAdtUri, which rejects any
+ * remaining `.` or `..` segment after URL normalization.
+ */
+const RELATIVE_URI_DOT_DOT = /(?:^|\/)\.{2}(?:\/|$)/;
+
+/** Raw whitespace and control characters never appear in a well-formed href. */
+const RELATIVE_URI_FORBIDDEN_CHARS = /[\s\p{Cc}]/u;
+
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
@@ -127,19 +154,136 @@ export function assertAdtUri(uri: string): string {
   return uri;
 }
 
+/**
+ * Decode the href path once (before `?`/`#`) and reject dot-dot segments.
+ * Encoded traversal (`%2e%2e`, `.%2e`, `%2e.`, `..%2f`) hides from raw
+ * matching but decodes to `..`; WHATWG URL parsing does not treat encoded
+ * slashes as separators, yet server-side routing may decode them.
+ */
+function hasDecodedDotDotTraversal(href: string): boolean {
+  const path = href.split(/[?#]/, 1)[0] ?? '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return decoded.split('/').includes('..');
+}
+
 function isUnsafeRelativeHref(href: string): boolean {
-  if (href.startsWith('//')) return true;
-  if (href.includes('\\')) return true;
-  if (href.includes(':')) return true;
-  return TRAVERSAL_SEGMENT.test(href);
+  return (
+    href.startsWith('//') ||
+    href.includes('\\') ||
+    RELATIVE_URI_SCHEME.test(href) ||
+    RELATIVE_URI_FORBIDDEN_CHARS.test(href) ||
+    RELATIVE_URI_DOT_DOT.test(href) ||
+    hasDecodedDotDotTraversal(href)
+  );
+}
+
+/**
+ * Sibling-self subpath check against a versions feed: the subpath is
+ * version-shaped — at least two non-empty path segments
+ * (`<versionId>/<leaf>`), or — when the base's last segment is `versions` —
+ * any subpath that is not the bare leaf keyword `content`, whose sibling
+ * reading would drop the version id from the immutable
+ * `<versionId>/content` shape.
+ */
+function isVersionsSiblingSubpath(
+  remainder: string,
+  baseSegment: string,
+): boolean {
+  const subpath = remainder.slice(1);
+  const rawSubpath = subpath.split(/[?#]/, 1)[0] ?? '';
+  // RFC 3986 §5.2.4 removes lone dot segments before any path comparison:
+  // a `.` (or its encoded `%2e` spelling) is neither a version-shaped
+  // segment nor part of a leaf keyword, so `./versions/./content`
+  // classifies — and resolves — like `./versions/content`.
+  const pathSubpath = rawSubpath
+    .split('/')
+    .filter((segment) => {
+      try {
+        return decodeURIComponent(segment).toLowerCase() !== '.';
+      } catch {
+        return true;
+      }
+    })
+    .join('/');
+  if (pathSubpath.split('/').filter((segment) => segment !== '').length >= 2) {
+    return true;
+  }
+  try {
+    const isVersionsBase =
+      decodeURIComponent(baseSegment).toLowerCase() === 'versions';
+    const isBareContentLeaf =
+      decodeURIComponent(pathSubpath).toLowerCase() === 'content';
+    return isVersionsBase && !isBareContentLeaf;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How a validated relative href merges with its bare base path.
+ *
+ * - `sibling`: the RFC 3986 sibling-self form (`./<lastBaseSegment>/...`
+ *   naming a version-shaped subpath) — resolved against the bare base so
+ *   the repeated feed segment does not double.
+ * - `child`: a child-subpath href — resolved against the base collection.
+ *   This also covers a `./` marker repeating the feed segment with a
+ *   non-version-shaped subpath: `./versions/content` is a plain child path
+ *   whose sibling reading would drop the version id.
+ * - `unsafe`: a bare sibling marker (`./versions`, `./versions?x=1`) that
+ *   would resolve to the feed resource itself or double it.
+ */
+type RelativeMerge =
+  { kind: 'sibling'; tail: string } | { kind: 'child' } | { kind: 'unsafe' };
+
+function classifyRelativeHref(
+  href: string,
+  bareBasePath: string,
+): RelativeMerge {
+  const marker = /^(?:\.|%2e)\//i.exec(href);
+  if (marker === null) return { kind: 'child' };
+  const { first, remainder } = splitFirstSegment(href.slice(marker[0].length));
+  const baseSegment = lastRawAdtPathSegment(bareBasePath);
+  if (first === '' || baseSegment === undefined) return { kind: 'child' };
+  if (!repeatsBaseSegment(first, baseSegment)) return { kind: 'child' };
+  // A `./` marker repeating the base resource is self-reference notation:
+  // without a real subpath it names the feed itself — reject it instead of
+  // letting the child reading double the feed segment.
+  if (!remainder.startsWith('/') || remainder === '/') {
+    return { kind: 'unsafe' };
+  }
+  if (isVersionsSiblingSubpath(remainder, baseSegment)) {
+    return { kind: 'sibling', tail: `${baseSegment}${remainder}` };
+  }
+  return { kind: 'child' };
 }
 
 function resolveRelativeAdtUri(href: string, versionsUri: string): string {
-  const validatedBase = assertAdtUri(versionsUri);
-  const collectionBase = validatedBase.endsWith('/')
-    ? validatedBase
-    : `${validatedBase}/`;
-  const resolved = new URL(href, `https://adt.invalid${collectionBase}`);
+  const bareBasePath = adtBasePath(assertAdtUri(versionsUri));
+  const merge = classifyRelativeHref(href, bareBasePath);
+  if (merge.kind === 'unsafe') {
+    throw new SourceHistoryProtocolError(
+      'SOURCE_HISTORY_URI_UNSAFE',
+      'Source-history link must resolve to a child of its versions feed.',
+    );
+  }
+  // The sibling form resolves against the bare base (the repeated segment
+  // replaces the base resource); the child form resolves against the base
+  // collection (trailing slash).
+  const mergeBase =
+    merge.kind === 'sibling' ? bareBasePath : `${bareBasePath}/`;
+  const mergedHref = merge.kind === 'sibling' ? merge.tail : href;
+  const resolved = new URL(mergedHref, `https://adt.invalid${mergeBase}`);
+  if (!isStrictChildOfBase(resolved.pathname, bareBasePath)) {
+    throw new SourceHistoryProtocolError(
+      'SOURCE_HISTORY_URI_UNSAFE',
+      'Source-history link must resolve to a child of its versions feed.',
+    );
+  }
   return assertAdtUri(`${resolved.pathname}${resolved.search}${resolved.hash}`);
 }
 
@@ -309,10 +453,6 @@ function extractEntryTransports(links: AtomLink[]): string[] {
  * Percent-encoding hexadecimal digits are case-insensitive in URIs. Ordinary
  * path characters remain case-sensitive and are intentionally not normalized.
  */
-function canonicalizeUriEncodingCase(uri: string): string {
-  return uri.replace(/%[0-9a-fA-F]{2}/g, (digits) => digits.toUpperCase());
-}
-
 function sourceVersionRefFromEntry(
   entry: AtomEntry,
   ordinal: number,
@@ -328,9 +468,11 @@ function sourceVersionRefFromEntry(
   }
   const contentLink = extractContentLink(entry, ordinal);
   const sourceUri = resolveAdtUri(contentLink.href, versionsUri);
+  // Containment compares bare paths: a query on the versions feed must not
+  // leak into the prefix and reject every resolved content link.
   const versionsPath = canonicalizeUriEncodingCase(
-    assertAdtUri(versionsUri),
-  ).replace(/\/+$/, '');
+    adtBasePath(assertAdtUri(versionsUri)),
+  );
   const containedSourceUri = canonicalizeUriEncodingCase(sourceUri);
   if (!containedSourceUri.startsWith(`${versionsPath}/`)) {
     throw new SourceHistoryProtocolError(

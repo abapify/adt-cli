@@ -11,7 +11,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 
-import { parseAbapGitFilename } from '../src/lib/filename-parser.ts';
+import {
+  decodeAbapGitObjectName,
+  parseAbapGitFilename,
+} from '../src/lib/filename-parser.ts';
 
 describe('parseAbapGitFilename', () => {
   describe('legacy XML metadata', () => {
@@ -163,6 +166,42 @@ describe('parseAbapGitFilename', () => {
     it('returns null for random filename', () => {
       const result = parseAbapGitFilename('README.md');
       assert.strictEqual(result, null);
+    });
+  });
+
+  describe('%20-escaped classic CTS keys', () => {
+    const paddedSushName = 'ZFM_DEMO_AUTH                 RF';
+    const paddedSicfName = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
+
+    it('decodes %20 back to spaces for sush metadata filenames', () => {
+      const result = parseAbapGitFilename(
+        'zfm_demo_auth%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rf.sush.xml',
+      );
+      assert.ok(result);
+      assert.strictEqual(result.name, paddedSushName);
+      assert.strictEqual(result.type, 'SUSH');
+    });
+
+    it('decodes %20 back to spaces for sicf metadata filenames', () => {
+      const result = parseAbapGitFilename(
+        'zmy_icf_svc%20%20%20%20005056aabbccddeeff0011223.sicf.xml',
+      );
+      assert.ok(result);
+      assert.strictEqual(result.name, paddedSicfName);
+      assert.strictEqual(result.type, 'SICF');
+    });
+
+    it('keeps %20 bytes intact for types without space-padded keys', () => {
+      const result = parseAbapGitFilename('zmy%20name.clas.xml');
+      assert.ok(result);
+      assert.strictEqual(result.name, 'ZMY%20NAME');
+      assert.strictEqual(result.type, 'CLAS');
+    });
+
+    it('decodes only for the space-escaped types through the shared helper', () => {
+      assert.strictEqual(decodeAbapGitObjectName('a%20b', 'sush'), 'a b');
+      assert.strictEqual(decodeAbapGitObjectName('a%20b', 'SICF'), 'a b');
+      assert.strictEqual(decodeAbapGitObjectName('a%20b', 'clas'), 'a%20b');
     });
   });
 });

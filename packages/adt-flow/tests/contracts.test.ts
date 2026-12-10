@@ -64,6 +64,28 @@ describe('flow contracts', () => {
     );
   });
 
+  it('folds a TABL/DS structure subtype onto the R3TR/TABL descriptor identity', () => {
+    // Unlike PROG/I (a separate repository owner), a DDIC structure IS the
+    // R3TR TABL object: the descriptor and coverage identity stay
+    // R3TR/TABL/<NAME> while the subtype routes loadObject to the
+    // structures endpoint model.
+    const identity = objectIdentity({
+      pgmid: 'R3TR',
+      type: 'TABL/DS',
+      name: 'Z_DEMO_STRUCT',
+    });
+    expect(identity).toMatchObject({
+      pgmid: 'R3TR',
+      type: 'TABL',
+      name: 'Z_DEMO_STRUCT',
+      canonical: 'R3TR/TABL/Z_DEMO_STRUCT',
+      adtType: 'TABL/DS',
+    });
+    expect(objectDescriptorPath(identity)).toBe(
+      '.adt/objects/TABL/z_demo_struct.tabl.adt.json',
+    );
+  });
+
   it('omits adtType for plain main types without a subtype', () => {
     const identity = objectIdentity({
       pgmid: 'R3TR',

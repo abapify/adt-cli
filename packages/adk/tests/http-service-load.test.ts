@@ -201,6 +201,168 @@ describe('HTTP service load', () => {
     expect(() => object.objectUri).toThrow('discovery-dependent');
   });
 
+  const paddedIcfKey = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
+
+  function paddedHttpServiceXml(options: {
+    adtName: string;
+    icfName?: string;
+    icfParentGuid?: string | undefined;
+  }): string {
+    const icfName = options.icfName ?? 'ZMY_ICF_SVC';
+    // An explicitly absent parent GUID omits the attribute entirely so the
+    // unpadded-response corroboration path runs without GUID evidence; an
+    // unspecified GUID keeps the canonical fixture evidence.
+    const guidAttribute =
+      'icfParentGuid' in options && options.icfParentGuid === undefined
+        ? ''
+        : `http:header_icfparguid="${
+            options.icfParentGuid ?? '005056AABBCCDDEEFF0011223'
+          }"\n  `;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal official-schema-derived test evidence; not a live SAP capture. -->
+<http:abap xmlns:http="http://www.sap.com/uc_object_type_group/http/abapxml"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="${options.adtName}"
+  adtcore:type="HTTP"
+  adtcore:description="Padded key HTTP service"
+  adtcore:language="EN"
+  adtcore:masterLanguage="EN"
+  http:handler_servicehandler="ZCL_TEST_HANDLER"
+  http:handler_serviceorder="7"
+  http:header_parent="005056AABBCCDDEEFF0011223"
+  http:header_canonicalurl="/sap/bc/zmy_icf_svc"
+  http:header_icf_name="${icfName}"
+  ${guidAttribute}http:text_lang="E"
+  http:text_shorttext="Padded key HTTP service">
+  <adtcore:packageRef adtcore:name="ZTEST_PACKAGE"/>
+</http:abap>
+`;
+  }
+
+  it('accepts a 40-char space-padded CTS key returned as the exact response name', async () => {
+    const get = vi.fn(async (name: string) =>
+      readResult(paddedHttpServiceXml({ adtName: name }), name.toLowerCase()),
+    );
+    const object = new AdkIcfService(usingService(get), paddedIcfKey);
+
+    const result = await object.load();
+
+    expect(get).toHaveBeenCalledWith(paddedIcfKey);
+    expect(result.dataSync).toMatchObject({
+      name: paddedIcfKey,
+      type: 'HTTP',
+      icfName: 'ZMY_ICF_SVC',
+      icfParentGuid: '005056AABBCCDDEEFF0011223',
+    });
+  });
+
+  it('accepts a padded CTS key when the unpadded response name is corroborated by ICF evidence', async () => {
+    const get = vi.fn(async () =>
+      readResult(
+        paddedHttpServiceXml({ adtName: 'ZMY_ICF_SVC' }),
+        paddedIcfKey.toLowerCase(),
+      ),
+    );
+    const object = new AdkIcfService(usingService(get), paddedIcfKey);
+
+    const result = await object.load();
+
+    expect(result.dataSync).toMatchObject({
+      name: paddedIcfKey,
+      icfName: 'ZMY_ICF_SVC',
+      icfParentGuid: '005056AABBCCDDEEFF0011223',
+    });
+  });
+
+  it('rejects an unpadded response name whose ICF evidence contradicts the padded key', async () => {
+    const get = vi.fn(async () =>
+      readResult(
+        paddedHttpServiceXml({
+          adtName: 'ZMY_ICF_SVC',
+          icfName: 'ZOTHER_NAME',
+        }),
+      ),
+    );
+    const object = new AdkIcfService(usingService(get), paddedIcfKey);
+
+    await expect(object.load()).rejects.toThrow('mismatched metadata');
+    expect(object.isLoaded).toBe(false);
+  });
+
+  it('accepts a padded key whose present ICF name agrees while the parent GUID is absent', async () => {
+    const get = vi.fn(async (name: string) =>
+      readResult(
+        paddedHttpServiceXml({ adtName: name, icfParentGuid: undefined }),
+        name.toLowerCase(),
+      ),
+    );
+    const object = new AdkIcfService(usingService(get), paddedIcfKey);
+
+    const result = await object.load();
+
+    expect(result.dataSync).toMatchObject({
+      name: paddedIcfKey,
+      icfName: 'ZMY_ICF_SVC',
+    });
+  });
+
+  it.each([
+    {
+      label: 'an over-long ICF name crossing the 15/25 field boundary',
+      icfName: 'ZVERYLONGSERVICENAME',
+      icfParentGuid: '005056AABBCCDDEEFF00',
+    },
+    {
+      label: 'a short parent GUID that is not 25 characters',
+      icfName: 'ZBORDERLINEICF',
+      icfParentGuid: '005056AABBCCDDEEFF001122',
+    },
+  ] as const)(
+    'rejects $label on a shifted 15+25 key reconstruction',
+    async ({ icfName, icfParentGuid }) => {
+      const shiftedKey = `${icfName.padEnd(15, ' ')}${icfParentGuid}`;
+      const get = vi.fn(async () =>
+        readResult(
+          paddedHttpServiceXml({ adtName: icfName, icfName, icfParentGuid }),
+        ),
+      );
+      const object = new AdkIcfService(usingService(get), shiftedKey);
+
+      await expect(object.load()).rejects.toThrow('mismatched metadata');
+      expect(object.isLoaded).toBe(false);
+    },
+  );
+
+  it.each([
+    {
+      label: 'a contradicting header_icf_name',
+      icfName: 'ZOTHER_NAME',
+      icfParentGuid: '005056AABBCCDDEEFF0011223',
+    },
+    {
+      label: 'a contradicting header_icfparguid',
+      icfName: 'ZMY_ICF_SVC',
+      icfParentGuid: 'FFFFFFFFFFFFFFFFFFFFFFFFF',
+    },
+  ] as const)(
+    'rejects an exact padded adtcore:name carrying $label',
+    async ({ icfName, icfParentGuid }) => {
+      const get = vi.fn(async () =>
+        readResult(
+          paddedHttpServiceXml({
+            adtName: paddedIcfKey,
+            icfName,
+            icfParentGuid,
+          }),
+        ),
+      );
+      const object = new AdkIcfService(usingService(get), paddedIcfKey);
+
+      await expect(object.load()).rejects.toThrow('mismatched metadata');
+      expect(object.isLoaded).toBe(false);
+    },
+  );
+
   it.each([
     ['service name', ' http:header_icf_name="ZTEST"'],
     ['parent', ' http:header_parent="PARENTGUID"'],

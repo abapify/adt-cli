@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `36de1f9f46fa708d2bf5521b0e0d909db4d9577c011ea20d99d038147f28610b`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `d3d4e50ef6e801e7361fa5acea54e94ceeb6d4a2dd58c35eed5980e2c069356e`.
 
 ## Legend
 
@@ -33,11 +33,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 99                     |
-| Rows with ADK registration             | 36                     |
+| Rows in union universe                 | 100                    |
+| Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 214                    |
+| Native operation/surface cells         | 215                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -132,6 +132,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `SRVC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SRVD`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
 | `SUCO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SUSH`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `SUSI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SUSO`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `SWCR`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |

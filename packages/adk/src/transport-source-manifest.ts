@@ -1,4 +1,14 @@
-import { assertAdtUri, type SourceVersionRef } from '@abapify/adt-client';
+import {
+  adtBasePath,
+  assertAdtUri,
+  canonicalizeUriEncodingCase,
+  isStrictChildOfBase,
+  lastRawAdtPathSegment,
+  repeatsBaseSegment,
+  splitFirstSegment,
+  stripTrailingSlashes,
+  type SourceVersionRef,
+} from '@abapify/adt-client';
 import {
   classifyMetadataLoadFailure,
   errorChain,
@@ -49,7 +59,10 @@ export type SourceHistoryDiagnosticCode =
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
   | 'DOCU_SUBOBJECT_UNSUPPORTED'
+  | 'DMC_MIGRATION_OBJECT_UNSUPPORTED'
+  | 'WAPP_BSP_SUBOBJECT_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
+  | 'FUNC_SOURCE_OWNER_UNRESOLVED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'REPT_SOURCE_OWNER_UNRESOLVED'
@@ -204,12 +217,33 @@ interface DiscoveredComponent extends TransportSourceManifestComponent {
 const VERSIONS_RELATION = 'http://www.sap.com/adt/relations/versions';
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 32;
-const RELATIVE_URI_TRAVERSAL = /(?:^|\/)(?:\.{1,2}|%2e(?:%2e)?)(?:\/|$)/i;
+
+/**
+ * RFC 3986 scheme prefix: a colon that precedes any `/`, `?`, or `#` makes a
+ * relative href an absolute URI with a scheme (e.g. `http://evil.example` or
+ * `mailto:x`). A colon after the first `/`, `?`, or `#` is an ordinary path,
+ * query, or fragment character and stays allowed.
+ */
+const RELATIVE_URI_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Raw dot-dot traversal in a relative href. Single-dot segments are valid
+ * RFC 3986 current-directory notation and stay allowed here; the resolved
+ * path is still fail-closed through assertAdtUri, which rejects any
+ * remaining `.` or `..` segment after URL normalization.
+ */
+const RELATIVE_URI_DOT_DOT = /(?:^|\/)\.{2}(?:\/|$)/;
+
+/** Raw whitespace and control characters never appear in a well-formed href. */
+const RELATIVE_URI_FORBIDDEN_CHARS = /[\s\p{Cc}]/u;
 const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'R3TR/SUSK',
   'R3TR/TABU',
   'R3TR/CDAT',
   'LIMU/ADIR',
+  // CORR/RELE marks the release of a transport request itself, never a
+  // repository object row.
+  'CORR/RELE',
 ]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -254,13 +288,89 @@ function isNonSourceCtsObject(reference: {
   );
 }
 
+/**
+ * Decode the href path once (before `?`/`#`) and reject dot-dot segments.
+ * Encoded traversal (`%2e%2e`, `.%2e`, `%2e.`, `..%2f`) hides from raw
+ * matching but decodes to `..`; WHATWG URL parsing does not treat encoded
+ * slashes as separators, yet server-side routing may decode them.
+ */
+function hasDecodedDotDotTraversal(href: string): boolean {
+  const path = href.split(/[?#]/, 1)[0] ?? '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return decoded.split('/').includes('..');
+}
+
 function isUnsafeRelativeHref(href: string): boolean {
   return (
     href.startsWith('//') ||
     href.includes('\\') ||
-    href.includes(':') ||
-    RELATIVE_URI_TRAVERSAL.test(href)
+    RELATIVE_URI_SCHEME.test(href) ||
+    RELATIVE_URI_FORBIDDEN_CHARS.test(href) ||
+    RELATIVE_URI_DOT_DOT.test(href) ||
+    hasDecodedDotDotTraversal(href)
   );
+}
+
+/**
+ * ADT object sub-resource roots that may follow a sibling-self marker.
+ * `./<object>/source/main` repeats the object and then names a sub-resource;
+ * a subpath that is itself a plain name (an object literally named `source`
+ * linked as `./source/main`) is the child-subpath form instead.
+ */
+const ADT_SUB_RESOURCE_ROOT =
+  /^(?:source|includes|fmodules|fincludes)(?:\/|$)|^versions(?:\/|[?#]|$)/i;
+
+/**
+ * Sibling-self subpath check: the remainder starts with `/` and its path
+ * names a known ADT sub-resource root.
+ */
+function isSiblingSubpath(remainder: string): boolean {
+  return (
+    remainder.startsWith('/') && ADT_SUB_RESOURCE_ROOT.test(remainder.slice(1))
+  );
+}
+
+/**
+ * How a validated relative href merges with its bare base path.
+ *
+ * - `sibling`: the RFC 3986 sibling-self form (`./<lastBaseSegment>/...`
+ *   naming a sub-resource) — resolved against the bare base so the repeated
+ *   object segment does not double.
+ * - `child`: a child-subpath href — resolved against the base collection.
+ *   This also covers a `./` marker repeating the base resource with a
+ *   non-sub-resource subpath: `./source/main` on an object named `source`
+ *   is that object's own source, resolving to `<object>/source/main`.
+ * - `unsafe`: a bare sibling marker (`./<object>`, `./<object>?x=1`) that
+ *   would resolve to the object resource itself or double it.
+ */
+type RelativeMerge =
+  { kind: 'sibling'; tail: string } | { kind: 'child' } | { kind: 'unsafe' };
+
+function classifyRelativeHref(
+  href: string,
+  bareBasePath: string,
+): RelativeMerge {
+  const marker = /^(?:\.|%2e)\//i.exec(href);
+  if (marker === null) return { kind: 'child' };
+  const { first, remainder } = splitFirstSegment(href.slice(marker[0].length));
+  const baseSegment = lastRawAdtPathSegment(bareBasePath);
+  if (first === '' || baseSegment === undefined) return { kind: 'child' };
+  if (!repeatsBaseSegment(first, baseSegment)) return { kind: 'child' };
+  // A `./` marker repeating the base resource is self-reference notation:
+  // without a real subpath it names the object itself — reject it instead
+  // of letting the child reading double the object segment.
+  if (!remainder.startsWith('/') || remainder === '/') {
+    return { kind: 'unsafe' };
+  }
+  if (isSiblingSubpath(remainder)) {
+    return { kind: 'sibling', tail: `${baseSegment}${remainder}` };
+  }
+  return { kind: 'child' };
 }
 
 function resolveAdtRelativeUri(
@@ -271,11 +381,19 @@ function resolveAdtRelativeUri(
     const safeObjectUri = assertAdtUri(objectUri);
     if (href.startsWith('/')) return assertAdtUri(href);
     if (isUnsafeRelativeHref(href)) return undefined;
-
-    const directoryBase = safeObjectUri.endsWith('/')
-      ? safeObjectUri
-      : `${safeObjectUri}/`;
-    const resolved = new URL(href, `https://adt.invalid${directoryBase}`);
+    const bareBasePath = adtBasePath(safeObjectUri);
+    const merge = classifyRelativeHref(href, bareBasePath);
+    if (merge.kind === 'unsafe') return undefined;
+    // The sibling form resolves against the bare base (the repeated segment
+    // replaces the base resource); the child form resolves against the base
+    // collection (trailing slash).
+    const mergeBase =
+      merge.kind === 'sibling' ? bareBasePath : `${bareBasePath}/`;
+    const mergedHref = merge.kind === 'sibling' ? merge.tail : href;
+    const resolved = new URL(mergedHref, `https://adt.invalid${mergeBase}`);
+    if (!isStrictChildOfBase(resolved.pathname, bareBasePath)) {
+      return undefined;
+    }
     return assertAdtUri(
       `${resolved.pathname}${resolved.search}${resolved.hash}`,
     );
@@ -403,21 +521,12 @@ function versionsLinkHrefs(links: readonly RuntimeLink[]): string[] {
 
 function objectResourceUri(objectUri: string): string | undefined {
   try {
-    return canonicalizeUriEncodingCase(assertAdtUri(objectUri)).replace(
-      /\/+$/,
-      '',
+    return stripTrailingSlashes(
+      canonicalizeUriEncodingCase(assertAdtUri(objectUri)),
     );
   } catch {
     return undefined;
   }
-}
-
-/**
- * Percent-encoding hexadecimal digits are case-insensitive in URIs. Keep the
- * rest of the URI byte-for-byte case-sensitive while comparing exact paths.
- */
-function canonicalizeUriEncodingCase(uri: string): string {
-  return uri.replace(/%[0-9a-fA-F]{2}/g, (digits) => digits.toUpperCase());
 }
 
 function textPoolSourceDiagnostic(
@@ -620,6 +729,14 @@ function ensureObjectLoadable(
   modelRecord: Record<string, unknown> | undefined,
   object: ObjectSourceHistoryIdentity,
 ): () => unknown {
+  // Metadata-only discovery: prefer a dedicated loadMetadata() when the
+  // model exposes one (CDS/RAP source objects). The full load() also reads
+  // source/main, which is redundant here and would fail the whole discovery
+  // on a source error even though only the metadata document is needed.
+  const loadMetadata = modelRecord?.['loadMetadata'];
+  if (typeof loadMetadata === 'function') {
+    return loadMetadata as () => unknown;
+  }
   const load = modelRecord?.['load'];
   if (typeof load !== 'function') {
     throw new ObjectSourceHistoryError(
@@ -691,7 +808,11 @@ function ensureObjectMetadata(
       object,
     );
   }
-  if (!resolveAdtRelativeUri('', objectUri)) {
+  try {
+    // The object URI itself is the discovery base, not a relative link: it
+    // only needs to be a safe server-relative ADT URI.
+    assertAdtUri(objectUri);
+  } catch {
     throw new ObjectSourceHistoryError(
       'OBJECT_METADATA_UNAVAILABLE',
       'The loaded object has no usable ADT metadata identity.',
@@ -702,11 +823,29 @@ function ensureObjectMetadata(
 }
 
 /**
- * Load the discovery model for an identity, falling back once to the PROG/I
- * include model when a generic PROG load fails recoverably (HTTP 404/400):
- * the CTS entry omitted the workbench subtype and the object is really an
- * ABAP include. Returns the loaded model and mutates the identity's type to
- * the resolved subtype when the fallback fired.
+ * Generic main types get one recoverable retry against the subtype endpoint
+ * when the CTS row omitted the workbench subtype: a bare PROG may really be
+ * an ABAP include (PROG/I), and a bare TABL may really be a DDIC structure
+ * (TABL/DS) — both subtypes are distinct ADT endpoints. The retry fires only
+ * on HTTP 404/400 (see isMetadataLoadRecoverable) and mutates the identity's
+ * type to the resolved subtype when it fires.
+ */
+const GENERIC_TYPE_FALLBACK_SUBTYPES: Readonly<Record<string, string>> = {
+  PROG: 'PROG/I',
+  TABL: 'TABL/DS',
+};
+
+/** Subtype a generic main-type load retries once, or undefined when none. */
+function fallbackSubtypeFor(type: string): string | undefined {
+  return GENERIC_TYPE_FALLBACK_SUBTYPES[type.trim().toUpperCase()];
+}
+
+/**
+ * Load the discovery model for an identity, falling back once to the generic
+ * main type's subtype model when the bare main-type load fails recoverably
+ * (HTTP 404/400): the CTS entry omitted the workbench subtype. Returns the
+ * loaded model and mutates the identity's type to the resolved subtype when
+ * the fallback fired.
  */
 async function loadDiscoveryModel(
   object: ObjectSourceHistoryIdentity,
@@ -718,28 +857,29 @@ async function loadDiscoveryModel(
     await loadObjectModel(model, load, object);
     return model;
   } catch (error) {
-    // A generic PROG metadata load may fail with 404/400 when the CTS
-    // entry omitted the PROG/I workbench subtype — the object is really
-    // an ABAP include. Fall back once to the program/includes endpoint
-    // before surfacing the load failure.
-    if (object.type !== 'PROG' || !isMetadataLoadRecoverable(error)) {
+    // A generic main-type metadata load may fail with 404/400 when the CTS
+    // entry omitted the workbench subtype — the object is really the
+    // subtype (an ABAP include for PROG, a DDIC structure for TABL). Fall
+    // back once to the subtype endpoint before surfacing the load failure.
+    const subtype = fallbackSubtypeFor(object.type);
+    if (subtype === undefined || !isMetadataLoadRecoverable(error)) {
       throw error;
     }
-    const includeObject: ObjectSourceHistoryIdentity = {
+    const fallbackObject: ObjectSourceHistoryIdentity = {
       name: object.name,
-      type: 'PROG/I',
+      type: subtype,
     };
-    const includeModel = createAdkFactory(ctx).get(
-      includeObject.name,
-      includeObject.type,
+    const fallbackModel = createAdkFactory(ctx).get(
+      fallbackObject.name,
+      fallbackObject.type,
     );
-    const includeLoad = ensureObjectLoadable(
-      asRecord(includeModel),
-      includeObject,
+    const fallbackLoad = ensureObjectLoadable(
+      asRecord(fallbackModel),
+      fallbackObject,
     );
-    await loadObjectModel(includeModel, includeLoad, includeObject);
-    object.type = 'PROG/I';
-    return includeModel;
+    await loadObjectModel(fallbackModel, fallbackLoad, fallbackObject);
+    object.type = subtype;
+    return fallbackModel;
   }
 }
 
@@ -845,6 +985,7 @@ const metadataSnapshotObjectTypes = new Set([
   'MSAG',
   'PARA',
   'SICF',
+  'SUSH',
   'SUSO',
   'TRAN',
   'TTYP',
@@ -854,6 +995,7 @@ const directOnlyMetadataSnapshotTypes = new Set([
   'ENHO',
   'PARA',
   'SICF',
+  'SUSH',
   'SUSO',
   'TRAN',
 ]);
@@ -893,7 +1035,7 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA, SICF, SUSO, TRAN, and ENHO are deliberately narrower than MSAG: no indirect
+ * PARA, SICF, SUSH, SUSO, TRAN, and ENHO are deliberately narrower than MSAG: no indirect
  * ownership evidence is validated for them, so only a direct same-type R3TR row
  * naming the same repository object may enter the active-head snapshot path.
  * ENHO additionally requires consistent ENHO/XHH subtype evidence. Other rows
@@ -1023,6 +1165,58 @@ function deriveScopeSelection(
       message: `No source version is attributed to the requested transport scope; boundaries are derived from sibling in-scope versions ${bounds.baseId}..${bounds.headId}. Head version ${head.id}${derivedFrom} is outside the requested scope.`,
     },
   };
+}
+
+/** A component whose version feed was fetched and scope-selected in pass one. */
+interface DeferredComponentSelection {
+  publicComponent: TransportSourceManifestComponent;
+  versions: SourceVersionRef[];
+  selection: TransportSourceVersionSelection;
+}
+
+/**
+ * Resolve the manifest selection for one deferred component. Sibling
+ * components that proved in-scope boundaries (`derived`) bound a retry for
+ * scope-missing components of the same repository object. Returns undefined
+ * for an untouched empty companion include of a class: when siblings prove
+ * in-scope boundaries, an optional include whose immutable feed is empty has
+ * never been edited and carries no historical source — it is omitted instead
+ * of reported as a bogus scope-missing omission. The `main` component and
+ * non-class objects keep the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING`
+ * omission so the flow unavailable-main companion guard stays intact, and
+ * non-empty feeds that violate the derived bounds stay explicit omissions.
+ */
+function resolveComponentSelection(
+  candidate: DeferredComponentSelection,
+  repositoryType: string,
+  scopeTransportNumbers: readonly string[],
+  isDeleted: boolean,
+  derived: DerivedScopeBoundary | undefined,
+): TransportSourceVersionSelection | undefined {
+  if (
+    derived === undefined ||
+    repositoryType === 'PROG/PX' ||
+    candidate.selection.diagnostic?.code !==
+      'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
+  ) {
+    return candidate.selection;
+  }
+  // An empty feed with proven in-scope sibling boundaries is evidence the
+  // optional companion include was never edited — not a scope gap. `main`
+  // stays an explicit omission so a headless class can never materialize.
+  if (
+    repositoryType === 'CLAS' &&
+    candidate.publicComponent.id !== 'main' &&
+    candidate.versions.length === 0
+  ) {
+    return undefined;
+  }
+  return selectTransportSourceVersions(
+    candidate.versions,
+    scopeTransportNumbers,
+    isDeleted,
+    derived,
+  );
 }
 
 /**
@@ -1173,6 +1367,16 @@ export interface RepositoryObjectReference {
   resolutionDiagnostic?: TransportSourceDiagnostic;
 }
 
+/** Decode one percent-encoded URI path segment into an upper-case name. */
+function decodeUriSegment(encoded: string): string | undefined {
+  try {
+    const name = decodeURIComponent(encoded).trim().toUpperCase();
+    return name || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function repositoryNameFromUri(
   uri: string | undefined,
   type: string,
@@ -1186,12 +1390,7 @@ function repositoryNameFromUri(
   // parameters (e.g. `?context=...`) never leak into the decoded name.
   const encodedName = uri.slice(prefix.length).split(/[/?#]/)[0];
   if (!encodedName) return undefined;
-  try {
-    const name = decodeURIComponent(encodedName).trim().toUpperCase();
-    return name || undefined;
-  } catch {
-    return undefined;
-  }
+  return decodeUriSegment(encodedName);
 }
 
 const EMBEDDED_FUNCTION_INCLUDE_URI =
@@ -1221,15 +1420,107 @@ function unresolvedRepsOwnership(
 }
 
 // Some SAP releases expose a function-module change as R3TR/FUNC rather
-// than LIMU/FUNC. Function-module source history belongs to its function
-// group, whose identity is supplied by the ADT URI.
+// than LIMU/FUNC. The two valid URI shapes are the module leaf
+// (`/fmodules/<fm>`, optionally with its source path) and the bare group
+// (optionally with its source path). The module leaf names both the group
+// and the module; a bare group names only the group, so the FUNC row's own
+// name supplies the module under that group — unless the row's name is the
+// group itself (observed for namespaced rows), which keeps the group as the
+// CTS identity. Anything else carries no usable ownership evidence and
+// fails closed.
+const FUNCTION_MODULE_URI =
+  /^\/sap\/bc\/adt\/functions\/groups\/([^/]+)\/fmodules\/([^/]+)(?:\/source\/main)?\/?$/i;
+const FUNCTION_GROUP_URI =
+  /^\/sap\/bc\/adt\/functions\/groups\/([^/]+)(?:\/source\/main)?\/?$/i;
+
+/** A decoded SAP repository identifier: `/NS/NAME` or a plain `NAME`. */
+const SAP_IDENTIFIER = /^(?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+$/;
+
+function validSapIdentifier(name: string | undefined): name is string {
+  return name !== undefined && SAP_IDENTIFIER.test(name);
+}
+
 function resolveFuncGroupReference(
   reference: TransportObjectReference,
   rawType: string,
 ): RepositoryObjectReference | undefined {
   if (rawType !== 'FUNC') return undefined;
-  const ownerName = repositoryNameFromUri(reference.uri, 'FUGR');
-  if (!ownerName) return undefined;
+  const uri = reference.uri?.trim();
+  if (!uri) return undefined;
+  let validatedUri: string;
+  try {
+    validatedUri = assertAdtUri(uri);
+  } catch {
+    // An explicit but unsafe FUNC URI is contradictory evidence: never fall
+    // through to the group main program or a quick search with it.
+    return funcGroupOwnerUnresolved(reference);
+  }
+  return funcOwnerFromAdtUri(reference, validatedUri);
+}
+
+/** Resolve the FUNC owner from a validated ADT URI, failing closed on any
+ * shape without clean function-group/module evidence. */
+function funcOwnerFromAdtUri(
+  reference: TransportObjectReference,
+  validatedUri: string,
+): RepositoryObjectReference {
+  // Query and fragment tails never contribute to ownership matching.
+  const path = validatedUri.replace(/[?#].*$/, '');
+  const moduleMatch = FUNCTION_MODULE_URI.exec(path);
+  if (moduleMatch) return funcModuleOwnerFromUri(reference, moduleMatch);
+  const groupMatch = FUNCTION_GROUP_URI.exec(path);
+  if (groupMatch) return funcGroupOwnerFromUri(reference, groupMatch);
+  return funcGroupOwnerUnresolved(reference);
+}
+
+function funcModuleOwnerFromUri(
+  reference: TransportObjectReference,
+  match: RegExpExecArray,
+): RepositoryObjectReference {
+  const ownerName = match[1] ? decodeUriSegment(match[1]) : undefined;
+  const moduleName = match[2] ? decodeUriSegment(match[2]) : undefined;
+  // The /fmodules/ URI is authoritative: a module name that contradicts the
+  // CTS leaf name is never re-resolved against the group main program or a
+  // quick search.
+  if (
+    validSapIdentifier(ownerName) &&
+    validSapIdentifier(moduleName) &&
+    moduleName === reference.name.trim().toUpperCase()
+  ) {
+    return {
+      pgmid: 'R3TR',
+      type: 'FUGR/FF',
+      name: moduleName,
+      functionGroupName: ownerName,
+      isDeleted: false,
+    };
+  }
+  return funcGroupOwnerUnresolved(reference);
+}
+
+function funcGroupOwnerFromUri(
+  reference: TransportObjectReference,
+  match: RegExpExecArray,
+): RepositoryObjectReference {
+  const ownerName = match[1] ? decodeUriSegment(match[1]) : undefined;
+  if (!validSapIdentifier(ownerName)) {
+    return funcGroupOwnerUnresolved(reference);
+  }
+  // A group-only URI cannot name the module. When the CTS row's own name
+  // differs from the URI's group, the row is the module leaf: resolve it
+  // under the URI's group so source discovery reads the module's history
+  // instead of materializing the whole function group. A row whose name
+  // equals the URI's group keeps the group as its CTS identity (observed
+  // for namespaced rows whose leaf name is the group itself).
+  if (reference.name.trim().toUpperCase() !== ownerName.toUpperCase()) {
+    return {
+      pgmid: 'R3TR',
+      type: 'FUGR/FF',
+      name: reference.name.trim().toUpperCase(),
+      functionGroupName: ownerName,
+      isDeleted: false,
+    };
+  }
   return {
     pgmid: 'R3TR',
     type: 'FUGR',
@@ -1259,39 +1550,101 @@ function funcGroupOwnerNameFromSearch(
         nonEmptyString(item['name'])?.toUpperCase() ===
         functionName.trim().toUpperCase(),
     )
-    .map((item) => repositoryNameFromUri(nonEmptyString(item['uri']), 'FUGR'))
+    .map((item) => funcGroupOwnerNameFromUri(item, functionName))
     .find((name): name is string => Boolean(name));
+}
+
+/** Extract a function-group owner from a search-result URI, rejecting any
+ * unsafe URI so crafted search results cannot steer source discovery. */
+function funcGroupOwnerNameFromUri(
+  item: Record<string, unknown>,
+  functionName: string,
+): string | undefined {
+  const uri = nonEmptyString(item['uri'])?.trim();
+  if (!uri) return undefined;
+  try {
+    const path = assertAdtUri(uri).replace(/[?#].*$/, '');
+    const moduleMatch = FUNCTION_MODULE_URI.exec(path);
+    if (moduleMatch) {
+      // A `/fmodules/<module>` URI must name the requested module itself:
+      // a hit whose URI points at a different module must not steer
+      // ownership even if its `name` field claims a match.
+      const moduleName = moduleMatch[2]
+        ? decodeUriSegment(moduleMatch[2])
+        : undefined;
+      if (moduleName !== functionName.trim().toUpperCase()) {
+        return undefined;
+      }
+    }
+    return repositoryNameFromUri(path, 'FUGR');
+  } catch {
+    return undefined;
+  }
+}
+
+/** CTS wbtype values that still identify a FUNC row as a function module. */
+const FUNC_OWNER_WBTYPES = new Set(['', 'FUNC', 'FUGR']);
+
+/** The fail-closed diagnostic for a FUNC row whose owner stays unresolved. */
+function funcGroupOwnerUnresolved(
+  reference: TransportObjectReference,
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+    message:
+      'Neither the function-module URI nor the ADT quick search identifies the owning function group for the FUNC row; the function module may be deleted from its group.',
+  });
 }
 
 async function resolveFuncGroupBySearch(
   reference: TransportObjectReference,
   context: AdkContext,
 ): Promise<RepositoryObjectReference | undefined> {
-  const expectedRow: readonly (readonly [string | undefined, string])[] = [
-    [reference.pgmid, 'LIMU'],
-    [reference.type, 'FUNC'],
-    [reference.wbtype?.trim().toUpperCase().split('/')[0], 'FUGR'],
-  ];
-  for (const [value, expected] of expectedRow) {
-    if (value?.trim().toUpperCase() !== expected) return undefined;
-  }
+  const pgmid = reference.pgmid.trim().toUpperCase();
+  const wbtype = reference.wbtype?.trim().toUpperCase().split('/')[0];
+  // SAP CTS transports emit FUNC rows with a missing, empty, or `FUNC`
+  // wbtype, so the search itself confirms the function-group ownership.
+  const searchable =
+    reference.type.trim().toUpperCase() === 'FUNC' &&
+    (pgmid === 'LIMU' || pgmid === 'R3TR') &&
+    (wbtype === undefined || FUNC_OWNER_WBTYPES.has(wbtype));
+  if (!searchable) return undefined;
   try {
     const result =
       (await context.client.adt.repository.informationsystem.search.quickSearch(
-        { query: reference.name, maxResults: 10 },
+        // Function modules sharing a name prefix can exceed the default
+        // result page; a wider window keeps the owning group in the page.
+        { query: reference.name, maxResults: 50 },
       )) as Record<string, unknown>;
     const ownerName = funcGroupOwnerNameFromSearch(result, reference.name);
-    return ownerName
-      ? {
-          pgmid: 'R3TR',
-          type: 'FUGR/FF',
-          name: reference.name.trim().toUpperCase(),
-          functionGroupName: ownerName,
-          isDeleted: reference.isDeleted,
-        }
-      : undefined;
-  } catch {
-    return undefined;
+    if (!ownerName) return funcGroupOwnerUnresolved(reference);
+    return {
+      pgmid: 'R3TR',
+      type: 'FUGR/FF',
+      name: reference.name.trim().toUpperCase(),
+      functionGroupName: ownerName,
+      // Deleting a single LIMU/FUNC leaf leaves its function group alive, so
+      // the resolved owner must never inherit the leaf's deletion flag.
+      isDeleted: false,
+    };
+  } catch (error) {
+    const abort = abortErrorInChain(error);
+    if (abort !== undefined) throw abort;
+    // A transport-level failure (HTTP status or network fault) must not be
+    // masked as an unresolved owner: only an answered search without a
+    // matching hit resolves to the fail-closed owner diagnostic.
+    if (
+      errorChain(error).some(
+        (level) => typeof (level as { status?: unknown }).status === 'number',
+      )
+    ) {
+      return unresolvedRepsReference(reference, {
+        code: 'OBJECT_METADATA_HTTP_ERROR',
+        message:
+          'The ADT quick search for the owning function group failed; FUNC ownership could not be verified against SAP ADT.',
+      });
+    }
+    return funcGroupOwnerUnresolved(reference);
   }
 }
 
@@ -1456,38 +1809,328 @@ async function resolveRepsReference(
   return unresolvedRepsOwnership(reference);
 }
 
+/** The outcome of verifying one candidate MSAG owner against live SAP ADT. */
+type MessOwnerVerification =
+  | { kind: 'verified'; owner: string; sourceDiscovery: ObjectSourceDiscovery }
+  | { kind: 'missing' };
+
 /**
- * Resolve LIMU/MESS ownership only from explicit structural CTS evidence: a
- * wbtype whose main type is MSAG (accepting subtype forms such as MSAG/MS)
- * plus a URI under the messageclass endpoint from which the owner class name
- * is extracted. The composite MESS object name is never parsed. Rows missing
- * either evidence part fail closed as typed unsupported through the existing
- * resolution-diagnostic mechanism — absence of live SAP validation means "do
- * not infer", never "ignore explicit runtime evidence".
+ * Strict messageclass URI shape from SAP ADT discovery: the class resource
+ * itself or one message subresource, optionally query-suffixed. The
+ * `/longtext` and deeper subresource spellings do not identify a message and
+ * stay outside this pattern.
  */
-function resolveMessReference(
+const MESSAGE_CLASS_URI_PATTERN =
+  /^\/sap\/bc\/adt\/messageclass\/([^/]+)(?:\/messages\/(\d{3}))?\/?$/i;
+
+/** A valid SAP `T100-ARBGB` message class name, optionally `/NS/`-prefixed. */
+const MESSAGE_CLASS_OWNER_PATTERN = /^(?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+$/;
+
+function isMessOwnerName(name: string): boolean {
+  return (
+    name.length >= 1 &&
+    name.length <= 20 &&
+    MESSAGE_CLASS_OWNER_PATTERN.test(name)
+  );
+}
+
+function messOwnerFromUri(
+  uri: string | undefined,
+): { owner: string; messageNumber?: string } | undefined {
+  if (!uri) return undefined;
+  const trimmed = uri.trim();
+  try {
+    // The messageclass URI reaches the authenticated adapter only as a safe
+    // server-relative ADT path: traversal, encoded traversal, fragments and
+    // backslashes are rejected before the owner segment is even decoded.
+    assertAdtUri(trimmed);
+  } catch {
+    return undefined;
+  }
+  const match = MESSAGE_CLASS_URI_PATTERN.exec(trimmed.replace(/[?#].*$/, ''));
+  const encodedOwner = match?.[1];
+  if (!encodedOwner) return undefined;
+  let owner: string;
+  try {
+    owner = decodeURIComponent(encodedOwner).trim().toUpperCase();
+  } catch {
+    return undefined;
+  }
+  if (!isMessOwnerName(owner)) return undefined;
+  return { owner, ...(match[2] ? { messageNumber: match[2] } : {}) };
+}
+
+/**
+ * Parse the composite `LIMU MESS` object name (`<ARBGB><MSGNR>`). SAP stores
+ * the message class in `T100-ARBGB` (1..20 chars) and the message number in
+ * `T100-MSGNR` (exactly 3 digits); fixed-width E071 keys pad the class with
+ * trailing spaces between the 20-character field and the number. Spaces
+ * inside the class name itself are invalid and reject the parse. Parsing
+ * alone never resolves ownership — the parsed class must still pass an ADT
+ * existence check.
+ */
+function messOwnerFromCompositeName(
+  name: string,
+): { owner: string; messageNumber: string } | undefined {
+  const match = /^((?:\/[A-Z0-9_]+\/)?[A-Z0-9_]+)\s*(\d{3})$/.exec(
+    name.trim().toUpperCase(),
+  );
+  const owner = match?.[1];
+  if (!owner || owner.length > 20) return undefined;
+  return { owner, messageNumber: match[2] ?? '' };
+}
+
+/** Whether the wbtype evidence agrees with messageclass ownership. */
+function messWbtypeAllowsResolution(wbtype: string | undefined): boolean {
+  const normalized = wbtype?.trim().toUpperCase() || undefined;
+  const mainType = normalized?.split('/')[0];
+  return mainType === undefined || mainType === 'MESS' || mainType === 'MSAG';
+}
+
+function messOwnerReference(owner: string): RepositoryObjectReference {
+  return {
+    pgmid: 'R3TR',
+    type: 'MSAG',
+    name: owner,
+    // A deleted message leaf does not delete its owning message class,
+    // so the owner object is never treated as deleted from this evidence.
+    isDeleted: false,
+  };
+}
+
+/**
+ * Per-build memo of ADT-verified MSAG owner checks. Rows resolved inside one
+ * manifest build share one in-flight verification, so a transport with many
+ * message leaves loads the message class once. A verified or missing (404)
+ * outcome stays cached for the build; a rejected verification (operational
+ * failure, cancellation) is evicted so later rows in the same build retry.
+ * Each build gets a fresh memo, so a later build observes a newly available
+ * message class or a package move instead of replaying this build's result.
+ */
+type MessOwnerVerificationMemo = Map<string, Promise<MessOwnerVerification>>;
+
+function memoizedMessOwnerVerification(
+  memo: MessOwnerVerificationMemo,
+  context: AdkContext,
+  owner: string,
+): Promise<MessOwnerVerification> {
+  const cached = memo.get(owner);
+  if (cached) return cached;
+  const pending = verifyMessOwner(context, owner).catch((error: unknown) => {
+    // Evict the rejected verification so later rows in this build retry;
+    // rows already awaiting `pending` still observe its outcome.
+    memo.delete(owner);
+    throw error;
+  });
+  memo.set(owner, pending);
+  return pending;
+}
+
+/** The first `AbortError` node in an error cause chain, if any. */
+function abortErrorInChain(
+  error: unknown,
+): Record<string, unknown> | undefined {
+  for (const level of errorChain(error)) {
+    if ((level as { name?: unknown }).name === 'AbortError') return level;
+  }
+  return undefined;
+}
+
+/**
+ * Classify a failed MSAG owner verification. Cancellation aborts (rethrown
+ * unwrapped) and operational failures (HTTP 401/403/500, transport errors)
+ * propagate as the classified `ObjectSourceHistoryError`; only a provably
+ * absent or mismatched message class means "owner does not exist".
+ */
+function messOwnerVerificationFailure(error: unknown): MessOwnerVerification {
+  const abort = abortErrorInChain(error);
+  if (abort !== undefined) throw abort;
+  if (!(error instanceof ObjectSourceHistoryError)) throw error;
+  if (
+    error.code === 'OBJECT_METADATA_NOT_FOUND' ||
+    error.code === 'OBJECT_METADATA_UNAVAILABLE' ||
+    // A loader that rejected the response as unusable or mismatched (e.g.
+    // the MSAG metadata names a different class) leaves the ownership
+    // unverified — the same fail-closed outcome as a missing class —
+    // while HTTP and transport failures keep propagating.
+    error.code === 'OBJECT_METADATA_INVALID'
+  ) {
+    return { kind: 'missing' };
+  }
+  throw error;
+}
+
+/**
+ * Derive the source discovery for a verified MSAG owner from its loaded
+ * metadata document.
+ */
+function messOwnerDiscovery(
+  owner: string,
+  metadata: Record<string, unknown>,
+  objectUri: string,
+): ObjectSourceDiscovery {
+  const packageName = packageNameFrom(metadata);
+  const components = discoverSourceComponents(metadata, objectUri);
+  return {
+    object: {
+      name: owner,
+      type: 'MSAG',
+      ...(packageName ? { packageName } : {}),
+    },
+    // A message class is a metadata-only object: when the loaded metadata
+    // exposes no source component, the verified metadata document itself is
+    // the discovery evidence.
+    components: components.length > 0 ? components : [{ id: 'metadata' }],
+  };
+}
+
+/**
+ * Verify a candidate MSAG owner against live SAP ADT metadata and derive its
+ * source discovery from the loaded model. Throws on cancellation and
+ * operational load failures so they are never masked as "owner unresolved";
+ * a 404 or unusable/mismatched MSAG document resolves to `missing`.
+ */
+async function verifyMessOwner(
+  context: AdkContext,
+  owner: string,
+): Promise<MessOwnerVerification> {
+  const object: ObjectSourceHistoryIdentity = { name: owner, type: 'MSAG' };
+  try {
+    const model = createAdkFactory(context).get(owner, 'MSAG');
+    const load = ensureObjectLoadable(asRecord(model), object);
+    await loadObjectModel(model, load, object);
+    const loaded = ensureObjectMetadata(model, object);
+    const metadataName = nonEmptyString(loaded.metadata['name']);
+    if (metadataName !== undefined && metadataName.toUpperCase() !== owner) {
+      return { kind: 'missing' };
+    }
+    return {
+      kind: 'verified',
+      owner,
+      sourceDiscovery: messOwnerDiscovery(
+        owner,
+        loaded.metadata,
+        loaded.objectUri,
+      ),
+    };
+  } catch (error) {
+    return messOwnerVerificationFailure(error);
+  }
+}
+
+/** The fail-closed diagnostic for a LIMU/MESS row without usable evidence. */
+function failClosedMessReference(
   reference: TransportObjectReference,
 ): RepositoryObjectReference {
-  const wbtype = reference.wbtype?.trim().toUpperCase();
-  const hasMsagWbtypeEvidence = wbtype?.split('/')[0] === 'MSAG';
-  const ownerName = hasMsagWbtypeEvidence
-    ? repositoryNameFromUri(reference.uri, 'MSAG')
-    : undefined;
-  if (hasMsagWbtypeEvidence && ownerName) {
-    return {
-      pgmid: 'R3TR',
-      type: 'MSAG',
-      name: ownerName,
-      // A deleted message leaf does not delete its owning message class,
-      // so the owner object is never treated as deleted from this evidence.
-      isDeleted: false,
-    };
-  }
   return unresolvedRepsReference(reference, {
     code: 'MESS_SOURCE_OWNER_UNRESOLVED',
     message:
-      'The LIMU/MESS row does not carry enough explicit structural evidence (an MSAG wbtype and a messageclass URI) to identify its owning message class; ownership is never inferred from the composite message object name.',
+      'The LIMU/MESS row does not carry verifiable ownership evidence (a messageclass URI, or a composite message name confirmed by an ADT message-class lookup) to identify its owning message class; ownership is never inferred from an unverified composite message object name.',
   });
+}
+
+/**
+ * Check a composite MESS name against the URI evidence: when the leaf name
+ * parses as `<owner><msgnr>`, its class must match the URI owner, and a
+ * `/messages/<msg_no>` leaf must carry the same number. A name that does not
+ * parse carries no contradicted claim, so the URI evidence stands alone.
+ */
+function messNameAgreesWithUriOwner(
+  parsed: { owner: string; messageNumber: string } | undefined,
+  uriOwner: { owner: string; messageNumber?: string },
+): boolean {
+  if (!parsed) return true;
+  if (parsed.owner !== uriOwner.owner) return false;
+  return (
+    uriOwner.messageNumber === undefined ||
+    parsed.messageNumber === uriOwner.messageNumber
+  );
+}
+
+/** Resolve LIMU/MESS ownership from messageclass URI evidence. */
+function resolveMessFromUriEvidence(
+  reference: TransportObjectReference,
+  uriOwner: { owner: string; messageNumber?: string },
+): RepositoryObjectReference {
+  if (!messWbtypeAllowsResolution(reference.wbtype)) {
+    return failClosedMessReference(reference);
+  }
+  if (
+    !messNameAgreesWithUriOwner(
+      messOwnerFromCompositeName(reference.name),
+      uriOwner,
+    )
+  ) {
+    return failClosedMessReference(reference);
+  }
+  return messOwnerReference(uriOwner.owner);
+}
+
+/**
+ * Resolve LIMU/MESS ownership from the composite name, corroborated by an
+ * ADT message-class metadata load before it is trusted. Operational load
+ * failures surface as their classified diagnostic; cancellation aborts.
+ */
+async function resolveMessFromVerifiedName(
+  reference: TransportObjectReference,
+  context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
+): Promise<RepositoryObjectReference> {
+  if (!messWbtypeAllowsResolution(reference.wbtype)) {
+    return failClosedMessReference(reference);
+  }
+  const candidate = messOwnerFromCompositeName(reference.name);
+  if (!candidate) return failClosedMessReference(reference);
+  if (typeof context.client?.adt?.messageclass?.get !== 'function') {
+    return failClosedMessReference(reference);
+  }
+  let verified: MessOwnerVerification;
+  try {
+    verified = await memoizedMessOwnerVerification(
+      messOwnerMemo,
+      context,
+      candidate.owner,
+    );
+  } catch (error) {
+    if (error instanceof ObjectSourceHistoryError) {
+      return unresolvedRepsReference(reference, {
+        code: error.code,
+        message: error.message,
+      });
+    }
+    throw error;
+  }
+  return verified.kind === 'verified'
+    ? {
+        ...messOwnerReference(verified.owner),
+        sourceDiscovery: verified.sourceDiscovery,
+      }
+    : failClosedMessReference(reference);
+}
+
+/**
+ * Resolve LIMU/MESS ownership from evidence that SAP itself corroborates:
+ * either a safe URI under the messageclass endpoint (with an optional
+ * `/messages/<msg_no>` leaf agreeing with the composite object name), or a
+ * parsed composite `<ARBGB><MSGNR>` name confirmed by an ADT message-class
+ * metadata load before it is trusted. Rows without such evidence fail closed
+ * as typed unsupported through the existing resolution-diagnostic mechanism:
+ * verification means "may infer", absence of verification still means
+ * "do not infer".
+ */
+async function resolveMessReference(
+  reference: TransportObjectReference,
+  context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
+): Promise<RepositoryObjectReference> {
+  const uriOwner = messOwnerFromUri(reference.uri);
+  if (uriOwner) return resolveMessFromUriEvidence(reference, uriOwner);
+  if (nonEmptyString(reference.uri?.trim())) {
+    // A URI that does not name a messageclass resource contradicts
+    // messageclass ownership; it is never mined for a prefix owner.
+    return failClosedMessReference(reference);
+  }
+  return resolveMessFromVerifiedName(reference, context, messOwnerMemo);
 }
 
 function unresolvedReptOwnership(
@@ -1585,21 +2228,76 @@ function resolveDocuReference(
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  if (pgmid !== 'LIMU' || rawType !== 'DOCU') return undefined;
+  if ((pgmid !== 'LIMU' && pgmid !== 'R3TR') || rawType !== 'DOCU') {
+    return undefined;
+  }
   return unresolvedRepsReference(reference, {
     code: 'DOCU_SUBOBJECT_UNSUPPORTED',
     message:
-      'The LIMU/DOCU row is a documentation subobject key, not an independent repository object. No owner-independent ADT DOCU source endpoint or generic owner mapping is evidenced, and owner documentation is not exposed by the supported serializers; ownership is never inferred from the composite object name.',
+      'The DOCU row is a documentation key, not an independent repository object. No owner-independent ADT DOCU source endpoint or generic owner mapping is evidenced, and owner documentation is not exposed by the supported serializers; ownership is never inferred from the composite object name.',
   });
 }
 
-function resolveLimuReference(
+/**
+ * Fail closed: SAP S/4HANA migration cockpit (DMC) rows have no evidenced
+ * source boundary. Neither SAP ADT nor `SAP/abap-file-formats` exposes a REST
+ * resource or serialization for migration-object rules, translation objects,
+ * variables, sender/recipient containers, or the CNV_MC_TPM master entry, so
+ * they must never fall through to the generic object model.
+ */
+const DMC_MIGRATION_OBJECT_TYPES = new Set([
+  'RULE',
+  'TROB',
+  'VRBL',
+  'CNTN',
+  'MC02',
+]);
+
+function resolveDmcMigrationReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || !DMC_MIGRATION_OBJECT_TYPES.has(rawType)) {
+    return undefined;
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
+  });
+}
+
+/**
+ * Fail closed: LIMU/WAPP rows name a BSP page or UI5 repository file inside
+ * an R3TR WAPA BSP application. No ADT REST resource exposes WAPA
+ * applications or their page subobjects, so the subobject is typed
+ * unsupported instead of guessing an owner boundary.
+ */
+function resolveWappSubobjectReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'WAPP') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+    message:
+      'The LIMU/WAPP row is a BSP page or UI5 repository file subobject of an R3TR WAPA BSP application. SAP ADT exposes no WAPA workbench resource for the owner application or its pages, so the subobject has no evidenced source boundary and cannot be materialized from source history.',
+  });
+}
+
+async function resolveLimuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+  context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
+): Promise<RepositoryObjectReference | undefined> {
   if (pgmid !== 'LIMU') return undefined;
-  if (rawType === 'MESS') return resolveMessReference(reference);
+  if (rawType === 'MESS') {
+    return resolveMessReference(reference, context, messOwnerMemo);
+  }
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate
   // repository objects. Resolve their owner consistently with legacy imports.
@@ -1623,23 +2321,38 @@ function resolveLimuReference(
   return undefined;
 }
 
+/** Explicit R3TR workbench subtypes preserved from the CTS row. */
+function explicitR3trSubtype(
+  pgmid: string,
+  rawTypeFull: string,
+  wbtype: string | undefined,
+): string | undefined {
+  if (pgmid !== 'R3TR') return undefined;
+  if (rawTypeFull === 'PROG' && (wbtype === 'PROG/I' || wbtype === 'PROG/P')) {
+    return wbtype;
+  }
+  if (
+    rawTypeFull === 'TABL' &&
+    (wbtype === 'TABL/DT' || wbtype === 'TABL/DS')
+  ) {
+    return wbtype;
+  }
+  return undefined;
+}
+
 function fallbackReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawTypeFull: string,
 ): RepositoryObjectReference {
   const wbtype = reference.wbtype?.trim().toUpperCase();
-  // An R3TR PROG entry with an explicit CTS workbench subtype keeps it:
-  // PROG/I is an ABAP include routed through the program/includes
-  // endpoint, PROG/P is a main program whose explicit subtype must also
-  // disable the generic-PROG include fallback (the discovery fallback
-  // only triggers for the bare PROG type).
-  const type =
-    pgmid === 'R3TR' &&
-    rawTypeFull === 'PROG' &&
-    (wbtype === 'PROG/I' || wbtype === 'PROG/P')
-      ? wbtype
-      : rawTypeFull;
+  // An R3TR entry with an explicit CTS workbench subtype keeps it: PROG/I is
+  // an ABAP include routed through the program/includes endpoint, PROG/P is
+  // a main program whose explicit subtype must also disable the generic-PROG
+  // include fallback (the discovery fallback only triggers for the bare PROG
+  // type), and TABL/DT or TABL/DS route a DDIC table or structure to its
+  // dedicated dictionary endpoint.
+  const type = explicitR3trSubtype(pgmid, rawTypeFull, wbtype) ?? rawTypeFull;
   return {
     pgmid,
     type,
@@ -1652,6 +2365,7 @@ function fallbackReference(
 async function repositoryObjectReference(
   reference: TransportObjectReference,
   context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
 ): Promise<RepositoryObjectReference> {
   const pgmid = reference.pgmid.trim().toUpperCase();
   const rawTypeFull = reference.type.trim().toUpperCase();
@@ -1662,7 +2376,15 @@ async function repositoryObjectReference(
     (await resolveRepsReference(reference, pgmid, rawType, context)) ??
     resolveReptReference(reference, pgmid, rawType) ??
     resolveDocuReference(reference, pgmid, rawType) ??
-    resolveLimuReference(reference, pgmid, rawType) ??
+    resolveDmcMigrationReference(reference, pgmid, rawType) ??
+    resolveWappSubobjectReference(reference, pgmid, rawType) ??
+    (await resolveLimuReference(
+      reference,
+      pgmid,
+      rawType,
+      context,
+      messOwnerMemo,
+    )) ??
     fallbackReference(reference, pgmid, rawTypeFull)
   );
 }
@@ -1904,20 +2626,20 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     ];
   }
 
-  // When the generic PROG metadata load fell back to a PROG/I include,
-  // preserve the resolved subtype on the repository owner so the manifest
-  // entry's repositoryObject.type reflects the actual ADT object. The
-  // mutation is intentional: the same repository reference feeds the
-  // inventory-resolutions audit list, which must report the resolved
-  // subtype too. A repository that already carries a sourceDiscovery is a
-  // standalone include that owns itself — its discovery object already
-  // describes that include, so its owner type is already PROG/I.
+  // When a generic main-type metadata load fell back to its subtype model
+  // (PROG → PROG/I include, TABL → TABL/DS structure), preserve the resolved
+  // subtype on the repository owner so the manifest entry's
+  // repositoryObject.type reflects the actual ADT object. The mutation is
+  // intentional: the same repository reference feeds the inventory-resolutions
+  // audit list, which must report the resolved subtype too. A repository
+  // that already carries a sourceDiscovery is a standalone include that owns
+  // itself — its discovery object already describes that include, so its
+  // owner type is already the subtype.
   if (
     repository.sourceDiscovery === undefined &&
-    repository.type === 'PROG' &&
-    discovery.object.type === 'PROG/I'
+    fallbackSubtypeFor(repository.type) === discovery.object.type
   ) {
-    repository.type = 'PROG/I';
+    repository.type = discovery.object.type;
   }
 
   const identity: TransportSourceManifestObject = {
@@ -1971,11 +2693,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   }
 
   const entries: TransportSourceManifestEntry[] = [];
-  const deferred: Array<{
-    publicComponent: TransportSourceManifestComponent;
-    versions: SourceVersionRef[];
-    selection: TransportSourceVersionSelection;
-  }> = [];
+  const deferred: DeferredComponentSelection[] = [];
   for (const component of manifestComponents) {
     const publicComponent: TransportSourceManifestComponent = {
       id: component.id,
@@ -2092,19 +2810,16 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     if (newestId && oldestId) derived = { headId: newestId, baseId: oldestId };
   }
 
+  const repositoryType = repository.type.trim().toUpperCase();
   for (const candidate of deferred) {
-    const selection =
-      derived &&
-      repository.type.trim().toUpperCase() !== 'PROG/PX' &&
-      candidate.selection.diagnostic?.code ===
-        'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
-        ? selectTransportSourceVersions(
-            candidate.versions,
-            scopeTransportNumbers,
-            repository.isDeleted,
-            derived,
-          )
-        : candidate.selection;
+    const selection = resolveComponentSelection(
+      candidate,
+      repositoryType,
+      scopeTransportNumbers,
+      repository.isDeleted,
+      derived,
+    );
+    if (selection === undefined) continue;
     entries.push(
       withRepositoryOwner(
         {
@@ -2247,12 +2962,20 @@ export async function buildTransportSourceManifest(
         compareText([left.type, right.type]) ||
         compareText([left.name, right.name]),
     );
+  // One MSAG owner-verification memo per manifest build: rows in this build
+  // share lookups, while a later build re-verifies so it can observe a
+  // newly available message class or a package move.
+  const messOwnerMemo: MessOwnerVerificationMemo = new Map();
   const resolutions = await mapOrdered(
     resolved.objects.filter((reference) => !isNonSourceCtsObject(reference)),
     normalizeConcurrency(options.concurrency),
     async (original) => ({
       original,
-      repository: await repositoryObjectReference(original, context),
+      repository: await repositoryObjectReference(
+        original,
+        context,
+        messOwnerMemo,
+      ),
       sourceTransport:
         resolved.sourceTransportMap.get(original.key) ?? requested[0] ?? '',
     }),

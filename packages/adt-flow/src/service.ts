@@ -2334,6 +2334,11 @@ const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   'OBJECT_METADATA_NOT_FOUND',
   'OBJECT_METADATA_TRANSPORT_ERROR',
   'DOCU_SUBOBJECT_UNSUPPORTED',
+  // DMC migration cockpit rows and LIMU/WAPP BSP subobjects have no owner
+  // model at all: the manifest already proves there is nothing to load for
+  // application-component filtering.
+  'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+  'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
   // SNOTE rows have no repository metadata at all: the manifest already
   // proves there is no owner model to load for application-component
   // filtering.

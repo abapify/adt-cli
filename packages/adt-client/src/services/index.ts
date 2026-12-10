@@ -27,6 +27,16 @@ export {
 } from './users';
 
 export {
+  adtBasePath,
+  canonicalizeUriEncodingCase,
+  isStrictChildOfBase,
+  lastRawAdtPathSegment,
+  repeatsBaseSegment,
+  splitFirstSegment,
+  stripTrailingSlashes,
+} from './adt-uri-path';
+
+export {
   SourceHistoryService,
   SourceHistoryProtocolError,
   SourceVersionTooLargeError,
@@ -56,6 +66,14 @@ export {
   type AuthorizationObjectReadResult,
   type AuthorizationObjectUnsupportedErrorCode,
 } from './suso';
+export {
+  AuthorizationDefaultsService,
+  AuthorizationDefaultUnsupportedError,
+  createAuthorizationDefaultsService,
+  validateAuthorizationDefaultCollectionHref,
+  type AuthorizationDefaultReadResult,
+  type AuthorizationDefaultUnsupportedErrorCode,
+} from './sush';
 export {
   HttpServicesService,
   HttpServiceUnsupportedError,

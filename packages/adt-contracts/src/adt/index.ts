@@ -12,6 +12,7 @@ export * from './messageclass';
 export * from './object-path';
 export * from './setgetparameters';
 export * from './suso';
+export * from './sush';
 export * from './sicf';
 export * from './transactions';
 export * from './core';
@@ -51,6 +52,7 @@ import {
   type SetgetparametersContract,
 } from './setgetparameters';
 import { susoContract, type SusoContract } from './suso';
+import { sushContract, type SushContract } from './sush';
 import { sicfContract, type SicfContract } from './sicf';
 import {
   transactionsDiscoveryContract,
@@ -103,6 +105,7 @@ export interface AdtContract {
   messageclass: MessageclassContract;
   setgetparameters: SetgetparametersContract;
   suso: SusoContract;
+  sush: SushContract;
   sicf: SicfContract;
   transactions: TransactionsDiscoveryContract;
   core: CoreContract;
@@ -135,6 +138,7 @@ export const adtContract: AdtContract = {
   messageclass: messageclassContract,
   setgetparameters: setgetparametersContract,
   suso: susoContract,
+  sush: sushContract,
   sicf: sicfContract,
   transactions: transactionsDiscoveryContract,
   core: coreContract,

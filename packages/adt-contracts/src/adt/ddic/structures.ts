@@ -36,11 +36,18 @@ export const structuresContract = {
     contentType,
     accept,
     sources: ['main'] as const,
+    // Namespaced DDIC names (`/NS/Z_DEMO_STRUCT`) must be percent-encoded as
+    // a single path segment (`%2fns%2fz_demo_struct`); a raw leading slash
+    // would be treated as a path separator by SAP ADT.
+    nameTransform: (name) => encodeURIComponent(name.toLowerCase()),
   }),
 
   objectstructure: (name: string, options?: { version?: string }) =>
-    http.get(`${basePath}/${name.toLowerCase()}/objectstructure`, {
-      responses: { 200: undefined },
-      query: options?.version ? { version: options.version } : undefined,
-    }),
+    http.get(
+      `${basePath}/${encodeURIComponent(name.toLowerCase())}/objectstructure`,
+      {
+        responses: { 200: undefined },
+        query: options?.version ? { version: options.version } : undefined,
+      },
+    ),
 };

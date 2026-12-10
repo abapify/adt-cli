@@ -23,7 +23,8 @@ class DdlSourcesScenario extends ContractScenario {
       method: 'GET',
       path: '/sap/bc/adt/ddic/ddl/sources/zddl_sample',
       headers: {
-        Accept: 'application/vnd.sap.adt.ddlSource+xml',
+        Accept:
+          'application/vnd.sap.adt.ddl.source.v2+xml, application/vnd.sap.adt.ddlSource+xml, application/xml',
       },
       response: {
         status: 200,

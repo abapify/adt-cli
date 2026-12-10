@@ -12,19 +12,21 @@ import {
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
 
+interface DdlxMetadata {
+  ddlxSource?: {
+    description?: string;
+    masterLanguage?: string;
+    abapLanguageVersion?: string;
+    packageRef?: { name?: string };
+  };
+}
+
 export class AdkDdlExtension implements AdkLoadedMetadataProvider {
   static readonly kind = DdlExtension;
   readonly kind = AdkDdlExtension.kind;
   readonly name: string;
   protected readonly ctx: AdkContext;
-  private metadata?: {
-    ddlxSource?: {
-      description?: string;
-      masterLanguage?: string;
-      abapLanguageVersion?: string;
-      packageRef?: { name?: string };
-    };
-  };
+  private metadata?: DdlxMetadata;
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
     this.name = (
@@ -67,14 +69,17 @@ export class AdkDdlExtension implements AdkLoadedMetadataProvider {
       () => this.contract.get(this.name),
       () => this.getSource(),
     );
-    this.metadata = metadata as {
-      ddlxSource?: {
-        description?: string;
-        masterLanguage?: string;
-        abapLanguageVersion?: string;
-        packageRef?: { name?: string };
-      };
-    };
+    this.metadata = metadata as DdlxMetadata;
+    return this;
+  }
+
+  /**
+   * Load only the metadata document, skipping the redundant source/main
+   * read (see AdkCrudSourceObject.loadMetadata).
+   */
+  async loadMetadata(): Promise<this> {
+    const metadata = await this.contract.get(this.name);
+    this.metadata = metadata as DdlxMetadata;
     return this;
   }
 }

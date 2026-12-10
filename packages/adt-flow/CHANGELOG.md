@@ -1,3 +1,13 @@
+## 0.4.159 (2026-12-10)
+
+### 🚀 Features
+
+- **adk,abapgit,client,contracts,schemas,flow:** expand CTS object serialization and boundary resolution ([#530](https://github.com/abapify/adt-cli/pull/530))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.158 (2026-12-09)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.

@@ -53,6 +53,7 @@ import type { TabletypeSchema } from './types/sap/tabletype.types';
 import type { TablesettingsSchema } from './types/sap/tablesettings.types';
 import type { SetgetparametersSchema } from './types/sap/setgetparameters.types';
 import type { AuthObjectSchema } from './types/sap/authObject.types';
+import type { AuthDefaultSchema } from './types/sap/authDefault.types';
 import type { HttpServiceContentDataSchema } from './types/sap/httpServiceContentData.types';
 import type { ServicebindingSchema } from './types/sap/servicebinding.types';
 import type { DataelementWrapperSchema } from './types/custom/dataelementWrapper.types';
@@ -196,6 +197,9 @@ export const setgetparameters: TypedSchema<SetgetparametersSchema> =
 import _authObject from './schemas/sap/authObject';
 export const authObject: TypedSchema<AuthObjectSchema> =
   typedSchema<AuthObjectSchema>(_authObject);
+import _authDefault from './schemas/sap/authDefault';
+export const authDefault: TypedSchema<AuthDefaultSchema> =
+  typedSchema<AuthDefaultSchema>(_authDefault);
 import _httpServiceContentData from './schemas/sap/httpServiceContentData';
 export const httpServiceContentData: TypedSchema<HttpServiceContentDataSchema> =
   typedSchema<HttpServiceContentDataSchema>(_httpServiceContentData);

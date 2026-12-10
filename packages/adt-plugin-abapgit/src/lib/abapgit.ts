@@ -27,6 +27,7 @@ import {
   resolvePackageFromDir,
   parseAbapGitMetadata,
 } from './folder-logic';
+import { decodeAbapGitObjectName } from './filename-parser';
 
 const serializer = new AbapGitSerializer();
 
@@ -55,7 +56,11 @@ function getObjectFilePrefix(filePath: string): string | undefined {
   if (first === -1) return undefined;
   const second = fname.indexOf('.', first + 1);
   if (second === -1) return undefined;
-  return fname.substring(0, second + 1);
+  // Decode the same name bytes `parseAbapGitFilename` decodes so the
+  // `%20`-escaped SUSH and SICF filenames index under their real object names.
+  const type = fname.substring(first + 1, second);
+  const name = decodeAbapGitObjectName(fname.substring(0, first), type);
+  return `${name}.${type}.`;
 }
 
 /**

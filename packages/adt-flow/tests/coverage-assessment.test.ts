@@ -108,6 +108,153 @@ describe('flow checkout coverage assessment', () => {
     expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
   });
 
+  it('maps a TABL/DS structure resolution onto its R3TR/TABL descriptor identity', () => {
+    // Unlike PROG/I (a separate repository owner), a DDIC structure IS the
+    // R3TR TABL object: the resolved TABL/DS owner must normalize onto the
+    // R3TR/TABL/<NAME> descriptor identity without an uncovered omission.
+    const tablMetadata = 'src/z_demo_struct.tabl.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'R3TR',
+            type: 'TABL',
+            name: 'Z_DEMO_STRUCT',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEMO_STRUCT' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'TABL/DS',
+              name: 'Z_DEMO_STRUCT',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/TABL/Z_DEMO_STRUCT',
+            pgmid: 'R3TR',
+            type: 'TABL',
+            name: 'Z_DEMO_STRUCT',
+          },
+          ownedFiles: [{ path: tablMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [tablMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+  });
+
+  it('maps an owner-resolved LIMU MESS row onto its R3TR/MSAG descriptor identity', () => {
+    // A LIMU MESS leaf resolved through inventoryResolutions to its R3TR MSAG
+    // owner is covered as soon as the owner descriptor materializes: the
+    // message leaf is not an independent repository object.
+    const msagMetadata = 'src/z_demo_msg.msag.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'MESS',
+            name: 'ZMSAG_MESSAGES001',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'MESS', name: 'ZMSAG_MESSAGES001' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'MSAG',
+              name: 'ZMSAG_MESSAGES',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/MSAG/ZMSAG_MESSAGES',
+            pgmid: 'R3TR',
+            type: 'MSAG',
+            name: 'ZMSAG_MESSAGES',
+          },
+          ownedFiles: [{ path: msagMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [msagMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.files.acquired).toEqual([msagMetadata]);
+  });
+
+  it('maps multiple owner-resolved LIMU MESS rows onto one R3TR/MSAG descriptor', () => {
+    // Several message leaves of one class collapse onto the single owning
+    // R3TR MSAG descriptor: every leaf row is covered, and the materialized
+    // owner is not reported as an uninventoried descriptor.
+    const msagMetadata = 'src/z_demo_msg.msag.xml';
+    const messRow = (name: string) => ({
+      pgmid: 'LIMU',
+      type: 'MESS',
+      name,
+      objFunc: 'K',
+      sourceTransport: 'DEVK900001',
+    });
+    const messResolution = (name: string) => ({
+      outcome: 'resolved' as const,
+      object: { pgmid: 'LIMU', type: 'MESS', name },
+      sourceTransport: 'DEVK900001',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'MSAG',
+        name: 'ZMSAG_MESSAGES',
+      },
+    });
+    const assessment = assess(
+      report({
+        inventory: [messRow('ZMSAG_MESSAGES001'), messRow('ZMSAG_MESSAGES002')],
+        inventoryResolutions: [
+          messResolution('ZMSAG_MESSAGES001'),
+          messResolution('ZMSAG_MESSAGES002'),
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/MSAG/ZMSAG_MESSAGES',
+            pgmid: 'R3TR',
+            type: 'MSAG',
+            name: 'ZMSAG_MESSAGES',
+          },
+          ownedFiles: [{ path: msagMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [msagMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
+    expect(assessment.omissions).toEqual([]);
+    expect(assessment.files.acquired).toEqual([msagMetadata]);
+  });
+
   it('assesses derived-only materialization as complete with visible caveats', () => {
     const caveat = {
       object: 'CLAS/ZCL_SAMPLE',
@@ -400,6 +547,165 @@ describe('flow checkout coverage assessment', () => {
         sourceTransport: 'DEVK900001',
       },
     ]);
+  });
+
+  it('accepts unresolved FUNC owner resolutions and classifies them as typed omissions', () => {
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'FUNC',
+            name: 'ZFM_CLEAN_CORE_CALC',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'unresolved',
+            object: {
+              pgmid: 'LIMU',
+              type: 'FUNC',
+              name: 'ZFM_CLEAN_CORE_CALC',
+            },
+            sourceTransport: 'DEVK900001',
+            diagnostic: {
+              code: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+              message:
+                'Neither the function-module URI nor the ADT quick search identifies the owning function group for the FUNC row; the function module may be deleted from its group.',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.status).toBe('partial');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'LIMU/FUNC/ZFM_CLEAN_CORE_CALC',
+        component: 'object',
+        diagnostic: 'FUNC_SOURCE_OWNER_UNRESOLVED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      pgmid: 'R3TR',
+      type: 'RULE',
+      name: 'Z_MIG_RULE',
+      diagnostic: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    },
+    {
+      pgmid: 'R3TR',
+      type: 'MC02',
+      name: 'Z_MIG_MC_OBJECT',
+      diagnostic: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
+    },
+    {
+      pgmid: 'LIMU',
+      type: 'WAPP',
+      name: 'Z_UI5_APP                     MANIFEST.JSON',
+      diagnostic: 'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+    },
+  ] as const)(
+    'classifies an unresolved $pgmid/$type row as a typed $diagnostic omission',
+    ({ pgmid, type, name, diagnostic }) => {
+      const assessment = assess(
+        report({
+          inventory: [
+            {
+              pgmid,
+              type,
+              name,
+              objFunc: 'K',
+              sourceTransport: 'DEVK900001',
+            },
+          ],
+          inventoryResolutions: [
+            {
+              outcome: 'unresolved',
+              object: { pgmid, type, name },
+              sourceTransport: 'DEVK900001',
+              diagnostic: {
+                code: diagnostic,
+                message: 'The row has no evidenced source boundary.',
+              },
+            },
+          ],
+        }),
+        [],
+        evidence({}),
+      );
+
+      expect(assessment.status).toBe('partial');
+      expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+      expect(assessment.omissions).toEqual([
+        {
+          object: `${pgmid}/${type}/${name}`,
+          component: 'object',
+          diagnostic,
+          sourceTransport: 'DEVK900001',
+        },
+      ]);
+    },
+  );
+
+  it('maps an owner-resolved LIMU FUNC row onto its R3TR/FUGR descriptor identity', () => {
+    // A LIMU FUNC leaf resolved through inventoryResolutions to its R3TR FUGR
+    // owner is covered as soon as the owner descriptor materializes: the
+    // function-module leaf is not an independent repository object.
+    const fugrMetadata = 'src/zfg_clean_core.fugr.xml';
+    const assessment = assess(
+      report({
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'FUNC',
+            name: 'ZFM_CLEAN_CORE_CALC',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: {
+              pgmid: 'LIMU',
+              type: 'FUNC',
+              name: 'ZFM_CLEAN_CORE_CALC',
+            },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'FUGR',
+              name: 'ZFG_CLEAN_CORE',
+            },
+          },
+        ],
+      }),
+      [
+        descriptor({
+          identity: {
+            canonical: 'R3TR/FUGR/ZFG_CLEAN_CORE',
+            pgmid: 'R3TR',
+            type: 'FUGR',
+            name: 'ZFG_CLEAN_CORE',
+          },
+          ownedFiles: [{ path: fugrMetadata, hash: hashA, role: 'metadata' }],
+        }),
+      ],
+      evidence({ [fugrMetadata]: hashA }),
+    );
+
+    expect(assessment.status).toBe('complete');
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 1 });
+    expect(assessment.omissions).toEqual([]);
   });
 
   it.each([

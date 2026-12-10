@@ -5,9 +5,10 @@
   GET/POST/PUT /sap/bc/adt/ddic/ddl/sources/{name}
   Content-Type: application/vnd.sap.adt.ddl.source.v2+xml
 
-  The root element is <ddl:ddlSource> in the http://www.sap.com/adt/ddl
-  namespace and extends abapsource:AbapSourceMainObject (the standard
-  ABAP source object base type), so it automatically carries
+  SAP systems disagree on the root element of the metadata document: some
+  releases answer with <ddl:ddlSource>, others with <ddl:source>. Both
+  extend abapsource:AbapSourceMainObject (the standard
+  ABAP source object base type), so they automatically carry
   adtcore + abapsource metadata (name, package, syntaxConfiguration,
   etc.) via schema composition.
 -->
@@ -22,6 +23,7 @@
               schemaLocation="../sap/abapsource.xsd"/>
 
   <xsd:element name="ddlSource" type="ddl:DdlSource"/>
+  <xsd:element name="source" type="ddl:DdlSource"/>
 
   <xsd:complexType name="DdlSource">
     <xsd:complexContent>
