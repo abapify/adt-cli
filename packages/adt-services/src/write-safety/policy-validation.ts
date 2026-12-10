@@ -1,3 +1,4 @@
+import { parseWriteSafetyDenyAction } from './policy-deny-actions';
 import {
   DEFAULT_WRITE_SAFETY_POLICY,
   WRITE_SAFETY_POLICY_SCHEMA_VERSION,
@@ -120,100 +121,6 @@ function validatePackagePatterns(policy: WriteSafetyPolicy): void {
   for (const pattern of patterns) {
     assertValidPackagePattern(pattern);
   }
-}
-
-export type WriteSafetyDenyActionMatcher =
-  | { readonly kind: 'operation'; readonly operation: string }
-  | {
-      readonly kind: 'exact-action';
-      readonly operation: string;
-      readonly action: string;
-    }
-  | {
-      readonly kind: 'action-prefix';
-      readonly operation: string;
-      readonly actionPrefix: string;
-    };
-
-/**
- * Parse one deterministic deny-action rule. The operation segment may contain
- * spaces because CLI operations are command paths; only surrounding whitespace
- * is trimmed. Matching itself is case-sensitive and never uses regular
- * expressions.
- */
-export function parseWriteSafetyDenyAction(
-  rule: string,
-): WriteSafetyDenyActionMatcher {
-  const trimmed = rule.trim();
-  if (trimmed === '') {
-    failPolicy('Write-safety denyActions entries must not be empty.');
-  }
-
-  const dotCount = trimmed.split('').filter((char) => char === '.').length;
-  if (dotCount > 1) {
-    failPolicy(
-      `Unsupported write-safety denyActions rule "${rule}". Use <operation> or one <operation>.<action> separator.`,
-    );
-  }
-
-  const separator = trimmed.indexOf('.');
-  const operation = (
-    separator === -1 ? trimmed : trimmed.slice(0, separator)
-  ).trim();
-  const actionSegment =
-    separator === -1 ? undefined : trimmed.slice(separator + 1).trim();
-  if (operation === '') {
-    failPolicy(
-      `Unsupported write-safety denyActions rule "${rule}". Operation segment must not be empty.`,
-    );
-  }
-  if (actionSegment === '') {
-    failPolicy(
-      `Unsupported write-safety denyActions rule "${rule}". Action segment must not be empty.`,
-    );
-  }
-
-  const wildcardCount = trimmed.split('').filter((char) => char === '*').length;
-  if (wildcardCount > 1) {
-    failPolicy(
-      `Unsupported write-safety denyActions rule "${rule}". At most one wildcard is allowed.`,
-    );
-  }
-  if (operation.includes('*')) {
-    failPolicy(
-      `Unsupported write-safety denyActions rule "${rule}". Wildcards are not allowed in the operation segment.`,
-    );
-  }
-  if (wildcardCount === 1) {
-    if (actionSegment === undefined || !actionSegment.endsWith('*')) {
-      failPolicy(
-        `Unsupported write-safety denyActions rule "${rule}". A wildcard is allowed only as the final action character.`,
-      );
-    }
-    return {
-      kind: 'action-prefix',
-      operation,
-      actionPrefix: actionSegment.slice(0, -1),
-    };
-  }
-  if (actionSegment !== undefined) {
-    return { kind: 'exact-action', operation, action: actionSegment };
-  }
-  return { kind: 'operation', operation };
-}
-
-/** Case-sensitive exact matcher for one validated deny-action rule. */
-export function matchesWriteSafetyDenyAction(
-  rule: string,
-  operation: string,
-  action?: string,
-): boolean {
-  const matcher = parseWriteSafetyDenyAction(rule);
-  if (matcher.operation !== operation) return false;
-  if (matcher.kind === 'operation') return true;
-  if (action === undefined) return false;
-  if (matcher.kind === 'exact-action') return action === matcher.action;
-  return action.startsWith(matcher.actionPrefix);
 }
 
 function validateDenyActions(policy: WriteSafetyPolicy): void {

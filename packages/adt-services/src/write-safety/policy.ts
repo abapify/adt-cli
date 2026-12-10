@@ -19,14 +19,19 @@ import {
 import { hasPositiveReadShape } from './policy-unknown-operation';
 import {
   matchesWriteSafetyDenyAction,
-  resolveWriteSafetyPolicy,
-} from './policy-validation';
+  parseWriteSafetyDenyAction,
+} from './policy-deny-actions';
+import { resolveWriteSafetyPolicy } from './policy-validation';
 import type { WriteSafetyRiskClass } from './types';
 
 export {
   matchesWriteSafetyDenyAction,
-  matchesWriteSafetyPackagePattern,
   parseWriteSafetyDenyAction,
+  type WriteSafetyDenyActionInvocation,
+  type WriteSafetyDenyActionMatcher,
+} from './policy-deny-actions';
+export {
+  matchesWriteSafetyPackagePattern,
   resolveWriteSafetyPolicy,
 } from './policy-validation';
 
@@ -254,17 +259,22 @@ function evaluateInventoriedOperation(
   );
 }
 
+function matchingExplicitDenyRule(
+  invocation: WriteSafetyOperationInvocation,
+  policy: ResolvedWriteSafetyPolicy,
+): string | undefined {
+  for (const rule of policy.denyActions) {
+    const matcher = parseWriteSafetyDenyAction(rule);
+    if (matchesWriteSafetyDenyAction(matcher, invocation)) return rule;
+  }
+  return undefined;
+}
+
 function explicitActionDenial(
   invocation: WriteSafetyOperationInvocation,
   policy: ResolvedWriteSafetyPolicy,
 ): WriteSafetyPolicyDecision | undefined {
-  const rule = policy.denyActions.find((candidate) =>
-    matchesWriteSafetyDenyAction(
-      candidate,
-      invocation.operation,
-      invocation.action,
-    ),
-  );
+  const rule = matchingExplicitDenyRule(invocation, policy);
   if (rule === undefined) return undefined;
 
   // The deny outcome is inventory-independent. Inventory metadata is attached

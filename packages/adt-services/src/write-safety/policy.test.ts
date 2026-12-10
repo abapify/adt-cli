@@ -7,6 +7,7 @@ import {
   evaluateWriteSafetyPolicy,
   matchesWriteSafetyDenyAction,
   matchesWriteSafetyPackagePattern,
+  parseWriteSafetyDenyAction,
   resolveWriteSafetyPolicy,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
@@ -743,14 +744,22 @@ describe('write-safety policy evaluator', () => {
 
   it('matches wildcard-all-actions only when canonical action metadata exists', () => {
     expect(
-      matchesWriteSafetyDenyAction('sap_admin.*', 'sap_admin', 'connect'),
+      matchesWriteSafetyDenyAction(parseWriteSafetyDenyAction('sap_admin.*'), {
+        operation: 'sap_admin',
+        action: 'connect',
+      }),
     ).toBe(true);
-    expect(matchesWriteSafetyDenyAction('sap_admin.*', 'sap_admin')).toBe(
-      false,
-    );
-    expect(matchesWriteSafetyDenyAction('sap_admin.connect', 'sap_admin')).toBe(
-      false,
-    );
+    expect(
+      matchesWriteSafetyDenyAction(parseWriteSafetyDenyAction('sap_admin.*'), {
+        operation: 'sap_admin',
+      }),
+    ).toBe(false);
+    expect(
+      matchesWriteSafetyDenyAction(
+        parseWriteSafetyDenyAction('sap_admin.connect'),
+        { operation: 'sap_admin' },
+      ),
+    ).toBe(false);
   });
 
   it.each(['cli', 'mcp', 'sdk', 'rest'] as const)(

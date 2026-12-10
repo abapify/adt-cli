@@ -1,0 +1,175 @@
+import { WriteSafetyPolicyError } from './policy-types';
+
+export type WriteSafetyDenyActionMatcher =
+  | { readonly kind: 'operation'; readonly operation: string }
+  | {
+      readonly kind: 'exact-action';
+      readonly operation: string;
+      readonly action: string;
+    }
+  | {
+      readonly kind: 'action-prefix';
+      readonly operation: string;
+      readonly actionPrefix: string;
+    };
+
+export interface WriteSafetyDenyActionInvocation {
+  readonly operation: string;
+  readonly action?: string;
+}
+
+interface DenyActionRuleParts {
+  readonly raw: string;
+  readonly trimmed: string;
+  readonly separatorCount: number;
+  readonly wildcardCount: number;
+  readonly operation: string;
+  readonly actionSegment?: string;
+}
+
+interface CharacterCountInput {
+  readonly value: string;
+  readonly character: string;
+}
+
+function failPolicy(message: string): never {
+  throw new WriteSafetyPolicyError(message);
+}
+
+function countCharacter(input: CharacterCountInput): number {
+  return input.value.split(input.character).length - 1;
+}
+
+function splitDenyActionRule(
+  trimmed: string,
+): Pick<DenyActionRuleParts, 'operation' | 'actionSegment'> {
+  const separator = trimmed.indexOf('.');
+  const operationSource =
+    separator === -1 ? trimmed : trimmed.slice(0, separator);
+  return {
+    operation: operationSource.trim(),
+    ...(separator === -1
+      ? {}
+      : { actionSegment: trimmed.slice(separator + 1).trim() }),
+  };
+}
+
+function denyActionRuleParts(rule: string): DenyActionRuleParts {
+  const trimmed = rule.trim();
+  return {
+    raw: rule,
+    trimmed,
+    separatorCount: countCharacter({ value: trimmed, character: '.' }),
+    wildcardCount: countCharacter({ value: trimmed, character: '*' }),
+    ...splitDenyActionRule(trimmed),
+  };
+}
+
+type DenyActionRuleValidation = {
+  readonly invalid: (parts: DenyActionRuleParts) => boolean;
+  readonly message: (parts: DenyActionRuleParts) => string;
+};
+
+const DENY_ACTION_RULE_VALIDATIONS: readonly DenyActionRuleValidation[] = [
+  {
+    invalid: (parts) => parts.trimmed === '',
+    message: () => 'Write-safety denyActions entries must not be empty.',
+  },
+  {
+    invalid: (parts) => parts.separatorCount > 1,
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". Use <operation> or one <operation>.<action> separator.`,
+  },
+  {
+    invalid: (parts) => parts.operation === '',
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". Operation segment must not be empty.`,
+  },
+  {
+    invalid: (parts) => parts.actionSegment === '',
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". Action segment must not be empty.`,
+  },
+  {
+    invalid: (parts) => parts.wildcardCount > 1,
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". At most one wildcard is allowed.`,
+  },
+  {
+    invalid: (parts) => parts.operation.includes('*'),
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". Wildcards are not allowed in the operation segment.`,
+  },
+  {
+    invalid: (parts) =>
+      parts.wildcardCount === 1 &&
+      (parts.actionSegment === undefined || !parts.actionSegment.endsWith('*')),
+    message: (parts) =>
+      `Unsupported write-safety denyActions rule "${parts.raw}". A wildcard is allowed only as the final action character.`,
+  },
+];
+
+function validateDenyActionRule(parts: DenyActionRuleParts): void {
+  const failure = DENY_ACTION_RULE_VALIDATIONS.find((validation) =>
+    validation.invalid(parts),
+  );
+  if (failure) {
+    failPolicy(failure.message(parts));
+  }
+}
+
+function validatedFinalActionPrefix(parts: DenyActionRuleParts): string {
+  const actionSegment = parts.actionSegment;
+  if (actionSegment?.endsWith('*') !== true) {
+    throw new Error('Internal deny-action validation inconsistency.');
+  }
+  return actionSegment.slice(0, -1);
+}
+
+function matcherForDenyActionRule(
+  parts: DenyActionRuleParts,
+): WriteSafetyDenyActionMatcher {
+  if (parts.wildcardCount === 1) {
+    return {
+      kind: 'action-prefix',
+      operation: parts.operation,
+      actionPrefix: validatedFinalActionPrefix(parts),
+    };
+  }
+  if (parts.actionSegment !== undefined) {
+    return {
+      kind: 'exact-action',
+      operation: parts.operation,
+      action: parts.actionSegment,
+    };
+  }
+  return { kind: 'operation', operation: parts.operation };
+}
+
+/**
+ * Parse one deterministic deny-action rule. The operation segment may contain
+ * spaces because CLI operations are command paths; only surrounding whitespace
+ * is trimmed. Matching itself is case-sensitive and never uses regular
+ * expressions.
+ */
+export function parseWriteSafetyDenyAction(
+  rule: string,
+): WriteSafetyDenyActionMatcher {
+  const parts = denyActionRuleParts(rule);
+  validateDenyActionRule(parts);
+  return matcherForDenyActionRule(parts);
+}
+
+/** Case-sensitive exact matcher for one parsed deny-action rule. */
+export function matchesWriteSafetyDenyAction(
+  matcher: WriteSafetyDenyActionMatcher,
+  invocation: WriteSafetyDenyActionInvocation,
+): boolean {
+  if (matcher.operation !== invocation.operation) return false;
+  if (matcher.kind === 'operation') return true;
+  if (invocation.action === undefined) return false;
+  if (matcher.kind === 'exact-action') {
+    return invocation.action === matcher.action;
+  }
+  return invocation.action.startsWith(matcher.actionPrefix);
+}
