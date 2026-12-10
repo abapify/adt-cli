@@ -23007,6 +23007,241 @@
       }
     },
     {
+      "objectType": "SUSH",
+      "adtTypes": ["SUSH"],
+      "affTypes": [],
+      "adk": {
+        "registered": true,
+        "registrations": [
+          {
+            "adtType": "SUSH",
+            "kind": "AuthorizationDefault",
+            "constructor": "AdkAuthorizationDefault",
+            "file": "packages/adk/src/objects/repository/sush/sush.model.ts",
+            "modelClassFound": true
+          }
+        ],
+        "boundary": "ADK registration and endpoint facts do not by themselves prove full CRUD support."
+      },
+      "lifecycle": {
+        "cli": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `adt get` can render repository objects found through search; typed semantics are not guaranteed.",
+            "refs": [
+              {
+                "file": "packages/adt-cli/src/lib/commands/get.ts",
+                "symbol": "getCommand"
+              }
+            ]
+          },
+          "write": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `adt source put` can attempt a source/main write after URI resolution; source reachability is input-dependent.",
+            "refs": [
+              {
+                "file": "packages/adt-cli/src/lib/commands/source.ts",
+                "symbol": "sourceCommand"
+              }
+            ]
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          }
+        },
+        "mcp": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `get_object`/`get_source` can resolve and read objects without typed object semantics.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/get-object.ts",
+                "symbol": "registerGetObjectTool"
+              },
+              {
+                "file": "packages/adt-mcp/src/lib/tools/get-source.ts",
+                "symbol": "registerGetSourceTool"
+              }
+            ]
+          },
+          "write": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `update_source` can attempt a source/main write after URI resolution; source reachability is input-dependent.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/update-source.ts",
+                "symbol": "registerUpdateSourceTool"
+              }
+            ]
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No generic create fallback exists.",
+            "refs": []
+          },
+          "delete": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "`delete_object` falls back to direct DELETE after URI resolution for types outside its typed dispatch.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
+                "symbol": "deleteByResolvedUri"
+              }
+            ]
+          },
+          "activate": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `activate_object` activates resolved object references without per-type semantics.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/activate-object.ts",
+                "symbol": "registerActivateObjectTool"
+              }
+            ]
+          }
+        },
+        "sdk": {
+          "read": {
+            "state": "native",
+            "evidence": ["source"],
+            "summary": "Read-only typed ADK object model.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/sush/sush.model.ts",
+                "symbol": "AdkAuthorizationDefault",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The ADK class explicitly overrides write paths as read-only.",
+            "refs": []
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK create path was identified.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK delete operation was identified.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The ADK class explicitly overrides activation as read-only.",
+            "refs": []
+          }
+        },
+        "rest": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "REST exposes generic object metadata, bounded source read, and source-history operations only.",
+            "refs": [
+              {
+                "file": "packages/adt-server/src/openapi.ts",
+                "symbol": "getObjectMetadata"
+              },
+              {
+                "file": "packages/adt-server/src/openapi.ts",
+                "symbol": "readObjectSource"
+              }
+            ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          }
+        },
+        "tui": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "The generic TUI object page can render reachable metadata/source read-only, without typed object UX.",
+            "refs": [
+              {
+                "file": "packages/adt-tui/src/pages/GenericPage.tsx",
+                "symbol": "genericPage"
+              }
+            ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          }
+        }
+      },
+      "fileFormat": {}
+    },
+    {
       "objectType": "SUSI",
       "adtTypes": [],
       "affTypes": ["SUSI"],
@@ -25843,5 +26078,5 @@
       }
     }
   ],
-  "contentDigest": "36de1f9f46fa708d2bf5521b0e0d909db4d9577c011ea20d99d038147f28610b"
+  "contentDigest": "d3d4e50ef6e801e7361fa5acea54e94ceeb6d4a2dd58c35eed5980e2c069356e"
 }

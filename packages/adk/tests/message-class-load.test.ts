@@ -82,7 +82,14 @@ describe('message-class source acquisition', () => {
     );
     const object = new AdkMessageClass(usingContract(get), 'ZTEST_MESSAGES');
 
-    await expect(object.load()).rejects.toThrow('mismatched metadata');
+    const failure = await object.load().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    // The typed marker separates a rejected (mismatched) response from
+    // HTTP and transport failures downstream: manifest owner verification
+    // treats it as unverified ownership, never as an operational fault.
+    expect((failure as { code?: string }).code).toBe('MSAG_METADATA_MISMATCH');
     expect(object.isLoaded).toBe(false);
   });
 

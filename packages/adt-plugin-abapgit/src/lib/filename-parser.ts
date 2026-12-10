@@ -39,6 +39,25 @@ export function encodeAffObjectName(name: string): string {
     : name.toLowerCase();
 }
 
+/**
+ * Decode URL-escaped object-name bytes in a filename.
+ *
+ * Upstream `zcl_abapgit_filename_logic=>name_unescape` runs
+ * `cl_http_utility=>unescape_url` over the name segment. The SUSH and SICF
+ * serializers escape ASCII spaces as `%20` because classic CTS keys pad the
+ * service name to 30 characters (SUSH) or the ICF service name to 15
+ * characters before the 25-character parent GUID (SICF) with 0x20; the
+ * reverse mapping must decode them so parsed names match the repository
+ * identity again.
+ */
+const SPACE_ESCAPED_NAME_TYPES = new Set(['sush', 'sicf']);
+
+export function decodeAbapGitObjectName(name: string, type: string): string {
+  return SPACE_ESCAPED_NAME_TYPES.has(type.toLowerCase())
+    ? name.replace(/%20/gi, ' ')
+    : name;
+}
+
 export function parseAbapGitFilename(filename: string): {
   name: string;
   type: string;
@@ -71,7 +90,10 @@ export function parseAbapGitFilename(filename: string): {
 
   // If 4 parts, middle is suffix; if 3 parts, no suffix
   return {
-    name: decodeAffObjectName(name).toUpperCase(),
+    name: decodeAbapGitObjectName(
+      decodeAffObjectName(name),
+      type,
+    ).toUpperCase(),
     type: type.toUpperCase(),
     suffix,
     extension,

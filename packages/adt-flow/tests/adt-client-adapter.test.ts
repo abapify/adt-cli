@@ -167,6 +167,33 @@ describe('ADT client adapter', () => {
     expect(get).toHaveBeenCalledWith('ZDEMO_INCL_01', 'PROG/I');
   });
 
+  it('routes a TABL/DS structure subtype to the factory so structures load as AdkStructure', async () => {
+    const structure = { load: vi.fn(), package: 'ZFEATURE' };
+    const feature = { load: vi.fn(), superPackage: { name: 'ZROOT' } };
+    const get = vi.fn((name: string, type: string) => {
+      if (type === 'TABL/DS') return structure;
+      return name === 'ZFEATURE' ? feature : { load: vi.fn() };
+    });
+    const dependencies = createAdtFlowDependencies(client(), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get }) as unknown as AdkFactory),
+    });
+
+    await expect(
+      dependencies.loadObject({
+        canonical: 'R3TR/TABL/Z_DEMO_STRUCT',
+        pgmid: 'R3TR',
+        type: 'TABL',
+        name: 'Z_DEMO_STRUCT',
+        adtType: 'TABL/DS',
+      }),
+    ).resolves.toMatchObject({
+      object: structure,
+      packagePath: ['ZROOT', 'ZFEATURE'],
+    });
+    expect(get).toHaveBeenCalledWith('Z_DEMO_STRUCT', 'TABL/DS');
+  });
+
   it('falls back to the repository type when adtType is absent', async () => {
     const program = { load: vi.fn(), package: 'ZFEATURE' };
     const feature = { load: vi.fn(), superPackage: { name: 'ZROOT' } };

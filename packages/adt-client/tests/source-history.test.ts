@@ -330,6 +330,142 @@ describe('assertAdtUri', () => {
   });
 });
 
+describe('relative content href resolution', () => {
+  const feedEntry = (href: string) => ({
+    feed: {
+      entry: {
+        id: '00000',
+        link: {
+          href,
+          rel: 'http://www.sap.com/adt/relations/content',
+          type: 'text/plain',
+        },
+      },
+    },
+  });
+
+  const resolvedHref = (href: string, base = versionsUri) => {
+    try {
+      return normalizeSourceVersionFeed(feedEntry(href), base)[0]?.sourceUri;
+    } catch (error) {
+      return (error as SourceHistoryProtocolError).code;
+    }
+  };
+
+  it('resolves the sibling-self form against the bare base without doubling', () => {
+    expect(resolvedHref('./versions/00000/content')).toBe(
+      `${versionsUri}/00000/content`,
+    );
+  });
+
+  it('resolves an encoded %2e/ sibling-self marker the same way', () => {
+    expect(resolvedHref('%2e/versions/00000/content')).toBe(
+      `${versionsUri}/00000/content`,
+    );
+  });
+
+  it('matches the sibling-self segment case-insensitively after decoding', () => {
+    expect(resolvedHref('./VERSIONS/00000/content')).toBe(
+      `${versionsUri}/00000/content`,
+    );
+  });
+
+  it('resolves the sibling-self form against a trailing-slash base without doubling', () => {
+    expect(resolvedHref('./versions/00000/content', `${versionsUri}/`)).toBe(
+      `${versionsUri}/00000/content`,
+    );
+  });
+
+  it.each([
+    '00000/content',
+    './00000/content',
+    'source/main/versions/00000/content',
+    './source/main/versions/00000/content',
+  ])(
+    'resolves the child-subpath form %s against the base collection',
+    (href) => {
+      expect(resolvedHref(href)).toBe(
+        `${versionsUri}/${href.replace(/^\.\//, '')}`,
+      );
+    },
+  );
+
+  it('keeps a colon that follows a path, query, or fragment marker', () => {
+    expect(resolvedHref('00000/content?type=a:b')).toBe(
+      `${versionsUri}/00000/content?type=a:b`,
+    );
+  });
+
+  it.each([
+    '../00000/content',
+    '..%2F00000/content',
+    '%2e%2e/00000/content',
+    '.%2e/00000/content',
+    '%2e./00000/content',
+    'versions/../../00000/content',
+  ])('rejects dot-dot traversal %s', (href) => {
+    expect(resolvedHref(href)).toBe('SOURCE_HISTORY_URI_UNSAFE');
+  });
+
+  it.each([
+    'https://attacker.example/00000/content',
+    'mailto:attacker@example.com',
+    '//attacker.example/00000/content',
+    '\\00000/content',
+    '00000/content ',
+    '00000\t/content',
+  ])(
+    'rejects scheme, protocol-relative, backslash, and raw-whitespace hrefs %s',
+    (href) => {
+      expect(resolvedHref(href)).toBe('SOURCE_HISTORY_URI_UNSAFE');
+    },
+  );
+
+  it('rejects a resolved content href carrying a fragment', () => {
+    expect(resolvedHref('00000/content#fragment')).toBe(
+      'SOURCE_HISTORY_URI_UNSAFE',
+    );
+  });
+
+  it('resolves the sibling-self form against a query-bearing versions feed without inheriting the query', () => {
+    expect(
+      resolvedHref(
+        './versions/00001/content',
+        '/sap/bc/adt/oo/classes/zcl_example/includes/implementations/versions?context=x',
+      ),
+    ).toBe(`${versionsUri}/00001/content`);
+  });
+
+  it('treats a two-segment sibling subpath as sibling-self and a bare content keyword as child-subpath', () => {
+    // `./versions/<versionId>/<leaf>` repeats the feed segment as
+    // self-reference; `./versions/content` is a plain child path whose
+    // sibling reading would drop the version id.
+    expect(resolvedHref('./versions/00001/content')).toBe(
+      `${versionsUri}/00001/content`,
+    );
+    expect(resolvedHref('./versions/content')).toBe(
+      `${versionsUri}/versions/content`,
+    );
+  });
+
+  it.each(['./versions/./content', './versions/%2e/content'])(
+    'normalizes a lone dot segment before the version-shape classification (%s)',
+    (href) => {
+      // RFC 3986 removes lone dot segments before any path comparison, so
+      // both spellings classify — and resolve — like `./versions/content`
+      // instead of gaining a phantom version-shaped sibling segment.
+      expect(resolvedHref(href)).toBe(`${versionsUri}/versions/content`);
+    },
+  );
+
+  it.each(['.', './', './versions', './versions?x=1'])(
+    'rejects the degenerate relative href %s',
+    (href) => {
+      expect(resolvedHref(href)).toBe('SOURCE_HISTORY_URI_UNSAFE');
+    },
+  );
+});
+
 describe('SourceHistoryService', () => {
   it('is exported and registered on the public client services surface', () => {
     expect(publicCreateSourceHistoryService).toBe(createSourceHistoryService);

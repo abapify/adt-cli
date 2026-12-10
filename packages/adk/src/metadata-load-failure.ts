@@ -45,6 +45,10 @@ const DISCOVERY_OBJECT_UNSUPPORTED_CODES = new Set([
   'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
   'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
   'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+  'SUSH_DISCOVERY_COLLECTION_MISSING',
+  'SUSH_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SUSH_DISCOVERY_HREF_UNSAFE',
+  'SUSH_OBJECT_NAME_INVALID',
   'SICF_DISCOVERY_COLLECTION_MISSING',
   'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
   'SICF_DISCOVERY_HREF_UNSAFE',
@@ -83,6 +87,12 @@ function classifyErrorCode(
     };
   }
   if (transportCode === 'TRAN_AFF_INVALID') {
+    return { code: 'OBJECT_METADATA_INVALID', detail: transportCode };
+  }
+  if (transportCode === 'MSAG_METADATA_MISMATCH') {
+    // A message-class response that fails the loader's own identity or
+    // completeness validation: the response was received (no HTTP or
+    // transport failure) but cannot be trusted as the requested class.
     return { code: 'OBJECT_METADATA_INVALID', detail: transportCode };
   }
   if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code.toUpperCase())) {

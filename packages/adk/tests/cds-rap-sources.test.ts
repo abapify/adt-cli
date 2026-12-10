@@ -184,4 +184,169 @@ describe('CDS/RAP source object loaders', () => {
       { headers: { Accept: 'application/xml' } },
     );
   });
+
+  describe('DDLS metadata envelope root spellings', () => {
+    type DdlInner = {
+      description?: string;
+      masterLanguage?: string;
+      abapLanguageVersion?: string;
+      packageRef?: { name?: string };
+      source_origin?: string;
+      source_type?: string;
+    };
+
+    function ddlContext(envelope: Record<string, unknown>) {
+      const sources = {
+        get: vi.fn().mockResolvedValue(envelope),
+        source: { main: { get: vi.fn().mockResolvedValue('source') } },
+      };
+      const ctx = {
+        client: { adt: { ddic: { ddl: { sources } } } },
+      } as unknown as AdkContext;
+      return { ctx, sources };
+    }
+
+    const inner: DdlInner = {
+      description: 'Sanitized fixture',
+      masterLanguage: 'EN',
+      abapLanguageVersion: 'standard',
+      packageRef: { name: 'ZPACKAGE' },
+      source_origin: 'abapDevelopmentTools',
+      source_type: 'viewEntity',
+    };
+
+    it.each([
+      ['classic ddlSource root', { ddlSource: inner }],
+      ['alternate source root', { source: inner }],
+    ] as const)(
+      'recognizes metadata under the %s',
+      async (_label, envelope) => {
+        const { ctx } = ddlContext(envelope);
+        const object = new AdkDdlSource(ctx, 'Z_AFF_OBJECT');
+
+        await object.load();
+
+        expect(object.metadataSnapshot()).toBe(inner);
+        expect(object.dataSync).toBe(inner);
+        expect(object.description).toBe('Sanitized fixture');
+        expect(object.originalLanguage).toBe('EN');
+        expect(object.abapLanguageVersion).toBe('standard');
+        expect(object.package).toBe('ZPACKAGE');
+        expect(object.sourceOrigin).toBe('abapDevelopmentTools');
+        expect(object.sourceType).toBe('viewEntity');
+      },
+    );
+
+    it('exposes loadMetadata() without touching source/main', async () => {
+      const { ctx, sources } = ddlContext({ source: inner });
+      const object = new AdkDdlSource(ctx, 'Z_AFF_OBJECT');
+
+      await expect(object.loadMetadata()).resolves.toBe(object);
+
+      expect(sources.get).toHaveBeenCalledTimes(1);
+      expect(sources.source.main.get).not.toHaveBeenCalled();
+      expect(object.sourceOrigin).toBe('abapDevelopmentTools');
+    });
+  });
+
+  describe('DDLS metadata envelope hydration', () => {
+    type DdlInner = {
+      name?: string;
+      description?: string;
+      masterLanguage?: string;
+      abapLanguageVersion?: string;
+      packageRef?: { name?: string };
+      source_origin?: string;
+      source_type?: string;
+    };
+
+    function ddlHydrationContext() {
+      const sources = {
+        get: vi.fn(),
+        source: { main: { get: vi.fn() } },
+      };
+      const ctx = {
+        client: { adt: { ddic: { ddl: { sources } } } },
+      } as unknown as AdkContext;
+      return { ctx, sources };
+    }
+
+    const inner: DdlInner = {
+      name: 'Z_DEMO_DDL',
+      description: 'Sanitized fixture',
+      masterLanguage: 'EN',
+      abapLanguageVersion: 'standard',
+      packageRef: { name: 'ZPKG' },
+      source_origin: '0',
+      source_type: 'V',
+    };
+
+    function hydrate(
+      path: 'getWithData' | 'constructor',
+      data: Record<string, unknown>,
+    ): AdkDdlSource {
+      const { ctx } = ddlHydrationContext();
+      if (path === 'getWithData') {
+        return createAdkFactory(ctx).getWithData(
+          data,
+          'DDLS',
+        ) as unknown as AdkDdlSource;
+      }
+      return new AdkDdlSource(ctx, data);
+    }
+
+    function expectEnvelopeRecognized(object: AdkDdlSource): void {
+      expect(object.metadataSnapshot()).toBe(inner);
+      expect(object.dataSync).toBe(inner);
+      expect(object.description).toBe('Sanitized fixture');
+      expect(object.originalLanguage).toBe('EN');
+      expect(object.abapLanguageVersion).toBe('standard');
+      expect(object.package).toBe('ZPKG');
+      expect(object.sourceOrigin).toBe('0');
+      expect(object.sourceType).toBe('V');
+    }
+
+    it.each([
+      ['getWithData', 'ddlSource'],
+      ['getWithData', 'source'],
+      ['constructor', 'ddlSource'],
+      ['constructor', 'source'],
+    ] as const)(
+      'hydrates via %s from the %s envelope with and without a top-level name',
+      (path, envelopeKey) => {
+        const envelope = { [envelopeKey]: inner };
+
+        const withoutTopLevelName = hydrate(path, envelope);
+        expect(withoutTopLevelName.name).toBe('Z_DEMO_DDL');
+        expectEnvelopeRecognized(withoutTopLevelName);
+
+        const withTopLevelName = hydrate(path, {
+          ...envelope,
+          name: 'Z_TOP_NAME',
+        });
+        expect(withTopLevelName.name).toBe('Z_TOP_NAME');
+        expectEnvelopeRecognized(withTopLevelName);
+      },
+    );
+
+    it('hydrates a flat projection whose string source field is not an envelope', () => {
+      const flat = {
+        name: 'Z_DEMO_DDL',
+        description: 'Flat projection',
+        source: 'define view entity Z_DEMO_DDL as select from I_Any',
+      };
+
+      const hydrated = [
+        hydrate('getWithData', flat),
+        hydrate('constructor', flat),
+      ];
+      for (const object of hydrated) {
+        expect(object.name).toBe('Z_DEMO_DDL');
+        expect(object.description).toBe('Flat projection');
+        expect(object.sourceOrigin).toBeUndefined();
+        expect(object.sourceType).toBeUndefined();
+        expect(object.metadataSnapshot()).toBe(flat);
+      }
+    });
+  });
 });

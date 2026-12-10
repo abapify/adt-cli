@@ -22,6 +22,10 @@ export default {
       name: 'ddlSource',
       type: 'ddl:DdlSource',
     },
+    {
+      name: 'source',
+      type: 'ddl:DdlSource',
+    },
   ],
   complexType: [
     {

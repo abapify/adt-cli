@@ -73,6 +73,8 @@ const targetSchemas = [
   'sap/setgetparameters',
   // Authorization objects (SUSO)
   'sap/authObject',
+  // SU22 authorization defaults (SUSH)
+  'sap/authDefault',
   // HTTP services backing direct SICF metadata snapshots
   'sap/httpServiceContentData',
   // Business services

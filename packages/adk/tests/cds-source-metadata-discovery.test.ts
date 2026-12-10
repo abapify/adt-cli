@@ -325,4 +325,76 @@ describe('source-backed CDS/RAP manifest discovery', () => {
       'OBJECT_METADATA_UNAVAILABLE',
     );
   });
+
+  it('discovers every source-backed family without reading source/main even when it fails', async () => {
+    // Discovery is metadata-only: the loaded model must expose its metadata
+    // document through loadMetadata() (or plain load() for schema-driven
+    // models) and never touch the eager source/main read — a failing
+    // source/main endpoint must not fail version-history discovery.
+    const cases: Array<{ family: FamilyFixture; envelopeKey: string }> = [];
+    for (const family of SOURCE_BACKED_FAMILIES) {
+      cases.push({ family, envelopeKey: family.envelopeKey });
+      // DDLS metadata answers additionally use the alternate <ddl:source> root.
+      if (family.objectType === 'DDLS') {
+        cases.push({ family, envelopeKey: 'source' });
+      }
+    }
+    expect(cases.map(({ family }) => family.objectType)).toEqual([
+      'DDLS',
+      'DDLS',
+      'DCLS',
+      'DDLX',
+      'BDEF',
+      'SRVD',
+      'DSFD',
+      'DTEB',
+      'DSFI',
+    ]);
+
+    for (const { family, envelopeKey } of cases) {
+      const sourceError = Object.assign(new Error('source endpoint missing'), {
+        status: 404,
+      });
+      const contract = {
+        get: vi
+          .fn()
+          .mockResolvedValue({ [envelopeKey]: sourceMetadataInner() }),
+        source: { main: { get: vi.fn().mockRejectedValue(sourceError) } },
+      };
+      const adt: Record<string, unknown> = {
+        ddic: {},
+        bo: {},
+        ...nestPath(family.clientPath.split('.'), contract),
+      };
+      const listVersions = vi.fn().mockResolvedValue([
+        {
+          id: '00001',
+          ordinal: 0,
+          sourceUri: '/sap/bc/adt/repository/source/versions/00001/content',
+          transports: ['DEVK900001'],
+        },
+      ]);
+      const ctx = {
+        client: {
+          adt,
+          services: { sourceHistory: { listVersions } },
+        },
+      } as unknown as AdkContext;
+
+      const result = await listObjectSourceVersions(
+        'Z_AFF_OBJECT',
+        family.objectType,
+        {},
+        ctx,
+      );
+
+      const base = `/sap/bc/adt/${family.endpoint}/z_aff_object`;
+      expect(result.components).toHaveLength(1);
+      expect(result.components[0]!.versionsUri).toBe(
+        `${base}/source/main/versions`,
+      );
+      expect(contract.get).toHaveBeenCalledTimes(1);
+      expect(contract.source.main.get).not.toHaveBeenCalled();
+    }
+  });
 });
