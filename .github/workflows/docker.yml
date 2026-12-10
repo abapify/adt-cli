@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: read
       packages: write # needed to push to GHCR
+      security-events: write # needed to upload Trivy SARIF to code scanning
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +45,7 @@ jobs:
             type=raw,value=latest,enable=${{ inputs.version != '' || startsWith(github.ref, 'refs/tags/') }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -54,3 +56,66 @@ jobs:
           provenance: mode=max
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Resolve exact scan target image digest
+        # The scan targets the exact pushed image digest
+        # (`ghcr.io/<repo>@sha256:...`), not a mutable tag — this makes the
+        # vulnerability evidence unambiguous about which artifact was scanned.
+        id: scan-target
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          IMAGE_REF="ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
+          CHECKOUT_SHA=$(git rev-parse HEAD)
+          if [ -n "$INPUT_VERSION" ]; then
+            SARIF_REF="refs/tags/$INPUT_VERSION"
+          else
+            SARIF_REF="$WORKFLOW_REF"
+          fi
+          {
+            echo "image-ref=$IMAGE_REF"
+            echo "checkout-sha=$CHECKOUT_SHA"
+            echo "sarif-ref=$SARIF_REF"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Container scan target"
+            echo ""
+            echo "Exact image digest scanned by Trivy:"
+            echo ""
+            echo '```'
+            echo "$IMAGE_REF"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan pushed image for vulnerabilities (HIGH/CRITICAL, fixed-only)
+        # Post-publish detection lane: scans the exact pushed digest for
+        # HIGH/CRITICAL vulnerabilities with available fixes only
+        # (`ignore-unfixed: true`). `exit-code: 1` fails the workflow when
+        # such vulnerabilities are found — it does NOT remove or quarantine
+        # the already-pushed image.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.scan-target.outputs.image-ref }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          scanners: vuln
+          vuln-type: os,library
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: '1'
+          timeout: 10m0s
+
+      - name: Upload Trivy results to GitHub code scanning
+        # Runs even when the Trivy step failed on detected vulnerabilities
+        # (outcome failure) so SARIF evidence lands in code scanning, but is
+        # skipped when the SARIF file was never produced (e.g. the scan never
+        # ran because an earlier step failed).
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && hashFiles('trivy-results.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-results.sarif
+          category: container-image
+          ref: ${{ steps.scan-target.outputs.sarif-ref }}
+          sha: ${{ steps.scan-target.outputs.checkout-sha }}

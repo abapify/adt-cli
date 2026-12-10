@@ -133,9 +133,13 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: |
           TAGS=$(git tag --points-at HEAD | sort | paste -sd, -)
-          echo "tags=$TAGS" >> $GITHUB_OUTPUT
-          echo "first_tag=$(echo "$TAGS" | cut -d, -f1)" >> $GITHUB_OUTPUT
-          echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+          FIRST_TAG=$(echo "$TAGS" | cut -d, -f1)
+          SHA=$(git rev-parse HEAD)
+          {
+            echo "tags=$TAGS"
+            echo "first_tag=$FIRST_TAG"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
           echo "release tags at HEAD: ${TAGS:-<none>}"
 
       # NOTE: `nx release` commits, tags AND pushes itself
@@ -216,5 +220,9 @@ jobs:
     with:
       version: ${{ needs.release.outputs.tag }}
     permissions:
+      # A called workflow's GITHUB_TOKEN permissions can never exceed the
+      # caller job's permissions, so the container scan SARIF upload in
+      # docker.yml requires security-events: write to be granted here.
       contents: read
       packages: write
+      security-events: write # needed for Trivy SARIF upload in docker.yml
