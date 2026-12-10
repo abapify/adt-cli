@@ -347,5 +347,18 @@ describe('MCP tool surface configuration', () => {
         }),
       McpToolSurfaceConfigError,
     );
+    assert.throws(
+      () =>
+        registerTools(
+          new McpServer(
+            { name: 'invalid-direct-surface-test', version: '1' },
+            { capabilities: { tools: {} } },
+          ),
+          { getClient: offlineContext().getClient },
+          {},
+          'compact' as McpToolSurface,
+        ),
+      McpToolSurfaceConfigError,
+    );
   });
 });

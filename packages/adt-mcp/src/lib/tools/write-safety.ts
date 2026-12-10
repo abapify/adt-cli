@@ -1578,6 +1578,12 @@ function wrapHandler(
  * Server view that applies write safety exactly once to every tool registered
  * through `server.tool` or `server.registerTool`, independent of stdio/HTTP
  * and destination wrapping.
+ *
+ * This low-level composition primitive intentionally has no tool-surface
+ * parameter. Active-surface `denyActions` validation belongs to supported
+ * production boundaries (`createMcpServer`, direct `registerTools`, and HTTP
+ * listener startup) or to an embedder's explicit validation against its actual
+ * registry; do not invent a synthetic surface here.
  */
 export function writeSafetyServer(
   server: McpServer,

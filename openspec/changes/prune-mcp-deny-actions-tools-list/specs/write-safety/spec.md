@@ -20,7 +20,7 @@ MCP `tools/list` SHALL project statically resolved `denyActions` rules out of ad
 
 ### Requirement: Operation-only rules omit matching registered tools
 
-An operation-only deny rule SHALL omit the exactly named registered MCP tool from discovery. For a dynamic-action tool, the operation-only rule SHALL omit the whole tool because it denies every action form. Rules for operations absent from the served registry SHALL be projection no-ops even though normal startup catalogue validation remains fail-fast.
+An operation-only deny rule SHALL omit the exactly named registered MCP tool from discovery. For a dynamic-action tool, the operation-only rule SHALL omit the whole tool because it denies every action form. Rules for operations absent from the served registry SHALL be projection no-ops only when such a rule reaches low-level custom composition; supported production startup/configuration validation remains fail-fast for catalogued operations unserved by the active surface.
 
 #### Scenario: Fine-grained operation is hidden only where registered
 
@@ -34,9 +34,9 @@ An operation-only deny rule SHALL omit the exactly named registered MCP tool fro
 - **WHEN** policy contains `sap_write`
 - **THEN** `tools/list` omits the entire `sap_write` tool rather than advertising an empty or partially selected action enum
 
-#### Scenario: Unserved operation does not affect projection
+#### Scenario: Unserved operation does not affect low-level custom projection
 
-- **WHEN** policy contains an exact rule for a catalogued operation that is not registered in the selected surface
+- **WHEN** a low-level custom embedding outside supported production composition contains an exact rule for a catalogued operation that is not registered in its actual registry
 - **THEN** `tools/list` projection completes deterministically
 - **AND** registered unrelated tools are unchanged
 
@@ -103,7 +103,7 @@ In destination/scoped composition, write-safety action pruning SHALL compose wit
 #### Scenario: Embedding-owned non-ADT tools remain discoverable in direct composition
 
 - **WHEN** direct `registerTools` composition shares one MCP server with tools registered outside the ADT write-safety wrapper
-- **THEN** those embedding-owned tools remain visible and structurally unchanged in `tools/list`, even when such a tool has the same name as a catalogued operation absent from the selected ADT surface
+- **THEN** those embedding-owned tools remain visible and structurally unchanged in `tools/list`; in low-level custom composition this remains true even when such a tool has the same name as a catalogued operation absent from the actual ADT registry
 - **AND** denied ADT operations or actions are still pruned according to their exact registered identities
 
 ### Requirement: Empty deny policy is discovery-identical
