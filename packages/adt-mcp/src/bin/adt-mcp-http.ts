@@ -387,6 +387,33 @@ function writeSafetyAuditLogOption(
   return { writeSafetyAuditLogPath: path };
 }
 
+interface HttpAdmissionSettings {
+  readonly maxRequestBodyBytes: number;
+  readonly mcpHttpRateLimitPerMinute: number;
+  readonly trustProxy: boolean;
+}
+
+function resolveHttpAdmissionSettings(args: ParsedArgs): HttpAdmissionSettings {
+  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
+    cliValue: args.maxRequestBodyBytes,
+    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
+  });
+  const mcpHttpRateLimitPerMinute = resolveMcpHttpRateLimitPerMinute({
+    cliValue: args.httpRateLimitPerMinute,
+    envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
+  });
+  const trustProxy =
+    args.trustProxy || isTruthyEnv(process.env.MCP_TRUST_PROXY);
+  if (trustProxy) {
+    process.stderr.write(
+      '[adt-mcp-http] WARN: --trust-proxy enabled — the edge rate limiter keys on the leftmost\n' +
+        'X-Forwarded-For entry. This is only safe behind a proxy that strips client-supplied\n' +
+        'forwarding headers; otherwise clients can rotate keys and bypass the rate limit.\n',
+    );
+  }
+  return { maxRequestBodyBytes, mcpHttpRateLimitPerMinute, trustProxy };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const envAllowed = parseCsvEnv(process.env.MCP_ALLOWED_HOSTS);
@@ -410,24 +437,7 @@ async function main(): Promise<void> {
   const oauthOptions =
     authMode === 'oauth' && oauth.issuer ? buildOAuthOptions(oauth) : undefined;
 
-  const maxRequestBodyBytes = resolveMaxRequestBodyBytes({
-    cliValue: args.maxRequestBodyBytes,
-    envValue: process.env.MCP_MAX_REQUEST_BODY_BYTES,
-  });
-
-  const mcpHttpRateLimitPerMinute = resolveMcpHttpRateLimitPerMinute({
-    cliValue: args.httpRateLimitPerMinute,
-    envValue: process.env.MCP_HTTP_RATE_LIMIT_PER_MINUTE,
-  });
-  const trustProxy =
-    args.trustProxy || isTruthyEnv(process.env.MCP_TRUST_PROXY);
-  if (trustProxy) {
-    process.stderr.write(
-      '[adt-mcp-http] WARN: --trust-proxy enabled — the edge rate limiter keys on the leftmost\n' +
-        'X-Forwarded-For entry. This is only safe behind a proxy that strips client-supplied\n' +
-        'forwarding headers; otherwise clients can rotate keys and bypass the rate limit.\n',
-    );
-  }
+  const admissionSettings = resolveHttpAdmissionSettings(args);
 
   const host = args.host ?? process.env.MCP_HOST ?? '127.0.0.1';
   warnInsecureBinding(authMode, host);
@@ -454,9 +464,7 @@ async function main(): Promise<void> {
     allowedOrigins: [...(args.allowedOrigins ?? []), ...envCorsOrigins],
     tlsCert: args.tlsCert,
     tlsKey: args.tlsKey,
-    maxRequestBodyBytes,
-    mcpHttpRateLimitPerMinute,
-    trustProxy,
+    ...admissionSettings,
     ...writeSafetyAuditLogOption(args.writeSafetyAuditLog),
     toolSurface: resolveMcpToolSurface(args.toolSurface),
   });
