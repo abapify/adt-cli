@@ -221,8 +221,9 @@ after the existing build/push step:
 - because a called workflow's permissions can never exceed the caller job's
   permissions, the reusable-workflow caller in
   [`.github/workflows/release.yml`](https://github.com/abapify/adt-cli/blob/main/.github/workflows/release.yml)
-  grants `security-events: write` alongside the existing `contents: read`
-  and `packages: write`.
+  grants `actions: read` (needed by `upload-sarif` to resolve the workflow
+  analysis key) and `security-events: write` alongside the existing
+  `contents: read` and `packages: write`.
 
 This is a **post-publish detection lane, not pre-publish prevention**: the
 scan runs after the image has already been pushed to GHCR. A failing scan

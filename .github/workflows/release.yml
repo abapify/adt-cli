@@ -222,7 +222,9 @@ jobs:
     permissions:
       # A called workflow's GITHUB_TOKEN permissions can never exceed the
       # caller job's permissions, so the container scan SARIF upload in
-      # docker.yml requires security-events: write to be granted here.
+      # docker.yml requires actions: read and security-events: write to be
+      # granted here.
       contents: read
       packages: write
+      actions: read # needed by upload-sarif to resolve the workflow analysis key
       security-events: write # needed for Trivy SARIF upload in docker.yml
