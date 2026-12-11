@@ -93,7 +93,7 @@ const scorecardRows: ScorecardRowData[] = [
         → 35,920 serialized <code>tools/list</code> bytes, 93,369 → 30,956
         input-schema bytes, approximately 28,904 → 8,979 heuristic tokens, and
         25 → 20 minimum scripted round trips across the benchmark's fourteen
-        canonical tasks. The explicit hyperfocused opt-in surface measures one
+        canonical tasks. The explicit hyperfocused opt-in surface measures 1
         advertised tool, 3,132 serialized <code>tools/list</code> bytes, 2,588
         input-schema bytes, and approximately 783 serialized{' '}
         <code>tools/list</code> heuristic tokens; round trips are unchanged
