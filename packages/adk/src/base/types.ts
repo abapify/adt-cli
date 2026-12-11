@@ -15,4 +15,7 @@ export interface AbapObject {
    * ADT object type (e.g., 'DEVC/K', 'CLAS/OC')
    */
   readonly type: string;
+
+  /** ADT object URI when the source endpoint provides it. */
+  readonly uri?: string;
 }

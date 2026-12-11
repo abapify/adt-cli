@@ -56,8 +56,9 @@ For action `package_overview`, the result is identical to `get_package` with `in
 | `completeness`        | `complete`, `truncated`, or `unknown` evidence classification            |
 | `totalCount`          | Always `null`; quickSearch provides no modeled exact total count         |
 | `totalCountAvailable` | Always `false` for this quickSearch-backed listing                       |
+| `missingPackageName`  | Lenient MCP policy: `include`; rows without `packageName` are retained   |
 
-Completeness is evidence, not a fake exact total: `complete` means the one-extra probe did not fill its window; `truncated` means rows surviving the local filter were necessarily omitted by the display limit; `unknown` means the bounded server response was filled but rows filtered out locally (such as package `DEVC/K` or wrong-package rows) make completeness impossible to prove. This classification is limited to observable quickSearch response evidence and cannot prove the absence of undocumented server-side caps. These semantics are validated only with offline/mock evidence; no live SAP/BTP validation is claimed.
+Completeness is evidence, not a fake exact total: `complete` means the one-extra probe did not fill its window; `truncated` means rows surviving the local filter were necessarily omitted by the display limit; `unknown` means the bounded server response was filled but rows filtered out locally (such as package `DEVC/K` or wrong-package rows) make completeness impossible to prove. This classification is limited to observable quickSearch response evidence and cannot prove the absence of undocumented server-side caps. These semantics are validated only with offline/mock evidence; no live SAP/BTP validation is claimed. `missingPackageName: "include"` is the deliberate lenient MCP-facing service policy: when quickSearch omits per-row `packageName`, the server-side package query is treated as the package evidence rather than dropping the row. ADK direct object listing uses the stricter `exclude` policy.
 
 ## See also
 

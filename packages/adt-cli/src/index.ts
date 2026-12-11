@@ -110,7 +110,10 @@ export {
 // returned-row counts cannot be mistaken for exact package totals.
 export {
   listPackageObjectsBounded,
+  validatePackageMissingPackageNamePolicy,
+  validatePackageObjectListingLimit,
   type ListPackageObjectsBoundedInput,
+  type PackageMissingPackageNamePolicy,
   type PackageObjectListingCompleteness,
   type PackageObjectListingMetadata,
   type PackageObjectListingResult,

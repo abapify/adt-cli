@@ -74,6 +74,31 @@ const klass = await adk.getClass('ZCL_DEMO');
 await klass.save({ transport: 'DEVK900001' });
 ```
 
+## Package listing evidence
+
+`AdkPackage` keeps the compatibility methods `getObjects()`,
+`getSubpackages()`, and `getAllObjects()` as bare-array APIs. Additive
+metadata-preserving methods are available when callers need bounded-listing
+evidence:
+
+```ts
+const objects = await pkg.listObjects();
+const subpackages = await pkg.listSubpackages();
+const recursiveSubpackages = await pkg.listAllSubpackages();
+const recursiveObjects = await pkg.listAllObjects();
+
+objects.objectListing.completeness; // 'complete' | 'truncated' | 'unknown'
+objects.objectListing.totalCount; // null — quickSearch has no exact total
+```
+
+These listings use bounded one-extra-row quickSearch probes (default display
+limit: 1000). Counts in the result metadata are returned-row counts, not exact
+package totals. Direct object listing preserves the legacy strict
+`packageName` equality filter. Direct subpackage listing uses hierarchical
+quickSearch candidates and proves directness from each candidate package's
+`superPackage`. Object rows preserve the quickSearch `uri` when SAP provides it.
+Recursive results aggregate per-package evidence and do not invent exact totals.
+
 ## Dependencies
 
 - `@abapify/adt-client`, `@abapify/adt-locks`, `@abapify/adt-schemas`

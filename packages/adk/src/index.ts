@@ -35,6 +35,7 @@ export {
   isAdkLoadedMetadataProvider,
   type AdkLoadedMetadataProvider,
 } from './base/loaded-metadata';
+export { extractAdtObjectReferences } from './base/object-references';
 
 // Object Set - bulk operations service
 export {
@@ -91,8 +92,30 @@ export type {
   TransportLayer,
   TransportConfig,
   PackageXml, // Raw API response type (inferred from schema)
+  AdkPackageAllObjectsListing,
+  AdkPackageAllSubpackagesListing,
+  AdkPackageObjectsListing,
+  AdkPackageRecursiveObjectListingMetadata,
+  AdkPackageRecursiveSubpackageListingMetadata,
+  AdkPackageScopedObjectListing,
+  AdkPackageScopedSubpackageListing,
+  AdkPackageSubpackagesListing,
+  PackageListingOptions,
+  PackageSubpackageListingMetadata,
+  ListPackageObjectsBoundedInput,
+  PackageMissingPackageNamePolicy,
+  PackageObjectListingCompleteness,
+  PackageObjectListingMetadata,
+  PackageObjectListingResult,
+  PackageObjectReference,
 } from './objects/repository/devc';
-export { AdkPackage } from './objects/repository/devc';
+export {
+  AdkPackage,
+  DEFAULT_PACKAGE_LISTING_LIMIT,
+  listPackageObjectsBounded,
+  validatePackageMissingPackageNamePolicy,
+  validatePackageObjectListingLimit,
+} from './objects/repository/devc';
 
 // Class types and class
 export type {

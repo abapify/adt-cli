@@ -12,31 +12,31 @@ import { getAdtClientV2 } from '../../utils/adt-client-v2';
 import { render, router } from '../../ui';
 import { asText } from '../../utils/text';
 import { AdkPackage } from '@abapify/adk';
+import type {
+  AbapObject,
+  AdkPackageRecursiveObjectListingMetadata,
+  PackageObjectListingMetadata,
+} from '@abapify/adk';
 import { adtLink, packageLink } from '../../ui/components';
+import { formatReturnedRowsEvidence } from './listing-output';
 
 // =============================================================================
 // Objects Section Renderer
 // =============================================================================
 
-interface PackageObject {
-  type: string;
-  name: string;
-  description: string;
-  uri: string;
-  packageName: string;
-}
-
 /**
  * Render objects section using the same visual style as Section/Field components.
  * Groups objects by type with ADT links for each object name.
  */
-function renderObjectsSection(
-  objects: PackageObject[],
+export function renderObjectsSection(
+  objects: AbapObject[],
   pkgName: string,
   includesSubpackages: boolean,
+  objectListing:
+    PackageObjectListingMetadata | AdkPackageRecursiveObjectListingMetadata,
 ): void {
   // Group by type
-  const byType = new Map<string, PackageObject[]>();
+  const byType = new Map<string, AbapObject[]>();
   for (const obj of objects) {
     const list = byType.get(obj.type) ?? [];
     list.push(obj);
@@ -45,12 +45,16 @@ function renderObjectsSection(
 
   // Section header (matches Section component style: empty line + underlined title)
   console.log();
-  console.log(chalk.underline(`▼ Objects (${objects.length})`));
+  console.log(
+    chalk.underline(
+      `▼ Objects (${formatReturnedRowsEvidence(objects.length, objectListing.completeness)})`,
+    ),
+  );
 
   for (const [type, list] of [...byType.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
   )) {
-    console.log(chalk.dim(`  ${type} (${list.length})`));
+    console.log(chalk.dim(`  ${type} (${list.length} returned rows)`));
     for (const obj of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
       const nameStr = adtLink({
         name: obj.name,
@@ -58,10 +62,11 @@ function renderObjectsSection(
         uri: obj.uri,
       });
       const desc = obj.description ? chalk.dim(` — ${obj.description}`) : '';
+      const objectPackage = obj.package;
       const pkgNote =
         includesSubpackages &&
-        obj.packageName.toUpperCase() !== pkgName.toUpperCase()
-          ? ` [${packageLink(obj.packageName)}]`
+        objectPackage.toUpperCase() !== pkgName.toUpperCase()
+          ? ` [${packageLink(objectPackage)}]`
           : '';
       console.log(`    ${nameStr}${desc}${pkgNote}`);
     }
@@ -71,6 +76,20 @@ function renderObjectsSection(
 // =============================================================================
 // Command
 // =============================================================================
+
+export function buildPackageGetJsonPayload(input: {
+  packageResponse: unknown;
+  objects?: unknown;
+  objectListing?:
+    PackageObjectListingMetadata | AdkPackageRecursiveObjectListingMetadata;
+}): unknown {
+  if (!input.objects) return input.packageResponse;
+  return {
+    ...(input.packageResponse as Record<string, unknown>),
+    objects: input.objects,
+    objectListing: input.objectListing,
+  };
+}
 
 export const packageGetCommand = new Command('package')
   .argument('<name>', 'Package name to inspect')
@@ -85,20 +104,28 @@ export const packageGetCommand = new Command('package')
       // Always fetch package details
       const pkgResponse = await client.adt.packages.get(name);
 
-      // Fetch objects if requested
-      let objects: PackageObject[] | undefined;
+      // Fetch objects if requested, keeping bounded-listing evidence.
+      let objects: AbapObject[] | undefined;
+      let objectListing:
+        | PackageObjectListingMetadata
+        | AdkPackageRecursiveObjectListingMetadata
+        | undefined;
       if (options.objects) {
         const pkg = await AdkPackage.get(name.toUpperCase());
-        objects = (options.subPackages
-          ? await pkg.getAllObjects()
-          : await pkg.getObjects()) as unknown as PackageObject[];
+        const listing = options.subPackages
+          ? await pkg.listAllObjects()
+          : await pkg.listObjects();
+        objects = listing.objects;
+        objectListing = listing.objectListing;
       }
 
-      // JSON output (includes objects when --objects is passed)
+      // JSON output (includes objects and structured evidence when --objects is passed)
       if (options.json) {
-        const output = objects
-          ? { ...(pkgResponse as Record<string, unknown>), objects }
-          : pkgResponse;
+        const output = buildPackageGetJsonPayload({
+          packageResponse: pkgResponse,
+          objects,
+          objectListing,
+        });
         console.log(JSON.stringify(output, null, 2));
         return;
       }
@@ -137,11 +164,12 @@ export const packageGetCommand = new Command('package')
       }
 
       // Render objects section (extension, not replacement)
-      if (objects) {
+      if (objects && objectListing) {
         renderObjectsSection(
           objects,
           name.toUpperCase(),
           options.subPackages ?? true,
+          objectListing,
         );
       }
     } catch (error) {

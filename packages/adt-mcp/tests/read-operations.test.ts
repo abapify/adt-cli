@@ -89,6 +89,7 @@ describe('executePackageRead bounded object listing', () => {
       completeness: 'complete',
       totalCount: null,
       totalCountAvailable: false,
+      missingPackageName: 'include',
     });
   });
 
