@@ -107,7 +107,8 @@ function writeFakeResponse(
   init?: RequestInit,
 ): Promise<Response> | undefined {
   if (request.method !== 'POST') return undefined;
-  return writes[request.url.pathname]?.(request, init);
+  const write = new Map(Object.entries(writes)).get(request.url.pathname);
+  return write?.(request, init);
 }
 
 function routeFakeRequest(
