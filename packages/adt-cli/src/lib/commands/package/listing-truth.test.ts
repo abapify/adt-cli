@@ -64,6 +64,39 @@ describe('package listing truth output helpers', () => {
     expect(payload.subpackageListing.directSubpackages.hierarchical).toBe(true);
   });
 
+  it('serializes subpackages through public fields rather than class internals', () => {
+    const classLikeSubpackage = {
+      _name: 'ZCHILD',
+      get name() {
+        return this._name;
+      },
+      get type() {
+        return 'DEVC/K';
+      },
+      get description() {
+        return 'Child package';
+      },
+      get objectUri() {
+        return '/sap/bc/adt/packages/zchild';
+      },
+    };
+
+    const payload = buildPackageListJsonPayload({
+      subpackages: [classLikeSubpackage],
+      subpackageListing: subpackageListing('complete'),
+    });
+
+    expect(payload.subpackages).toEqual([
+      {
+        name: 'ZCHILD',
+        type: 'DEVC/K',
+        description: 'Child package',
+        uri: '/sap/bc/adt/packages/zchild',
+      },
+    ]);
+    expect(JSON.stringify(payload)).not.toContain('"_name"');
+  });
+
   it('omits unqueried objects from subpackages-only JSON', () => {
     const payload = buildPackageListJsonPayload({
       subpackages: [],

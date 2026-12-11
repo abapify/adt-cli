@@ -267,20 +267,22 @@ describe('AdkPackage metadata-preserving listing', () => {
     expect(result.objectListing.directSubpackages.directCandidateCount).toBe(1);
   });
 
-  it('rejects when a lookup inside the display window fails', async () => {
-    const { ctx, packagesGet } = createCtx([
-      packageRow('ZCHILD'),
-      packageRow('ZCHILD2'),
-    ]);
+  it('rejects inside-window lookup failures without scheduling the remaining queue', async () => {
+    const rows = Array.from({ length: 8 }, (_, index) =>
+      packageRow(`ZCHILD${index}`),
+    );
+    const { ctx, packagesGet } = createCtx(rows);
     packagesGet.mockImplementation(async (name: string) => {
-      if (name === 'ZCHILD') throw new Error('stale package');
+      if (name === 'ZCHILD0') throw new Error('stale package');
+      await new Promise((resolve) => setTimeout(resolve, 1));
       return packageResponse(name, 'ZROOT');
     });
     const pkg = new AdkPackage(ctx, 'ZROOT');
 
-    await expect(pkg.listSubpackages({ maxResults: 1 })).rejects.toThrow(
+    await expect(pkg.listSubpackages({ maxResults: 7 })).rejects.toThrow(
       'stale package',
     );
+    expect(packagesGet).not.toHaveBeenCalledWith('ZCHILD4');
   });
 
   it('reports unknown direct-subpackage evidence when hierarchical probe rows are exhausted', async () => {

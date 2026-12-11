@@ -80,8 +80,10 @@ counts as exact package totals. JSON output includes structured
 are listed. SAP quickSearch does not expose an exact total-count field, so
 `totalCount` is `null` and `totalCountAvailable` is `false`. Recursive output
 contains aggregate per-package evidence; it is not an exact recursive total.
-With `--subpackages-only`, JSON output omits `objects` and `objectListing`
-rather than presenting an unqueried empty array as package evidence.
+JSON subpackage rows expose public fields such as `name`, `type`,
+`description`, and `uri` rather than internal `AdkPackage` class fields. With
+`--subpackages-only`, JSON output omits `objects` and `objectListing` rather
+than presenting an unqueried empty array as package evidence.
 
 ## Examples
 

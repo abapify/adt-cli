@@ -40,6 +40,35 @@ function asStr(v: unknown, fallback = ''): string {
   return asText(v);
 }
 
+function readPublicField(row: unknown, key: string): unknown {
+  if (typeof row !== 'object') return undefined;
+  if (row === null) return undefined;
+  try {
+    return (row as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeSubpackageForJson(row: unknown): Record<string, unknown> {
+  if (typeof row === 'string') return { name: row };
+  const normalized: Record<string, unknown> = {
+    name: asStr(readPublicField(row, 'name')),
+  };
+  for (const key of ['type', 'description'] as const) {
+    const value = readPublicField(row, key);
+    if (typeof value === 'string' && value.length > 0) normalized[key] = value;
+  }
+  const uri = readPublicField(row, 'uri') ?? readPublicField(row, 'objectUri');
+  if (typeof uri === 'string' && uri.length > 0) normalized.uri = uri;
+  return normalized;
+}
+
+function normalizeSubpackagesForJson(subpackages: unknown): unknown {
+  if (!Array.isArray(subpackages)) return subpackages;
+  return subpackages.map((row) => normalizeSubpackageForJson(row));
+}
+
 export function buildPackageListJsonPayload(input: {
   subpackages: unknown;
   objects?: unknown;
@@ -50,7 +79,7 @@ export function buildPackageListJsonPayload(input: {
     PackageObjectListingMetadata | AdkPackageRecursiveObjectListingMetadata;
 }): Record<string, unknown> {
   return {
-    subpackages: input.subpackages,
+    subpackages: normalizeSubpackagesForJson(input.subpackages),
     subpackageListing: input.subpackageListing,
     ...(input.objects ? { objects: input.objects } : {}),
     ...(input.objectListing ? { objectListing: input.objectListing } : {}),

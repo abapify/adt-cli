@@ -199,16 +199,11 @@ async function loadSubpackageCandidates(
         await pkg.load();
         return { probeIndex, pkg } as const;
       } catch (error) {
+        if (probeIndex < limit) throw error;
         return { probeIndex, error } as const;
       }
     },
   );
-
-  for (const entry of loaded) {
-    if ('error' in entry && entry.probeIndex < limit) {
-      throw entry.error;
-    }
-  }
 
   return loaded.flatMap((entry) => ('pkg' in entry ? [entry.pkg] : []));
 }

@@ -124,8 +124,11 @@ Human headings label values as returned rows and include completeness evidence
 type groups are also labelled as returned rows. JSON output is additively
 extended with structured `objectListing` and, where applicable,
 `subpackageListing` / recursive aggregate metadata. Queried `objects` and
-`subpackages` arrays remain present; `--subpackages-only` omits `objects` and
-`objectListing` rather than serializing an unqueried empty array as evidence.
+`subpackages` arrays remain present; subpackage JSON rows are normalized through
+their public `name` plus available `type`, `description`, and `uri` fields
+rather than serializing `AdkPackage` class internals. `--subpackages-only`
+omits `objects` and `objectListing` rather than serializing an unqueried empty
+array as evidence.
 
 Recursive CLI listing uses the ADK recursive aggregate rather than inventing an
 exact total. If callers use `--subpackages-only`, subpackage output is still
