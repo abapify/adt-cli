@@ -1,3 +1,14 @@
+## 0.4.177 (2026-12-11)
+
+### 🩹 Fixes
+
+- **tui:** validate classic source boolean lexemes ([#551](https://github.com/abapify/adt-cli/pull/551))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.176 (2026-12-11)
 
 ### 🚀 Features
