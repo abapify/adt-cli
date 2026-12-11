@@ -15,7 +15,9 @@ export const packageReadInputShape = {
   includeObjects: z
     .boolean()
     .optional()
-    .describe('If true, also list the objects contained in the package.'),
+    .describe(
+      'If true, include a bounded object listing; count is returned rows, not a total.',
+    ),
 };
 
 export function registerGetPackageTool(
@@ -24,7 +26,7 @@ export function registerGetPackageTool(
 ): void {
   server.tool(
     'get_package',
-    'Get metadata for an ABAP package, optionally including its contained objects.',
+    'Get metadata for an ABAP package, optionally with a bounded object listing. count is returned rows, not a total.',
     {
       ...sessionOrConnectionShape,
       ...packageReadInputShape,

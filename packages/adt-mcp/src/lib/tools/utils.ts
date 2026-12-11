@@ -2,6 +2,7 @@
  * Shared utilities for MCP tool implementations.
  */
 
+import { extractAdtObjectReferences } from '@abapify/adt-services';
 import type { McpRequestAccess } from './scope-catalogue.js';
 import type { SafeExecutePolicy } from '../http/invocation.js';
 import { writeSafetyEffectiveDenialResult } from './write-safety';
@@ -48,25 +49,7 @@ type QuickSearchClient = {
  * Extract object references from various ADT search response shapes.
  */
 export function extractObjectReferences(results: unknown): SearchObject[] {
-  const resultsAny = results as Record<string, unknown>;
-  let rawObjects: SearchObject | SearchObject[] | undefined;
-
-  if ('objectReferences' in resultsAny && resultsAny.objectReferences) {
-    const refs = resultsAny.objectReferences as {
-      objectReference?: SearchObject | SearchObject[];
-    };
-    rawObjects = refs.objectReference;
-  } else if ('objectReference' in resultsAny) {
-    rawObjects = resultsAny.objectReference as SearchObject | SearchObject[];
-  } else if ('mainObject' in resultsAny && resultsAny.mainObject) {
-    const main = resultsAny.mainObject as {
-      objectReference?: SearchObject | SearchObject[];
-    };
-    rawObjects = main.objectReference;
-  }
-
-  if (!rawObjects) return [];
-  return Array.isArray(rawObjects) ? rawObjects : [rawObjects];
+  return extractAdtObjectReferences(results);
 }
 
 /**

@@ -26,7 +26,7 @@ _Surface: canonical facade tool — available in the default facade surface and 
 | `action`      | `"source"` \| `"object"` \| `"object_structure"` \| `"package_overview"` \| `"system_info"` | yes              | Read action to execute. Exactly the read actions listed in the enum are implemented. Length: 0–∞. Items: 0–∞.                                                          |
 | `objectName`  | `string`                                                                                    | no               | ABAP object name for source/object/object_structure actions Length: 0–∞. Items: 0–∞.                                                                                   |
 | `objectType`  | `string`                                                                                    | no               | Object type (e.g. PROG, CLAS, INTF, FUGR) for object and object_structure actions; optional acceleration for source. Length: 0–∞. Items: 0–∞.                          |
-| `packageName` | `string`                                                                                    | no               | ABAP package name for package_overview Length: 0–∞. Items: 0–∞.                                                                                                        |
+| `packageName` | `string`                                                                                    | no               | ABAP package name for package_overview; object listings are bounded and include completeness evidence Length: 0–∞. Items: 0–∞.                                         |
 | `version`     | `"active"` \| `"inactive"`                                                                  | no               | Source/object-structure version (default: active) Length: 0–∞. Items: 0–∞.                                                                                             |
 | `include`     | `string`                                                                                    | no               | For CLAS: source include such as definitions, implementations, testclasses, macros, localtypes, text_symbols, or main. Length: 0–∞. Items: 0–∞.                        |
 | `method`      | `string`                                                                                    | no               | For CLAS: method name to read, or "*" to list all methods. Length: 0–∞. Items: 0–∞.                                                                                    |
@@ -41,6 +41,23 @@ _In destination mode every call additionally requires a `destination` key and re
 ## Output
 
 The tool returns a single text content item whose body is JSON (`content[0].text`). On error, the response has `isError: true` and a human-readable message.
+
+For action `package_overview`, the result is identical to `get_package` with `includeObjects=true`: package `metadata`, `objects`, `count`, and `objectListing`.
+
+`count` is backward-compatible output and means exactly the number of rows returned in `objects`; it is not an exact package total. When object listing is included, `objectListing` makes the bounded-result evidence explicit:
+
+| Field                 | Meaning                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `returnedCount`       | Number of post-filter rows returned in `objects` (same value as `count`) |
+| `limit`               | Maximum number of rows returned to the caller                            |
+| `requestedMaxResults` | One-extra-row quickSearch probe (`limit + 1`)                            |
+| `rawResultCount`      | Rows returned by quickSearch before local package filtering              |
+| `filteredResultCount` | Rows remaining after local package filtering, before applying `limit`    |
+| `completeness`        | `complete`, `truncated`, or `unknown` evidence classification            |
+| `totalCount`          | Always `null`; quickSearch provides no modeled exact total count         |
+| `totalCountAvailable` | Always `false` for this quickSearch-backed listing                       |
+
+Completeness is evidence, not a fake exact total: `complete` means the one-extra probe did not fill its window; `truncated` means rows surviving the local filter were necessarily omitted by the display limit; `unknown` means the bounded server response was filled but rows filtered out locally (such as package `DEVC/K` or wrong-package rows) make completeness impossible to prove. This classification is limited to observable quickSearch response evidence and cannot prove the absence of undocumented server-side caps. These semantics are validated only with offline/mock evidence; no live SAP/BTP validation is claimed.
 
 ## See also
 

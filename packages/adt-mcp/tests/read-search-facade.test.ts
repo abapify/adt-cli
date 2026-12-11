@@ -44,7 +44,7 @@ async function parity(
   fineArgs: Record<string, unknown>,
   facadeName: 'sap_read' | 'sap_search',
   facadeArgs: Record<string, unknown>,
-): Promise<void> {
+): Promise<{ fine: unknown; facade: unknown }> {
   const fine = await callTool(fineName, { ...connArgs(), ...fineArgs });
   const facade = await callTool(facadeName, {
     ...connArgs(),
@@ -52,6 +52,7 @@ async function parity(
   });
   assert.equal(facade.raw.isError, fine.raw.isError);
   assert.deepEqual(facade.json, fine.json);
+  return { fine: fine.json, facade: facade.json };
 }
 
 describe('sap_read/sap_search canonical facade integration', () => {
@@ -118,12 +119,18 @@ describe('sap_read/sap_search canonical facade integration', () => {
   });
 
   it('dispatches package_overview as an include-objects package read', async () => {
-    await parity(
+    const { facade } = await parity(
       'get_package',
       { packageName: 'ZPACKAGE', includeObjects: true },
       'sap_read',
       { action: 'package_overview', packageName: 'ZPACKAGE' },
     );
+    const payload = facade as {
+      count?: number;
+      objectListing?: { returnedCount?: number; completeness?: string };
+    };
+    assert.equal(payload.objectListing?.returnedCount, payload.count);
+    assert.equal(payload.objectListing?.completeness, 'complete');
   });
 
   it('dispatches system_info with output parity', async () => {

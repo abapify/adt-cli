@@ -4,9 +4,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z as z4 } from 'zod';
+import type { AdtClient } from '@abapify/adt-client';
 import { registerCloneObjectTool } from '../src/lib/tools/clone-object.js';
 import { registerCallRfcTool } from '../src/lib/tools/call-rfc.js';
 import { registerLintAbapTool } from '../src/lib/tools/lint-abap.js';
+import { registerListPackageObjectsTool } from '../src/lib/tools/list-package-objects.js';
 import { destinationModeServer } from '../src/lib/tools/destination-mode.js';
 import type { ToolContext } from '../src/lib/types.js';
 
@@ -131,6 +133,104 @@ test('record parameters produce valid Zod 4 schemas for RFC and lint tools', asy
               : 'Optional per-rule override config passed to abaplint',
         });
       }
+    },
+  );
+});
+
+test('list_package_objects rejects invalid maxResults before client resolution', async () => {
+  let acquisitions = 0;
+  const context: ToolContext = {
+    getClient() {
+      acquisitions++;
+      throw new Error('No SAP access is allowed in this test');
+    },
+  };
+  await withClient(
+    (server) => registerListPackageObjectsTool(server, context),
+    async (client) => {
+      for (const maxResults of [0, -1, 1.5, Number.MAX_SAFE_INTEGER]) {
+        const result = await client.callTool({
+          name: 'list_package_objects',
+          arguments: {
+            baseUrl: 'https://offline.invalid',
+            packageName: 'ZPACKAGE',
+            maxResults,
+          },
+        });
+        assert.equal(result.isError, true);
+      }
+    },
+  );
+  assert.equal(acquisitions, 0);
+});
+
+test('list_package_objects applies caller limit through the one-extra probe', async () => {
+  const calls: unknown[] = [];
+  const adtClient = {
+    adt: {
+      repository: {
+        informationsystem: {
+          search: {
+            quickSearch: async (params: unknown) => {
+              calls.push(params);
+              return {
+                objectReferences: {
+                  objectReference: [
+                    {
+                      name: 'ZCL_ONE',
+                      type: 'CLAS/OC',
+                      packageName: 'ZPACKAGE',
+                    },
+                    {
+                      name: 'ZCL_TWO',
+                      type: 'CLAS/OC',
+                      packageName: 'ZPACKAGE',
+                    },
+                    {
+                      name: 'ZCL_THREE',
+                      type: 'CLAS/OC',
+                      packageName: 'ZPACKAGE',
+                    },
+                  ],
+                },
+              };
+            },
+          },
+        },
+      },
+    },
+  };
+  const context: ToolContext = {
+    getClient: () => adtClient as unknown as AdtClient,
+  };
+
+  await withClient(
+    (server) => registerListPackageObjectsTool(server, context),
+    async (client) => {
+      const result = await client.callTool({
+        name: 'list_package_objects',
+        arguments: {
+          baseUrl: 'https://offline.invalid',
+          packageName: 'ZPACKAGE',
+          maxResults: 2,
+        },
+      });
+      const text = (
+        result.content as Array<{ type: string; text: string }> | undefined
+      )?.[0]?.text;
+      const payload = JSON.parse(text ?? '{}') as Record<string, unknown>;
+      assert.equal(result.isError, undefined);
+      assert.deepEqual(calls[0], {
+        query: '*',
+        packageName: 'ZPACKAGE',
+        maxResults: 3,
+      });
+      assert.equal(payload.count, 2);
+      assert.equal(
+        (payload.objectListing as Record<string, unknown>).completeness,
+        'truncated',
+      );
+      assert.equal((payload.objectListing as Record<string, unknown>).limit, 2);
     },
   );
 });
