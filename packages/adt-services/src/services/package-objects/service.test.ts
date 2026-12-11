@@ -198,6 +198,35 @@ describe('listPackageObjectsBounded', () => {
     assert.equal(quickSearch.mock.calls.length, 0);
   });
 
+  it('keeps unnamed rows by default for lenient service consumers', async () => {
+    const { client } = clientReturning([
+      { type: 'CLAS/OC', packageName: 'ZPACKAGE' },
+    ]);
+
+    const result = await listPackageObjectsBounded(client, {
+      packageName: 'ZPACKAGE',
+      maxResults: 5,
+    });
+
+    assert.equal(result.objects.length, 1);
+    assert.equal(result.objectListing.objectNameRequired, undefined);
+  });
+
+  it('rejects empty package names before quickSearch', async () => {
+    const { client, quickSearch } = clientReturning([]);
+
+    for (const packageName of ['', '   ']) {
+      await assert.rejects(
+        listPackageObjectsBounded(client, {
+          packageName,
+          maxResults: 5,
+        }),
+        /packageName must be non-empty/u,
+      );
+    }
+    assert.equal(quickSearch.mock.calls.length, 0);
+  });
+
   it('rejects invalid limits before quickSearch', async () => {
     const { client, quickSearch } = clientReturning([]);
 

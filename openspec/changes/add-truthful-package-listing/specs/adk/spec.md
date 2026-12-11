@@ -3,12 +3,9 @@
 ### Requirement: Bounded package object listing evidence
 
 The ADK SHALL provide a bounded package object listing contract that returns
-object rows together with structured evidence describing the number of returned
-rows, the display limit, the requested one-extra-row probe, raw and filtered
-row counts, tri-state completeness (`complete`, `truncated`, or `unknown`), and
-the absence of total-count evidence. The contract SHALL validate the limit as a
-positive safe integer before SAP I/O and SHALL never issue an unbounded
-quickSearch request.
+object rows together with structured evidence describing returned-row counts,
+probe counts, filtered counts, tri-state completeness, and the absence of
+total-count evidence. It SHALL never issue an unbounded quickSearch request.
 
 #### Scenario: Returned rows are not represented as totals
 
@@ -17,12 +14,6 @@ quickSearch request.
 - **THEN** `returnedCount` is explicitly a returned-row count, `totalCount` is
   `null`, and `totalCountAvailable` is `false`
 
-#### Scenario: Invalid limit fails before SAP I/O
-
-- **WHEN** a caller supplies zero, a negative number, a non-integer, or an
-  unsafe integer as the listing limit
-- **THEN** validation fails before any quickSearch request is issued
-
 #### Scenario: Probe overflow is classified conservatively
 
 - **WHEN** post-filter rows exceed the display limit
@@ -30,6 +21,24 @@ quickSearch request.
 - **WHEN** raw probe rows are consumed by rows removed during post-filtering so
   overflow can neither be proven nor disproven
 - **THEN** completeness is `unknown`
+
+### Requirement: Bounded package listing input validation
+
+The bounded package object listing contract SHALL validate the display limit as
+a positive safe integer below `Number.MAX_SAFE_INTEGER` and SHALL validate the
+package name as non-empty before SAP I/O.
+
+#### Scenario: Invalid limit fails before SAP I/O
+
+- **WHEN** a caller supplies zero, a negative number, a non-integer, or an
+  unsafe integer as the listing limit
+- **THEN** validation fails before any quickSearch request is issued
+
+#### Scenario: Empty package name fails before SAP I/O
+
+- **WHEN** a caller supplies an empty or whitespace-only package name
+- **THEN** validation fails before any quickSearch request is issued because an
+  unscoped wildcard search is not package listing evidence
 
 ### Requirement: Explicit missing-packageName filter policy
 
@@ -78,6 +87,14 @@ entries so consumers do not trigger duplicate SAP I/O by mixing the two forms.
 - **THEN** the result contains both the object rows and structured listing
   metadata
 
+#### Scenario: ADK object materialization filters rows without names before limiting
+
+- **GIVEN** a quickSearch row without an object name followed by a named row
+  from the same package
+- **WHEN** `AdkPackage.listObjects()` applies a display limit
+- **THEN** the unnamed row is excluded before slicing so the named row can be
+  returned, and completeness evidence remains conservative
+
 #### Scenario: Metadata-preserving recursive subpackage method exposes rows and evidence
 
 - **WHEN** a consumer calls `AdkPackage.listAllSubpackages()`
@@ -104,6 +121,15 @@ when the bounded probe window is exhausted.
   children within that window do not exceed the display limit
 - **THEN** completeness is `unknown` because omitted hierarchical candidates
   might have been direct children
+
+#### Scenario: Extra evidence lookup failure does not reject the legacy window
+
+- **WHEN** loading a candidate beyond the display limit fails but candidates
+  inside the display limit load successfully
+- **THEN** verified children are retained and completeness is `unknown` unless
+  successful lookups already prove truncation
+- **WHEN** loading a candidate inside the display limit fails
+- **THEN** the listing fails as it did in the legacy behavior
 
 ### Requirement: Recursive package object evidence is aggregate and conservative
 

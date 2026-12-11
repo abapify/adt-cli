@@ -94,7 +94,8 @@ objects.objectListing.totalCount; // null — quickSearch has no exact total
 These listings use bounded one-extra-row quickSearch probes (default display
 limit: 1000). Counts in the result metadata are returned-row counts, not exact
 package totals. Direct object listing preserves the legacy strict
-`packageName` equality filter. Direct subpackage listing uses hierarchical
+`packageName` equality filter and filters rows without object names before
+applying the display limit. Direct subpackage listing uses hierarchical
 quickSearch candidates and proves directness from each candidate package's
 `superPackage`. Object rows preserve the quickSearch `uri` when SAP provides it.
 Recursive results aggregate per-package evidence and do not invent exact totals.

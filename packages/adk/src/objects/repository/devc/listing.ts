@@ -19,7 +19,7 @@ export interface PackageObjectListingMetadata {
   requestedMaxResults: number;
   /** Rows in the quickSearch response before local package filtering. */
   rawResultCount: number;
-  /** Rows after local package filtering and before applying limit. */
+  /** Rows after local package/object eligibility filtering and before applying limit. */
   filteredResultCount: number;
   /**
    * Evidence classification: complete means no overflow evidence in the
@@ -36,6 +36,8 @@ export interface PackageObjectListingMetadata {
    * service default; `exclude` preserves strict direct-package filtering.
    */
   missingPackageName: PackageMissingPackageNamePolicy;
+  /** Present when rows without object names were filtered before applying the limit. */
+  objectNameRequired?: true;
 }
 
 export interface PackageObjectListingResult {
@@ -55,6 +57,12 @@ export interface ListPackageObjectsBoundedInput {
    * direct-package filtering that requires exact per-row package evidence.
    */
   missingPackageName?: PackageMissingPackageNamePolicy;
+  /**
+   * Filter rows without object names before applying the display limit.
+   * Service consumers keep the lenient default; object-materializing ADK
+   * consumers require names because rows cannot be represented without one.
+   */
+  requireObjectName?: boolean;
 }
 
 export interface PackageRowsBoundedResult {
@@ -119,6 +127,7 @@ export function createPackageObjectListingMetadata(input: {
   filteredResultCount: number;
   completeness?: PackageObjectListingCompleteness;
   missingPackageName: PackageMissingPackageNamePolicy;
+  objectNameRequired?: boolean;
 }): PackageObjectListingMetadata {
   return {
     returnedCount: input.returnedCount,
@@ -136,6 +145,7 @@ export function createPackageObjectListingMetadata(input: {
     totalCount: null,
     totalCountAvailable: false,
     missingPackageName: input.missingPackageName,
+    ...(input.objectNameRequired ? { objectNameRequired: true as const } : {}),
   };
 }
 
@@ -152,6 +162,9 @@ export async function queryPackageRowsBounded(
     maxResults: number;
   },
 ): Promise<PackageRowsBoundedResult> {
+  if (input.packageName.trim().length === 0) {
+    throw new Error('Package object listing packageName must be non-empty');
+  }
   validatePackageObjectListingLimit(input.maxResults);
 
   const limit = input.maxResults;
@@ -192,6 +205,7 @@ export async function listPackageObjectsBounded(
 
   const filteredObjects = rawObjects.filter((object) => {
     if (object.type === 'DEVC/K') return false;
+    if (input.requireObjectName && !object.name) return false;
     if (!object.packageName) return missingPackageName === 'include';
     return object.packageName.toUpperCase() === packageName;
   });
@@ -207,6 +221,7 @@ export async function listPackageObjectsBounded(
       rawResultCount: rawObjects.length,
       filteredResultCount: filteredObjects.length,
       missingPackageName,
+      objectNameRequired: input.requireObjectName,
     }),
   };
 }

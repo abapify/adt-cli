@@ -52,8 +52,11 @@ no `packageName` survive local filtering because the server-side package query
 is treated as the package evidence.
 
 ADK direct object listing passes `missingPackageName: 'exclude'`, preserving
-its legacy strict filter (`ref.packageName` must equal the package). This is an
-explicit validated contract, not an adapter-specific hack.
+its legacy strict filter (`ref.packageName` must equal the package). It also
+passes the explicit object-name requirement so rows too incomplete to
+materialize as `AbapObject` are filtered before the display limit rather than
+consuming returned-row slots. The service-layer default remains lenient and
+unchanged. These are explicit validated contracts, not adapter-specific hacks.
 
 Direct subpackage discovery intentionally does not require `packageName` on
 quickSearch rows, matching legacy `getSubpackages()` behavior. Directness is
@@ -79,6 +82,13 @@ candidate rows. For this direct-child listing, `filteredResultCount` is the
 proven direct-candidate count before applying the display limit; hierarchical
 probe candidates remain visible separately as
 `directSubpackages.candidateCount`.
+
+Rows beyond the display limit are loaded only to classify evidence. A failed
+lookup for such an extra row therefore does not reject the verified legacy
+window; because the raw probe window was exhausted, evidence remains `unknown`
+unless already-successful direct candidates prove truncation. A failed lookup
+inside the display limit still rejects the listing, preserving legacy error
+behavior.
 
 ### Recursive aggregate evidence
 
@@ -122,8 +132,9 @@ labelled with the aggregate evidence collected during traversal.
 
 The default display limit remains 1000. Limits must be positive safe integers
 smaller than `Number.MAX_SAFE_INTEGER`; validation happens before any SAP I/O.
-The implementation never omits `maxResults` or requests an unbounded
-quickSearch.
+Package names must also be non-empty/non-whitespace so a wildcard query cannot
+silently become an unscoped repository search. The implementation never omits
+`maxResults` or requests an unbounded quickSearch.
 
 ## Risks / Trade-offs
 

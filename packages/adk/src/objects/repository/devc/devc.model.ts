@@ -25,6 +25,8 @@ import {
   validatePackageObjectListingLimit,
   type PackageObjectListingCompleteness,
   type PackageObjectListingMetadata,
+  type PackageObjectReference,
+  type PackageRowsBoundedResult,
 } from './listing';
 
 /**
@@ -152,6 +154,126 @@ function resolvePackageListingLimit(options?: PackageListingOptions): number {
   return maxResults;
 }
 
+type SubpackageCandidate = {
+  ref: PackageObjectReference & { name: string };
+  probeIndex: number;
+};
+
+function collectSubpackageCandidates(
+  rows: readonly PackageObjectReference[],
+  packageName: string,
+): SubpackageCandidate[] {
+  const normalizedPackageName = packageName.toUpperCase();
+  return rows
+    .map((ref, probeIndex) => ({ ref, probeIndex }))
+    .filter(
+      (candidate): candidate is SubpackageCandidate =>
+        typeof candidate.ref.name === 'string' &&
+        candidate.ref.name.length > 0 &&
+        candidate.ref.type === 'DEVC/K' &&
+        candidate.ref.name.toUpperCase() !== normalizedPackageName,
+    );
+}
+
+type LoadedSubpackageCandidate =
+  | { probeIndex: number; pkg: AdkPackage }
+  | { probeIndex: number; error: unknown };
+
+async function loadSubpackageCandidates(
+  ctx: AdkContext,
+  candidates: readonly SubpackageCandidate[],
+  limit: number,
+): Promise<AdkPackage[]> {
+  // Rows beyond the display limit are evidence probes: a stale extra row must
+  // not reject rows inside the legacy window, while in-window failures do.
+  const loaded: LoadedSubpackageCandidate[] = await Promise.all(
+    candidates.map(async ({ ref, probeIndex }) => {
+      const pkg = new AdkPackage(ctx, ref.name);
+      try {
+        await pkg.load();
+        return { probeIndex, pkg } as const;
+      } catch (error) {
+        return { probeIndex, error } as const;
+      }
+    }),
+  );
+
+  for (const entry of loaded) {
+    if ('error' in entry && entry.probeIndex < limit) {
+      throw entry.error;
+    }
+  }
+
+  return loaded.flatMap((entry) => ('pkg' in entry ? [entry.pkg] : []));
+}
+
+function createDirectSubpackageListing(input: {
+  probe: PackageRowsBoundedResult;
+  subpackages: AdkPackage[];
+  candidateCount: number;
+  directCandidateCount: number;
+}): AdkPackageSubpackagesListing {
+  const { probe, subpackages, candidateCount, directCandidateCount } = input;
+  const completeness: PackageObjectListingCompleteness =
+    directCandidateCount > probe.limit
+      ? 'truncated'
+      : probe.rows.length > probe.limit
+        ? 'unknown'
+        : 'complete';
+  const baseMetadata = createPackageObjectListingMetadata({
+    returnedCount: subpackages.length,
+    limit: probe.limit,
+    requestedMaxResults: probe.requestedMaxResults,
+    rawResultCount: probe.rows.length,
+    filteredResultCount: directCandidateCount,
+    completeness,
+    // Legacy subpackage discovery never required per-row packageName;
+    // directness is established from loaded superPackage metadata.
+    missingPackageName: 'include',
+  });
+
+  return {
+    subpackages,
+    objectListing: {
+      ...baseMetadata,
+      directSubpackages: {
+        hierarchical: true,
+        candidateCount,
+        directCandidateCount,
+      },
+    },
+  };
+}
+
+async function listDirectSubpackages(
+  ctx: AdkContext,
+  packageName: string,
+  maxResults: number,
+): Promise<AdkPackageSubpackagesListing> {
+  const probe = await queryPackageRowsBounded(ctx.client, {
+    packageName,
+    objectType: 'DEVC',
+    maxResults,
+  });
+  const candidates = collectSubpackageCandidates(probe.rows, packageName);
+  const loadedPackages = await loadSubpackageCandidates(
+    ctx,
+    candidates,
+    probe.limit,
+  );
+  const normalizedPackageName = packageName.toUpperCase();
+  const directCandidates = loadedPackages.filter(
+    (pkg) => pkg.superPackage?.name?.toUpperCase() === normalizedPackageName,
+  );
+
+  return createDirectSubpackageListing({
+    probe,
+    subpackages: directCandidates.slice(0, probe.limit),
+    candidateCount: candidates.length,
+    directCandidateCount: directCandidates.length,
+  });
+}
+
 /**
  * ADK Package object
  *
@@ -255,6 +377,7 @@ export class AdkPackage
           packageName: this.name,
           maxResults,
           missingPackageName: 'exclude',
+          requireObjectName: true,
         });
 
         const objects = result.objects
@@ -291,69 +414,8 @@ export class AdkPackage
     options?: PackageListingOptions,
   ): Promise<AdkPackageSubpackagesListing> {
     const maxResults = resolvePackageListingLimit(options);
-    return this.lazy(
-      packageListingCacheKey('subpackages', maxResults),
-      async () => {
-        const probe = await queryPackageRowsBounded(this.ctx.client, {
-          packageName: this.name,
-          objectType: 'DEVC',
-          maxResults,
-        });
-
-        const candidates = probe.rows.filter(
-          (ref): ref is typeof ref & { name: string } =>
-            typeof ref.name === 'string' &&
-            ref.name.length > 0 &&
-            ref.type === 'DEVC/K' &&
-            ref.name.toUpperCase() !== this.name.toUpperCase(),
-        );
-
-        // Inspect every candidate in the probe window before applying the
-        // display limit. This preserves definite truncation evidence when
-        // more direct children exist than the caller asked to display.
-        const loaded = await Promise.all(
-          candidates.map(async (ref) => {
-            const pkg = new AdkPackage(this.ctx, ref.name);
-            await pkg.load();
-            return pkg;
-          }),
-        );
-        const directCandidates = loaded.filter(
-          (pkg) =>
-            pkg.superPackage?.name?.toUpperCase() === this.name.toUpperCase(),
-        );
-        const subpackages = directCandidates.slice(0, probe.limit);
-        const completeness: PackageObjectListingCompleteness =
-          directCandidates.length > probe.limit
-            ? 'truncated'
-            : probe.rows.length > probe.limit
-              ? 'unknown'
-              : 'complete';
-
-        const baseMetadata = createPackageObjectListingMetadata({
-          returnedCount: subpackages.length,
-          limit: probe.limit,
-          requestedMaxResults: probe.requestedMaxResults,
-          rawResultCount: probe.rows.length,
-          filteredResultCount: directCandidates.length,
-          completeness,
-          // Legacy subpackage discovery never required per-row packageName;
-          // directness is established from loaded superPackage metadata.
-          missingPackageName: 'include',
-        });
-
-        return {
-          subpackages,
-          objectListing: {
-            ...baseMetadata,
-            directSubpackages: {
-              hierarchical: true,
-              candidateCount: candidates.length,
-              directCandidateCount: directCandidates.length,
-            },
-          },
-        };
-      },
+    return this.lazy(packageListingCacheKey('subpackages', maxResults), () =>
+      listDirectSubpackages(this.ctx, this.name, maxResults),
     );
   }
 

@@ -61,7 +61,11 @@ function createCtx(
       }) => {
         const rows =
           typeof searchRows === 'function' ? searchRows(input) : searchRows;
-        return searchResponse(rows);
+        const boundedRows =
+          typeof input.maxResults === 'number'
+            ? rows.slice(0, input.maxResults)
+            : rows;
+        return searchResponse(boundedRows);
       },
     );
   const packagesGet = vi.fn().mockImplementation(async (name: string) => {
@@ -136,6 +140,32 @@ describe('AdkPackage metadata-preserving listing', () => {
     expect(result.objectListing.totalCountAvailable).toBe(false);
   });
 
+  it('filters unnamed object references before applying the display limit', async () => {
+    const { ctx } = createCtx([
+      { type: 'CLAS/OC', packageName: 'ZROOT' },
+      objectRow('ZCL_ONE'),
+    ]);
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listObjects({ maxResults: 1 });
+
+    expect(result.objects.map((object) => object.name)).toEqual(['ZCL_ONE']);
+    expect(result.objectListing.filteredResultCount).toBe(1);
+    expect(result.objectListing.completeness).toBe('unknown');
+    expect(result.objectListing.objectNameRequired).toBe(true);
+  });
+
+  it('preserves truncation evidence when two named rows fill the probe window', async () => {
+    const { ctx } = createCtx([objectRow('ZCL_ONE'), objectRow('ZCL_TWO')]);
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listObjects({ maxResults: 1 });
+
+    expect(result.objects.map((object) => object.name)).toEqual(['ZCL_ONE']);
+    expect(result.objectListing.filteredResultCount).toBe(2);
+    expect(result.objectListing.completeness).toBe('truncated');
+  });
+
   it('keeps legacy bare-array methods compatible and shares the default cache', async () => {
     const { ctx, quickSearch } = createCtx([objectRow('ZCL_ONE')]);
     const pkg = new AdkPackage(ctx, 'ZROOT');
@@ -160,7 +190,6 @@ describe('AdkPackage metadata-preserving listing', () => {
 
   it('reports direct-subpackage truncation after inspecting probe-window candidates', async () => {
     const { ctx, packagesGet } = createCtx([
-      packageRow('zroot'),
       packageRow('ZCHILD'),
       packageRow('ZCHILD2'),
     ]);
@@ -168,7 +197,6 @@ describe('AdkPackage metadata-preserving listing', () => {
 
     const result = await pkg.listSubpackages({ maxResults: 1 });
 
-    expect(packagesGet).not.toHaveBeenCalledWith('zroot');
     expect(packagesGet).toHaveBeenCalledWith('ZCHILD');
     expect(packagesGet).toHaveBeenCalledWith('ZCHILD2');
     expect(result.subpackages.map((entry) => entry.name)).toEqual(['ZCHILD']);
@@ -179,6 +207,57 @@ describe('AdkPackage metadata-preserving listing', () => {
       candidateCount: 2,
       directCandidateCount: 2,
     });
+  });
+
+  it('excludes the self package case-insensitively without dropping evidence', async () => {
+    const { ctx, packagesGet } = createCtx([
+      packageRow('zroot'),
+      packageRow('ZCHILD'),
+    ]);
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listSubpackages({ maxResults: 1 });
+
+    expect(packagesGet).not.toHaveBeenCalledWith('zroot');
+    expect(result.subpackages.map((entry) => entry.name)).toEqual(['ZCHILD']);
+    expect(result.objectListing.completeness).toBe('unknown');
+    expect(result.objectListing.directSubpackages.candidateCount).toBe(1);
+  });
+
+  it('retains verified children when only the extra evidence candidate lookup fails', async () => {
+    const { ctx, packagesGet } = createCtx([
+      packageRow('ZCHILD'),
+      packageRow('ZCHILD2'),
+    ]);
+    packagesGet.mockImplementation(async (name: string) => {
+      if (name === 'ZCHILD2') throw new Error('stale package');
+      return packageResponse(name, 'ZROOT');
+    });
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listSubpackages({ maxResults: 1 });
+
+    expect(result.subpackages.map((entry) => entry.name)).toEqual(['ZCHILD']);
+    expect(result.objectListing.completeness).toBe('unknown');
+    expect(result.objectListing.filteredResultCount).toBe(1);
+    expect(result.objectListing.directSubpackages.candidateCount).toBe(2);
+    expect(result.objectListing.directSubpackages.directCandidateCount).toBe(1);
+  });
+
+  it('rejects when a lookup inside the display window fails', async () => {
+    const { ctx, packagesGet } = createCtx([
+      packageRow('ZCHILD'),
+      packageRow('ZCHILD2'),
+    ]);
+    packagesGet.mockImplementation(async (name: string) => {
+      if (name === 'ZCHILD') throw new Error('stale package');
+      return packageResponse(name, 'ZROOT');
+    });
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    await expect(pkg.listSubpackages({ maxResults: 1 })).rejects.toThrow(
+      'stale package',
+    );
   });
 
   it('reports unknown direct-subpackage evidence when hierarchical probe rows are exhausted', async () => {
