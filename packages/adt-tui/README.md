@@ -38,7 +38,7 @@ await run({
 
 ## Bounded content windows
 
-When `stdout.rows` is available, long content windows size themselves from the terminal height after reserving rows for the page frame, menu, footer, surface-specific metadata/spacing, and paging indicators. Terminal resize re-renders recompute this row budget. When rows are unavailable or invalid (for example non-TTY output or unit-test stdout), windows use deterministic fallbacks: 20 rows for generic `WindowedRows` content and 30 rows for the text/source preview.
+When `stdout.rows` is available, long content windows size themselves from the terminal height. Inside `PageRenderer`, the budget reserves rows for the page frame, menu, footer, surface-specific metadata/spacing, and paging indicators; standalone embedders must account for their own surrounding rows explicitly. Terminal resize re-renders recompute this row budget through the stdout stream supplied to Ink. When rows are unavailable or invalid (for example non-TTY output or unit-test stdout), windows use deterministic fallbacks: 20 rows for generic `WindowedRows` content and 30 rows for the text/source preview.
 
 This is a bounded row budget, not exact viewport geometry. Rows are React nodes and long rows or labels can wrap to multiple terminal lines; very small terminals can also be shorter than the fixed surrounding UI. Paging indicators are conditionally rendered but conservatively reserved. Current pages support at most one paged content window per page because Ink broadcasts keyboard input to every input hook.
 

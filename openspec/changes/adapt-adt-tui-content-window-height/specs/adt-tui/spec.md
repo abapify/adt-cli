@@ -23,7 +23,7 @@ When terminal row count is available, bounded TUI content windows SHALL size the
 
 ### Requirement: resize recomputes the content row budget
 
-The TUI SHALL recompute adaptive content-window sizes through the existing resize-triggered render path when terminal dimensions change.
+The TUI SHALL recompute adaptive content-window sizes through the resize-triggered render path when terminal dimensions change. The resize listener SHALL use the stdout stream supplied to Ink rather than assuming `process.stdout`, so custom or test stdout streams follow the same path.
 
 #### Scenario: terminal height changes while a long page is visible
 

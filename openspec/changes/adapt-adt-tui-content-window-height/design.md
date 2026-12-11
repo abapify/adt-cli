@@ -6,7 +6,7 @@ The implementation is based on the installed dependencies, not assumed APIs:
 
 - `ink@5.1.0` exports `useStdout`, which returns the stdout stream supplied to Ink's `render()`.
 - Ink's own renderer reads `stdout.rows` when deciding whether output exceeds the terminal (`build/ink.js`), so `rows` is the truthful terminal-height source when it exists.
-- `ink-testing-library@4.0.0` creates a fake stdout exposing `columns` but no `rows`. Its `render()` performs the first render before callers can mutate that object, so controlled-row tests inject `rows` after the initial render and force a rerender. When no injection occurs, missing `rows` exercises the deterministic fallback path.
+- `ink-testing-library@4.0.0` creates a fake stdout exposing `columns` but no `rows`. Its fake stdout is an `EventEmitter`, so controlled tests can both inject `rows` and emit `resize`. Its `render()` performs the first render before callers can mutate that object, so controlled-row tests inject `rows` after the initial render and force a rerender when testing `PageRenderer` directly. When no injection occurs, missing `rows` exercises the deterministic fallback path.
 
 ## Layout budget seam
 
@@ -36,7 +36,7 @@ Reserve and fallback inputs are validated as meaningful safe integers. Missing/i
 
 `PageRenderer` reads `useStdout().stdout.rows` and publishes it in the viewport-budget context together with the frame/menu reserve. Keeping the row count in context is necessary for truthful resize behavior: page content elements are often referentially stable across navigation state renders, so a raw mutable stdout read inside a child could be skipped by React element bailout. A changed context value invalidates consuming window components.
 
-`useAdaptiveContentPageSize()` combines the frame reserve and terminal rows from context with the caller's surface-specific reserve and calls the pure resolver. Standalone use outside `PageRenderer` falls back to the local `useStdout().stdout.rows` value with no invented frame reserve. Because the value is read during render and propagated through context, the existing `App` resize listener's forced re-render recomputes it. Ink also listens to stdout resize for its own render pass; the application-level re-render is still required because row count is input to React rendering.
+`useAdaptiveContentPageSize()` combines the frame reserve and terminal rows from context with the caller's surface-specific reserve and calls the pure resolver. Standalone use outside `PageRenderer` falls back to the local `useStdout().stdout.rows` value with no invented frame reserve. Because the value is read during render and propagated through context, the `App` resize listener's forced re-render recomputes it. That listener is attached to the stdout stream supplied to Ink, not hard-coded `process.stdout`, so custom or test stdout streams follow the same resize path. Ink also listens to stdout resize for its own render pass; the application-level re-render is still required because row count is input to React rendering.
 
 ## Surface reserves
 

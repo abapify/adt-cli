@@ -6,6 +6,7 @@ import * as React from 'react';
 import type { ReactElement } from 'react';
 import { render } from 'ink-testing-library';
 import { parseResponse } from '../src/lib/parser';
+import { App } from '../src/App';
 import { PageRenderer } from '../src/lib/PageRenderer';
 import type { PageResult } from '../src/lib/types';
 import { messageClassPage } from '../src/pages/sap/bc/adt/messageclass/[slug]';
@@ -68,16 +69,20 @@ type InkInstance = ReturnType<typeof render>;
  * initial render before returning it. Inject rows afterwards, then rerender;
  * the first fallback render is simply superseded for these adaptive tests.
  */
-function rerenderWithRows(
-  instance: InkInstance,
-  rows: number,
-  tree: ReactElement,
-): void {
+function setStdoutRows(instance: InkInstance, rows: number): void {
   Object.defineProperty(instance.stdout, 'rows', {
     value: rows,
     configurable: true,
     writable: true,
   });
+}
+
+function rerenderWithRows(
+  instance: InkInstance,
+  rows: number,
+  tree: ReactElement,
+): void {
+  setStdoutRows(instance, rows);
   instance.rerender(tree);
 }
 
@@ -273,6 +278,35 @@ test('generic source pages include their own URL and endpoint rows in the TextPr
   // margin/window chrome 3 leaves 9 rows in a 24-row terminal.
   const frame = instance.lastFrame() ?? '';
   assert.match(frame, /line-001/);
+  assert.match(frame, /line-009/);
+  assert.doesNotMatch(frame, /line-010/);
+  assert.match(frame, /lines 1–9 of 100/);
+  assert.ok(frameRowCount(frame) <= 24);
+  instance.unmount();
+});
+
+test('App resize listener follows the stdout stream supplied to Ink', async () => {
+  const raw = Array.from(
+    { length: 100 },
+    (_, index) => `line-${String(index + 1).padStart(3, '0')}`,
+  ).join('\n');
+  const instance = render(
+    <App
+      fetch={async () => raw}
+      startUrl="/sap/bc/adt/oo/classes/zcl_test/source/main"
+    />,
+  );
+  await tick();
+
+  let frame = instance.lastFrame() ?? '';
+  assert.match(frame, /line-030/);
+  assert.match(frame, /lines 1–30 of 100/);
+
+  setStdoutRows(instance, 24);
+  instance.stdout.emit('resize');
+  await tick();
+
+  frame = instance.lastFrame() ?? '';
   assert.match(frame, /line-009/);
   assert.doesNotMatch(frame, /line-010/);
   assert.match(frame, /lines 1–9 of 100/);

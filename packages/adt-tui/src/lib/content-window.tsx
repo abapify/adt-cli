@@ -46,12 +46,12 @@ export function useAdaptiveContentPageSize({
   surfaceReserveRows = 0,
   fallbackPageSize = DEFAULT_CONTENT_PAGE_SIZE,
 }: AdaptiveContentPageSizeOptions = {}): number {
+  const { stdout } = useStdout();
+  const viewport = useContext(PageViewportBudgetContext);
   requireSafeInteger(surfaceReserveRows, 'surfaceReserveRows');
   if (surfaceReserveRows < 0) {
     throw new Error('content window surfaceReserveRows must be non-negative');
   }
-  const { stdout } = useStdout();
-  const viewport = useContext(PageViewportBudgetContext);
   return resolveAdaptiveContentPageSize(
     viewport.terminalRows ?? stdout.rows,
     viewport.reserveRows + surfaceReserveRows,

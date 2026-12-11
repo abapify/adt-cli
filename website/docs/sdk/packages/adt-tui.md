@@ -105,15 +105,18 @@ slice with hidden-row evidence. Content paging uses `n`/`p` and
 terminal-delivered PageUp/PageDown keys; arrow keys remain reserved for menu
 navigation.
 
-When `stdout.rows` is available, the window size is the terminal height minus a
-conservative reserve for the `PageRenderer` frame, menu, footer,
-surface-specific static rows, and the maximum hidden-row indicator rows.
-Terminal resize re-renders recompute the budget. Tall terminals may use more
-rows than the old fixed windows; small terminals are clamped to at least one
-content row. When rows are unavailable or invalid (notably non-TTY output and
-`ink-testing-library`'s rows-less fake stdout), behavior remains deterministic:
-20 rows for generic `WindowedRows` content and 30 rows for the text/source
-preview. An explicit `pageSize` override still selects fixed-size behavior.
+When `stdout.rows` is available, the window size is derived from terminal
+height. Inside `PageRenderer`, that size is terminal height minus a conservative
+reserve for the frame, menu, footer, surface-specific static rows, and the
+maximum hidden-row indicator rows. Standalone use has no invented page-frame
+reserve, so embedders must account for their own surrounding rows explicitly.
+Terminal resize re-renders recompute the budget through the stdout stream
+supplied to Ink. Tall terminals may use more rows than the old fixed windows;
+small terminals are clamped to at least one content row. When rows are
+unavailable or invalid (notably non-TTY output and `ink-testing-library`'s
+rows-less fake stdout), behavior remains deterministic: 20 rows for generic
+`WindowedRows` content and 30 rows for the text/source preview. An explicit
+`pageSize` override still selects fixed-size behavior.
 
 This is not exact viewport geometry. Rows are React nodes, so long rows may
 wrap to multiple terminal lines; surrounding titles, menu items, metadata, and
