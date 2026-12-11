@@ -1,3 +1,14 @@
+## 0.4.169 (2026-12-11)
+
+### 🩹 Fixes
+
+- **client:** serialize CSRF initialization ([#542](https://github.com/abapify/adt-cli/pull/542))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.168 (2026-12-11)
 
 ### 🚀 Features
