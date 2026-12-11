@@ -34,9 +34,109 @@ function textResponse(
   });
 }
 
+function responsePendingUntilAbort(
+  signal?: AbortSignal | null,
+): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    if (!signal) {
+      reject(new Error('pending response missing abort signal'));
+      return;
+    }
+    signal.addEventListener('abort', () => reject(signal.reason), {
+      once: true,
+    });
+  });
+}
+
 function securitySessionCreateResponse(sessionPath: string): Response {
   return textResponse(
     `<atom:entry xmlns:atom="http://www.w3.org/2005/Atom"><atom:link href="${sessionPath}" rel="http://www.sap.com/adt/categories/core/http/sessions/securitysession"/></atom:entry>`,
+  );
+}
+
+interface FakeFetchRequest {
+  url: URL;
+  method: string;
+  securityMode: string | undefined;
+}
+
+const SESSIONS_PATH = '/sap/bc/adt/core/http/sessions';
+
+function fakeFetchRequest(
+  input: unknown,
+  init?: RequestInit,
+): FakeFetchRequest {
+  const headers = init?.headers as Record<string, string> | undefined;
+  return {
+    url: new URL(String(input)),
+    method: init?.method ?? 'GET',
+    securityMode: headers?.['x-sap-security-session'],
+  };
+}
+
+function isSessionsGet(request: FakeFetchRequest): boolean {
+  return request.method === 'GET' && request.url.pathname === SESSIONS_PATH;
+}
+
+function isSecuritySessionCreate(request: FakeFetchRequest): boolean {
+  return isSessionsGet(request) && request.securityMode === 'create';
+}
+
+function isMethodPath(
+  request: FakeFetchRequest,
+  method: string,
+  path: string,
+): boolean {
+  return request.method === method && request.url.pathname === path;
+}
+
+type FakeFetchHandler = (
+  request: FakeFetchRequest,
+  init?: RequestInit,
+) => Promise<Response>;
+
+interface SecuritySessionFakeHandlers {
+  sessionPath: string;
+  create: FakeFetchHandler;
+  csrf: FakeFetchHandler;
+  deleteSession: FakeFetchHandler;
+}
+
+function securitySessionFakeResponse(
+  request: FakeFetchRequest,
+  handlers: SecuritySessionFakeHandlers,
+  init?: RequestInit,
+): Promise<Response> | undefined {
+  if (isSecuritySessionCreate(request)) return handlers.create(request, init);
+  if (isSessionsGet(request)) return handlers.csrf(request, init);
+  if (isMethodPath(request, 'DELETE', handlers.sessionPath)) {
+    return handlers.deleteSession(request, init);
+  }
+  return undefined;
+}
+
+function writeFakeResponse(
+  request: FakeFetchRequest,
+  writes: Record<string, FakeFetchHandler>,
+  init?: RequestInit,
+): Promise<Response> | undefined {
+  if (request.method !== 'POST') return undefined;
+  const write = new Map(Object.entries(writes)).get(request.url.pathname);
+  return write?.(request, init);
+}
+
+function routeFakeRequest(
+  request: FakeFetchRequest,
+  sessionHandlers: SecuritySessionFakeHandlers,
+  writes: Record<string, FakeFetchHandler>,
+  init?: RequestInit,
+): Promise<Response> {
+  const response =
+    securitySessionFakeResponse(request, sessionHandlers, init) ??
+    writeFakeResponse(request, writes, init);
+  if (response) return response;
+  return Promise.reject(
+    new Error(`unexpected ${request.method} ${request.url.pathname}`),
   );
 }
 
@@ -154,6 +254,517 @@ describe('ADT adapter SAP request semaphore integration', () => {
       `DELETE ${sessionPath}`,
       'POST /write',
     ]);
+  });
+
+  it('serializes concurrent first writes behind one security-session create', async () => {
+    const semaphore = new SapRequestSemaphore(2);
+    const createStarted = deferred();
+    const createResponse = deferred<Response>();
+    const firstWriteStarted = deferred();
+    const secondWriteStarted = deferred();
+    const firstWriteResponse = deferred<Response>();
+    const secondWriteResponse = deferred<Response>();
+    const events: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push('security-session create');
+            createStarted.resolve();
+            return createResponse.promise;
+          },
+          csrf: () => {
+            events.push('csrf fetch');
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            firstWriteStarted.resolve();
+            return firstWriteResponse.promise;
+          },
+          '/write-two': () => {
+            events.push('write two');
+            secondWriteStarted.resolve();
+            return secondWriteResponse.promise;
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+
+    const first = adapter.request({
+      method: 'POST',
+      url: '/write-one',
+      body: '<one />',
+    });
+    const second = adapter.request({
+      method: 'POST',
+      url: '/write-two',
+      body: '<two />',
+    });
+
+    await createStarted.promise;
+    await flushMicrotasks(8);
+    expect(createCount).toBe(1);
+
+    createResponse.resolve(securitySessionCreateResponse(sessionPath));
+    await firstWriteStarted.promise;
+    await secondWriteStarted.promise;
+    expect(createCount).toBe(1);
+
+    firstWriteResponse.resolve(textResponse('one written'));
+    secondWriteResponse.resolve(textResponse('two written'));
+    await expect(first).resolves.toBe('one written');
+    await expect(second).resolves.toBe('two written');
+
+    const deleteIndex = events.indexOf('security-session delete');
+    expect(
+      events.filter((event) => event === 'security-session create'),
+    ).toHaveLength(1);
+    expect(events.indexOf('write one')).toBeGreaterThan(deleteIndex);
+    expect(events.indexOf('write two')).toBeGreaterThan(deleteIndex);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('aborts a caller queued behind initialization before it handshakes or writes', async () => {
+    const createStarted = deferred();
+    const createResponse = deferred<Response>();
+    const events: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push('security-session create');
+            createStarted.resolve();
+            return createResponse.promise;
+          },
+          csrf: () => {
+            events.push('csrf fetch');
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+    const abortController = new AbortController();
+
+    const first = adapter.request({
+      method: 'POST',
+      url: '/write-one',
+      body: '<one />',
+    });
+    await createStarted.promise;
+    const second = runWithAdtAbortSignal(abortController.signal, () =>
+      adapter.request({
+        method: 'POST',
+        url: '/write-two',
+        body: '<two />',
+      }),
+    );
+    await flushMicrotasks(8);
+
+    abortController.abort();
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    expect(events).not.toContain('write two');
+
+    createResponse.resolve(securitySessionCreateResponse(sessionPath));
+    await expect(first).resolves.toBe('one written');
+    expect(createCount).toBe(1);
+    expect(
+      events.filter((event) => event === 'security-session create'),
+    ).toHaveLength(1);
+    expect(events).not.toContain('write two');
+  });
+
+  it('keeps a running handshake cancellation caller-scoped and cleans up before an independent waiter initializes', async () => {
+    const semaphore = new SapRequestSemaphore(2);
+    const firstCsrfStarted = deferred();
+    const events: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+    let csrfFetchCount = 0;
+    let cleanupCsrfSignal: AbortSignal | null | undefined;
+    let cleanupDeleteSignal: AbortSignal | null | undefined;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push(`security-session create ${createCount}`);
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: (_request, init) => {
+            csrfFetchCount += 1;
+            events.push(`csrf fetch ${csrfFetchCount}`);
+            if (csrfFetchCount === 2) {
+              cleanupCsrfSignal = init?.signal ?? null;
+            }
+            if (csrfFetchCount === 1) {
+              firstCsrfStarted.resolve();
+              return responsePendingUntilAbort(init?.signal);
+            }
+            return Promise.resolve(
+              textResponse('', {
+                'x-csrf-token':
+                  csrfFetchCount === 2 ? 'cleanup-csrf-token' : 'csrf-token',
+              }),
+            );
+          },
+          deleteSession: (_request, init) => {
+            events.push('security-session delete');
+            if (cleanupDeleteSignal === undefined) {
+              cleanupDeleteSignal = init?.signal ?? null;
+            }
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = adapterFor(semaphore);
+    const firstAbort = new AbortController();
+
+    const first = runWithAdtAbortSignal(firstAbort.signal, () =>
+      adapter.request({
+        method: 'POST',
+        url: '/write-one',
+        body: '<one />',
+      }),
+    );
+    await firstCsrfStarted.promise;
+    const second = adapter.request({
+      method: 'POST',
+      url: '/write-two',
+      body: '<two />',
+    });
+    await flushMicrotasks(8);
+
+    firstAbort.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toBe('two written');
+
+    expect(createCount).toBe(2);
+    expect(cleanupCsrfSignal).toBeTruthy();
+    expect(cleanupDeleteSignal).toBeTruthy();
+    expect(cleanupCsrfSignal).not.toBe(firstAbort.signal);
+    expect(cleanupDeleteSignal).not.toBe(firstAbort.signal);
+    expect(cleanupDeleteSignal).toBe(cleanupCsrfSignal);
+    expect(cleanupCsrfSignal?.aborted).toBe(false);
+    expect(cleanupDeleteSignal?.aborted).toBe(false);
+    expect(events).not.toContain('write one');
+    expect(events.indexOf('security-session create 2')).toBeGreaterThan(
+      events.indexOf('security-session delete'),
+    );
+    expect(events.indexOf('write two')).toBeGreaterThan(
+      events.indexOf('security-session create 2'),
+    );
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
+  it('keeps direct failed-handshake cleanup inside the initialization mutex', async () => {
+    const firstCsrfStarted = deferred();
+    const cleanupCsrfStarted = deferred();
+    const cleanupCsrfResponse = deferred<Response>();
+    const events: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+    let csrfFetchCount = 0;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push(`security-session create ${createCount}`);
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: (_request, csrfInit) => {
+            csrfFetchCount += 1;
+            events.push(`csrf fetch ${csrfFetchCount}`);
+            if (csrfFetchCount === 1) {
+              firstCsrfStarted.resolve();
+              return responsePendingUntilAbort(csrfInit?.signal);
+            }
+            if (csrfFetchCount === 2) {
+              cleanupCsrfStarted.resolve();
+              return cleanupCsrfResponse.promise;
+            }
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+    const firstAbort = new AbortController();
+
+    const first = runWithAdtAbortSignal(firstAbort.signal, () =>
+      adapter.request({
+        method: 'POST',
+        url: '/write-one',
+        body: '<one />',
+      }),
+    );
+    await firstCsrfStarted.promise;
+    const second = adapter.request({
+      method: 'POST',
+      url: '/write-two',
+      body: '<two />',
+    });
+    await flushMicrotasks(4);
+    firstAbort.abort();
+    await cleanupCsrfStarted.promise;
+    await flushMicrotasks(8);
+    expect(createCount).toBe(1);
+
+    cleanupCsrfResponse.resolve(
+      textResponse('', { 'x-csrf-token': 'cleanup-csrf-token' }),
+    );
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toBe('two written');
+
+    expect(createCount).toBe(2);
+    expect(events).not.toContain('write one');
+    expect(events.indexOf('security-session create 2')).toBeGreaterThan(
+      events.indexOf('security-session delete'),
+    );
+  });
+
+  it('bounds direct failed-handshake cleanup independently of the caller', async () => {
+    vi.useFakeTimers();
+    try {
+      const firstCsrfStarted = deferred();
+      const cleanupCsrfStarted = deferred();
+      const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+      let createCount = 0;
+      let csrfFetchCount = 0;
+      let cleanupSignal: AbortSignal | null | undefined;
+
+      const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+        routeFakeRequest(
+          fakeFetchRequest(input, init),
+          {
+            sessionPath,
+            create: () => {
+              createCount += 1;
+              return Promise.resolve(
+                securitySessionCreateResponse(sessionPath),
+              );
+            },
+            csrf: (_request, csrfInit) => {
+              csrfFetchCount += 1;
+              if (csrfFetchCount === 1) {
+                firstCsrfStarted.resolve();
+                return responsePendingUntilAbort(csrfInit?.signal);
+              }
+              if (csrfFetchCount === 2) {
+                cleanupSignal = csrfInit?.signal ?? null;
+                cleanupCsrfStarted.resolve();
+                return responsePendingUntilAbort(csrfInit?.signal);
+              }
+              return Promise.resolve(
+                textResponse('', { 'x-csrf-token': 'csrf-token' }),
+              );
+            },
+            deleteSession: () => Promise.resolve(textResponse('')),
+          },
+          {
+            '/write-one': () => Promise.resolve(textResponse('one written')),
+            '/write-two': () => Promise.resolve(textResponse('two written')),
+          },
+          init,
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+      const adapter = createAdtAdapter({
+        baseUrl: 'https://sap.example.test',
+        username: 'test',
+        password: 'test',
+      });
+      const firstAbort = new AbortController();
+
+      const first = runWithAdtAbortSignal(firstAbort.signal, () =>
+        adapter.request({
+          method: 'POST',
+          url: '/write-one',
+          body: '<one />',
+        }),
+      );
+      const firstOutcome = first.catch((error: unknown) => error);
+      await firstCsrfStarted.promise;
+      const second = adapter.request({
+        method: 'POST',
+        url: '/write-two',
+        body: '<two />',
+      });
+      await flushMicrotasks(4);
+      firstAbort.abort();
+      await cleanupCsrfStarted.promise;
+      expect(cleanupSignal).toBeTruthy();
+      expect(cleanupSignal).not.toBe(firstAbort.signal);
+      expect(cleanupSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(createCount).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await firstOutcome).toMatchObject({ name: 'AbortError' });
+      await expect(second).resolves.toBe('two written');
+      expect(cleanupSignal?.aborted).toBe(true);
+      expect(createCount).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves boolean admission compatibility and retries initialization after failure', async () => {
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+    let firstWriteCount = 0;
+    let secondWriteCount = 0;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            if (createCount === 1) {
+              return Promise.resolve(
+                new Response('create failed', {
+                  status: 500,
+                  headers: { 'content-type': 'text/plain' },
+                }),
+              );
+            }
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: () =>
+            Promise.resolve(textResponse('', { 'x-csrf-token': 'csrf-token' })),
+          deleteSession: () => Promise.resolve(textResponse('')),
+        },
+        {
+          '/write-first': () => {
+            firstWriteCount += 1;
+            return Promise.resolve(textResponse('first written'));
+          },
+          '/write-second': () => {
+            secondWriteCount += 1;
+            return Promise.resolve(textResponse('second written'));
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+
+    await expect(
+      adapter.request({
+        method: 'POST',
+        url: '/write-first',
+        body: '<first />',
+      }),
+    ).resolves.toBe('first written');
+    expect(createCount).toBe(1);
+    expect(firstWriteCount).toBe(1);
+
+    await expect(
+      adapter.request({
+        method: 'POST',
+        url: '/write-second',
+        body: '<second />',
+      }),
+    ).resolves.toBe('second written');
+    expect(createCount).toBe(2);
+    expect(secondWriteCount).toBe(1);
   });
 
   it('fails local body serialization before acquiring a semaphore slot', async () => {
