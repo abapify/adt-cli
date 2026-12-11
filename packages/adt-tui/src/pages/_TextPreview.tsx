@@ -1,36 +1,29 @@
 /**
  * Paginated read-only plain-text/source preview.
+ * Windowing is shared with typed pages via `useContentWindow`.
  */
 
-import { useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import * as React from 'react';
+import { Box, Text } from 'ink';
+import { useContentWindow } from '../lib/content-window';
 
-export function TextPreview({ raw }: Readonly<{ raw: string }>) {
-  const pageSize = 30;
+const TEXT_PREVIEW_PAGE_SIZE = 30;
+
+export function TextPreview({
+  raw,
+}: Readonly<{ raw: string }>): React.ReactNode {
   const lines = raw.split('\n');
-  const maxOffset = Math.max(
-    0,
-    Math.ceil((lines.length - pageSize) / pageSize) * pageSize,
-  );
-  const [offset, setOffset] = useState(0);
-  const boundedOffset = Math.min(offset, maxOffset);
-  const visible = lines.slice(boundedOffset, boundedOffset + pageSize);
-
-  useInput((input) => {
-    if (input === 'n') {
-      setOffset((current) => Math.min(maxOffset, current + pageSize));
-    } else if (input === 'p') {
-      setOffset((current) => Math.max(0, current - pageSize));
-    }
-  });
+  const { start, end } = useContentWindow(lines.length, TEXT_PREVIEW_PAGE_SIZE);
+  const visible = lines.slice(start, end);
 
   return (
     <Box
       flexDirection="column"
       marginTop={1}
     >
+      {start > 0 && <Text dimColor> ↑ {start} more lines</Text>}
       {visible.map((line, index) => {
-        const lineNumber = boundedOffset + index + 1;
+        const lineNumber = start + index + 1;
         return (
           <Text
             key={lineNumber}
@@ -42,8 +35,9 @@ export function TextPreview({ raw }: Readonly<{ raw: string }>) {
         );
       })}
       <Text dimColor>
-        lines {boundedOffset + 1}–{boundedOffset + visible.length} of{' '}
-        {lines.length} · [n] next page [p] previous page
+        {end < lines.length ? `↓ ${lines.length - end} more lines · ` : ''}
+        lines {start + 1}–{end} of {lines.length} · [n] next page [p] previous
+        page
       </Text>
     </Box>
   );

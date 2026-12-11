@@ -12,12 +12,13 @@
       }
     },
     "test": {
-      "command": "node --import tsx --test tests/**/*.test.ts",
+      "command": "node --import tsx --test tests/**/*.test.ts tests/**/*.test.tsx",
       "options": {
         "cwd": "{projectRoot}"
       },
       "inputs": [
         "{projectRoot}/tests/**/*.ts",
+        "{projectRoot}/tests/**/*.tsx",
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/src/**/*.tsx"
       ]

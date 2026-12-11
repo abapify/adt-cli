@@ -22,6 +22,15 @@ export { run, type RunOptions } from '@abapify/adt-tui';
 export { App, type AppProps } from '@abapify/adt-tui';
 export { Navigator } from '@abapify/adt-tui';
 export { PageRenderer } from '@abapify/adt-tui';
+export {
+  WindowedRows,
+  useContentWindow,
+  contentWindow,
+  clampWindowOffset,
+  pageWindowOffset,
+  DEFAULT_CONTENT_PAGE_SIZE,
+  type ContentWindow,
+} from '@abapify/adt-tui';
 export { NavigationProvider, useNavigation } from '@abapify/adt-tui';
 export {
   parseResponse,
@@ -81,3 +90,14 @@ render(
 Custom pages implement the `PageComponent` contract and return a
 `PageResult` describing which link to follow next; the framework takes
 care of history, rendering, and back-navigation.
+
+## Bounded content windows
+
+Long row-based page content can use `WindowedRows` (or the lower-level
+`useContentWindow` helpers) to render a bounded slice with hidden-row evidence.
+Content paging uses `n`/`p` and terminal-delivered PageUp/PageDown keys; arrow
+keys remain reserved for menu navigation. The default is a deterministic
+20-row window rather than adaptive terminal-height layout. Rows are React
+nodes, so long rows may still wrap to multiple terminal lines. Ink broadcasts
+keyboard input to every input hook, so current pages are designed around at
+most one paged content window per page.
