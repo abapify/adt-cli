@@ -1,3 +1,14 @@
+## 0.4.174 (2026-12-11)
+
+### 🚀 Features
+
+- **tui:** adapt content windows to terminal height ([#547](https://github.com/abapify/adt-cli/pull/547))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.173 (2026-12-11)
 
 ### 🚀 Features

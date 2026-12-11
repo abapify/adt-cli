@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-plugin-abapgit",
-  "version": "0.4.173",
+  "version": "0.4.174",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -19,12 +19,12 @@
     "xsd"
   ],
   "dependencies": {
-    "@abapify/acds": "0.4.173",
-    "@abapify/adk": "0.4.173",
-    "@abapify/adt-atc": "0.4.173",
-    "@abapify/adt-plugin": "0.4.173",
-    "@abapify/adt-schemas": "0.4.173",
-    "@abapify/ts-xsd": "0.4.173"
+    "@abapify/acds": "0.4.174",
+    "@abapify/adk": "0.4.174",
+    "@abapify/adt-atc": "0.4.174",
+    "@abapify/adt-plugin": "0.4.174",
+    "@abapify/adt-schemas": "0.4.174",
+    "@abapify/ts-xsd": "0.4.174"
   },
   "repository": {
     "type": "git",
