@@ -38,7 +38,15 @@ export {
   type AdtAdapterConfig,
   type AdtHttpAdapter,
   type BoundedTextRequestOptions,
+  type TransientReadRetryOptions,
 } from './adapter';
+export {
+  DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+  parseRetryAfter,
+  type RetryAfterParseOptions,
+  type RetryAfterParseResult,
+  type RetryAfterSource,
+} from './retry-after';
 export { runWithAdtAbortSignal } from './cancellation';
 
 // Export plugins

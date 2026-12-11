@@ -26,6 +26,8 @@ const updateUser = (id: string, user: UserInput) =>
 - Arrow-function contract specs with full type inference
 - Generate typed clients and servers from one contract
 - Schema-agnostic (works with `ts-xsd`, Zod, …)
+- Endpoint `metadata` is passed through to HTTP adapters as transport metadata
+  without changing schema or response type inference
 
 ## Documentation
 

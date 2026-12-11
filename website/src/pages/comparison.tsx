@@ -452,10 +452,13 @@ function McpRow(): React.JSX.Element {
         tool-call quota for Layer-2 fairness. Supported stdio/embedded and HTTP
         MCP composition additionally uses a default-on Layer-3 SAP-bound FIFO
         semaphore (10 concurrent logical SAP operations per MCP server or HTTP
-        handler), where excess work queues rather than fails. That evidence is
-        deterministic local/mock/loopback coverage only: not hosted governance,
-        multi-instance fairness, distributed concurrency control, SAP
-        Retry-After/circuit-breaker behavior, or live SAP proof.
+        handler), where excess work queues rather than fails. SAP Retry-After
+        handling is narrow and evidence-backed: at most one bounded retry for
+        eligible typed/idempotent GET/HEAD reads after 429/503, plus the
+        explicit opt-in bounded-read path. That evidence is deterministic
+        local/mock/loopback coverage only: not hosted governance, multi-instance
+        fairness, distributed concurrency control, write replay, circuit-breaker
+        behavior, or live SAP proof.
         <EvidenceLine>
           <Evidence href="/mcp/overview">MCP overview</Evidence>
           <Evidence href="/mcp/ergonomics-benchmark">
@@ -761,9 +764,11 @@ function ArcStrengths(): React.JSX.Element {
               per-principal MCP tool-call quota, and SAP-bound FIFO concurrency
               control scoped to each MCP server or HTTP handler, but not
               centrally governed multi-instance user quotas, distributed/global
-              SAP concurrency control, SAP Retry-After or circuit-breaker
-              behavior, dynamic schema pruning, or an equivalent hosted
-              multi-user governance and audit control plane.
+              SAP concurrency control, circuit-breaker behavior, write replay,
+              dynamic schema pruning, or an equivalent hosted multi-user
+              governance and audit control plane. SAP Retry-After support is
+              present only as the narrow bounded idempotent-read behavior
+              described above.
             </p>
           </div>
           <div className={styles.pointCard}>

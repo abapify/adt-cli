@@ -13,6 +13,10 @@ import { createAdtError } from './errors';
 import { activeAdtAbortSignal } from './cancellation';
 import { applyAdtBeforeRequestHooks } from './before-request';
 import type { SapRequestSemaphore } from './utils/semaphore';
+import {
+  DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+  parseRetryAfter,
+} from './retry-after';
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
 
 // Re-export HttpAdapter type for consumers
@@ -32,6 +36,12 @@ export interface AdtAdapterConfig extends AdtConnectionConfig {
    * operations. When omitted, this adapter introduces no queueing behavior.
    */
   sapRequestSemaphore?: SapRequestSemaphore;
+  /**
+   * Advanced tuning for the conservative automatic typed-read retry. The
+   * retry count is fixed at one; these hooks only tune fallback delay and
+   * allow deterministic sleep injection in tests/embedded runtimes.
+   */
+  transientReadRetry?: TransientReadRetryOptions;
 }
 
 /** Options for an authenticated GET that returns plain text. */
@@ -45,6 +55,14 @@ export interface BoundedTextRequestOptions {
    * backoff by default); tests inject `sleep` to stay deterministic.
    */
   retry?: BoundedTextRetryOptions;
+}
+
+/** Tunables for the automatic typed-read transient retry. */
+export interface TransientReadRetryOptions {
+  /** Fallback delay before the single retry in milliseconds (default: 250). */
+  delayMs?: number;
+  /** Sleep override for deterministic tests; must reject when aborted. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 /** Tunables for the bounded-read transient retry loop. */
@@ -177,9 +195,136 @@ const RETRYABLE_NETWORK_CODES = new Set([
 const DEFAULT_RETRY_MAX_ATTEMPTS = 1;
 const DEFAULT_RETRY_DELAY_MS = 250;
 /** Upper bound for both exponential backoff and honored Retry-After. */
-const RETRY_DELAY_CAP_MS = 5_000;
+const RETRY_DELAY_CAP_MS = DEFAULT_RETRY_AFTER_MAX_DELAY_MS;
 /** Error responses keep at most this much body for diagnostics. */
 const ERROR_BODY_SNIPPET_BYTES = 64 * 1024;
+
+/** True only when explicit transport metadata asserts a retry-safe read. */
+function hasRetryTransientMetadata(options: HttpRequestOptions): boolean {
+  const metadata = options.metadata;
+  return (
+    typeof metadata === 'object' &&
+    metadata !== null &&
+    (metadata as { retryTransient?: unknown }).retryTransient === true
+  );
+}
+
+/** Whether caller-supplied headers participate in CSRF/security-session flow. */
+function hasSecuritySessionHeaders(
+  headers: Record<string, string> | undefined,
+): boolean {
+  if (!headers) return false;
+  return Object.keys(headers).some((name) => {
+    const lower = name.toLowerCase();
+    return lower === 'x-csrf-token' || lower === 'x-sap-security-session';
+  });
+}
+
+/** Whether the effective URL contains SAP's action-style mutation escape hatch. */
+function hasActionQuery(url: URL): boolean {
+  return Array.from(url.searchParams.keys()).some(
+    (name) => name.toLowerCase() === '_action',
+  );
+}
+
+/** ADT session bootstrap/use endpoints are never automatic retry candidates. */
+function isAdtSessionsPath(url: URL): boolean {
+  const normalized = url.pathname.replace(/\/+$/, '').toLowerCase();
+  return (
+    normalized === '/sap/bc/adt/core/http/sessions' ||
+    normalized.startsWith('/sap/bc/adt/core/http/sessions/')
+  );
+}
+
+function decodeGctsPathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment).toLowerCase();
+  } catch {
+    return segment.toLowerCase();
+  }
+}
+
+/** gCTS mutation operations that SAP exposes through non-standard GET URLs. */
+function isGctsMutationGetPath(url: URL): boolean {
+  const normalized = url.pathname.replace(/\/+$/, '').toLowerCase();
+  const prefix = '/sap/bc/cts_abapvcs/repository/';
+  if (!normalized.startsWith(prefix)) return false;
+  const segments = normalized
+    .slice(prefix.length)
+    .split('/')
+    .filter(Boolean)
+    .map(decodeGctsPathSegment);
+  if (segments.length < 2) return false;
+  const action = segments.at(-1);
+  return (
+    action === 'pullbycommit' ||
+    action === 'push' ||
+    (action === 'switch' && segments.includes('branches'))
+  );
+}
+
+/**
+ * Conservative automatic-retry boundary. Metadata alone is never sufficient:
+ * the HTTP method and request shape must also be inherently replayable.
+ */
+function isAutomaticTransientReadCandidate(
+  options: HttpRequestOptions,
+  url: URL,
+): boolean {
+  const upperMethod = options.method.toUpperCase();
+  return (
+    (upperMethod === 'GET' || upperMethod === 'HEAD') &&
+    hasRetryTransientMetadata(options) &&
+    options.body == null &&
+    options.bodySchema === undefined &&
+    !hasSecuritySessionHeaders(options.headers) &&
+    !hasActionQuery(url) &&
+    !isAdtSessionsPath(url) &&
+    !isGctsMutationGetPath(url)
+  );
+}
+
+/** Best-effort release of an intermediate retry response without logging it. */
+async function discardIntermediateResponseBody(
+  response: Response,
+): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // The retry decision depends only on status/headers, never on this body.
+  }
+}
+
+const SENSITIVE_RESPONSE_HEADERS = new Set([
+  'set-cookie',
+  'x-csrf-token',
+  'authorization',
+  'proxy-authorization',
+]);
+
+/** URL form safe for diagnostics: userinfo never appears in logs/errors. */
+function diagnosticUrl(url: URL): string {
+  if (!url.username && !url.password) return url.toString();
+  const redacted = new URL(url.toString());
+  redacted.username = '';
+  redacted.password = '';
+  return redacted.toString();
+}
+
+/** Redact userinfo from an already-materialized absolute URL for logging. */
+function diagnosticUrlString(url: string): string {
+  return diagnosticUrl(new URL(url));
+}
+
+/** Response headers safe for debug logs: values of credentials stay hidden. */
+function responseHeadersForLog(response: Response): Record<string, string> {
+  return Object.fromEntries(
+    Array.from(response.headers.entries(), ([name, value]) => [
+      name,
+      SENSITIVE_RESPONSE_HEADERS.has(name.toLowerCase()) ? '[redacted]' : value,
+    ]),
+  );
+}
 
 /**
  * An attempt-scoped abort controller linked to the caller's execution signal.
@@ -297,16 +442,51 @@ function isTransientNetworkError(error: unknown): boolean {
   return error instanceof TypeError && /fetch failed/i.test(error.message);
 }
 
-/** Numeric `Retry-After` seconds of a 429, capped; undefined otherwise. */
-function retryAfterMs(response: Response): number | undefined {
-  if (response.status !== 429) return undefined;
-  const raw = response.headers.get('retry-after');
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const seconds = Number(trimmed);
-  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
-  return Math.min(seconds * 1000, RETRY_DELAY_CAP_MS);
+/** Whether a response carries an honorably retryable Retry-After hint. */
+function honorsRetryAfterHeader(response: Response): boolean {
+  return response.status === 429 || response.status === 503;
+}
+
+/** Inputs needed to derive one bounded retry delay from a response. */
+interface ResponseRetryDelayInput {
+  response: Response;
+  fallbackMs: number;
+}
+
+/**
+ * Resolve the delay after a retryable HTTP response. Only 429 and 503 use
+ * server Retry-After guidance; malformed or absent values keep the local
+ * bounded fallback, with provenance preserved in the parser result.
+ */
+function retryDelayAfterResponse(input: ResponseRetryDelayInput): {
+  delayMs: number;
+  source: 'header' | 'fallback';
+} {
+  if (!honorsRetryAfterHeader(input.response)) {
+    return {
+      delayMs: Math.min(input.fallbackMs, RETRY_DELAY_CAP_MS),
+      source: 'fallback',
+    };
+  }
+  return parseRetryAfter(input.response.headers.get('retry-after'), {
+    fallbackMs: input.fallbackMs,
+    maxDelayMs: RETRY_DELAY_CAP_MS,
+  });
+}
+
+/** Inputs for one automatic transient-read retry admission decision. */
+interface AutomaticTransientRetryAssessment {
+  response: Response;
+  eligible: boolean;
+  retryState: TransientReadRetryState;
+}
+
+/** Whether this response may consume the logical request's one retry budget. */
+function shouldScheduleAutomaticTransientRetry(
+  assessment: AutomaticTransientRetryAssessment,
+): boolean {
+  if (!assessment.eligible || assessment.retryState.used) return false;
+  return honorsRetryAfterHeader(assessment.response);
 }
 
 /** Bounded exponential backoff for the retry at `retryIndex` (0-based). */
@@ -411,12 +591,26 @@ interface SapNetworkResponse {
 }
 
 /** One logical SAP network execution with its already-materialized inputs. */
+interface TransientReadRetryState {
+  /** Whether the single automatic transient retry budget has been consumed. */
+  used: boolean;
+  /** Whether the next loop iteration must first wait for a scheduled retry. */
+  pending: boolean;
+  /** Scheduled delay for the pending retry in milliseconds. */
+  delayMs: number;
+}
+
 interface SapNetworkExecution {
   options: HttpRequestOptions;
   url: URL;
   method: string;
   requestBody: () => string | undefined;
   executionSignal: AbortSignal | undefined;
+  /**
+   * Retry budget shared across SAML re-authentication recursion inside one
+   * logical request. Recursion must not reset the bounded retry contract.
+   */
+  transientReadRetryState?: TransientReadRetryState;
 }
 
 interface SapOperationRunner {
@@ -459,7 +653,20 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     connectTimeoutMs,
     insecure,
     sapRequestSemaphore,
+    transientReadRetry,
   } = config;
+
+  const transientReadRetryDelayMs =
+    transientReadRetry?.delayMs ?? DEFAULT_RETRY_DELAY_MS;
+  if (
+    !Number.isInteger(transientReadRetryDelayMs) ||
+    transientReadRetryDelayMs < 0
+  ) {
+    throw new RangeError(
+      'transientReadRetry.delayMs must be a non-negative integer.',
+    );
+  }
+  const transientReadRetrySleep = transientReadRetry?.sleep ?? abortableDelay;
 
   const sapOperationRunner: SapOperationRunner =
     sapRequestSemaphore ?? directSapOperationRunner;
@@ -626,7 +833,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     options: HttpRequestOptions,
     bodySerializableSchema: { build: (data: unknown) => string } | undefined,
   ): void {
-    logger?.debug('Request URL: ' + options.url);
+    logger?.debug('Request URL: ' + diagnosticUrlString(options.url));
     logger?.debug('Request method: ' + options.method);
     logger?.debug(
       'options.body: ' +
@@ -716,7 +923,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     const adtError = createAdtError(
       response.status,
       response.statusText,
-      url.toString(),
+      diagnosticUrl(url),
       options.method,
       errorBody,
     );
@@ -737,7 +944,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     }
 
     logger?.error(
-      `Request failed - ${adtError.message} (${options.method} ${url.toString()})`,
+      `Request failed - ${adtError.message} (${options.method} ${diagnosticUrl(url)})`,
     );
     if (adtError.exception) {
       logger?.error(
@@ -916,15 +1123,17 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
           throw createAdtError(
             response.status,
             response.statusText,
-            url.toString(),
+            diagnosticUrl(url),
             'GET',
             snippet,
           );
         }
         return {
           kind: 'retry',
-          delayMs:
-            retryAfterMs(response) ?? backoffDelayMs(delayMs, attempt - 1),
+          delayMs: retryDelayAfterResponse({
+            response,
+            fallbackMs: backoffDelayMs(delayMs, attempt - 1),
+          }).delayMs,
         };
       }
 
@@ -959,7 +1168,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     method: string,
   ): void {
     logger?.debug('=== ADAPTER REQUEST START ===');
-    logger?.debug('options.url:', options.url);
+    logger?.debug('options.url:', diagnosticUrlString(options.url));
     logger?.debug('options.method:', method);
     logger?.debug('options.body:', options.body ? 'present' : 'undefined');
     logger?.debug(
@@ -1014,7 +1223,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
         `authHeader=${authHeader ? 'set' : 'unset'}, ` +
         `cookieHeader=${cookieHeader ? 'present' : 'none'}`,
     );
-    logger?.debug(`HTTP ${method} ${url.toString()}`);
+    logger?.debug(`HTTP ${method} ${diagnosticUrl(url)}`);
     const headerNames = Object.keys(headers).sort((a, b) => a.localeCompare(b));
     logger?.debug(
       'Request headers (names only): ' + JSON.stringify(headerNames),
@@ -1041,7 +1250,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     logger?.debug(`Response: ${response.status} ${response.statusText}`);
     logger?.debug(
       'Response headers: ' +
-        JSON.stringify(Object.fromEntries(response.headers.entries()), null, 2),
+        JSON.stringify(responseHeadersForLog(response), null, 2),
     );
     return response;
   }
@@ -1058,6 +1267,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     method,
     requestBody,
     executionSignal,
+    transientReadRetryState,
   }: SapNetworkExecution): Promise<SapNetworkResponse> {
     logNetworkRequestStart(options, method);
 
@@ -1065,39 +1275,95 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     // slot; SessionManager itself does not acquire the semaphore independently.
     await initializeCsrfForWrite(method, executionSignal);
 
-    const headers = buildNetworkHeaders(method, url, options);
-    logNetworkRequest(method, url, headers);
-    const response = await dispatchNetworkRequest(
-      { options, url, method, requestBody, executionSignal },
-      headers,
+    const mayRetryTransientRead = isAutomaticTransientReadCandidate(
+      options,
+      url,
     );
+    const retryState = transientReadRetryState ?? {
+      used: false,
+      pending: false,
+      delayMs: 0,
+    };
 
-    // HTTP error body consumption remains inside the network slot.
-    if (!response.ok) {
-      await throwResponseError(response, url, options, headers);
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    const rawText = await response.text();
-
-    // Detect SAML redirect (server returns 200 OK with HTML containing
-    // SAMLRequest form). The retry remains inside this network phase.
-    if (contentType.includes('text/html') && rawText.includes('SAMLRequest')) {
-      return handleSamlRedirect(async () => {
-        // Guards remain pre-dispatch for the retried network attempt as well.
-        // The outer logical operation already holds the semaphore slot.
+    while (true) {
+      if (executionSignal?.aborted) {
+        throw executionAbortError(executionSignal);
+      }
+      if (retryState.pending) {
+        retryState.pending = false;
+        // The delay is part of this logical network operation. Cancellation
+        // must reject the sleep rather than race a second SAP attempt.
+        await transientReadRetrySleep(retryState.delayMs, executionSignal);
+        // Hooks are per-network-attempt guards, so the retry cannot bypass
+        // them even though the public adapter wrapper is not re-entered.
         await applyAdtBeforeRequestHooks(options);
-        return await executeRequestNetwork({
-          options,
-          url,
-          method,
-          requestBody,
-          executionSignal,
-        });
-      });
-    }
+        if (executionSignal?.aborted) {
+          throw executionAbortError(executionSignal);
+        }
+      }
 
-    return { contentType, rawText };
+      const headers = buildNetworkHeaders(method, url, options);
+      logNetworkRequest(method, url, headers);
+      const response = await dispatchNetworkRequest(
+        { options, url, method, requestBody, executionSignal },
+        headers,
+      );
+
+      // HTTP error body consumption remains inside the network slot. An
+      // eligible 429/503 is the one narrow automatic retry path; all other
+      // statuses keep the existing terminal error behavior.
+      if (!response.ok) {
+        if (
+          shouldScheduleAutomaticTransientRetry({
+            response,
+            eligible: mayRetryTransientRead,
+            retryState,
+          })
+        ) {
+          retryState.used = true;
+          retryState.pending = true;
+          const retryDelay = retryDelayAfterResponse({
+            response,
+            fallbackMs: transientReadRetryDelayMs,
+          });
+          retryState.delayMs = retryDelay.delayMs;
+          logger?.debug('Transient typed read retry scheduled', {
+            status: response.status,
+            delayMs: retryDelay.delayMs,
+            retryAfterSource: retryDelay.source,
+          });
+          await discardIntermediateResponseBody(response);
+          continue;
+        }
+        await throwResponseError(response, url, options, headers);
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      const rawText = await response.text();
+
+      // Detect SAML redirect (server returns 200 OK with HTML containing
+      // SAMLRequest form). The retry remains inside this network phase.
+      if (
+        contentType.includes('text/html') &&
+        rawText.includes('SAMLRequest')
+      ) {
+        return handleSamlRedirect(async () => {
+          // Guards remain pre-dispatch for the retried network attempt as well.
+          // The outer logical operation already holds the semaphore slot.
+          await applyAdtBeforeRequestHooks(options);
+          return await executeRequestNetwork({
+            options,
+            url,
+            method,
+            requestBody,
+            executionSignal,
+            transientReadRetryState: retryState,
+          });
+        });
+      }
+
+      return { contentType, rawText };
+    }
   }
 
   async function runRequestNetwork(

@@ -245,6 +245,54 @@ describe('AdtHttpAdapter.readTextBounded transient retry', () => {
     expect(sleep).toHaveBeenCalledWith(5000, undefined);
   });
 
+  it('honors a numeric 503 Retry-After up to the five second cap', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        errorResponse(503, 'temporarily unavailable', { 'retry-after': '2' }),
+      )
+      .mockResolvedValueOnce(okResponse());
+    vi.stubGlobal('fetch', fetch);
+    const sleep = silentSleep();
+
+    await expect(
+      adapter().readTextBounded(
+        {
+          url: '/sap/bc/adt/oo/classes/zcl_example/source',
+          retry: { maxAttempts: 3, sleep },
+        },
+        1024,
+      ),
+    ).resolves.toBe('REPORT z_example.');
+
+    expect(sleep).toHaveBeenCalledWith(2000, undefined);
+  });
+
+  it('honors an HTTP-date 503 Retry-After without wall-clock sleeps', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        errorResponse(503, 'temporarily unavailable', {
+          'retry-after': new Date(Date.now() + 60_000).toUTCString(),
+        }),
+      )
+      .mockResolvedValueOnce(okResponse());
+    vi.stubGlobal('fetch', fetch);
+    const sleep = silentSleep();
+
+    await expect(
+      adapter().readTextBounded(
+        {
+          url: '/sap/bc/adt/oo/classes/zcl_example/source',
+          retry: { maxAttempts: 3, sleep },
+        },
+        1024,
+      ),
+    ).resolves.toBe('REPORT z_example.');
+
+    expect(sleep).toHaveBeenCalledWith(5000, undefined);
+  });
+
   it('backs off exponentially and gives up with the last status', async () => {
     const fetch = vi.fn(() => Promise.resolve(errorResponse(503, 'down')));
     vi.stubGlobal('fetch', fetch);

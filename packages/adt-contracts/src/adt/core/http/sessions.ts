@@ -30,6 +30,7 @@ export const sessionsContract = {
         'X-sap-adt-sessiontype': 'stateful',
         'x-sap-security-session': 'create',
       },
+      metadata: { retryTransient: false },
     }),
 };
 

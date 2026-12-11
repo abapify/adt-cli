@@ -5,6 +5,7 @@
  */
 
 import type { OperationFunction } from '../../core/types';
+import type { RestMetadata } from '../types';
 import type { RestClient, ClientConfig } from './types';
 
 /**
@@ -35,6 +36,13 @@ function replacePath(path: string, params: Record<string, any>): string {
  */
 function isInferrableSchema(value: any): boolean {
   return value && typeof value === 'object' && '_infer' in value;
+}
+
+/** Optional metadata field without inventing metadata for bare endpoints. */
+function endpointMetadataField(metadata: RestMetadata | undefined): {
+  metadata?: RestMetadata;
+} {
+  return metadata ? { metadata } : {};
 }
 
 /**
@@ -108,6 +116,7 @@ function createMethod(
         ...descriptor.headers,
       },
       responses: descriptor.responses, // Pass responses for adapter
+      ...endpointMetadataField(descriptor.metadata),
     };
 
     // Apply request interceptor
