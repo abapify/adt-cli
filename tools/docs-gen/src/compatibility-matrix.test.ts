@@ -20,6 +20,39 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(
 
 let matrix: CompatibilityMatrix;
 
+type BenchmarkArtifact = {
+  comparison: {
+    toolCount: { baseline: number; productionFacade: number };
+    toolsListResultJsonUtf8Bytes: {
+      baseline: number;
+      productionFacade: number;
+    };
+    inputSchemaUtf8Bytes: { baseline: number; productionFacade: number };
+    approximateToolsListTokens: {
+      baseline: number;
+      productionFacade: number;
+    };
+    canonicalRoundTrips: {
+      baselineTotal: number;
+      productionFacadeTotal: number;
+    };
+  };
+  hyperfocusedSurface: {
+    surface: {
+      toolCount: number;
+      toolsListResultJson: {
+        utf8Bytes: number;
+        approximateTokens: { tokens: number };
+      };
+      inputSchemas: { utf8Bytes: number };
+    };
+  };
+};
+
+function numberEvidence(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
 before(() => {
   matrix = collectCompatibilityMatrix(ROOT);
 });
@@ -147,6 +180,51 @@ describe('compatibility evidence matrix', () => {
         );
       }
     }
+  });
+
+  it('keeps comparison benchmark copy aligned with the generated artifact', () => {
+    const benchmark = JSON.parse(
+      readFileSync(
+        join(
+          ROOT,
+          'packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.json',
+        ),
+        'utf8',
+      ),
+    ) as BenchmarkArtifact;
+    const page = readFileSync(
+      join(ROOT, 'website/src/pages/comparison.tsx'),
+      'utf8',
+    );
+    const facadeValues = [
+      benchmark.comparison.toolCount.baseline,
+      benchmark.comparison.toolCount.productionFacade,
+      benchmark.comparison.toolsListResultJsonUtf8Bytes.baseline,
+      benchmark.comparison.toolsListResultJsonUtf8Bytes.productionFacade,
+      benchmark.comparison.inputSchemaUtf8Bytes.baseline,
+      benchmark.comparison.inputSchemaUtf8Bytes.productionFacade,
+      benchmark.comparison.approximateToolsListTokens.baseline,
+      benchmark.comparison.approximateToolsListTokens.productionFacade,
+      benchmark.hyperfocusedSurface.surface.toolCount,
+      benchmark.hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes,
+      benchmark.hyperfocusedSurface.surface.inputSchemas.utf8Bytes,
+      benchmark.hyperfocusedSurface.surface.toolsListResultJson
+        .approximateTokens.tokens,
+    ];
+    for (const value of facadeValues) {
+      assert.ok(
+        page.includes(numberEvidence(value)),
+        `comparison page lacks benchmark evidence ${value}`,
+      );
+    }
+    assert.ok(
+      page.includes(
+        `${benchmark.comparison.canonicalRoundTrips.baselineTotal} → ${benchmark.comparison.canonicalRoundTrips.productionFacadeTotal}`,
+      ),
+      'comparison page lacks canonical round-trip evidence',
+    );
+    assert.ok(page.includes('explicit hyperfocused opt-in surface'));
+    assert.equal(page.includes('does not claim either'), false);
   });
 
   it('has a stable schema, content digest, and publishable markdown', () => {

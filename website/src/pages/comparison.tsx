@@ -58,11 +58,12 @@ const scorecardRows: ScorecardRowData[] = [
         and local audit is not a centralized audit pipeline. Destination-aware
         scoped invocation already provides narrower operation/tool filtering;
         abapify still lacks ARC-1-style hosted multi-user governance, centrally
-        governed per-user quota policy, hyperfocused mode, dynamic per-request
-        identity- and feature-driven schema pruning across the general MCP
-        surface, and validated BTP operation evidence. Its optional local HTTP
-        per-principal tool-call quota is disabled by default and per-process,
-        not hosted governance.
+        governed per-user quota policy, dynamic per-request identity- and
+        feature-driven schema pruning across the general MCP surface, and
+        validated BTP operation evidence. The explicit hyperfocused MCP surface
+        exists, but it does not support destination/scoped execution in this
+        slice. Its optional local HTTP per-principal tool-call quota is disabled
+        by default and per-process, not hosted governance.
       </>
     ),
     links: (
@@ -87,19 +88,26 @@ const scorecardRows: ScorecardRowData[] = [
         The production default is the canonical eight-tool facade. The
         fine-grained catalog remains available through explicit{' '}
         <code>full</code>/<code>both</code> surfaces with no capability removal.
-        The current offline benchmark records 120 → 8 advertised tools, 115,485
-        → 35,857 serialized <code>tools/list</code> bytes, 93,262 → 30,893
-        input-schema bytes, approximately 28,866 → 8,964 heuristic tokens, and
+        The current offline benchmark records 120 → 8 advertised tools, 115,637
+        → 35,920 serialized <code>tools/list</code> bytes, 93,369 → 30,956
+        input-schema bytes, approximately 28,904 → 8,979 heuristic tokens, and
         25 → 20 minimum scripted round trips across the benchmark's fourteen
-        canonical tasks.
+        canonical tasks. The explicit hyperfocused opt-in surface measures one
+        advertised tool, 3,132 serialized <code>tools/list</code> bytes, 2,588
+        input-schema bytes, and approximately 783 serialized{' '}
+        <code>tools/list</code> heuristic tokens; round trips are unchanged
+        relative to the facade because dispatch reuses the facade
+        implementations.
       </>
     ),
     boundary: (
       <>
         These are deterministic schema and scripted-round-trip measurements, not
         live SAP validation or real-LLM tool-selection success/error rates.
-        ARC-1 additionally documents a one-tool hyperfocused mode and dynamic
-        schema pruning; abapify does not claim either here.
+        Hyperfocused mode is explicit opt-in, optimizes discovery cost rather
+        than schema guidance, and does not support destination/scoped execution
+        in this slice. ARC-1 additionally documents dynamic schema pruning;
+        abapify does not claim that here.
       </>
     ),
     links: (
@@ -544,11 +552,11 @@ function WriteSafetyRow(): React.JSX.Element {
         exact operation/action deny enforcement. CLI pre-action enforcement uses
         the same evaluator when explicitly configured, and optional local JSONL
         audit events can be enabled. Static startup deny-driven MCP discovery
-        projection exists, but dynamic schema pruning and hyperfocused mode are
-        still absent. The remaining boundary is material: CLI enforcement is
-        opt-in, plugin sandboxing is incomplete, direct SDK/service calls and
-        future REST writes are outside that CLI boundary, and local audit is not
-        a centralized audit pipeline.
+        projection exists, but dynamic schema pruning and destination/scoped
+        hyperfocused execution are still absent. The remaining boundary is
+        material: CLI enforcement is opt-in, plugin sandboxing is incomplete,
+        direct SDK/service calls and future REST writes are outside that CLI
+        boundary, and local audit is not a centralized audit pipeline.
         <EvidenceLine>
           <Evidence href="/security#shared-write-safety-policy-enforcement">
             write-safety posture
@@ -786,11 +794,13 @@ function ArcStrengths(): React.JSX.Element {
             <p>
               Twelve intent-based tools — or one hyperfocused tool — plus
               dynamic schema pruning are a deliberate token-efficiency design.
-              abapify now defaults to an eight-tool canonical facade while
-              preserving fine-grained tools as an explicit advanced escape
-              hatch. Its offline benchmark measures schema size, heuristic token
-              cost, and scripted round trips; it does not measure real LLM
-              tool-selection success or error rates.
+              abapify now defaults to an eight-tool canonical facade, preserves
+              fine-grained tools as an explicit advanced escape hatch, and has
+              an explicit one-tool hyperfocused opt-in surface. Its offline
+              benchmark measures schema size, heuristic token cost, and scripted
+              round trips; it does not measure real LLM tool-selection success
+              or error rates, and dynamic per-request schema pruning plus
+              destination/scoped hyperfocused execution remain absent.
             </p>
           </div>
           <div className={styles.pointCard}>
