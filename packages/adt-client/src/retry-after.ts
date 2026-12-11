@@ -44,11 +44,6 @@ type HeaderDelayParse =
 const NOT_A_HEADER_DELAY_MATCH: HeaderDelayParse = { kind: 'not-a-match' };
 const INVALID_HEADER_DELAY: HeaderDelayParse = { kind: 'invalid' };
 
-const IMF_WEEKDAY = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)';
-const RFC850_WEEKDAY =
-  '(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)';
-const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
-
 type HttpDateFormat = 'imf-fixdate' | 'rfc850-date' | 'asctime-date';
 
 interface HttpDateMatch {
@@ -92,21 +87,18 @@ const HTTP_DATE_PATTERNS: Array<{
 }> = [
   {
     format: 'imf-fixdate',
-    pattern: new RegExp(
-      String.raw`^${IMF_WEEKDAY}, (?<day>\d{2}) (?<month>${MONTH}) (?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$`,
-    ),
+    pattern:
+      /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?<day>\d{2}) (?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/,
   },
   {
     format: 'rfc850-date',
-    pattern: new RegExp(
-      String.raw`^${RFC850_WEEKDAY}, (?<day>\d{2})-(?<month>${MONTH})-(?<year>\d{2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$`,
-    ),
+    pattern:
+      /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?<day>\d{2})-(?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(?<year>\d{2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) GMT$/,
   },
   {
     format: 'asctime-date',
-    pattern: new RegExp(
-      String.raw`^${IMF_WEEKDAY} (?<month>${MONTH}) (?<day>\d{2}| \d) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) (?<year>\d{4})$`,
-    ),
+    pattern:
+      /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?<day>\d{2}| \d) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}) (?<year>\d{4})$/,
   },
 ];
 
