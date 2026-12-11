@@ -119,3 +119,19 @@ test('TextPreview bounds long source and pages with n/p', async () => {
   assert.match(frame, /lines 1–30 of 100/);
   unmount();
 });
+
+test('TextPreview omits paging controls when source fits in one window', async () => {
+  const raw = Array.from(
+    { length: 5 },
+    (_, index) => `line-${String(index + 1).padStart(3, '0')}`,
+  ).join('\n');
+
+  const { lastFrame, unmount } = render(<TextPreview raw={raw} />);
+  await tick();
+
+  const frame = lastFrame() ?? '';
+  assert.match(frame, /line-005/);
+  assert.doesNotMatch(frame, /next page/);
+  assert.doesNotMatch(frame, /lines 1–5 of 5/);
+  unmount();
+});

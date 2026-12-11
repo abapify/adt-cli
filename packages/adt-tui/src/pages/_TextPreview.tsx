@@ -34,11 +34,13 @@ export function TextPreview({
           </Text>
         );
       })}
-      <Text dimColor>
-        {end < lines.length ? `↓ ${lines.length - end} more lines · ` : ''}
-        lines {start + 1}–{end} of {lines.length} · [n] next page [p] previous
-        page
-      </Text>
+      {lines.length > TEXT_PREVIEW_PAGE_SIZE && (
+        <Text dimColor>
+          {end < lines.length ? `↓ ${lines.length - end} more lines · ` : ''}
+          lines {start + 1}–{end} of {lines.length} · [n] next page [p] previous
+          page
+        </Text>
+      )}
     </Box>
   );
 }
