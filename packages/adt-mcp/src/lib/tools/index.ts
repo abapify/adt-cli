@@ -134,6 +134,7 @@ import { registerSapActivateTool } from './sap-activate';
 import { registerSapWriteTool } from './sap-write';
 import { registerSapTransportTool } from './sap-transport';
 import { registerSapAdminTool } from './sap-admin';
+import { registerSapTool } from './sap';
 import {
   installWriteSafetyToolListProjection,
   writeSafetyServer,
@@ -277,6 +278,7 @@ function registerFineGrainedToolDefinitions(
  * canonical default production surface and contains the implemented
  * intent-based facade tools; `full` is the explicit advanced
  * fine-grained-only escape hatch; `both` is the additive transitional/debug
+ * surface. `hyperfocused` is the explicit one-tool low-discovery-cost
  * surface.
  */
 export function registerToolDefinitions(
@@ -286,6 +288,10 @@ export function registerToolDefinitions(
 ): void {
   if (toolSurface === 'full' || toolSurface === 'both') {
     registerFineGrainedToolDefinitions(server, ctx);
+  }
+  if (toolSurface === 'hyperfocused') {
+    registerSapTool(server, ctx);
+    return;
   }
   if (toolSurface === 'facade' || toolSurface === 'both') {
     registerSapAdminTool(server, ctx);

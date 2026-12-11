@@ -46,10 +46,11 @@ SAP XSD files
 
 ### MCP ↔ CLI parity
 
-- Every CLI subcommand must have a matching MCP tool, and every MCP tool must have a matching CLI subcommand, except HTTP-transport lifecycle tools (`sap_connect` / `sap_disconnect`).
-- MCP tool handlers delegate to CLI service functions exported from `packages/adt-cli/src/index.ts`.
-- New features add the CLI command **and** the MCP tool in the same change, plus a parity test in `packages/adt-cli/tests/e2e/parity.*.test.ts`.
-- `adt-cli` must never depend on `adt-mcp` (forbidden cycle). `adt-mcp` → `adt-cli` is required.
+- Every CLI subcommand must have a matching fine-grained MCP tool, and every fine-grained CLI-backed MCP tool must have matching behavior, flags, output shape, and error messages. HTTP-transport lifecycle tools (`sap_connect` / `sap_disconnect`, or their facade aliases) remain transport-specific exceptions.
+- Canonical aggregation or multiplexing surfaces (the facade tools and the explicit hyperfocused `sap` surface) are additional aliases over existing fine-grained/shared-service behavior, not new command capabilities. They do not require CLI aliases when they only reuse existing implementations and document that boundary.
+- New shared CLI-backed behavior adds the CLI command **and** the fine-grained MCP tool in the same change, plus a parity test in `packages/adt-cli/tests/e2e/parity.*.test.ts`. Pure MCP transport or surface-composition changes must instead document the explicit no-CLI boundary and prove exact reuse of the underlying implementation.
+- MCP tool handlers delegate to shared service functions exported from `adt-services` or lower-level packages; `adt-cli` may re-export them for compatibility but must not become a runtime dependency of `adt-mcp`.
+- `adt-cli` must never depend on `adt-mcp` (forbidden cycle). `adt-mcp` must not depend on `adt-cli` at runtime.
 
 ### Generated and downloaded artifacts
 

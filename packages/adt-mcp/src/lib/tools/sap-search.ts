@@ -72,7 +72,7 @@ function validateSearchActionInput<Schema extends z.ZodType>(
   return { ok: true, input: parsed.data };
 }
 
-async function executeSearchAction(
+export async function executeSearchAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapSearchAction },
   extra: ToolExtra,

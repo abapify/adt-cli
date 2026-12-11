@@ -510,7 +510,7 @@ significant and allowed (for example `source put`). One unescaped dot separates
 operation and action; a literal dot inside either segment is written as `\.`,
 so a dotted SDK operation such as `CheckinService.checkin` is targeted as
 `CheckinService\.checkin`. MCP examples are `sap_write.delete_object` and
-`sap_admin.gcts_*` for `facade`/`both`, or `update_source` for `full`/`both`.
+`sap_admin.gcts_*` for `facade`/`both`/`hyperfocused`, or `update_source` for `full`/`both`.
 Wildcards in the operation segment,
 non-final or multiple wildcards, extra unescaped dot separators, invalid
 backslash escapes, and empty entries or segments are startup/configuration
@@ -528,8 +528,8 @@ Supported production MCP composition (`createMcpServer`, direct
 operation membership in the resolved active tool surface before serving. A
 catalogued operation unserved by that surface is a fail-closed configuration
 error, not a portable discovery no-op: `delete_object` is invalid for
-`facade`, `sap_write.delete_object` is invalid for `full`, and both exact
-forms are valid for `both`. MCP uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI
+`facade` and `hyperfocused`, `sap_write.delete_object` is invalid for `full`, and both exact
+forms are valid for `both`. Canonical facade identities are valid for `hyperfocused`; the universal `sap` tool name is not a policy operation identity. MCP uses `MCP_WRITE_SAFETY_DENY_ACTIONS`; the CLI
 uses `ADT_WRITE_SAFETY_DENY_ACTIONS` or `writeSafety.denyActions`, with the
 environment list overriding the file list.
 
@@ -541,10 +541,10 @@ otherwise advertised action is denied. `gcts_config` uses the same generic
 action projection as the facade tools. In destination/scoped composition this
 pruning is additional to class, scoped, safe-execute, frozen-source, and
 destination filtering rather than a replacement. Discovery is not enforcement
-and is not a per-request dynamic policy or hyperfocused mode: registered
+and is not a per-request dynamic policy: registered
 handlers and direct-call schemas are not mutated, so a direct call to a hidden
 operation or action still reaches write-safety enforcement and returns
-`WRITE_SAFETY_ACTION_DENIED`.
+`WRITE_SAFETY_ACTION_DENIED`. In hyperfocused mode the projection removes matching fully qualified entries from the universal `sap` enum and omits `sap` when every advertised entry is denied.
 
 The low-level `writeSafetyServer` wrapper has no tool-surface parameter and
 does not invent one. Active-surface validation therefore belongs to the

@@ -659,7 +659,7 @@ async function executeCloneObjectFacadeAction(
   }
 }
 
-async function executeWriteAction(
+export async function executeWriteAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapWriteAction },
   extra: ToolExtra,

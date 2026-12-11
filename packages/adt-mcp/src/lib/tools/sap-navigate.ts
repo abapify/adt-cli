@@ -100,7 +100,7 @@ function validateNavigateActionInput<Schema extends z.ZodType>(
 
 type NavigateArgs = Record<string, unknown> & { action: SapNavigateAction };
 
-async function executeNavigateAction(
+export async function executeNavigateAction(
   ctx: ToolContext,
   args: NavigateArgs,
   extra: ToolExtra,

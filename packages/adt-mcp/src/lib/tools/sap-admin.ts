@@ -1214,7 +1214,7 @@ async function executeAdminGctsAction(
   }
 }
 
-async function executeAdminAction(
+export async function executeAdminAction(
   ctx: ToolContext,
   args: AdminActionArgs,
   extra: ToolExtra,

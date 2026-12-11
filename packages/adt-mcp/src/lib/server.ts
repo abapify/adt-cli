@@ -113,8 +113,10 @@ export interface McpServerOptions {
   /**
    * Explicit tool surface. Defaults to the canonical `facade` surface when
    * neither the option nor `MCP_TOOL_SURFACE` is set; `full` and `both`
-   * remain explicit escape hatches. Invalid values throw. Exact `denyActions`
-   * rules whose operations this surface cannot serve fail construction.
+   * remain explicit escape hatches, while `hyperfocused` is the explicit
+   * one-tool low-discovery-cost surface. Invalid values throw. Exact
+   * `denyActions` rules whose operations this surface cannot serve fail
+   * construction.
    */
   toolSurface?: McpToolSurface;
   /**
@@ -312,6 +314,14 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     serverOptions.writeSafetyPolicy,
   );
   const effectiveToolSurface = resolveMcpToolSurface(serverOptions.toolSurface);
+  if (
+    effectiveToolSurface === 'hyperfocused' &&
+    serverOptions.destinationRegistry
+  ) {
+    throw new Error(
+      'MCP tool surface hyperfocused does not support destination/scoped execution in this implementation slice; select facade, full, or both',
+    );
+  }
   validateMcpWriteSafetyPolicyForSurface(
     effectiveWriteSafetyPolicy,
     effectiveToolSurface,

@@ -16,7 +16,7 @@
  *   TRUST_FORWARDED_AUTH  Set to "1" / "true" to enable reverse-proxy
  *                         (x-forwarded-user) trust mode.
  *   MCP_CORS_ORIGIN       Comma-separated CORS allow-list.
- *   MCP_TOOL_SURFACE      full/facade/both. Default facade; --tool-surface wins.
+ *   MCP_TOOL_SURFACE      full/facade/both/hyperfocused. Default facade; --tool-surface wins.
  *   MCP_MAX_REQUEST_BODY_BYTES
  *                         Maximum uncompressed MCP JSON body in bytes
  *                         (default 102400, maximum 16777216).
@@ -141,7 +141,7 @@ function printUsage(): void {
       '                    [--oauth-user-claim NAME]\n' +
       '                    [--cors-origin ORIGIN ...]\n' +
       '                    [--adt-config PATH]\n' +
-      '                    [--tool-surface full|facade|both]\n' +
+      '                    [--tool-surface full|facade|both|hyperfocused]\n' +
       '                    (default facade; MCP_TOOL_SURFACE applies when the flag is absent)\n' +
       '                    [--write-safety-audit-log ABSOLUTE_PATH]\n' +
       '                    [--tls-cert PATH] [--tls-key PATH]\n' +

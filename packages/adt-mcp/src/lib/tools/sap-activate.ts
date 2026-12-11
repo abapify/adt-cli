@@ -67,7 +67,7 @@ function validateActivateActionInput<Schema extends z.ZodType>(
   });
 }
 
-async function executeActivateAction(
+export async function executeActivateAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapActivateAction },
   extra: ToolExtra,

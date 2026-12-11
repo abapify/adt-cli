@@ -464,7 +464,7 @@ async function executeValidatedTransportAction<
   return options.execute(validated.input);
 }
 
-async function executeTransportAction(
+export async function executeTransportAction(
   ctx: ToolContext,
   args: TransportActionArgs,
   extra: ToolExtra,

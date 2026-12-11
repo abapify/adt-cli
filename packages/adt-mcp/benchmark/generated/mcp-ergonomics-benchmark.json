@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "mcp-ergonomics-benchmark/v4",
+  "schemaVersion": "mcp-ergonomics-benchmark/v5",
   "artifactKind": "offline-mcp-surface-benchmark",
   "deterministic": true,
   "generatedBy": {
@@ -16,7 +16,7 @@
     "projection": "The optimized projection is a compact end-state schema-cost target only. It is not implemented production behavior, and no implemented facade action is projection-only: every projected canonical scripted step resolves against an implemented production facade action, with the single documented exception that the projected coarse gcts administration action is intentionally excluded and unimplemented. Coarse certificates/flp dispatch and generic operation/parameters dispatch are deliberately absent from both the typed projection and the implementation. The projection descriptors measure a hand-optimized compact schema shape; production validation text, authorization metadata, schema splitting, and descriptions may be larger or smaller."
   },
   "methodology": {
-    "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface and the explicit facade production surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.",
+    "surfaceMeasurement": "createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface, the explicit facade production surface, and the explicit hyperfocused opt-in surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.",
     "roundTripBaseline": "One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.",
     "tokenEstimate": "Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.",
     "facadeProjection": "The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task and are implemented by the production facade for every canonical scripted step.",
@@ -3843,6 +3843,109 @@
       "reductionPercent": 20,
       "baselineAveragePerTask": 1.79,
       "productionFacadeAveragePerTask": 1.43
+    }
+  },
+  "hyperfocusedSurface": {
+    "status": "implemented_explicit_opt_in",
+    "toolSurface": "hyperfocused",
+    "boundary": "Measured through the real registration path in explicit hyperfocused mode. This opt-in surface advertises exactly one sap tool with a compact discovery schema; runtime dispatch still validates through canonical facade schemas and implementations. The schema optimizes discovery token cost, not schema guidance. Destination/scoped execution is unsupported in this slice. This is not evidence for live SAP behavior.",
+    "surface": {
+      "toolCount": 1,
+      "toolNames": [
+        "sap"
+      ],
+      "toolsListResultJson": {
+        "utf8Bytes": 3132,
+        "characters": 3132,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 783,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "sha256": "cb89d9823d592b4b422ddebad420a450623a760db2a1e3798702984b1cfbbdf6",
+        "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
+      },
+      "inputSchemas": {
+        "utf8Bytes": 2588,
+        "characters": 2588,
+        "approximateTokens": {
+          "heuristic": "ceil(unicode_characters / 4)",
+          "tokens": 647,
+          "label": "approximate_heuristic_not_exact"
+        },
+        "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
+      },
+      "tools": [
+        {
+          "name": "sap",
+          "descriptionCharacters": 446,
+          "inputSchema": {
+            "utf8Bytes": 2588,
+            "characters": 2588,
+            "approximateTokens": {
+              "heuristic": "ceil(unicode_characters / 4)",
+              "tokens": 647,
+              "label": "approximate_heuristic_not_exact"
+            }
+          }
+        }
+      ]
+    },
+    "comparisonToFullFineGrainedBaseline": {
+      "semantics": "Cost comparison from the explicit full fine-grained baseline to the explicit hyperfocused opt-in surface. Round-trip comparison is intentionally absent here: hyperfocused reuses facade implementations, which can reduce round trips relative to the full baseline; this section measures discovery cost only.",
+      "toolCount": {
+        "baseline": 120,
+        "candidate": 1,
+        "reduction": 119,
+        "reductionPercent": 99.17
+      },
+      "toolsListResultJsonUtf8Bytes": {
+        "baseline": 115637,
+        "candidate": 3132,
+        "reduction": 112505,
+        "reductionPercent": 97.29
+      },
+      "inputSchemaUtf8Bytes": {
+        "baseline": 93369,
+        "candidate": 2588,
+        "reduction": 90781,
+        "reductionPercent": 97.23
+      },
+      "approximateToolsListTokens": {
+        "baseline": 28904,
+        "candidate": 783,
+        "reduction": 28121,
+        "reductionPercent": 97.29,
+        "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
+      }
+    },
+    "comparisonToProductionFacade": {
+      "semantics": "Cost comparison from the canonical facade default surface to the explicit hyperfocused opt-in surface. Positive reductions mean hyperfocused is smaller; round trips are unchanged relative to the facade because dispatch reuses facade implementations, so this section measures discovery cost only.",
+      "toolCount": {
+        "baseline": 8,
+        "candidate": 1,
+        "reduction": 7,
+        "reductionPercent": 87.5
+      },
+      "toolsListResultJsonUtf8Bytes": {
+        "baseline": 35920,
+        "candidate": 3132,
+        "reduction": 32788,
+        "reductionPercent": 91.28
+      },
+      "inputSchemaUtf8Bytes": {
+        "baseline": 30956,
+        "candidate": 2588,
+        "reduction": 28368,
+        "reductionPercent": 91.64
+      },
+      "approximateToolsListTokens": {
+        "baseline": 8979,
+        "candidate": 783,
+        "reduction": 8196,
+        "reductionPercent": 91.28,
+        "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
+      }
     }
   }
 }

@@ -78,7 +78,7 @@ function validateReadActionInput<Schema extends z.ZodType>(
   return { ok: true, input: parsed.data };
 }
 
-async function executeReadAction(
+export async function executeReadAction(
   ctx: ToolContext,
   args: Record<string, unknown> & { action: SapReadAction },
   extra: ToolExtra,

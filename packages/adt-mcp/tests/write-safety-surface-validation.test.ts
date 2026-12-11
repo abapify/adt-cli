@@ -73,7 +73,7 @@ type SdkRegisteredToolInventory = {
 };
 
 describe('MCP write-safety active-surface validation', () => {
-  it('centralizes exact facade/full/both membership boundaries', () => {
+  it('centralizes exact facade/full/both/hyperfocused membership boundaries', () => {
     assert.deepEqual([...MCP_CANONICAL_FACADE_TOOL_NAMES].sort(), [
       'sap_activate',
       'sap_admin',
@@ -105,6 +105,7 @@ describe('MCP write-safety active-surface validation', () => {
     assert.deepEqual(mcpSurfacesServingOperation('sap_write'), [
       'facade',
       'both',
+      'hyperfocused',
     ]);
   });
 

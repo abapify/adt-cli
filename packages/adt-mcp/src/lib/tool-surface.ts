@@ -4,7 +4,12 @@
 
 import { MCP_TOOL_SCOPE_CATALOGUE } from './tools/scope-catalogue';
 
-export const MCP_TOOL_SURFACE_MODES = ['full', 'facade', 'both'] as const;
+export const MCP_TOOL_SURFACE_MODES = [
+  'full',
+  'facade',
+  'both',
+  'hyperfocused',
+] as const;
 
 /** Canonical intent-based facade operation identities. */
 export const MCP_CANONICAL_FACADE_TOOL_NAMES = [
@@ -36,6 +41,7 @@ export function isMcpOperationServedBySurface(
   if (!Object.hasOwn(MCP_TOOL_SCOPE_CATALOGUE, operation)) return false;
   const isFacadeOperation = canonicalFacadeToolNames.has(operation);
   if (surface === 'both') return true;
+  if (surface === 'hyperfocused') return isFacadeOperation;
   return surface === 'facade' ? isFacadeOperation : !isFacadeOperation;
 }
 
@@ -71,7 +77,8 @@ function parseSurface(value: unknown, source: string): McpToolSurface {
  * Resolve the surface exactly once for a server. Server options win over the
  * operator environment. The absent default is the canonical intent-based
  * facade surface; `full` remains the explicit advanced fine-grained-only
- * escape hatch and `both` the explicit transitional/debug surface.
+ * escape hatch, `both` the explicit transitional/debug surface, and
+ * `hyperfocused` the explicit one-tool low-discovery-cost surface.
  */
 export function resolveMcpToolSurface(
   configured?: unknown,

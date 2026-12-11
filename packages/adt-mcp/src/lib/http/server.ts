@@ -224,8 +224,9 @@ export interface HttpServerOptions {
   /**
    * Explicit MCP tool surface. Defaults to the canonical `facade` surface
    * when neither the option nor `MCP_TOOL_SURFACE` is set; `full` and
-   * `both` remain explicit escape hatches. Invalid values throw before the
-   * HTTP listener starts. Exact `denyActions` rules whose operations this
+   * `both` remain explicit escape hatches, while `hyperfocused` is the
+   * explicit one-tool low-discovery-cost surface. Invalid values throw before
+   * the HTTP listener starts. Exact `denyActions` rules whose operations this
    * surface cannot serve also fail listener startup.
    */
   toolSurface?: McpToolSurface;
@@ -864,6 +865,11 @@ export function createHttpMcpHandler(
     options.writeSafetyPolicy ?? writeSafetyPolicyFromEnv(),
   );
   const toolSurface = resolveMcpToolSurface(options.toolSurface);
+  if (toolSurface === 'hyperfocused' && destinationServer) {
+    throw new Error(
+      'MCP tool surface hyperfocused does not support destination/scoped execution in this implementation slice; select facade, full, or both',
+    );
+  }
   validateMcpWriteSafetyPolicyForSurface(writeSafetyPolicy, toolSurface);
   // Validate/resolve once at listener startup. This keeps malformed explicit
   // or shared-environment audit configuration fail-fast instead of turning

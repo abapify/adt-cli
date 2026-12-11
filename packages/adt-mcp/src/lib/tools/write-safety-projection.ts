@@ -13,6 +13,7 @@ import {
   inputSchemaWithActionEnum,
   readActionSchemaProjection,
 } from './action-schema-projection';
+import { parseHyperfocusedAction } from './hyperfocused-actions';
 
 export interface WriteSafetyToolListEntryLike {
   readonly name: string;
@@ -35,6 +36,60 @@ function actionIsDenied(
   );
 }
 
+function stringRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * Project the universal hyperfocused schema by translating every fully
+ * qualified advertised action back to its canonical facade policy identity.
+ * `sap` itself intentionally has no policy identity; malformed embedded
+ * schemas remain discovery no-ops just like other dynamic-action tools.
+ */
+function projectHyperfocusedToolListEntry<
+  Entry extends WriteSafetyToolListEntryLike,
+>(
+  entry: Entry,
+  matchers: readonly WriteSafetyDenyActionMatcher[],
+): Entry | undefined {
+  const properties = stringRecord(entry.inputSchema.properties);
+  const actionSchema = stringRecord(properties?.action);
+  const actionEnum = actionSchema?.enum;
+  if (
+    !properties ||
+    !actionSchema ||
+    !Array.isArray(actionEnum) ||
+    !actionEnum.every((action) => typeof action === 'string')
+  ) {
+    return entry;
+  }
+
+  const survivingActions = actionEnum.filter((qualifiedAction) => {
+    const identity = parseHyperfocusedAction(qualifiedAction);
+    if (!identity) return true;
+    return !matchers.some((matcher) =>
+      matchesWriteSafetyDenyAction(matcher, {
+        operation: identity.operation,
+        action: identity.action,
+      }),
+    );
+  });
+  if (survivingActions.length === actionEnum.length) return entry;
+  if (survivingActions.length === 0) return undefined;
+  return {
+    ...entry,
+    inputSchema: {
+      ...entry.inputSchema,
+      properties: {
+        ...properties,
+        action: { ...actionSchema, enum: survivingActions },
+      },
+    },
+  };
+}
+
 /**
  * Project one serialized tool-list entry. The return value is undefined when
  * the whole tool must be omitted. Unknown operations, static tools hit only
@@ -48,6 +103,9 @@ export function projectWriteSafetyDeniedToolListEntry<
   matchers: readonly WriteSafetyDenyActionMatcher[],
 ): Entry | undefined {
   if (matchers.length === 0) return entry;
+  if (entry.name === 'sap') {
+    return projectHyperfocusedToolListEntry(entry, matchers);
+  }
 
   if (
     matchers.some(
