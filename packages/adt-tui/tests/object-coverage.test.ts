@@ -7,6 +7,8 @@ import {
   objectEndpointForUrl,
 } from '../src/lib/object-endpoints';
 import { parseResponse } from '../src/lib/parser';
+import { selectPageResult } from '../src/lib/select-page';
+import { matchRoute } from '../src/pages/_routes';
 
 test('recognizes every registered read-only object endpoint family', () => {
   assert.deepEqual(
@@ -41,6 +43,39 @@ test('recognizes every registered read-only object endpoint family', () => {
     const objectUrl = `${endpoint.collectionPath}/z_test_object`;
     assert.equal(objectEndpointForUrl(objectUrl)?.type, endpoint.type);
   }
+});
+
+test('registers typed routes for CDS/RAP source families only where implemented', () => {
+  const typedRoutes = new Map([
+    ['DDLS', '/sap/bc/adt/ddic/ddl/sources/:slug'],
+    ['DCLS', '/sap/bc/adt/acm/dcl/sources/:slug'],
+    ['SRVD', '/sap/bc/adt/ddic/srvd/sources/:slug'],
+    ['BDEF', '/sap/bc/adt/bo/behaviordefinitions/:slug'],
+  ]);
+
+  for (const endpoint of ADT_OBJECT_ENDPOINTS) {
+    const objectUrl = `${endpoint.collectionPath}/z_test_object`;
+    const route = matchRoute(objectUrl);
+    const expectedPattern = typedRoutes.get(endpoint.type);
+    if (expectedPattern) {
+      assert.equal(route?.pattern, expectedPattern);
+    } else if (
+      !['CLAS', 'INTF', 'INCL', 'PROG', 'FUGR', 'MSAG'].includes(endpoint.type)
+    ) {
+      assert.equal(route, null, `${endpoint.type} unexpectedly has a route`);
+    }
+  }
+
+  const response = parseResponse(
+    '<adtcore:object xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="Z_TEST_OBJECT"/>',
+  );
+  assert.equal(
+    selectPageResult({
+      url: '/sap/bc/adt/ddic/tables/z_test_object',
+      response,
+    }).title,
+    'TABL Table',
+  );
 });
 
 test('matches object endpoints when the URL carries query parameters', () => {

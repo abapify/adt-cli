@@ -97,6 +97,16 @@ Custom pages implement the `PageComponent` contract and return a
 `PageResult` describing which link to follow next; the framework takes
 care of history, rendering, and back-navigation.
 
+## Typed read-only object pages
+
+The packaged filesystem routes include typed read-only object pages for CLAS,
+INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, and BDEF. Source-centric
+pages expose source navigation in addition to metadata. These pages parse
+canonical contract schemas and are covered by checked-in fixture-based tests.
+They do not implement writes, activation, locking, or object-specific editing,
+and they do not claim live SAP validation. Other registered object families
+continue to use the generic read-only XML/JSON/text fallback.
+
 ## Bounded content windows
 
 Long row-based page content can use `WindowedRows` (or the lower-level

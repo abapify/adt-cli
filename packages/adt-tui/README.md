@@ -33,7 +33,7 @@ await run({
 - Generic read-only object inspection for XML, JSON, and plain-text source responses
 - Paginated ABAP source viewer with line numbers
 - Adaptive bounded scrolling windows for long typed content (e.g. message-class message lists) with hidden-row indicators; page content with `n`/`p` while arrow keys stay on menu navigation
-- Typed read-only class inspection with include/source navigation
+- Typed read-only object pages for CLAS, INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, and BDEF; source-centric pages expose source navigation, all are backed by canonical schemas and fixture-based tests, and no live SAP validation is claimed
 - Page-based navigation with link following
 
 ## Bounded content windows
