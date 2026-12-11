@@ -1,3 +1,14 @@
+## 0.4.178 (2026-12-11)
+
+### 🚀 Features
+
+- **tui:** add core DDIC read-only pages ([#552](https://github.com/abapify/adt-cli/pull/552))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.177 (2026-12-11)
 
 ### 🩹 Fixes
