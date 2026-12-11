@@ -355,19 +355,25 @@ function inputSchemaSection(tool: ToolInfo): string {
     );
   }
   const rows = parameterRows(jsonSchema);
-  rows.push([
-    code('destination'),
-    code('string'),
-    'destination mode',
-    escapeCell(
-      'Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.',
-    ),
-  ]);
+  if (tool.name !== 'sap') {
+    rows.push([
+      code('destination'),
+      code('string'),
+      'destination mode',
+      escapeCell(
+        'Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.',
+      ),
+    ]);
+  }
   const body =
     rows.length > 0
       ? table(['Parameter', 'Type', 'Required', 'Description'], rows)
       : 'This tool takes no arguments.';
-  return `## Input schema\n\n${body}\n\n${DESTINATION_MODE_NOTE}`;
+  const destinationNote =
+    tool.name === 'sap'
+      ? '_Hyperfocused mode does not support destination/scoped execution in this slice; composition fails fast rather than accepting a `destination` key._'
+      : DESTINATION_MODE_NOTE;
+  return `## Input schema\n\n${body}\n\n${destinationNote}`;
 }
 
 function annotationsSection(tool: ToolInfo): string {
@@ -388,14 +394,27 @@ export function generateMcpPages(rootDir: string): McpPage[] {
     'the MCP tool registry; sections below "Input schema" are hand-written',
   );
 
-  const tools = collectTools('both');
+  const toolsByName = new Map<string, ToolInfo>();
+  for (const tool of [
+    ...collectTools('both'),
+    ...collectTools('hyperfocused'),
+  ]) {
+    toolsByName.set(tool.name, tool);
+  }
+  const tools = [...toolsByName.values()].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
   const facadeToolNames = new Set(
     collectTools('facade').map((tool) => tool.name),
   );
-  const surfaceNote = (tool: ToolInfo): string =>
-    facadeToolNames.has(tool.name)
+  const surfaceNote = (tool: ToolInfo): string => {
+    if (tool.name === 'sap') {
+      return '_Surface: hyperfocused universal tool — available only in explicit `hyperfocused` mode; not part of the default `facade` surface or the `full`/`both` surfaces. Destination/scoped execution is unsupported in this slice._';
+    }
+    return facadeToolNames.has(tool.name)
       ? '_Surface: canonical facade tool — available in the default facade surface and in explicit `both` mode; not part of the fine-grained-only `full` surface._'
       : '_Surface: advanced fine-grained tool — absent from the default facade surface; available only in explicit `full` or `both` mode._';
+  };
 
   return tools.map((tool) => ({
     id: `mcp/tools/${tool.name}`,

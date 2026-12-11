@@ -1,6 +1,6 @@
 ---
 title: MCP ergonomics benchmark
-description: Deterministic offline comparison of the explicit advanced full fine-grained MCP tool surface, the canonical implemented production facade (the default surface), and an optimized projection of the end-state compact facade schema shape.
+description: Deterministic offline comparison of the explicit advanced full fine-grained MCP tool surface, the canonical implemented production facade (the default surface), the explicit hyperfocused opt-in surface, and an optimized projection of the end-state compact facade schema shape.
 ---
 
 # MCP ergonomics benchmark
@@ -35,6 +35,15 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
 Baseline is the explicit advanced full fine-grained surface; productionFacade is the canonical implemented intent facade surface that is the default production surface. Canonical round trips compare the fine-grained baseline sequence (currentSequence) with the facade sequence (projectedSequence, now implemented by the production facade).
+
+### Hyperfocused opt-in surface measurements
+
+| Comparison | Advertised tools | tools/list UTF-8 bytes | Input-schema UTF-8 bytes | Approximate tools/list tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Reduction from full baseline | 119 (99.17%) | 112,505 (97.29%) | 90,781 (97.23%) | 28,121 (97.29%) |
+| Reduction from production facade | 7 (87.5%) | 32,788 (91.28%) | 28,368 (91.64%) | 8,196 (91.28%) |
+
+Hyperfocused advertises **1 tool** with a compact serialized tools/list result of **3,132 UTF-8 bytes** and aggregate input schemas of **2,588 UTF-8 bytes**. Measured through the real registration path in explicit hyperfocused mode. This opt-in surface advertises exactly one sap tool with a compact discovery schema; runtime dispatch still validates through canonical facade schemas and implementations. The schema optimizes discovery token cost, not schema guidance. Destination/scoped execution is unsupported in this slice. This is not evidence for live SAP behavior.
 
 The full fine-grained baseline advertises **120 tools**. Its compact serialized `tools/list` result is **115,637 UTF-8 bytes** / **115,613 Unicode characters**; per-tool input schemas sum to **93,369 UTF-8 bytes** / **93,355 Unicode characters**.
 
@@ -323,7 +332,7 @@ The optimized projection is a compact end-state schema-cost target only. It is n
 
 ## Methodology
 
-- createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface and the explicit facade production surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.
+- createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface, the explicit facade production surface, and the explicit hyperfocused opt-in surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.
 - One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.
 - Approximate token estimate uses ceil(unicode_characters / 4). It is a coarse heuristic, not a tokenizer result and not exact for any model.
 - The product plan names this final slot sap_admin/sap_manage; this projection chooses sap_admin. Renaming it to sap_manage would not materially change the comparison. Projected sequences encode explicit composite-intent assumptions task by task and are implemented by the production facade for every canonical scripted step.

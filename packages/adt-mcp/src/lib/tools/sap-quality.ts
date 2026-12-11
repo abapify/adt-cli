@@ -271,7 +271,7 @@ async function executeQualityAtcRun(
   );
 }
 
-async function executeQualityAction(
+export async function executeQualityAction(
   ctx: ToolContext,
   args: QualityActionArgs,
   extra: ToolExtra,

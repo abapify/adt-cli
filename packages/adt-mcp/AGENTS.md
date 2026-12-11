@@ -74,7 +74,9 @@ If a required endpoint has no contract yet, add one to `@abapify/adt-contracts` 
 
 ### 5. Tool surfaces: facade is the default
 
-The absent/default tool surface is the canonical intent-based `facade`: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and `sap_transport`. Fine-grained tools are the explicit advanced `full` surface; `both` is transitional/debug. Explicit server options win over `MCP_TOOL_SURFACE`, and invalid values fail startup. Registration ownership stays in `tools/index.ts`; do not duplicate surface-selection logic in callers. Embedded consumers that call exact fine-grained tool names must select `full` or `both` explicitly.
+The absent/default tool surface is the canonical intent-based `facade`: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and `sap_transport`. Fine-grained tools are the explicit advanced `full` surface; `both` is transitional/debug. `hyperfocused` is an explicit opt-in low-discovery-cost surface registering exactly one universal `sap` tool. Explicit server options win over `MCP_TOOL_SURFACE`, and invalid values fail startup. Registration ownership stays in `tools/index.ts`; do not duplicate surface-selection logic in callers. Embedded consumers that call exact fine-grained tool names must select `full` or `both` explicitly.
+
+Hyperfocused `sap` multiplexes only implemented canonical facade actions with fully qualified identities such as `sap_read.source`. Its public schema is intentionally compact; the registered Zod seam canonicalizes the action and applies the corresponding canonical facade input validation before write-safety interception or handler dispatch. Dispatch reuses exported facade `execute*Action` implementations and canonical write-safety identity (`sap_write.delete_object`, not `sap`). Do not weaken this into generic untyped dispatch. Destination/scoped execution is unsupported and must fail fast until implemented completely.
 
 ### 6. Two transports, two state models
 
@@ -117,8 +119,8 @@ policy check.
 
 `denyActions` production validation is surface-aware: canonical
 `createMcpServer`, direct `registerTools`, and HTTP listener startup reject a
-catalogued operation that the resolved `full`/`facade`/`both` surface cannot
-serve. The low-level `writeSafetyServer` wrapper intentionally has no surface
+catalogued operation that the resolved `full`/`facade`/`both`/`hyperfocused`
+surface cannot serve. The low-level `writeSafetyServer` wrapper intentionally has no surface
 parameter and does not perform that validation; do not invent a fake surface
 there. Embedders composing low-level primitives must use the production
 boundaries or validate against their actual registry themselves.

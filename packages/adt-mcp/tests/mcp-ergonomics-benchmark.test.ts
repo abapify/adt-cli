@@ -12,6 +12,7 @@ import {
   generateBenchmarkArtifact,
   measureProductionFacadeActionEnums,
   measureProductionFacadeSurface,
+  measureHyperfocusedSurface,
   measureToolList,
   renderJsonArtifact,
   renderMarkdownReport,
@@ -101,7 +102,7 @@ describe('MCP ergonomics benchmark', () => {
 
   it('measures the implemented production facade as the canonical default surface', async () => {
     const current = await benchmarkArtifact();
-    assert.equal(current.schemaVersion, 'mcp-ergonomics-benchmark/v4');
+    assert.equal(current.schemaVersion, 'mcp-ergonomics-benchmark/v5');
     assert.equal(
       current.productionFacade.status,
       'implemented_production_default',
@@ -402,6 +403,57 @@ describe('MCP ergonomics benchmark', () => {
     );
   });
 
+  it('measures the explicit hyperfocused surface and truthful byte/token comparisons', async () => {
+    const current = await benchmarkArtifact();
+    const hyperfocused = current.hyperfocusedSurface;
+    assert.equal(hyperfocused.status, 'implemented_explicit_opt_in');
+    assert.equal(hyperfocused.toolSurface, 'hyperfocused');
+    assert.deepEqual(hyperfocused.surface.toolNames, ['sap']);
+    assert.equal(hyperfocused.surface.toolCount, 1);
+    assert.match(hyperfocused.boundary, /explicit hyperfocused mode/i);
+    assert.match(hyperfocused.boundary, /not schema guidance/i);
+    assert.match(
+      hyperfocused.boundary,
+      /Destination\/scoped execution is unsupported/i,
+    );
+    assert.match(hyperfocused.boundary, /not evidence for live SAP behavior/i);
+
+    const fromBaseline = hyperfocused.comparisonToFullFineGrainedBaseline;
+    assert.equal(
+      fromBaseline.toolCount.baseline,
+      current.fullFineGrainedBaseline.toolCount,
+    );
+    assert.equal(
+      fromBaseline.toolsListResultJsonUtf8Bytes.baseline,
+      current.fullFineGrainedBaseline.toolsListResultJson.utf8Bytes,
+    );
+    assert.equal(
+      fromBaseline.approximateToolsListTokens.baseline,
+      current.fullFineGrainedBaseline.toolsListResultJson.approximateTokens
+        .tokens,
+    );
+    assert.ok(fromBaseline.toolCount.reduction > 0);
+    assert.ok(fromBaseline.toolsListResultJsonUtf8Bytes.reduction > 0);
+    assert.ok(fromBaseline.inputSchemaUtf8Bytes.reduction > 0);
+    assert.ok(fromBaseline.approximateToolsListTokens.reduction > 0);
+
+    const fromFacade = hyperfocused.comparisonToProductionFacade;
+    assert.equal(
+      fromFacade.toolCount.baseline,
+      current.productionFacade.surface.toolCount,
+    );
+    assert.equal(
+      fromFacade.toolsListResultJsonUtf8Bytes.baseline,
+      current.productionFacade.surface.toolsListResultJson.utf8Bytes,
+    );
+    assert.ok(fromFacade.toolCount.reduction > 0);
+    assert.ok(fromFacade.inputSchemaUtf8Bytes.reduction > 0);
+    assert.match(
+      fromFacade.approximateToolsListTokens.heuristic,
+      /Approximate only/u,
+    );
+  });
+
   it('measures surfaces independently of the developer machine MCP_TOOL_SURFACE', async () => {
     const previous = process.env.MCP_TOOL_SURFACE;
     process.env.MCP_TOOL_SURFACE = 'full';
@@ -417,6 +469,8 @@ describe('MCP ergonomics benchmark', () => {
         'sap_transport',
         'sap_write',
       ]);
+      const hyperfocused = await measureHyperfocusedSurface();
+      assert.deepEqual(hyperfocused.toolNames, ['sap']);
     } finally {
       if (previous === undefined) delete process.env.MCP_TOOL_SURFACE;
       else process.env.MCP_TOOL_SURFACE = previous;
@@ -602,8 +656,8 @@ describe('MCP ergonomics benchmark', () => {
       mutated.toolsListResultJson.sha256,
     );
     assert.notEqual(
-      renderJsonArtifact(buildArtifact(base, base, {})),
-      renderJsonArtifact(buildArtifact(mutated, mutated, {})),
+      renderJsonArtifact(buildArtifact(base, base, {}, base)),
+      renderJsonArtifact(buildArtifact(mutated, mutated, {}, mutated)),
     );
   });
 

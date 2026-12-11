@@ -99,6 +99,23 @@ export interface SurfaceComparison {
   };
 }
 
+export interface CandidateCostMetric {
+  baseline: number;
+  candidate: number;
+  reduction: number;
+  reductionPercent: number;
+}
+
+export interface SurfaceCostComparison {
+  semantics: string;
+  toolCount: CandidateCostMetric;
+  toolsListResultJsonUtf8Bytes: CandidateCostMetric;
+  inputSchemaUtf8Bytes: CandidateCostMetric;
+  approximateToolsListTokens: CandidateCostMetric & {
+    heuristic: string;
+  };
+}
+
 /**
  * Initial ratchet schema budgets for the canonical production facade surface.
  *
@@ -215,7 +232,7 @@ export interface FacadeActionCoverage {
 }
 
 export interface McpErgonomicsBenchmarkArtifact {
-  schemaVersion: 'mcp-ergonomics-benchmark/v4';
+  schemaVersion: 'mcp-ergonomics-benchmark/v5';
   artifactKind: 'offline-mcp-surface-benchmark';
   deterministic: true;
   generatedBy: {
@@ -272,6 +289,14 @@ export interface McpErgonomicsBenchmarkArtifact {
     tools: readonly ProjectedFacadeTool[];
   };
   comparison: SurfaceComparison;
+  hyperfocusedSurface: {
+    status: 'implemented_explicit_opt_in';
+    toolSurface: 'hyperfocused';
+    boundary: string;
+    surface: SurfaceMeasurement;
+    comparisonToFullFineGrainedBaseline: SurfaceCostComparison;
+    comparisonToProductionFacade: SurfaceCostComparison;
+  };
 }
 
 const TOKEN_HEURISTIC = 'ceil(unicode_characters / 4)';
@@ -450,6 +475,12 @@ export async function measureProductionFacadeSurface(): Promise<SurfaceMeasureme
   return await measureRegisteredMcpSurface('facade');
 }
 
+export async function measureHyperfocusedSurface(): Promise<SurfaceMeasurement> {
+  // `hyperfocused` is explicit opt-in, never the default. Passing it
+  // explicitly isolates this deterministic benchmark from MCP_TOOL_SURFACE.
+  return await measureRegisteredMcpSurface('hyperfocused');
+}
+
 function measureOptimizedProjectionSurface(): SurfaceMeasurement {
   const result = {
     tools: PROJECTED_FACADE_TOOLS,
@@ -461,15 +492,31 @@ function round2(value: number): number {
   return Number(value.toFixed(2));
 }
 
-function reduction(baseline: number, productionFacade: number) {
+interface CostPair {
+  baseline: number;
+  candidate: number;
+}
+
+function reductionValues({ baseline, candidate }: CostPair) {
   return {
-    baseline,
-    productionFacade,
-    reduction: baseline - productionFacade,
+    reduction: baseline - candidate,
     reductionPercent:
-      baseline === 0
-        ? 0
-        : round2(((baseline - productionFacade) / baseline) * 100),
+      baseline === 0 ? 0 : round2(((baseline - candidate) / baseline) * 100),
+  };
+}
+
+function reduction(pair: CostPair) {
+  return {
+    baseline: pair.baseline,
+    productionFacade: pair.candidate,
+    ...reductionValues(pair),
+  };
+}
+
+function candidateReduction(pair: CostPair) {
+  return {
+    ...pair,
+    ...reductionValues(pair),
   };
 }
 
@@ -519,25 +566,32 @@ function compareSurfaces(
     (sum, task) => sum + task.projectedRoundTrips,
     0,
   );
-  const roundTrips = reduction(baselineRoundTrips, facadeRoundTrips);
+  const roundTrips = reduction({
+    baseline: baselineRoundTrips,
+    candidate: facadeRoundTrips,
+  });
 
   return {
     semantics:
       'Baseline is the explicit advanced full fine-grained surface; productionFacade is the canonical implemented intent facade surface that is the default production surface. Canonical round trips compare the fine-grained baseline sequence (currentSequence) with the facade sequence (projectedSequence, now implemented by the production facade).',
-    toolCount: reduction(baseline.toolCount, productionFacade.toolCount),
-    toolsListResultJsonUtf8Bytes: reduction(
-      baseline.toolsListResultJson.utf8Bytes,
-      productionFacade.toolsListResultJson.utf8Bytes,
-    ),
-    inputSchemaUtf8Bytes: reduction(
-      baseline.inputSchemas.utf8Bytes,
-      productionFacade.inputSchemas.utf8Bytes,
-    ),
+    toolCount: reduction({
+      baseline: baseline.toolCount,
+      candidate: productionFacade.toolCount,
+    }),
+    toolsListResultJsonUtf8Bytes: reduction({
+      baseline: baseline.toolsListResultJson.utf8Bytes,
+      candidate: productionFacade.toolsListResultJson.utf8Bytes,
+    }),
+    inputSchemaUtf8Bytes: reduction({
+      baseline: baseline.inputSchemas.utf8Bytes,
+      candidate: productionFacade.inputSchemas.utf8Bytes,
+    }),
     approximateToolsListTokens: {
-      ...reduction(
-        baseline.toolsListResultJson.approximateTokens.tokens,
-        productionFacade.toolsListResultJson.approximateTokens.tokens,
-      ),
+      ...reduction({
+        baseline: baseline.toolsListResultJson.approximateTokens.tokens,
+        candidate:
+          productionFacade.toolsListResultJson.approximateTokens.tokens,
+      }),
       heuristic: `Approximate only: ${TOKEN_HEURISTIC}; tokenization is model-specific.`,
     },
     canonicalRoundTrips: {
@@ -549,6 +603,41 @@ function compareSurfaces(
         tasks.length === 0 ? 0 : round2(baselineRoundTrips / tasks.length),
       productionFacadeAveragePerTask:
         tasks.length === 0 ? 0 : round2(facadeRoundTrips / tasks.length),
+    },
+  };
+}
+
+interface SurfaceCostComparisonInput {
+  baseline: SurfaceMeasurement;
+  candidate: SurfaceMeasurement;
+  semantics: string;
+}
+
+function compareSurfaceCosts({
+  baseline,
+  candidate,
+  semantics,
+}: SurfaceCostComparisonInput): SurfaceCostComparison {
+  return {
+    semantics,
+    toolCount: candidateReduction({
+      baseline: baseline.toolCount,
+      candidate: candidate.toolCount,
+    }),
+    toolsListResultJsonUtf8Bytes: candidateReduction({
+      baseline: baseline.toolsListResultJson.utf8Bytes,
+      candidate: candidate.toolsListResultJson.utf8Bytes,
+    }),
+    inputSchemaUtf8Bytes: candidateReduction({
+      baseline: baseline.inputSchemas.utf8Bytes,
+      candidate: candidate.inputSchemas.utf8Bytes,
+    }),
+    approximateToolsListTokens: {
+      ...candidateReduction({
+        baseline: baseline.toolsListResultJson.approximateTokens.tokens,
+        candidate: candidate.toolsListResultJson.approximateTokens.tokens,
+      }),
+      heuristic: `Approximate only: ${TOKEN_HEURISTIC}; tokenization is model-specific.`,
     },
   };
 }
@@ -584,7 +673,7 @@ function benchmarkEvidenceBoundaries(): McpErgonomicsBenchmarkArtifact['evidence
 function benchmarkMethodology(): McpErgonomicsBenchmarkArtifact['methodology'] {
   return {
     surfaceMeasurement:
-      'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface and the explicit facade production surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.',
+      'createMcpServer() is connected to an MCP SDK Client using InMemoryTransport for the explicit full fine-grained baseline surface, the explicit facade production surface, and the explicit hyperfocused opt-in surface; clientFactory throws if any handler attempts to acquire an ADT client. The benchmark calls listTools() only. Passing explicit surface modes keeps measurement independent of the developer machine MCP_TOOL_SURFACE.',
     roundTripBaseline:
       'One round trip means one scripted MCP tools/call after initialization. Inputs are assumed correct, object resolution succeeds without retries, and no optional exploratory calls are included.',
     tokenEstimate: `Approximate token estimate uses ${TOKEN_HEURISTIC}. It is a coarse heuristic, not a tokenizer result and not exact for any model.`,
@@ -764,12 +853,13 @@ export function buildArtifact(
   baselineSurface: SurfaceMeasurement,
   productionFacadeSurface: SurfaceMeasurement,
   implementedActions: Readonly<Record<string, readonly string[]>>,
+  hyperfocusedSurfaceMeasurement: SurfaceMeasurement,
 ): McpErgonomicsBenchmarkArtifact {
   const optimizedProjectionSurface = measureOptimizedProjectionSurface();
   const tasks = benchmarkCanonicalTasks(baselineSurface.toolNames);
 
   return {
-    schemaVersion: 'mcp-ergonomics-benchmark/v4',
+    schemaVersion: 'mcp-ergonomics-benchmark/v5',
     artifactKind: 'offline-mcp-surface-benchmark',
     deterministic: true,
     generatedBy: {
@@ -798,6 +888,25 @@ export function buildArtifact(
       productionFacadeSurface,
       tasks,
     ),
+    hyperfocusedSurface: {
+      status: 'implemented_explicit_opt_in',
+      toolSurface: 'hyperfocused',
+      boundary:
+        'Measured through the real registration path in explicit hyperfocused mode. This opt-in surface advertises exactly one sap tool with a compact discovery schema; runtime dispatch still validates through canonical facade schemas and implementations. The schema optimizes discovery token cost, not schema guidance. Destination/scoped execution is unsupported in this slice. This is not evidence for live SAP behavior.',
+      surface: hyperfocusedSurfaceMeasurement,
+      comparisonToFullFineGrainedBaseline: compareSurfaceCosts({
+        baseline: baselineSurface,
+        candidate: hyperfocusedSurfaceMeasurement,
+        semantics:
+          'Cost comparison from the explicit full fine-grained baseline to the explicit hyperfocused opt-in surface. Round trips are unchanged and therefore intentionally absent.',
+      }),
+      comparisonToProductionFacade: compareSurfaceCosts({
+        baseline: productionFacadeSurface,
+        candidate: hyperfocusedSurfaceMeasurement,
+        semantics:
+          'Cost comparison from the canonical facade default surface to the explicit hyperfocused opt-in surface. Positive reductions mean hyperfocused is smaller; round trips are unchanged and therefore intentionally absent.',
+      }),
+    },
   };
 }
 
@@ -805,10 +914,12 @@ export async function generateBenchmarkArtifact(): Promise<McpErgonomicsBenchmar
   const baselineSurface = await measureFullFineGrainedBaselineSurface();
   const productionFacadeSurface = await measureProductionFacadeSurface();
   const implementedActions = await measureProductionFacadeActionEnums();
+  const hyperfocusedSurface = await measureHyperfocusedSurface();
   return buildArtifact(
     baselineSurface,
     productionFacadeSurface,
     implementedActions,
+    hyperfocusedSurface,
   );
 }
 
@@ -884,7 +995,7 @@ function renderIntroAndHeadlineLines(
   return [
     '---',
     'title: MCP ergonomics benchmark',
-    'description: Deterministic offline comparison of the explicit advanced full fine-grained MCP tool surface, the canonical implemented production facade (the default surface), and an optimized projection of the end-state compact facade schema shape.',
+    'description: Deterministic offline comparison of the explicit advanced full fine-grained MCP tool surface, the canonical implemented production facade (the default surface), the explicit hyperfocused opt-in surface, and an optimized projection of the end-state compact facade schema shape.',
     '---',
     '',
     '# MCP ergonomics benchmark',
@@ -915,6 +1026,15 @@ function renderIntroAndHeadlineLines(
     ...headlineComparisonRows(artifact.comparison),
     '',
     artifact.comparison.semantics,
+    '',
+    '### Hyperfocused opt-in surface measurements',
+    '',
+    '| Comparison | Advertised tools | tools/list UTF-8 bytes | Input-schema UTF-8 bytes | Approximate tools/list tokens |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    `| Reduction from full baseline | ${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.toolCount.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.toolCount.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.toolsListResultJsonUtf8Bytes.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.toolsListResultJsonUtf8Bytes.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.inputSchemaUtf8Bytes.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.inputSchemaUtf8Bytes.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.approximateToolsListTokens.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToFullFineGrainedBaseline.approximateToolsListTokens.reductionPercent)}%) |`,
+    `| Reduction from production facade | ${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.toolCount.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.toolCount.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.toolsListResultJsonUtf8Bytes.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.toolsListResultJsonUtf8Bytes.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.inputSchemaUtf8Bytes.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.inputSchemaUtf8Bytes.reductionPercent)}%) | ${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.approximateToolsListTokens.reduction)} (${formatNumber(artifact.hyperfocusedSurface.comparisonToProductionFacade.approximateToolsListTokens.reductionPercent)}%) |`,
+    '',
+    `Hyperfocused advertises **${artifact.hyperfocusedSurface.surface.toolCount} tool** with a compact serialized tools/list result of **${formatNumber(artifact.hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes)} UTF-8 bytes** and aggregate input schemas of **${formatNumber(artifact.hyperfocusedSurface.surface.inputSchemas.utf8Bytes)} UTF-8 bytes**. ${artifact.hyperfocusedSurface.boundary}`,
     '',
     `The full fine-grained baseline advertises **${baseline.toolCount} tools**. Its compact serialized \`tools/list\` result is **${formatNumber(baseline.toolsListResultJson.utf8Bytes)} UTF-8 bytes** / **${formatNumber(baseline.toolsListResultJson.characters)} Unicode characters**; per-tool input schemas sum to **${formatNumber(baseline.inputSchemas.utf8Bytes)} UTF-8 bytes** / **${formatNumber(baseline.inputSchemas.characters)} Unicode characters**.`,
     '',

@@ -168,6 +168,7 @@ export const mcpToolDocs = [
   'mcp/tools/run_abap',
   'mcp/tools/run_query',
   'mcp/tools/run_unit_tests',
+  'mcp/tools/sap',
   'mcp/tools/sap_activate',
   'mcp/tools/sap_admin',
   'mcp/tools/sap_connect',

@@ -325,6 +325,13 @@ describe('MCP tool surface configuration', () => {
     assert.equal(resolveMcpToolSurface(undefined, 'facade'), 'facade');
   });
 
+  it('resolves hyperfocused mode from MCP_TOOL_SURFACE', () => {
+    assert.equal(
+      resolveMcpToolSurface(undefined, 'hyperfocused'),
+      'hyperfocused',
+    );
+  });
+
   it('lets server options win over MCP_TOOL_SURFACE', () => {
     assert.equal(resolveMcpToolSurface('both', 'facade'), 'both');
   });

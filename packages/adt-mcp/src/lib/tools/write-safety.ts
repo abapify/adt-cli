@@ -37,6 +37,7 @@ import {
   projectWriteSafetyDeniedToolListEntry,
 } from './write-safety-projection';
 import type { McpToolCallAdmissionHook } from './tool-admission';
+import { canonicalizeHyperfocusedInvocation } from './hyperfocused-actions';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
 
@@ -278,6 +279,20 @@ function firstStringArgument(
     if (value !== undefined) return value;
   }
   return undefined;
+}
+
+function canonicalMcpWriteSafetyInput(
+  inputOperation: string,
+  inputArgs: ToolArguments,
+): { operation: string; args: ToolArguments } {
+  const canonical = canonicalizeHyperfocusedInvocation(
+    inputOperation,
+    inputArgs,
+  );
+  return {
+    operation: canonical.operation,
+    args: canonical.args as ToolArguments,
+  };
 }
 
 function isAtcRunInvocation(operation: string, args: ToolArguments): boolean {
@@ -1180,11 +1195,15 @@ function auditTransportControlBypass(
  * Strict unknown mode intentionally denies those uninventoryed reads as well.
  */
 function evaluateMcpWriteSafetyDetailed(
-  operation: string,
-  args: ToolArguments,
+  inputOperation: string,
+  inputArgs: ToolArguments,
   policy: WriteSafetyPolicy,
   audit?: WriteSafetyAuditRuntimeContext,
 ): McpSurfaceEvaluation {
+  const { operation, args } = canonicalMcpWriteSafetyInput(
+    inputOperation,
+    inputArgs,
+  );
   const invocations = writeSafetyInvocations(operation, args);
   for (const invocation of invocations) {
     const actionDenial = evaluateWriteSafetyActionDenial(invocation, policy);
@@ -1271,9 +1290,14 @@ export function writeSafetyInterception(
       content: [{ type: 'text'; text: string }];
     }
   | undefined {
-  const decision = evaluateMcpWriteSafety(operation, args, policy);
+  const canonical = canonicalMcpWriteSafetyInput(operation, args);
+  const decision = evaluateMcpWriteSafety(
+    canonical.operation,
+    canonical.args,
+    policy,
+  );
   return decision?.decision === 'deny'
-    ? writeSafetyDenialResult(operation, decision)
+    ? writeSafetyDenialResult(canonical.operation, decision)
     : undefined;
 }
 
@@ -1326,10 +1350,12 @@ export function activateMcpWriteSafetyRuntimeContext(
     audit?: WriteSafetyAuditRuntimeContext;
   },
 ): void {
+  const canonical = canonicalMcpWriteSafetyInput(operation, args);
   setCurrentWriteSafetyRuntimeContext({
     policy,
     invocations:
-      runtime?.invocations ?? writeSafetyInvocations(operation, args),
+      runtime?.invocations ??
+      writeSafetyInvocations(canonical.operation, canonical.args),
     ...(runtime?.audit ? { audit: runtime.audit } : {}),
   });
 }
@@ -1350,22 +1376,38 @@ export function writeSafetyInterceptionWithRuntimeContext(
       content: [{ type: 'text'; text: string }];
     }
   | undefined {
-  const audit = createMcpAuditRuntime(operation, args, extra, auditOptions);
+  const canonical = canonicalMcpWriteSafetyInput(operation, args);
+  const audit = createMcpAuditRuntime(
+    canonical.operation,
+    canonical.args,
+    extra,
+    auditOptions,
+  );
   let evaluation: McpSurfaceEvaluation;
   try {
-    evaluation = evaluateMcpWriteSafetyDetailed(operation, args, policy, audit);
+    evaluation = evaluateMcpWriteSafetyDetailed(
+      canonical.operation,
+      canonical.args,
+      policy,
+      audit,
+    );
   } catch (error) {
     const auditFailure = writeSafetyAuditFailureResult(error);
     if (auditFailure) return auditFailure;
     throw error;
   }
   if (evaluation.decision?.decision === 'deny') {
-    return writeSafetyDenialResult(operation, evaluation.decision);
+    return writeSafetyDenialResult(canonical.operation, evaluation.decision);
   }
-  activateMcpWriteSafetyRuntimeContext(operation, args, policy, {
-    invocations: evaluation.invocations,
-    audit,
-  });
+  activateMcpWriteSafetyRuntimeContext(
+    canonical.operation,
+    canonical.args,
+    policy,
+    {
+      invocations: evaluation.invocations,
+      audit,
+    },
+  );
   return undefined;
 }
 
@@ -1566,17 +1608,18 @@ function wrapHandler(
         if (beforeWriteSafetyResult !== undefined) {
           return beforeWriteSafetyResult;
         }
+        const canonical = canonicalMcpWriteSafetyInput(name, toolArguments);
         const audit = createMcpAuditRuntime(
-          name,
-          toolArguments,
+          canonical.operation,
+          canonical.args,
           extra,
           options.auditOptions,
         );
         let evaluation: McpSurfaceEvaluation;
         try {
           evaluation = evaluateMcpWriteSafetyDetailed(
-            name,
-            toolArguments,
+            canonical.operation,
+            canonical.args,
             options.policy,
             audit,
           );
@@ -1586,11 +1629,14 @@ function wrapHandler(
           throw error;
         }
         if (evaluation.decision?.decision === 'deny') {
-          return writeSafetyDenialResult(name, evaluation.decision);
+          return writeSafetyDenialResult(
+            canonical.operation,
+            evaluation.decision,
+          );
         }
         activateMcpWriteSafetyRuntimeContext(
-          name,
-          toolArguments,
+          canonical.operation,
+          canonical.args,
           options.policy,
           {
             invocations: evaluation.invocations,

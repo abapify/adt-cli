@@ -68,7 +68,11 @@ This is a deliberate architectural choice, not an accident:
   output shape, and error messages. The canonical intent facade is an
   additional aggregation layer, not a one-tool-per-command map; facade parity
   is proven through exact delegation to the fine-grained/shared-service
-  behavior plus the CLI↔fine-grained parity chain. MCP transport lifecycle
+  behavior plus the CLI↔fine-grained parity chain. The explicit hyperfocused
+  `sap` surface is a further pure multiplexing alias over those canonical
+  facade actions, not a new CLI-backed capability; it therefore has no CLI
+  parity command, but canonical validation and write-safety identity must not
+  be weakened. MCP transport lifecycle
   operations remain transport-specific (`sap_admin` actions
   `connect`/`disconnect` in the default facade surface, or fine-grained
   `sap_connect`/`sap_disconnect` in explicit `full`/`both`). Some ancillary
