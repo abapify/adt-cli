@@ -1,3 +1,14 @@
+## 0.4.175 (2026-12-11)
+
+### 🚀 Features
+
+- **mcp:** add explicit hyperfocused surface ([#548](https://github.com/abapify/adt-cli/pull/548))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.174 (2026-12-11)
 
 ### 🚀 Features
