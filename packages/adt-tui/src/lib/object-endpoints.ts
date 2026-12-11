@@ -20,6 +20,7 @@ const ENDPOINT_ROWS = [
   ['PROG', 'Program', '/sap/bc/adt/programs/programs'],
   ['FUGR', 'Function Group', '/sap/bc/adt/functions/groups'],
   ['TABL', 'Table', '/sap/bc/adt/ddic/tables'],
+  ['TABL/DS', 'Structure', '/sap/bc/adt/ddic/structures'],
   ['DTEL', 'Data Element', '/sap/bc/adt/ddic/dataelements'],
   ['DOMA', 'Domain', '/sap/bc/adt/ddic/domains'],
   ['SHLP', 'Search Help', '/sap/bc/adt/ddic/searchhelps'],

@@ -32,6 +32,17 @@ export function asArray<T>(value: T | T[] | undefined): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
+/**
+ * Normalize a leniently parsed optional object before reading optional rows.
+ * The schema types mark some containers required even when the lenient XML
+ * parser omits them for sparse fixture/version shapes.
+ */
+export function objectFields<T extends object>(
+  value: T | null | undefined,
+): Partial<T> {
+  return value ?? {};
+}
+
 interface LinkMenuItemInput {
   menu: MenuItem[];
   seen: Set<string>;

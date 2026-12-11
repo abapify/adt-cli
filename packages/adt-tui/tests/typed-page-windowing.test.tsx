@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import * as React from 'react';
@@ -10,6 +11,7 @@ import { App } from '../src/App';
 import { PageRenderer } from '../src/lib/PageRenderer';
 import type { PageResult } from '../src/lib/types';
 import { messageClassPage } from '../src/pages/sap/bc/adt/messageclass/[slug]';
+import { domainPage } from '../src/pages/sap/bc/adt/ddic/domains/[slug]';
 import { genericPage } from '../src/pages/GenericPage';
 import { TextPreview } from '../src/pages/_TextPreview';
 
@@ -186,6 +188,51 @@ test('MSAG page adapts below the fallback inside the full PageRenderer frame', a
   assert.match(frame, /rows 4–6 of 50/);
   assert.match(frame, /↓ 44 more rows/);
   assert.ok(frameRowCount(frame) <= 24);
+  instance.unmount();
+});
+
+function schemaValidDomainWindowXml(fixValueCount: number): string {
+  const fixValues = Array.from({ length: fixValueCount }, (_, index) => {
+    const position = index + 1;
+    return `<doma:fixValue><doma:position>${position}</doma:position><doma:low>V${position}</doma:low><doma:high></doma:high><doma:text>Value ${position}</doma:text></doma:fixValue>`;
+  }).join('');
+  return `<doma:domain xmlns:doma="http://www.sap.com/dictionary/domain" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDOM_WINDOW" adtcore:type="DOMA/DD" adtcore:version="active" adtcore:description="Schema-shaped window fixture">
+  <doma:content>
+    <doma:typeInformation><doma:datatype>CHAR</doma:datatype><doma:length>10</doma:length><doma:decimals>0</doma:decimals></doma:typeInformation>
+    <doma:outputInformation><doma:length>10</doma:length><doma:style>normal</doma:style><doma:conversionExit>ALPHA</doma:conversionExit><doma:signExists>false</doma:signExists><doma:lowercase>false</doma:lowercase><doma:ampmFormat>false</doma:ampmFormat></doma:outputInformation>
+    <doma:valueInformation>
+      <doma:valueTableRef adtcore:name="ZTAB" adtcore:type="TABL/DT" />
+      <doma:appendExists>false</doma:appendExists>
+      <doma:fixValues>${fixValues}</doma:fixValues>
+    </doma:valueInformation>
+  </doma:content>
+</doma:domain>`;
+}
+
+function visibleDomainFixedValueRows(frame: string): number {
+  return frame.split('\n').filter((line) => /^\s*\d+: V\d+/.test(line)).length;
+}
+
+test('DOMA page bounds fixed values and fits an adaptive PageRenderer frame', async () => {
+  const response = parseResponse(schemaValidDomainWindowXml(50));
+  const result = domainPage({
+    url: '/sap/bc/adt/ddic/domains/zdom_window',
+    response,
+  });
+  assert.ok(result, 'domain page should match the schema-shaped document');
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 40, renderPageResult(result));
+  await tick();
+
+  // Frame/menu reserve is 10 rows; worst-case domain static rows plus window
+  // chrome reserve 24 rows, leaving 6 fixed-value rows in a 40-row terminal.
+  const frame = stripVTControlCharacters(instance.lastFrame() ?? '');
+  assert.equal(visibleDomainFixedValueRows(frame), 6);
+  assert.match(frame, /rows 1–6 of 50/);
+  assert.match(frame, /↓ 44 more rows/);
+  assert.match(frame, /Data Type: CHAR/);
+  assert.ok(frameRowCount(frame) <= 40);
   instance.unmount();
 });
 
