@@ -19,15 +19,7 @@ export type SessionFetchFn = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-/** Controls how best-effort security-session failure cleanup is scheduled. */
-export interface SessionManagerOptions {
-  /**
-   * Await bounded cleanup inside the caller's logical operation. Adapter
-   * concurrency wiring enables this so failure cleanup cannot bypass the SAP
-   * backend bound; standalone direct use keeps the historical detached mode.
-   */
-  inlineFailureCleanup?: boolean;
-}
+const SECURITY_SESSION_CLEANUP_TIMEOUT_MS = 5_000;
 
 interface SecuritySessionCleanupInput {
   sessionPath: string;
@@ -328,7 +320,6 @@ export class SessionManager {
   constructor(
     private readonly logger?: Logger,
     private readonly fetchFn: SessionFetchFn = globalThis.fetch,
-    private readonly options: SessionManagerOptions = {},
   ) {}
 
   /**
@@ -830,14 +821,19 @@ export class SessionManager {
   private async cleanupFailedSecuritySession(
     input: SecuritySessionCleanupInput,
   ): Promise<void> {
-    const cleanup = this.deleteSecuritySessionWithFallback(input).catch(
-      () => undefined,
+    const cleanupAbort = new AbortController();
+    const cleanupTimeout = setTimeout(
+      () => cleanupAbort.abort(),
+      SECURITY_SESSION_CLEANUP_TIMEOUT_MS,
     );
-    if (this.options.inlineFailureCleanup) {
-      await cleanup;
-      return;
+    try {
+      await this.deleteSecuritySessionWithFallback({
+        ...input,
+        signal: cleanupAbort.signal,
+      }).catch(() => undefined);
+    } finally {
+      clearTimeout(cleanupTimeout);
     }
-    void cleanup;
   }
 
   private async deleteSecuritySessionWithFallback({
@@ -889,9 +885,8 @@ export class SessionManager {
   ): Promise<boolean> {
     if (sessionPath) {
       // Do not pass the caller signal here: it may already be aborted and the
-      // SAP session slot still needs cleanup. The helper awaits inline only
-      // when the adapter configured concurrency protection; direct use keeps
-      // the historical detached best-effort behavior.
+      // SAP session slot still needs cleanup. The helper always awaits bounded
+      // cleanup before initialization releases the per-session mutex.
       await this.cleanupFailedSecuritySession({
         sessionPath,
         baseUrl,

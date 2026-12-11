@@ -60,12 +60,7 @@ export {
 } from './plugins';
 
 // Export session management and shared SAP concurrency primitive
-export {
-  SessionManager,
-  CookieStore,
-  CsrfTokenManager,
-  type SessionManagerOptions,
-} from './utils/session';
+export { SessionManager, CookieStore, CsrfTokenManager } from './utils/session';
 export { SapRequestSemaphore } from './utils/semaphore';
 
 // Re-export contract types needed for declaration generation

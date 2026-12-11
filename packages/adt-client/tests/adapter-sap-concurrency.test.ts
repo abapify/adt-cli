@@ -34,6 +34,20 @@ function textResponse(
   });
 }
 
+function responsePendingUntilAbort(
+  signal?: AbortSignal | null,
+): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    if (!signal) {
+      reject(new Error('pending response missing abort signal'));
+      return;
+    }
+    signal.addEventListener('abort', () => reject(signal.reason), {
+      once: true,
+    });
+  });
+}
+
 function securitySessionCreateResponse(sessionPath: string): Response {
   return textResponse(
     `<atom:entry xmlns:atom="http://www.w3.org/2005/Atom"><atom:link href="${sessionPath}" rel="http://www.sap.com/adt/categories/core/http/sessions/securitysession"/></atom:entry>`,
@@ -435,16 +449,7 @@ describe('ADT adapter SAP request semaphore integration', () => {
             }
             if (csrfFetchCount === 1) {
               firstCsrfStarted.resolve();
-              return new Promise<Response>((_resolve, reject) => {
-                const signal = init?.signal;
-                if (!signal) {
-                  reject(new Error('first CSRF fetch missing abort signal'));
-                  return;
-                }
-                signal.addEventListener('abort', () => reject(signal.reason), {
-                  once: true,
-                });
-              });
+              return responsePendingUntilAbort(init?.signal);
             }
             return Promise.resolve(
               textResponse('', {
@@ -502,6 +507,7 @@ describe('ADT adapter SAP request semaphore integration', () => {
     expect(cleanupDeleteSignal).toBeTruthy();
     expect(cleanupCsrfSignal).not.toBe(firstAbort.signal);
     expect(cleanupDeleteSignal).not.toBe(firstAbort.signal);
+    expect(cleanupDeleteSignal).toBe(cleanupCsrfSignal);
     expect(cleanupCsrfSignal?.aborted).toBe(false);
     expect(cleanupDeleteSignal?.aborted).toBe(false);
     expect(events).not.toContain('write one');
@@ -513,6 +519,184 @@ describe('ADT adapter SAP request semaphore integration', () => {
     );
     expect(semaphore.inflight).toBe(0);
     expect(semaphore.waiting).toBe(0);
+  });
+
+  it('keeps direct failed-handshake cleanup inside the initialization mutex', async () => {
+    const firstCsrfStarted = deferred();
+    const cleanupCsrfStarted = deferred();
+    const cleanupCsrfResponse = deferred<Response>();
+    const events: string[] = [];
+    const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+    let createCount = 0;
+    let csrfFetchCount = 0;
+
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push(`security-session create ${createCount}`);
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: (_request, csrfInit) => {
+            csrfFetchCount += 1;
+            events.push(`csrf fetch ${csrfFetchCount}`);
+            if (csrfFetchCount === 1) {
+              firstCsrfStarted.resolve();
+              return responsePendingUntilAbort(csrfInit?.signal);
+            }
+            if (csrfFetchCount === 2) {
+              cleanupCsrfStarted.resolve();
+              return cleanupCsrfResponse.promise;
+            }
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+    const firstAbort = new AbortController();
+
+    const first = runWithAdtAbortSignal(firstAbort.signal, () =>
+      adapter.request({
+        method: 'POST',
+        url: '/write-one',
+        body: '<one />',
+      }),
+    );
+    await firstCsrfStarted.promise;
+    const second = adapter.request({
+      method: 'POST',
+      url: '/write-two',
+      body: '<two />',
+    });
+    await flushMicrotasks(4);
+    firstAbort.abort();
+    await cleanupCsrfStarted.promise;
+    await flushMicrotasks(8);
+    expect(createCount).toBe(1);
+
+    cleanupCsrfResponse.resolve(
+      textResponse('', { 'x-csrf-token': 'cleanup-csrf-token' }),
+    );
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toBe('two written');
+
+    expect(createCount).toBe(2);
+    expect(events).not.toContain('write one');
+    expect(events.indexOf('security-session create 2')).toBeGreaterThan(
+      events.indexOf('security-session delete'),
+    );
+  });
+
+  it('bounds direct failed-handshake cleanup independently of the caller', async () => {
+    vi.useFakeTimers();
+    try {
+      const firstCsrfStarted = deferred();
+      const cleanupCsrfStarted = deferred();
+      const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
+      let createCount = 0;
+      let csrfFetchCount = 0;
+      let cleanupSignal: AbortSignal | null | undefined;
+
+      const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+        routeFakeRequest(
+          fakeFetchRequest(input, init),
+          {
+            sessionPath,
+            create: () => {
+              createCount += 1;
+              return Promise.resolve(
+                securitySessionCreateResponse(sessionPath),
+              );
+            },
+            csrf: (_request, csrfInit) => {
+              csrfFetchCount += 1;
+              if (csrfFetchCount === 1) {
+                firstCsrfStarted.resolve();
+                return responsePendingUntilAbort(csrfInit?.signal);
+              }
+              if (csrfFetchCount === 2) {
+                cleanupSignal = csrfInit?.signal ?? null;
+                cleanupCsrfStarted.resolve();
+                return responsePendingUntilAbort(csrfInit?.signal);
+              }
+              return Promise.resolve(
+                textResponse('', { 'x-csrf-token': 'csrf-token' }),
+              );
+            },
+            deleteSession: () => Promise.resolve(textResponse('')),
+          },
+          {
+            '/write-one': () => Promise.resolve(textResponse('one written')),
+            '/write-two': () => Promise.resolve(textResponse('two written')),
+          },
+          init,
+        ),
+      );
+      vi.stubGlobal('fetch', fetch);
+      const adapter = createAdtAdapter({
+        baseUrl: 'https://sap.example.test',
+        username: 'test',
+        password: 'test',
+      });
+      const firstAbort = new AbortController();
+
+      const first = runWithAdtAbortSignal(firstAbort.signal, () =>
+        adapter.request({
+          method: 'POST',
+          url: '/write-one',
+          body: '<one />',
+        }),
+      );
+      const firstOutcome = first.catch((error: unknown) => error);
+      await firstCsrfStarted.promise;
+      const second = adapter.request({
+        method: 'POST',
+        url: '/write-two',
+        body: '<two />',
+      });
+      await flushMicrotasks(4);
+      firstAbort.abort();
+      await cleanupCsrfStarted.promise;
+      expect(cleanupSignal).toBeTruthy();
+      expect(cleanupSignal).not.toBe(firstAbort.signal);
+      expect(cleanupSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(createCount).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await firstOutcome).toMatchObject({ name: 'AbortError' });
+      await expect(second).resolves.toBe('two written');
+      expect(cleanupSignal?.aborted).toBe(true);
+      expect(createCount).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('preserves boolean admission compatibility and retries initialization after failure', async () => {

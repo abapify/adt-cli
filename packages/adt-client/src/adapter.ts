@@ -727,9 +727,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       : `Basic ${Buffer.from(basicCredentials).toString('base64')}`);
 
   // Create session manager for stateful sessions
-  const sessionManager = new SessionManager(logger, sessionFetch, {
-    inlineFailureCleanup: sapRequestSemaphore !== undefined,
-  });
+  const sessionManager = new SessionManager(logger, sessionFetch);
 
   // Inject SAML cookie if provided
   if (cookieHeader) {

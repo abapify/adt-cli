@@ -46,6 +46,30 @@ signal.
 - **THEN** the remaining non-aborted waiting writes are granted in their original
   FIFO order
 
+### Requirement: Bounded cleanup before initialization release
+
+Best-effort cleanup for a failed or aborted security-session initialization
+SHALL be awaited before the per-session initialization mutex is released in
+every configuration. Cleanup SHALL use fresh bounded cancellation independent
+of the caller signal and SHALL NOT block later writes indefinitely.
+
+#### Scenario: Direct write waits for failed-session cleanup
+
+- **GIVEN** one direct SDK write creates a security session and then aborts or
+  fails before acquiring the session-bound CSRF token
+- **WHEN** cleanup for that failed security session is still pending and a
+  second write is queued for initialization
+- **THEN** the second write does not send `x-sap-security-session: create`
+  until the bounded cleanup attempt has settled locally
+
+#### Scenario: Cleanup cancellation is independent of the caller
+
+- **GIVEN** the caller that owned a failed or aborted handshake has an aborted
+  execution signal
+- **WHEN** security-session cleanup starts
+- **THEN** cleanup uses a fresh cleanup-specific abort signal and does not fail
+  immediately because of the caller's aborted signal
+
 ### Requirement: Initialization failure retry compatibility
 
 The client SHALL preserve the existing boolean/admission compatibility contract

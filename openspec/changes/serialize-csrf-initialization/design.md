@@ -47,9 +47,16 @@ The initialization mutex reuses `SapRequestSemaphore` FIFO cancellation:
   handshake, and that caller's abort signal is still passed to handshake fetch
   work, so its cancellation behavior remains explicit and caller-scoped;
 - security-session failure cleanup remains best-effort and bounded. Cleanup
-  does not reuse an already aborted caller signal; adapter-configured inline
-  cleanup keeps that cleanup inside the logical SAP operation before the outer
-  slot is released;
+  does not reuse an already aborted caller signal. It is always awaited inside
+  the initialization mutex before the mutex is released, independent of whether
+  an outer SAP semaphore exists, so a queued write cannot create the next
+  security session while local cleanup is still pending;
+- cleanup uses one fresh abort signal shared by the cleanup CSRF GET and DELETE
+  with a five-second overall timeout. This chooses prompt failure recovery over
+  the historical two independent five-second network waits. If the network
+  cannot finish within that bound, the local attempts are aborted rather than
+  blocking every later write indefinitely; server-side expiry remains the
+  fallback for a session SAP did not delete in time;
 - one caller's abort does not cancel or poison another waiter's independent
   initialization attempt;
 - if the running handshake already acquired its session-bound token before the
@@ -88,6 +95,7 @@ Use deterministic fake-fetch/in-memory tests only. Prove that two parallel
 first writes produce exactly one `x-sap-security-session: create`, that a
 waiting write performs no duplicate create after the first initialization
 succeeds, that a queued caller aborted before grant performs no handshake or
-write, and that a later write retries initialization after a failed attempt.
-Then run the package tests, test typecheck, typecheck, lint, build, strict
-OpenSpec validation, and formatting.
+write, that direct SDK use also waits for bounded failure cleanup before the
+next create, and that a later write retries initialization after a failed
+attempt. Then run the package tests, test typecheck, typecheck, lint, build,
+strict OpenSpec validation, and formatting.
