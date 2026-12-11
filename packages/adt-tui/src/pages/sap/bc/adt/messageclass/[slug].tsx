@@ -12,6 +12,7 @@ import {
   metadataFields,
   yesNo,
 } from '../_shared';
+import { WindowedRows } from '../../../../../lib/content-window';
 import { loadMessageClass, type MessageClassMetadata } from './[slug].loader';
 
 function buildMenu(
@@ -28,10 +29,24 @@ function buildMenu(
   return menu;
 }
 
+function messageRows(
+  messages: MessageClassMetadata['messages'],
+): React.ReactNode[] {
+  return asArray(messages).map((message) => (
+    <Text key={message.msgno}>
+      {' '}
+      {message.msgno}: {message.msgtext || '(empty)'}{' '}
+      <Text dimColor>
+        self-explanatory: {yesNo(message.selfexplainatory) ?? '-'}, documented:{' '}
+        {yesNo(message.documented) ?? '-'}
+      </Text>
+    </Text>
+  ));
+}
+
 function MessageClassContent({
   messageClass,
 }: Readonly<{ messageClass: MessageClassMetadata }>): React.ReactNode {
-  const messages = asArray(messageClass.messages);
   return (
     <Box flexDirection="column">
       {metadataFields([
@@ -44,16 +59,7 @@ function MessageClassContent({
         ['Language', messageClass.language],
       ])}
       <Text color="yellow">Messages:</Text>
-      {messages.map((message) => (
-        <Text key={message.msgno}>
-          {' '}
-          {message.msgno}: {message.msgtext || '(empty)'}{' '}
-          <Text dimColor>
-            self-explanatory: {yesNo(message.selfexplainatory) ?? '-'},
-            documented: {yesNo(message.documented) ?? '-'}
-          </Text>
-        </Text>
-      ))}
+      <WindowedRows rows={messageRows(messageClass.messages)} />
     </Box>
   );
 }
@@ -74,7 +80,12 @@ export function messageClassPage({
     icon: '💬',
     color: 'yellow',
     subtitle: messageClass.version,
-    content: <MessageClassContent messageClass={messageClass} />,
+    content: (
+      <MessageClassContent
+        key={url}
+        messageClass={messageClass}
+      />
+    ),
     menu: buildMenu(url, messageClass, response),
     footer:
       '[o] raw body | [e] Eclipse ADT | read-only message class navigation',

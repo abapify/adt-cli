@@ -15,6 +15,17 @@ export { Navigator } from './Navigator';
 // Framework renderer
 export { PageRenderer } from './lib/PageRenderer';
 
+// Bounded content windowing for long read-only content
+export {
+  WindowedRows,
+  useContentWindow,
+  contentWindow,
+  clampWindowOffset,
+  pageWindowOffset,
+  DEFAULT_CONTENT_PAGE_SIZE,
+  type ContentWindow,
+} from './lib/content-window';
+
 // Context
 export { NavigationProvider, useNavigation } from './lib/context';
 
