@@ -158,7 +158,7 @@ const scorecardRows: ScorecardRowData[] = [
     position: (
       <>
         The generated compatibility matrix snapshot reports 100 object rows, 37
-        ADK registrations, 85 rows with passing AFF fixture examples, and 215
+        ADK registrations, 85 rows with passing AFF fixture examples, and 219
         native operation/surface cells. CLI↔MCP parity tests and the offline MCP
         benchmark add repository-level evidence.
       </>
@@ -504,8 +504,9 @@ function TuiRow(): React.JSX.Element {
       <th scope="row">TUI</th>
       <td>
         Emerging, read-only Ink/React UI. Dedicated typed pages exist for CLAS,
-        INTF, PROG, PROG/I, FUGR, and MSAG, with generic fallback and
-        object-structure navigation.
+        INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, and BDEF, with generic
+        fallback and hypermedia/object-structure navigation where metadata
+        advertises it.
         <EvidenceLine>
           <Evidence href="https://github.com/abapify/adt-cli/blob/main/packages/adt-tui/src/pages/_routes.ts">
             typed routes

@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `d3d4e50ef6e801e7361fa5acea54e94ceeb6d4a2dd58c35eed5980e2c069356e`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `215f8f92d6944646a7307565f78ac806239512365c32bf15709ef09486515198`.
 
 ## Legend
 
@@ -37,7 +37,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 215                    |
+| Native operation/surface cells         | 219                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -56,7 +56,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `APIC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `APLO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `APOB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `BDEF`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `BDEF`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `BGQC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `CDBO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `CFDF`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
@@ -68,9 +68,9 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `COTA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `CSNM`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `DCAT`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DCLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `DCLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `DDLA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DDLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `DDLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `DDLX`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DESD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DEVC`    | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ◐———— |
@@ -130,7 +130,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `SPRV`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SRVB`    | dedicated         | ●◐●●● | ●◐●●◐ | ●—●●○   | ◐———— | ◐———— |
 | `SRVC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SRVD`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `SRVD`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `SUCO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SUSH`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `SUSI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
