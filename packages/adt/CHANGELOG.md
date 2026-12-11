@@ -1,3 +1,7 @@
+## 0.4.171 (2026-12-11)
+
+This was a version bump only for adt to align it with other projects, there were no code changes.
+
 ## 0.4.170 (2026-12-11)
 
 This was a version bump only for adt to align it with other projects, there were no code changes.

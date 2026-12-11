@@ -1,3 +1,14 @@
+## 0.4.171 (2026-12-11)
+
+### 🩹 Fixes
+
+- **mcp:** expose truthful package object listing evidence ([#544](https://github.com/abapify/adt-cli/pull/544))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.170 (2026-12-11)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
