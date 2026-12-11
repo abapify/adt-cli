@@ -3,7 +3,8 @@
  *
  * This is intentionally separate from the Layer-1 per-client-IP HTTP-edge
  * limiter: it runs after authentication inside registered tool dispatch, is
- * disabled by default, and is scoped to one in-memory server process.
+ * disabled by default, and is scoped to one in-memory HTTP handler (normally
+ * one handler per standalone process).
  */
 import { createHash } from 'node:crypto';
 import type { AuthMode, UserHint } from './auth';

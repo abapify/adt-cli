@@ -20,6 +20,39 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(
 
 let matrix: CompatibilityMatrix;
 
+type BenchmarkArtifact = {
+  comparison: {
+    toolCount: { baseline: number; productionFacade: number };
+    toolsListResultJsonUtf8Bytes: {
+      baseline: number;
+      productionFacade: number;
+    };
+    inputSchemaUtf8Bytes: { baseline: number; productionFacade: number };
+    approximateToolsListTokens: {
+      baseline: number;
+      productionFacade: number;
+    };
+    canonicalRoundTrips: {
+      baselineTotal: number;
+      productionFacadeTotal: number;
+    };
+  };
+  hyperfocusedSurface: {
+    surface: {
+      toolCount: number;
+      toolsListResultJson: {
+        utf8Bytes: number;
+        approximateTokens: { tokens: number };
+      };
+      inputSchemas: { utf8Bytes: number };
+    };
+  };
+};
+
+function numberEvidence(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
 before(() => {
   matrix = collectCompatibilityMatrix(ROOT);
 });
@@ -147,6 +180,142 @@ describe('compatibility evidence matrix', () => {
         );
       }
     }
+  });
+
+  it('keeps comparison benchmark copy aligned with the generated artifact', () => {
+    const benchmark = JSON.parse(
+      readFileSync(
+        join(
+          ROOT,
+          'packages/adt-mcp/benchmark/generated/mcp-ergonomics-benchmark.json',
+        ),
+        'utf8',
+      ),
+    ) as Partial<BenchmarkArtifact> | null;
+    const page = readFileSync(
+      join(ROOT, 'website/src/pages/comparison.tsx'),
+      'utf8',
+    );
+    const facadeValues: Array<[string, unknown]> = [
+      [
+        'comparison.toolCount.baseline',
+        benchmark?.comparison?.toolCount.baseline,
+      ],
+      [
+        'comparison.toolCount.productionFacade',
+        benchmark?.comparison?.toolCount.productionFacade,
+      ],
+      [
+        'comparison.toolsListResultJsonUtf8Bytes.baseline',
+        benchmark?.comparison?.toolsListResultJsonUtf8Bytes.baseline,
+      ],
+      [
+        'comparison.toolsListResultJsonUtf8Bytes.productionFacade',
+        benchmark?.comparison?.toolsListResultJsonUtf8Bytes.productionFacade,
+      ],
+      [
+        'comparison.inputSchemaUtf8Bytes.baseline',
+        benchmark?.comparison?.inputSchemaUtf8Bytes.baseline,
+      ],
+      [
+        'comparison.inputSchemaUtf8Bytes.productionFacade',
+        benchmark?.comparison?.inputSchemaUtf8Bytes.productionFacade,
+      ],
+      [
+        'comparison.approximateToolsListTokens.baseline',
+        benchmark?.comparison?.approximateToolsListTokens.baseline,
+      ],
+      [
+        'comparison.approximateToolsListTokens.productionFacade',
+        benchmark?.comparison?.approximateToolsListTokens.productionFacade,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolCount',
+        benchmark?.hyperfocusedSurface?.surface.toolCount,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes',
+        benchmark?.hyperfocusedSurface?.surface.toolsListResultJson.utf8Bytes,
+      ],
+      [
+        'hyperfocusedSurface.surface.inputSchemas.utf8Bytes',
+        benchmark?.hyperfocusedSurface?.surface.inputSchemas.utf8Bytes,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolsListResultJson.approximateTokens.tokens',
+        benchmark?.hyperfocusedSurface?.surface.toolsListResultJson
+          .approximateTokens.tokens,
+      ],
+    ];
+    const numericValues = new Map<string, number>();
+    for (const [path, value] of facadeValues) {
+      if (typeof value !== 'number') {
+        assert.fail(`benchmark artifact lacks numeric ${path}`);
+      }
+      numericValues.set(path, value);
+    }
+    function metric(path: string): string {
+      const value = numericValues.get(path);
+      if (typeof value !== 'number') {
+        assert.fail(`benchmark artifact lacks numeric ${path}`);
+      }
+      return numberEvidence(value);
+    }
+    const roundTrips = benchmark?.comparison?.canonicalRoundTrips;
+    if (
+      typeof roundTrips?.baselineTotal !== 'number' ||
+      typeof roundTrips.productionFacadeTotal !== 'number'
+    ) {
+      assert.fail('benchmark artifact lacks numeric canonical round trips');
+    }
+
+    const normalizedPage = page.replaceAll("{' '}", ' ').replace(/\s+/gu, ' ');
+    const expectations: Array<[string, string]> = [
+      [
+        'facade advertised tools',
+        `records ${metric('comparison.toolCount.baseline')} → ${metric('comparison.toolCount.productionFacade')} advertised tools`,
+      ],
+      [
+        'facade tools/list bytes',
+        `${metric('comparison.toolsListResultJsonUtf8Bytes.baseline')} → ${metric('comparison.toolsListResultJsonUtf8Bytes.productionFacade')} serialized <code>tools/list</code> bytes`,
+      ],
+      [
+        'facade input-schema bytes',
+        `${metric('comparison.inputSchemaUtf8Bytes.baseline')} → ${metric('comparison.inputSchemaUtf8Bytes.productionFacade')} input-schema bytes`,
+      ],
+      [
+        'facade heuristic tokens',
+        `approximately ${metric('comparison.approximateToolsListTokens.baseline')} → ${metric('comparison.approximateToolsListTokens.productionFacade')} heuristic tokens`,
+      ],
+      [
+        'canonical round trips',
+        `${roundTrips.baselineTotal} → ${roundTrips.productionFacadeTotal} minimum scripted round trips`,
+      ],
+      [
+        'hyperfocused advertised tools',
+        `surface measures ${metric('hyperfocusedSurface.surface.toolCount')} advertised tool`,
+      ],
+      [
+        'hyperfocused tools/list bytes',
+        `${metric('hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes')} serialized <code>tools/list</code> bytes`,
+      ],
+      [
+        'hyperfocused input-schema bytes',
+        `${metric('hyperfocusedSurface.surface.inputSchemas.utf8Bytes')} input-schema bytes`,
+      ],
+      [
+        'hyperfocused heuristic tokens',
+        `approximately ${metric('hyperfocusedSurface.surface.toolsListResultJson.approximateTokens.tokens')} serialized <code>tools/list</code> heuristic tokens`,
+      ],
+    ];
+    for (const [label, evidence] of expectations) {
+      assert.ok(
+        normalizedPage.includes(evidence),
+        `comparison page lacks ${label}: ${evidence}`,
+      );
+    }
+    assert.ok(page.includes('explicit hyperfocused opt-in surface'));
+    assert.equal(page.includes('does not claim either'), false);
   });
 
   it('has a stable schema, content digest, and publishable markdown', () => {

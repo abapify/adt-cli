@@ -25,7 +25,7 @@
     "test": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
-      "cache": true,
+      "cache": false,
       "options": {
         "command": "bun test src/compatibility-matrix.test.ts",
         "cwd": "tools/docs-gen"

@@ -554,7 +554,12 @@ describe('MCP user quota Streamable HTTP integration (loopback/mock evidence)', 
       name: 'user-quota-http-test',
       version: '0.0.1',
     });
-    await client.connect(transport);
+    try {
+      await client.connect(transport);
+    } catch (error) {
+      await transport.close().catch(() => undefined);
+      throw error;
+    }
     return { client, transport, toolCallStatuses };
   }
 
@@ -646,6 +651,48 @@ describe('MCP user quota Streamable HTTP integration (loopback/mock evidence)', 
       await firstHarness.transport.close();
       await secondHarness.transport.close();
       await server.close();
+    }
+  });
+
+  it('keeps quota state independent for multiple embedded HTTP handlers in one process', async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => 60_000);
+    const closers: Array<() => Promise<void>> = [];
+    try {
+      const firstServer = await startTestServer({
+        trustForwardedAuth: true,
+        mcpUserRateLimitPerMinute: 1,
+      });
+      closers.push(() => firstServer.close());
+      const secondServer = await startTestServer({
+        trustForwardedAuth: true,
+        mcpUserRateLimitPerMinute: 1,
+      });
+      closers.push(() => secondServer.close());
+      const firstHarness = await connectHttpUser({
+        url: firstServer.url,
+        user: 'alice',
+      });
+      closers.push(() => firstHarness.transport.close());
+      const secondHarness = await connectHttpUser({
+        url: secondServer.url,
+        user: 'alice',
+      });
+      closers.push(() => secondHarness.transport.close());
+
+      const first = await disconnectOnce(firstHarness.client);
+      assert.equal(first.isError, undefined, resultText(first));
+      rateLimitPayload(await disconnectOnce(firstHarness.client));
+
+      const independentHandler = await disconnectOnce(secondHarness.client);
+      assert.equal(
+        independentHandler.isError,
+        undefined,
+        'a second embedded handler owns an independent in-memory allowance',
+      );
+    } finally {
+      for (const close of closers.reverse()) {
+        await close().catch(() => undefined);
+      }
     }
   });
 
