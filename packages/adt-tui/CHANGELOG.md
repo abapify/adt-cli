@@ -1,3 +1,14 @@
+## 0.4.173 (2026-12-11)
+
+### 🚀 Features
+
+- **tui:** add bounded content windows ([#546](https://github.com/abapify/adt-cli/pull/546))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.172 (2026-12-11)
 
 This was a version bump only for adt-tui to align it with other projects, there were no code changes.
