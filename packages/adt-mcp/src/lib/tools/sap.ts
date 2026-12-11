@@ -179,59 +179,83 @@ type FacadeDispatcher = (
  * canonicalization above guarantees the matching unqualified action. No
  * operation logic is duplicated here.
  */
-const HYPERFOCUSED_DISPATCHERS: Record<
+const HYPERFOCUSED_DISPATCHERS: ReadonlyMap<
   CanonicalFacadeOperation,
   FacadeDispatcher
-> = {
-  sap_admin: (ctx, args, extra) =>
-    executeAdminAction(
-      ctx,
-      args as Parameters<typeof executeAdminAction>[1],
-      extra,
-    ),
-  sap_read: (ctx, args, extra) =>
-    executeReadAction(
-      ctx,
-      args as Parameters<typeof executeReadAction>[1],
-      extra,
-    ),
-  sap_search: (ctx, args, extra) =>
-    executeSearchAction(
-      ctx,
-      args as Parameters<typeof executeSearchAction>[1],
-      extra,
-    ),
-  sap_navigate: (ctx, args, extra) =>
-    executeNavigateAction(
-      ctx,
-      args as Parameters<typeof executeNavigateAction>[1],
-      extra,
-    ),
-  sap_quality: (ctx, args, extra) =>
-    executeQualityAction(
-      ctx,
-      args as Parameters<typeof executeQualityAction>[1],
-      extra,
-    ),
-  sap_activate: (ctx, args, extra) =>
-    executeActivateAction(
-      ctx,
-      args as Parameters<typeof executeActivateAction>[1],
-      extra,
-    ),
-  sap_write: (ctx, args, extra) =>
-    executeWriteAction(
-      ctx,
-      args as Parameters<typeof executeWriteAction>[1],
-      extra,
-    ),
-  sap_transport: (ctx, args, extra) =>
-    executeTransportAction(
-      ctx,
-      args as Parameters<typeof executeTransportAction>[1],
-      extra,
-    ),
-};
+> = new Map([
+  [
+    'sap_admin',
+    (ctx, args, extra) =>
+      executeAdminAction(
+        ctx,
+        args as Parameters<typeof executeAdminAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_read',
+    (ctx, args, extra) =>
+      executeReadAction(
+        ctx,
+        args as Parameters<typeof executeReadAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_search',
+    (ctx, args, extra) =>
+      executeSearchAction(
+        ctx,
+        args as Parameters<typeof executeSearchAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_navigate',
+    (ctx, args, extra) =>
+      executeNavigateAction(
+        ctx,
+        args as Parameters<typeof executeNavigateAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_quality',
+    (ctx, args, extra) =>
+      executeQualityAction(
+        ctx,
+        args as Parameters<typeof executeQualityAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_activate',
+    (ctx, args, extra) =>
+      executeActivateAction(
+        ctx,
+        args as Parameters<typeof executeActivateAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_write',
+    (ctx, args, extra) =>
+      executeWriteAction(
+        ctx,
+        args as Parameters<typeof executeWriteAction>[1],
+        extra,
+      ),
+  ],
+  [
+    'sap_transport',
+    (ctx, args, extra) =>
+      executeTransportAction(
+        ctx,
+        args as Parameters<typeof executeTransportAction>[1],
+        extra,
+      ),
+  ],
+]);
 
 async function executeHyperfocusedSapAction(
   ctx: ToolContext,
@@ -244,12 +268,14 @@ async function executeHyperfocusedSapAction(
       `Unknown sap action: ${typeof args.action === 'string' ? args.action : String(args.action)}. Use one fully qualified canonical facade action.`,
     );
   }
+  const dispatcher = HYPERFOCUSED_DISPATCHERS.get(identity.operation);
+  if (!dispatcher) {
+    return errorResult(
+      `Canonical facade operation is not registered for hyperfocused dispatch: ${identity.operation}`,
+    );
+  }
   const canonicalArgs = { ...args, action: identity.action };
-  return HYPERFOCUSED_DISPATCHERS[identity.operation](
-    ctx,
-    canonicalArgs,
-    extra,
-  );
+  return dispatcher(ctx, canonicalArgs, extra);
 }
 
 const SAP_TOOL_REGISTRATION = {
