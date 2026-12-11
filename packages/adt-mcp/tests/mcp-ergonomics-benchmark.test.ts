@@ -436,6 +436,8 @@ describe('MCP ergonomics benchmark', () => {
     assert.ok(fromBaseline.toolsListResultJsonUtf8Bytes.reduction > 0);
     assert.ok(fromBaseline.inputSchemaUtf8Bytes.reduction > 0);
     assert.ok(fromBaseline.approximateToolsListTokens.reduction > 0);
+    assert.match(fromBaseline.semantics, /can reduce round trips relative/u);
+    assert.doesNotMatch(fromBaseline.semantics, /Round trips are unchanged/u);
 
     const fromFacade = hyperfocused.comparisonToProductionFacade;
     assert.equal(
@@ -451,6 +453,10 @@ describe('MCP ergonomics benchmark', () => {
     assert.match(
       fromFacade.approximateToolsListTokens.heuristic,
       /Approximate only/u,
+    );
+    assert.match(
+      fromFacade.semantics,
+      /round trips are unchanged relative to the facade/u,
     );
   });
 

@@ -898,13 +898,13 @@ export function buildArtifact(
         baseline: baselineSurface,
         candidate: hyperfocusedSurfaceMeasurement,
         semantics:
-          'Cost comparison from the explicit full fine-grained baseline to the explicit hyperfocused opt-in surface. Round trips are unchanged and therefore intentionally absent.',
+          'Cost comparison from the explicit full fine-grained baseline to the explicit hyperfocused opt-in surface. Round-trip comparison is intentionally absent here: hyperfocused reuses facade implementations, which can reduce round trips relative to the full baseline; this section measures discovery cost only.',
       }),
       comparisonToProductionFacade: compareSurfaceCosts({
         baseline: productionFacadeSurface,
         candidate: hyperfocusedSurfaceMeasurement,
         semantics:
-          'Cost comparison from the canonical facade default surface to the explicit hyperfocused opt-in surface. Positive reductions mean hyperfocused is smaller; round trips are unchanged and therefore intentionally absent.',
+          'Cost comparison from the canonical facade default surface to the explicit hyperfocused opt-in surface. Positive reductions mean hyperfocused is smaller; round trips are unchanged relative to the facade because dispatch reuses facade implementations, so this section measures discovery cost only.',
       }),
     },
   };
