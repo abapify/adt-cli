@@ -33,8 +33,8 @@ function fixedValueRows(domain: DomainMetadata): React.ReactNode[] {
   const content = objectFields(domain.content);
   const valueInformation = objectFields(content.valueInformation);
   const fixValues = objectFields(valueInformation.fixValues);
-  return asArray(fixValues.fixValue).map((fixValue, index) => (
-    <Text key={`fix-value-${index}`}>
+  return asArray(fixValues.fixValue).map((fixValue) => (
+    <Text key={`fix-value-${fixValue.position}`}>
       {' '}
       {fixValue.position}: {fixValue.low}
       {fixValue.high ? `–${fixValue.high}` : ''}{' '}
