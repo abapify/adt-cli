@@ -10,6 +10,7 @@ import type {
   PageProps,
   PageResult,
 } from '../../../../../lib/types';
+import { WindowedRows } from '../../../../../lib/content-window';
 import {
   addHypermediaItems,
   addPackageItem,
@@ -45,7 +46,7 @@ interface DdicMetadataPageConfig<T extends DdicMetadataObject> {
   footer: string;
   load: (xml: string) => T;
   extraRows?: (object: T) => Array<[string, unknown]>;
-  extraContent?: (object: T) => React.ReactNode;
+  extraWindowRows?: (object: T) => React.ReactNode[];
 }
 
 function buildMetadataMenu<T extends DdicMetadataObject>(
@@ -62,9 +63,8 @@ function buildMetadataMenu<T extends DdicMetadataObject>(
   return menu;
 }
 
-function metadataRows<T extends DdicMetadataObject>(
+function coreMetadataRows<T extends DdicMetadataObject>(
   object: T,
-  config: DdicMetadataPageConfig<T>,
 ): Array<[string, unknown]> {
   return [
     ['Description', object.description],
@@ -75,9 +75,18 @@ function metadataRows<T extends DdicMetadataObject>(
     ['Master Language', object.masterLanguage],
     ['Language', object.language],
     ['ABAP Language', object.abapLanguageVersion],
-    ...(config.extraRows?.(object) ?? []),
     ['Created', lifecycleText(object.createdBy, object.createdAt)],
     ['Changed', lifecycleText(object.changedBy, object.changedAt)],
+  ];
+}
+
+function detailWindowRows<T extends DdicMetadataObject>(
+  object: T,
+  config: DdicMetadataPageConfig<T>,
+): React.ReactNode[] {
+  return [
+    ...metadataFields(config.extraRows?.(object) ?? []),
+    ...(config.extraWindowRows?.(object) ?? []),
   ];
 }
 
@@ -88,10 +97,17 @@ function MetadataObjectContent<T extends DdicMetadataObject>({
   object: T;
   config: DdicMetadataPageConfig<T>;
 }>): React.ReactNode {
+  const coreRows = metadataFields(coreMetadataRows(object));
+  const detailRows = detailWindowRows(object, config);
   return (
     <Box flexDirection="column">
-      {metadataFields(metadataRows(object, config))}
-      {config.extraContent?.(object)}
+      {coreRows}
+      {detailRows.length > 0 && (
+        <WindowedRows
+          rows={detailRows}
+          surfaceReserveRows={coreRows.length}
+        />
+      )}
     </Box>
   );
 }
@@ -117,6 +133,7 @@ export function createDdicMetadataPage<T extends DdicMetadataObject>(
       subtitle: object.version,
       content: (
         <MetadataObjectContent
+          key={url}
           object={object}
           config={config}
         />

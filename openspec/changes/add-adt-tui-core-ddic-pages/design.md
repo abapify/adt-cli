@@ -6,7 +6,7 @@ The TUI loaders use `domainsContract.bodySchema`, `dataelementsContract.bodySche
 
 ## Page composition
 
-DOMA and DTEL are metadata-only objects in this slice. Their pages follow the existing message-class composition pattern: core metadata rows, optional schema-parsed detail rows/sections, package navigation, declared hypermedia navigation, and no invented source or object-structure links.
+DOMA and DTEL are metadata-only objects in this slice. Their pages follow the existing message-class composition pattern: core identity metadata rows, optional schema-parsed detail rows/sections, package navigation, declared hypermedia navigation, and no invented source or object-structure links. Detail rows and fixed-value rows share one adaptive bounded content window because Ink broadcasts paging input to every input hook. The window content is keyed by object URL so paging state resets when navigation moves between domains or data elements.
 
 TABL/DT and TABL/DS reuse `createSourceObjectPage` because their contracts expose `source/main`. Their loaders preflight source boolean lexical forms through the existing `assertValidSourceBooleanAttributes` seam before contract parsing. The checked-in table fixture is explicitly a schema-shaped sanitized mock, not live capture evidence.
 
@@ -16,7 +16,7 @@ The page configuration may render domain type/output/value information, fixed va
 
 ## Fallback behavior
 
-Schema parse failures, wrong root payloads, missing or whitespace-only names, invalid TABL source boolean lexemes, and invalid lexemes in the narrow canonical DOMA/DTEL boolean element paths are invalid for typed rendering. Loaders throw in those cases; the page declines and centralized selection keeps the generic object fallback. The element validator is scoped to explicit schema-owned paths rather than scanning for broad boolean-looking names.
+Schema parse failures, wrong root payloads, missing or whitespace-only names, invalid TABL source boolean lexemes, invalid lexemes in the narrow canonical DOMA/DTEL boolean element paths, and repetitions of those maxOccurs=1 boolean paths are invalid for typed rendering. Loaders throw in those cases; the page declines and centralized selection keeps the generic object fallback. The element validator is scoped to explicit schema-owned paths rather than scanning for broad boolean-looking names, ignores processing instructions when selecting the document element, and rejects repeated scalar boolean elements before lenient parser coercion.
 
 ## Evidence regeneration
 

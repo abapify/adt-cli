@@ -30,6 +30,24 @@ The TUI SHALL render typed read-only pages for DOMA domain metadata at `/sap/bc/
 - **THEN** the typed page returns no result instead of displaying the coerced boolean as metadata truth
 - **AND** centralized page selection uses the existing generic object fallback
 
+#### Scenario: boolean validation is anchored at the document element
+
+- **WHEN** schema-backed DOMA or DTEL XML includes processing instructions before its document element and contains an invalid canonical boolean element
+- **THEN** validation still inspects the document element rather than the processing instruction
+- **AND** the typed page uses the existing generic object fallback
+
+#### Scenario: repeated scalar metadata boolean elements
+
+- **WHEN** a canonical DOMA or DTEL boolean element with schema cardinality of at most one is repeated
+- **THEN** the typed page returns no result instead of coercing an array-valued boolean into metadata truth
+- **AND** centralized page selection uses the existing generic object fallback
+
+#### Scenario: long metadata detail content
+
+- **WHEN** schema-parsed metadata detail rows or fixed values exceed the available terminal height
+- **THEN** those detail rows share one adaptive bounded content window with hidden-row evidence and keyboard paging
+- **AND** core identity metadata remains visible outside that window
+
 ### Requirement: typed read-only table and structure source inspection
 
 The TUI SHALL render typed read-only pages for TABL/DT table metadata at `/sap/bc/adt/ddic/tables/:slug` and TABL/DS structure metadata at `/sap/bc/adt/ddic/structures/:slug`.

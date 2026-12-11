@@ -4,21 +4,9 @@
 
 import * as React from 'react';
 import { Text } from 'ink';
-import { WindowedRows } from '../../../../../../lib/content-window';
 import { asArray, objectFields, yesNo } from '../../_shared';
 import { createDdicMetadataPage } from '../_metadata-page';
 import { loadDomain, type DomainMetadata } from './[slug].loader';
-
-const DOMAIN_CORE_METADATA_ROWS = 8;
-const DOMAIN_DETAIL_METADATA_ROWS = 11;
-const DOMAIN_LIFECYCLE_ROWS = 2;
-const DOMAIN_SECTION_HEADING_ROWS = 1;
-/** Worst-case static rows outside the fixed-values content window. */
-const DOMAIN_SURFACE_RESERVE_ROWS =
-  DOMAIN_CORE_METADATA_ROWS +
-  DOMAIN_DETAIL_METADATA_ROWS +
-  DOMAIN_LIFECYCLE_ROWS +
-  DOMAIN_SECTION_HEADING_ROWS;
 
 function metadataRows(domain: DomainMetadata): Array<[string, unknown]> {
   const content = objectFields(domain.content);
@@ -55,18 +43,18 @@ function fixedValueRows(domain: DomainMetadata): React.ReactNode[] {
   ));
 }
 
-function domainDetails(domain: DomainMetadata): React.ReactNode {
+function detailWindowRows(domain: DomainMetadata): React.ReactNode[] {
   const rows = fixedValueRows(domain);
-  if (rows.length === 0) return null;
-  return (
-    <>
-      <Text color="yellow">Fixed Values:</Text>
-      <WindowedRows
-        rows={rows}
-        surfaceReserveRows={DOMAIN_SURFACE_RESERVE_ROWS}
-      />
-    </>
-  );
+  if (rows.length === 0) return [];
+  return [
+    <Text
+      key="fixed-values-heading"
+      color="yellow"
+    >
+      Fixed Values:
+    </Text>,
+    ...rows,
+  ];
 }
 
 export const domainPage = createDdicMetadataPage({
@@ -76,7 +64,7 @@ export const domainPage = createDdicMetadataPage({
   footer: '[o] raw body | [e] Eclipse ADT | read-only domain navigation',
   load: loadDomain,
   extraRows: metadataRows,
-  extraContent: domainDetails,
+  extraWindowRows: detailWindowRows,
 });
 
 export default domainPage;

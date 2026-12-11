@@ -11,6 +11,7 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   parseTagValue: false,
   trimValues: true,
+  ignorePiTags: true,
 });
 
 const XML_BOOLEAN_VALUES = new Set(['true', 'false', '1', '0']);
@@ -22,7 +23,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function rootElement(xml: string): Record<string, unknown> | undefined {
   const parsed = parser.parse(xml) as unknown;
   if (!isRecord(parsed)) return undefined;
-  const rootEntry = Object.entries(parsed).find(([key]) => key !== '?xml');
+  const rootEntry = Object.entries(parsed).find(
+    ([key]) => !key.startsWith('?'),
+  );
   return rootEntry && isRecord(rootEntry[1]) ? rootEntry[1] : undefined;
 }
 
@@ -62,17 +65,28 @@ function childValues(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
+interface BooleanPathValues {
+  values: unknown[];
+  repeated: boolean;
+}
+
 function valuesAtPath(
   root: Record<string, unknown>,
   path: readonly string[],
-): unknown[] {
+): BooleanPathValues {
   let values: unknown[] = [root];
+  let repeated = false;
   for (const segment of path) {
-    values = values.flatMap((value) =>
-      isRecord(value) ? childValues(value[segment]) : [],
-    );
+    const nextValues: unknown[] = [];
+    for (const value of values) {
+      if (!isRecord(value)) continue;
+      const child = value[segment];
+      if (Array.isArray(child) && child.length > 1) repeated = true;
+      nextValues.push(...childValues(child));
+    }
+    values = nextValues;
   }
-  return values;
+  return { values, repeated };
 }
 
 function elementText(value: unknown): unknown {
@@ -93,7 +107,13 @@ export function assertValidBooleanElementPaths(
   if (!root) return;
 
   for (const path of paths) {
-    for (const value of valuesAtPath(root, path)) {
+    const pathValues = valuesAtPath(root, path);
+    if (pathValues.repeated) {
+      throw new Error(
+        `${target.objectLabel} response contains repeated xs:boolean element ${path.join('/')}`,
+      );
+    }
+    for (const value of pathValues.values) {
       requireValidLexeme(
         elementText(value),
         target,

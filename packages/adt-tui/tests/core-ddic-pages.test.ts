@@ -347,6 +347,19 @@ test('DOMA invalid detail boolean lexical forms fall back generically', () => {
   );
 });
 
+test('DOMA processing instructions do not bypass detail boolean validation', () => {
+  const xml = `<?validation enabled="yes"?>${schemaValidDomainDetailsXml().replace(
+    '<doma:lowercase>false</doma:lowercase>',
+    '<doma:lowercase>invalid</doma:lowercase>',
+  )}`;
+  const response = parseResponse(xml);
+  assert.equal(domainPage({ url: cases[0].url, response }), null);
+  assert.equal(
+    selectPageResult({ url: cases[0].url, response }).title,
+    cases[0].fallbackTitle,
+  );
+});
+
 test('DTEL renders schema-parsed inner details and valid boolean lexemes', async () => {
   const result = pageResultFor(cases[1], schemaValidDataElementDetailsXml());
   const frame = await renderContent(result);
@@ -363,6 +376,19 @@ test('DTEL invalid detail boolean lexical forms fall back generically', () => {
   const xml = schemaValidDataElementDetailsXml().replace(
     '<dtel:dataTypeLengthEnabled>1</dtel:dataTypeLengthEnabled>',
     '<dtel:dataTypeLengthEnabled>invalid</dtel:dataTypeLengthEnabled>',
+  );
+  const response = parseResponse(xml);
+  assert.equal(dataElementPage({ url: cases[1].url, response }), null);
+  assert.equal(
+    selectPageResult({ url: cases[1].url, response }).title,
+    cases[1].fallbackTitle,
+  );
+});
+
+test('DTEL repeated scalar detail booleans fall back generically', () => {
+  const xml = schemaValidDataElementDetailsXml().replace(
+    '<dtel:changeDocument>false</dtel:changeDocument>',
+    '<dtel:changeDocument>false</dtel:changeDocument><dtel:changeDocument>false</dtel:changeDocument>',
   );
   const response = parseResponse(xml);
   assert.equal(dataElementPage({ url: cases[1].url, response }), null);

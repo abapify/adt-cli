@@ -145,5 +145,7 @@ export function lifecycleText(
 export function metadataFields(
   rows: Array<[string, unknown]>,
 ): React.ReactNode[] {
-  return rows.map(([label, value]) => textField(label, value));
+  return rows
+    .map(([label, value]) => textField(label, value))
+    .filter((field) => field !== null);
 }
