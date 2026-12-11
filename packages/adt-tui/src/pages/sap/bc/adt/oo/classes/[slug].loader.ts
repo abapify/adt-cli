@@ -3,6 +3,7 @@
  */
 
 import { classesSchema, type ClassResponse } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../lib/source-boolean-validation';
 
 export type ClassMetadata = Extract<
   ClassResponse,
@@ -10,6 +11,7 @@ export type ClassMetadata = Extract<
 >['abapClass'];
 
 export function loadClass(xml: string): ClassMetadata {
+  assertValidSourceBooleanAttributes(xml, 'Class metadata');
   const parsed = classesSchema.parse(xml);
   if (!('abapClass' in parsed)) {
     throw new Error('Class metadata response does not contain abapClass');

@@ -6,6 +6,7 @@ import {
   groupsSchema,
   type FunctionGroupResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../lib/source-boolean-validation';
 
 export type FunctionGroupMetadata = Extract<
   FunctionGroupResponse,
@@ -13,6 +14,7 @@ export type FunctionGroupMetadata = Extract<
 >['abapFunctionGroup'];
 
 export function loadFunctionGroup(xml: string): FunctionGroupMetadata {
+  assertValidSourceBooleanAttributes(xml, 'Function group metadata');
   const parsed = groupsSchema.parse(xml);
   if (!('abapFunctionGroup' in parsed)) {
     throw new Error(

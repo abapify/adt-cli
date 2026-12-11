@@ -88,3 +88,40 @@ test('generic page handles whitespace-only interface names', () => {
     'INTF Interface',
   );
 });
+
+test('declines invalid xs:boolean lexical forms instead of coerced metadata', () => {
+  const xml = loadInterfaceXml().replace(
+    'abapsource:fixPointArithmetic="false"',
+    'abapsource:fixPointArithmetic="invalid"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(interfacePage({ url: interfaceUrl, response }), null);
+  assert.equal(
+    selectPageResult({ url: interfaceUrl, response }).title,
+    'INTF Interface',
+  );
+});
+
+test('declines invalid modeled boolean lexical forms', () => {
+  const xml = loadInterfaceXml().replace(
+    'abapoo:modeled="false"',
+    'abapoo:modeled="yes"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(interfacePage({ url: interfaceUrl, response }), null);
+});
+
+test('accepts xs:boolean lexical one and zero', () => {
+  const xml = loadInterfaceXml()
+    .replace(
+      'abapsource:fixPointArithmetic="false"',
+      'abapsource:fixPointArithmetic="1"',
+    )
+    .replace(
+      'abapsource:activeUnicodeCheck="false"',
+      'abapsource:activeUnicodeCheck="0"',
+    );
+  const response = parseResponse(xml);
+  const result = interfacePage({ url: interfaceUrl, response });
+  assert.equal(result?.title, 'Interface: ZIF_SAMPLE_INTERFACE');
+});

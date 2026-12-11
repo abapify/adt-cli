@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { parseResponse } from '../src/lib/parser';
+import { selectPageResult } from '../src/lib/select-page';
 import { functionGroupPage } from '../src/pages/sap/bc/adt/functions/groups/[slug]';
 
 const groupUrl = '/sap/bc/adt/functions/groups/ztest_function_group';
@@ -51,4 +52,32 @@ test('declines function group metadata without a required name', () => {
   );
   const response = parseResponse(xml);
   assert.equal(functionGroupPage({ url: groupUrl, response }), null);
+});
+
+test('declines invalid xs:boolean lexical forms instead of coerced metadata', () => {
+  const xml = loadFunctionGroupXml().replace(
+    'abapsource:fixPointArithmetic="true"',
+    'abapsource:fixPointArithmetic="invalid"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(functionGroupPage({ url: groupUrl, response }), null);
+  assert.equal(
+    selectPageResult({ url: groupUrl, response }).title,
+    'FUGR Function Group',
+  );
+});
+
+test('accepts xs:boolean lexical one and zero', () => {
+  const xml = loadFunctionGroupXml()
+    .replace(
+      'abapsource:fixPointArithmetic="true"',
+      'abapsource:fixPointArithmetic="1"',
+    )
+    .replace(
+      'abapsource:activeUnicodeCheck="true"',
+      'abapsource:activeUnicodeCheck="0"',
+    );
+  const response = parseResponse(xml);
+  const result = functionGroupPage({ url: groupUrl, response });
+  assert.equal(result?.title, 'Function Group: ZTEST_FUNCTION_GROUP');
 });

@@ -6,6 +6,7 @@ import {
   interfacesSchema,
   type InterfaceResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../lib/source-boolean-validation';
 
 export type InterfaceMetadata = Extract<
   InterfaceResponse,
@@ -13,6 +14,7 @@ export type InterfaceMetadata = Extract<
 >['abapInterface'];
 
 export function loadInterface(xml: string): InterfaceMetadata {
+  assertValidSourceBooleanAttributes(xml, 'Interface metadata');
   const parsed = interfacesSchema.parse(xml);
   if (!('abapInterface' in parsed)) {
     throw new Error(
