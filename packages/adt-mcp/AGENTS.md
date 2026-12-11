@@ -43,7 +43,11 @@ packages/adt-mcp/
 
 Each MCP tool lives in `src/lib/tools/<tool-name>.ts` and exports a single `register<ToolName>Tool(server, ctx)` function. Registration is wired in `tools/index.ts`.
 
-### 2. Schema-based serialisation – no manual XML
+### 2. Machine-readable indirect registration
+
+When a thin tool is registered through a config object or data-driven definitions table rather than a direct `server.tool('name', ...)` literal, use literal `toolName` / `toolDescription` properties for the registered name and description. `docs-sync` structural checks and stub generation rely on that convention; arbitrary `name` properties are not a registration contract.
+
+### 3. Schema-based serialisation – no manual XML
 
 Request bodies and response parsing **must** go through the typed schemas in `@abapify/adt-schemas`. The `@abapify/adt-client` adapter calls `schema.build()` / `schema.parse()` automatically when a contract is used.
 
@@ -64,15 +68,15 @@ const parsed = new XMLParser().parse(rawXml);
 
 If a required endpoint has no contract yet, add one to `@abapify/adt-contracts` first.
 
-### 3. No external XML parser dependency
+### 4. No external XML parser dependency
 
 `fast-xml-parser`, `xml2js`, and similar libraries must not be used. The XSD→schema→contract pipeline handles all XML.
 
-### 4. Tool surfaces: facade is the default
+### 5. Tool surfaces: facade is the default
 
 The absent/default tool surface is the canonical intent-based `facade`: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, and `sap_transport`. Fine-grained tools are the explicit advanced `full` surface; `both` is transitional/debug. Explicit server options win over `MCP_TOOL_SURFACE`, and invalid values fail startup. Registration ownership stays in `tools/index.ts`; do not duplicate surface-selection logic in callers. Embedded consumers that call exact fine-grained tool names must select `full` or `both` explicitly.
 
-### 5. Two transports, two state models
+### 6. Two transports, two state models
 
 The server supports **stdio** and **Streamable HTTP**. They share every tool handler but differ in state:
 
@@ -81,7 +85,7 @@ The server supports **stdio** and **Streamable HTTP**. They share every tool han
 
 Source of truth for the exact scenarios: [`openspec/changes/add-mcp-http-transport/specs/adt-mcp/spec.md`](../../openspec/changes/add-mcp-http-transport/specs/adt-mcp/spec.md). Do not duplicate the spec here.
 
-### 6. All tools return JSON text
+### 7. All tools return JSON text
 
 Every tool handler returns:
 
@@ -97,11 +101,11 @@ or on error:
 { isError: true, content: [{ type: 'text', text: 'Descriptive error message' }] }
 ```
 
-### 7. Zod for input validation
+### 8. Zod for input validation
 
 All tool inputs are declared with `z.string()`, `z.number()`, etc. The shared `connectionShape` (from `shared-schemas.ts`) is spread into every tool's schema.
 
-### 8. Write safety is enforced at registration
+### 9. Write safety is enforced at registration
 
 Every tool registered through `registerTools` is wrapped by the write-safety
 adapter in `src/lib/tools/write-safety.ts`. The default server posture is
