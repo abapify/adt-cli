@@ -18,14 +18,19 @@ export { PageRenderer } from './lib/PageRenderer';
 // Bounded content windowing for long read-only content
 export {
   WindowedRows,
+  useAdaptiveContentPageSize,
   useContentWindow,
   contentWindow,
   clampWindowOffset,
   pageWindowOffset,
   DEFAULT_CONTENT_PAGE_SIZE,
+  type AdaptiveContentPageSizeOptions,
   type ContentWindow,
+  type ContentWindowInput,
+  type PageWindowOffsetInput,
+  type UseContentWindowInput,
+  type WindowOffsetInput,
 } from './lib/content-window';
-
 // Context
 export { NavigationProvider, useNavigation } from './lib/context';
 

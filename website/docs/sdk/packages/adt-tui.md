@@ -24,12 +24,18 @@ export { Navigator } from '@abapify/adt-tui';
 export { PageRenderer } from '@abapify/adt-tui';
 export {
   WindowedRows,
+  useAdaptiveContentPageSize,
   useContentWindow,
   contentWindow,
   clampWindowOffset,
   pageWindowOffset,
   DEFAULT_CONTENT_PAGE_SIZE,
+  type AdaptiveContentPageSizeOptions,
   type ContentWindow,
+  type ContentWindowInput,
+  type PageWindowOffsetInput,
+  type UseContentWindowInput,
+  type WindowOffsetInput,
 } from '@abapify/adt-tui';
 export { NavigationProvider, useNavigation } from '@abapify/adt-tui';
 export {
@@ -94,10 +100,24 @@ care of history, rendering, and back-navigation.
 ## Bounded content windows
 
 Long row-based page content can use `WindowedRows` (or the lower-level
-`useContentWindow` helpers) to render a bounded slice with hidden-row evidence.
-Content paging uses `n`/`p` and terminal-delivered PageUp/PageDown keys; arrow
-keys remain reserved for menu navigation. The default is a deterministic
-20-row window rather than adaptive terminal-height layout. Rows are React
-nodes, so long rows may still wrap to multiple terminal lines. Ink broadcasts
-keyboard input to every input hook, so current pages are designed around at
-most one paged content window per page.
+`useAdaptiveContentPageSize`/`useContentWindow` helpers) to render a bounded
+slice with hidden-row evidence. Content paging uses `n`/`p` and
+terminal-delivered PageUp/PageDown keys; arrow keys remain reserved for menu
+navigation.
+
+When `stdout.rows` is available, the window size is the terminal height minus a
+conservative reserve for the `PageRenderer` frame, menu, footer,
+surface-specific static rows, and the maximum hidden-row indicator rows.
+Terminal resize re-renders recompute the budget. Tall terminals may use more
+rows than the old fixed windows; small terminals are clamped to at least one
+content row. When rows are unavailable or invalid (notably non-TTY output and
+`ink-testing-library`'s rows-less fake stdout), behavior remains deterministic:
+20 rows for generic `WindowedRows` content and 30 rows for the text/source
+preview. An explicit `pageSize` override still selects fixed-size behavior.
+
+This is not exact viewport geometry. Rows are React nodes, so long rows may
+wrap to multiple terminal lines; surrounding titles, menu items, metadata, and
+footers can wrap too. Indicator rows are conditional but conservatively
+reserved, and very short terminals can be smaller than the fixed surrounding
+UI. Ink broadcasts keyboard input to every input hook, so current pages are
+designed around at most one paged content window per page.

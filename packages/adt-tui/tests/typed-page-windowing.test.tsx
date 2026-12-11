@@ -6,7 +6,10 @@ import * as React from 'react';
 import type { ReactElement } from 'react';
 import { render } from 'ink-testing-library';
 import { parseResponse } from '../src/lib/parser';
+import { PageRenderer } from '../src/lib/PageRenderer';
+import type { PageResult } from '../src/lib/types';
 import { messageClassPage } from '../src/pages/sap/bc/adt/messageclass/[slug]';
+import { genericPage } from '../src/pages/GenericPage';
 import { TextPreview } from '../src/pages/_TextPreview';
 
 const messageClassUrl = '/sap/bc/adt/messageclass/ztest_messages';
@@ -51,6 +54,41 @@ function visibleMessageRows(frame: string): number {
   return frame
     .split('\n')
     .filter((line) => /^\s*\d{3}: Message\s\d{3}/.test(line)).length;
+}
+
+function frameRowCount(frame: string): number {
+  const rows = frame.split('\n').length;
+  return frame.endsWith('\n') ? rows - 1 : rows;
+}
+
+type InkInstance = ReturnType<typeof render>;
+
+/**
+ * ink-testing-library creates its rows-less fake stdout and performs the
+ * initial render before returning it. Inject rows afterwards, then rerender;
+ * the first fallback render is simply superseded for these adaptive tests.
+ */
+function rerenderWithRows(
+  instance: InkInstance,
+  rows: number,
+  tree: ReactElement,
+): void {
+  Object.defineProperty(instance.stdout, 'rows', {
+    value: rows,
+    configurable: true,
+    writable: true,
+  });
+  instance.rerender(tree);
+}
+
+function renderPageResult(result: PageResult): ReactElement {
+  return (
+    <PageRenderer
+      result={result}
+      onNavigate={() => undefined}
+      onBack={() => undefined}
+    />
+  );
 }
 
 test('MSAG page bounds long message lists and shows hidden-row evidence', async () => {
@@ -118,6 +156,34 @@ test('MSAG page with few messages renders all rows without indicators', async ()
   unmount();
 });
 
+test('MSAG page adapts below the fallback inside the full PageRenderer frame', async () => {
+  const response = parseResponse(buildLongMessageClassXml(50));
+  const result = messageClassPage({ url: messageClassUrl, response });
+  assert.ok(result);
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 24, renderPageResult(result));
+  await tick();
+
+  // frame/menu reserve is 11 rows; MSAG metadata/heading plus worst-case
+  // window chrome reserve 10 rows, leaving 3 rows in a 24-row terminal.
+  let frame = instance.lastFrame() ?? '';
+  assert.equal(visibleMessageRows(frame), 3);
+  assert.match(frame, /rows 1–3 of 50/);
+  assert.match(frame, /↓ 47 more rows/);
+  assert.ok(frameRowCount(frame) <= 24);
+
+  instance.stdin.write('n');
+  await tick();
+  frame = instance.lastFrame() ?? '';
+  assert.equal(visibleMessageRows(frame), 3);
+  assert.match(frame, /↑ 3 more rows/);
+  assert.match(frame, /rows 4–6 of 50/);
+  assert.match(frame, /↓ 44 more rows/);
+  assert.ok(frameRowCount(frame) <= 24);
+  instance.unmount();
+});
+
 test('TextPreview bounds long source and pages with n/p', async () => {
   const raw = Array.from(
     { length: 100 },
@@ -145,6 +211,73 @@ test('TextPreview bounds long source and pages with n/p', async () => {
   frame = lastFrame() ?? '';
   assert.match(frame, /lines 1–30 of 100/);
   unmount();
+});
+
+test('TextPreview adapts inside PageRenderer and recomputes when rows change', async () => {
+  const raw = Array.from(
+    { length: 100 },
+    (_, index) => `line-${String(index + 1).padStart(3, '0')}`,
+  ).join('\n');
+  const result: PageResult = {
+    title: 'Preview',
+    content: <TextPreview raw={raw} />,
+    menu: [{ key: 'back', label: 'Back', isBack: true }],
+    footer: 'test footer',
+  };
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 24, renderPageResult(result));
+  await tick();
+
+  // frame/menu reserve is 10 rows; preview margin plus worst-case window
+  // chrome reserve 3 rows, leaving 11 rows in a 24-row terminal.
+  let frame = instance.lastFrame() ?? '';
+  assert.match(frame, /line-001/);
+  assert.match(frame, /line-011/);
+  assert.doesNotMatch(frame, /line-012/);
+  assert.match(frame, /lines 1–11 of 100/);
+  assert.ok(frameRowCount(frame) <= 24);
+
+  rerenderWithRows(instance, 30, renderPageResult(result));
+  await tick();
+  frame = instance.lastFrame() ?? '';
+  assert.match(frame, /line-017/);
+  assert.doesNotMatch(frame, /line-018/);
+  assert.match(frame, /lines 1–17 of 100/);
+  assert.ok(frameRowCount(frame) <= 30);
+
+  instance.stdin.write('n');
+  await tick();
+  frame = instance.lastFrame() ?? '';
+  assert.match(frame, /↑ 17 more lines/);
+  assert.match(frame, /lines 18–34 of 100/);
+  assert.ok(frameRowCount(frame) <= 30);
+  instance.unmount();
+});
+
+test('generic source pages include their own URL and endpoint rows in the TextPreview budget', async () => {
+  const raw = Array.from(
+    { length: 100 },
+    (_, index) => `line-${String(index + 1).padStart(3, '0')}`,
+  ).join('\n');
+  const result = genericPage({
+    url: '/sap/bc/adt/oo/classes/zcl_test/source/main',
+    response: { raw, kind: 'text', data: {}, links: [] },
+  });
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 24, renderPageResult(result));
+  await tick();
+
+  // frame/menu reserve 10 + generic URL/endpoint rows 2 + preview
+  // margin/window chrome 3 leaves 9 rows in a 24-row terminal.
+  const frame = instance.lastFrame() ?? '';
+  assert.match(frame, /line-001/);
+  assert.match(frame, /line-009/);
+  assert.doesNotMatch(frame, /line-010/);
+  assert.match(frame, /lines 1–9 of 100/);
+  assert.ok(frameRowCount(frame) <= 24);
+  instance.unmount();
 });
 
 test('TextPreview omits paging controls when source fits in one window', async () => {

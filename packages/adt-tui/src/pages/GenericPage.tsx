@@ -78,6 +78,7 @@ export function genericPage({ url, response }: PageProps): PageResult {
   const menu = buildMenu(url, response);
   const endpoint = objectEndpointForUrl(url);
   const objectName = url.split('?')[0].split('/').filter(Boolean).at(-1);
+  const textPreviewSurfaceReserveRows = 1 + (endpoint ? 1 : 0);
 
   const content = (
     <Box flexDirection="column">
@@ -92,6 +93,7 @@ export function genericPage({ url, response }: PageProps): PageResult {
         <TextPreview
           key={url}
           raw={response.raw}
+          surfaceReserveRows={textPreviewSurfaceReserveRows}
         />
       ) : (
         <Box

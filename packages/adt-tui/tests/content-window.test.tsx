@@ -16,60 +16,144 @@ function tick(): Promise<void> {
 }
 
 test('clampWindowOffset keeps offsets on valid aligned page starts', () => {
-  assert.equal(clampWindowOffset(-5, 100, 20), 0);
-  assert.equal(clampWindowOffset(0, 100, 20), 0);
-  assert.equal(clampWindowOffset(95, 100, 20), 80);
-  assert.equal(clampWindowOffset(1000, 100, 20), 80);
+  assert.equal(clampWindowOffset({ offset: -5, total: 100, pageSize: 20 }), 0);
+  assert.equal(clampWindowOffset({ offset: 0, total: 100, pageSize: 20 }), 0);
+  assert.equal(clampWindowOffset({ offset: 95, total: 100, pageSize: 20 }), 80);
+  assert.equal(
+    clampWindowOffset({ offset: 1000, total: 100, pageSize: 20 }),
+    80,
+  );
   // partial final content forms a short aligned page rather than overlapping
-  assert.equal(clampWindowOffset(40, 45, 20), 40);
-  assert.equal(clampWindowOffset(30, 45, 20), 20);
+  assert.equal(clampWindowOffset({ offset: 40, total: 45, pageSize: 20 }), 40);
+  assert.equal(clampWindowOffset({ offset: 30, total: 45, pageSize: 20 }), 20);
   // content smaller than the window never scrolls
-  assert.equal(clampWindowOffset(10, 15, 20), 0);
+  assert.equal(clampWindowOffset({ offset: 10, total: 15, pageSize: 20 }), 0);
 });
 
-test('pageWindowOffset steps one page in each direction within bounds', () => {
-  assert.equal(pageWindowOffset(0, 100, 20, 1), 20);
-  assert.equal(pageWindowOffset(20, 100, 20, -1), 0);
-  assert.equal(pageWindowOffset(0, 100, 20, -1), 0);
-  assert.equal(pageWindowOffset(60, 100, 20, 1), 80);
-  assert.equal(pageWindowOffset(80, 100, 20, 1), 80);
-});
+test('pageWindowOffset steps one aligned page within bounds', () => {
+  const cases: Array<{
+    name: string;
+    input: Parameters<typeof pageWindowOffset>[0];
+    expected: number;
+  }> = [
+    {
+      name: 'forward from the first page',
+      input: { offset: 0, total: 100, pageSize: 20, direction: 1 },
+      expected: 20,
+    },
+    {
+      name: 'backward from the second page',
+      input: { offset: 20, total: 100, pageSize: 20, direction: -1 },
+      expected: 0,
+    },
+    {
+      name: 'backward clamps at the first page',
+      input: { offset: 0, total: 100, pageSize: 20, direction: -1 },
+      expected: 0,
+    },
+    {
+      name: 'forward clamps at the aligned final page',
+      input: { offset: 60, total: 100, pageSize: 20, direction: 1 },
+      expected: 80,
+    },
+    {
+      name: 'forward stays at the final page',
+      input: { offset: 80, total: 100, pageSize: 20, direction: 1 },
+      expected: 80,
+    },
+    {
+      name: 'partial final page forms a short aligned page',
+      input: { offset: 20, total: 45, pageSize: 20, direction: 1 },
+      expected: 40,
+    },
+    {
+      name: 'backward from a partial final page does not overlap',
+      input: { offset: 40, total: 45, pageSize: 20, direction: -1 },
+      expected: 20,
+    },
+    {
+      name: 'backward from a middle aligned page',
+      input: { offset: 20, total: 45, pageSize: 20, direction: -1 },
+      expected: 0,
+    },
+    {
+      name: 'backward clamps when content barely exceeds one page',
+      input: { offset: 20, total: 25, pageSize: 20, direction: -1 },
+      expected: 0,
+    },
+  ];
 
-test('pageWindowOffset retreats from a partial final page without overlap', () => {
-  assert.equal(pageWindowOffset(20, 45, 20, 1), 40);
-  assert.equal(pageWindowOffset(40, 45, 20, -1), 20);
-  assert.equal(pageWindowOffset(20, 45, 20, -1), 0);
-  assert.equal(pageWindowOffset(20, 25, 20, -1), 0);
+  for (const { name, input, expected } of cases) {
+    assert.equal(pageWindowOffset(input), expected, name);
+  }
 });
 
 test('pageWindowOffset validates before arithmetic and clamps large safe offsets', () => {
   assert.throws(
-    () => pageWindowOffset(Number.EPSILON, 100, 20, 1),
+    () =>
+      pageWindowOffset({
+        offset: Number.EPSILON,
+        total: 100,
+        pageSize: 20,
+        direction: 1,
+      }),
     /offset must be a safe integer/,
   );
-  assert.equal(pageWindowOffset(Number.MAX_SAFE_INTEGER, 100, 20, 1), 80);
+  assert.equal(
+    pageWindowOffset({
+      offset: Number.MAX_SAFE_INTEGER,
+      total: 100,
+      pageSize: 20,
+      direction: 1,
+    }),
+    80,
+  );
 });
 
 test('contentWindow slices [start, end) clamped to total', () => {
-  assert.deepEqual(contentWindow(100, 0, 20), [0, 20]);
-  assert.deepEqual(contentWindow(100, 80, 20), [80, 100]);
-  assert.deepEqual(contentWindow(95, 90, 20), [80, 95]);
-  assert.deepEqual(contentWindow(10, 0, 20), [0, 10]);
+  assert.deepEqual(
+    contentWindow({ total: 100, offset: 0, pageSize: 20 }),
+    [0, 20],
+  );
+  assert.deepEqual(
+    contentWindow({ total: 100, offset: 80, pageSize: 20 }),
+    [80, 100],
+  );
+  assert.deepEqual(
+    contentWindow({ total: 95, offset: 90, pageSize: 20 }),
+    [80, 95],
+  );
+  assert.deepEqual(
+    contentWindow({ total: 10, offset: 0, pageSize: 20 }),
+    [0, 10],
+  );
 });
 
 test('window math rejects invalid public inputs before producing bad slices', () => {
-  assert.throws(() => contentWindow(10, 0, 0), /pageSize must be positive/);
-  assert.throws(() => contentWindow(-1, 0, 20), /total must be non-negative/);
   assert.throws(
-    () => contentWindow(10, 0.5, 20),
+    () => contentWindow({ total: 10, offset: 0, pageSize: 0 }),
+    /pageSize must be positive/,
+  );
+  assert.throws(
+    () => contentWindow({ total: -1, offset: 0, pageSize: 20 }),
+    /total must be non-negative/,
+  );
+  assert.throws(
+    () => contentWindow({ total: 10, offset: 0.5, pageSize: 20 }),
     /offset must be a safe integer/,
   );
   assert.throws(
-    () => contentWindow(10, 0, 1.5),
+    () => contentWindow({ total: 10, offset: 0, pageSize: 1.5 }),
     /pageSize must be a safe integer/,
   );
   assert.throws(
-    () => pageWindowOffset(0.5, 100, 20, -1),
+    () =>
+      pageWindowOffset({
+        offset: 0.5,
+        total: 100,
+        pageSize: 20,
+        direction: -1,
+      }),
     /offset must be a safe integer/,
   );
 });
