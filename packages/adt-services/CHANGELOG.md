@@ -1,3 +1,7 @@
+## 0.4.176 (2026-12-11)
+
+This was a version bump only for adt-services to align it with other projects, there were no code changes.
+
 ## 0.4.175 (2026-12-11)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.

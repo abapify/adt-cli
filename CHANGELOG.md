@@ -1,3 +1,14 @@
+## 0.4.176 (2026-12-11)
+
+### 🚀 Features
+
+- **tui:** add typed CDS/RAP source pages ([#549](https://github.com/abapify/adt-cli/pull/549))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.175 (2026-12-11)
 
 ### 🚀 Features
