@@ -46,21 +46,21 @@ type GctsRidOperation = (
 interface GctsRidToolConfig {
   server: McpServer;
   ctx: ToolContext;
-  name: string;
-  description: string;
+  toolName: string;
+  toolDescription: string;
   execute: GctsRidOperation;
 }
 
 function registerGctsRidTool({
   server,
   ctx,
-  name,
-  description,
+  toolName,
+  toolDescription,
   execute,
 }: GctsRidToolConfig): void {
   server.tool(
-    name,
-    description,
+    toolName,
+    toolDescription,
     { ...sessionOrConnectionShape, rid: z.string().describe('Repository ID') },
     async (args, extra) => execute(ctx, args, extra ?? {}),
   );
@@ -68,44 +68,47 @@ function registerGctsRidTool({
 
 const GCTS_RID_TOOL_DEFINITIONS = {
   getRepo: {
-    name: 'gcts_get_repo',
-    description: 'Get a single gCTS repository by RID',
+    toolName: 'gcts_get_repo',
+    toolDescription: 'Get a single gCTS repository by RID',
     execute: executeGctsGetRepoRead,
   },
   cloneRepo: {
-    name: 'gcts_clone_repo',
-    description: 'Clone an existing gCTS repository (POST /clone)',
+    toolName: 'gcts_clone_repo',
+    toolDescription: 'Clone an existing gCTS repository (POST /clone)',
     execute: executeGctsCloneRepo,
   },
   deleteRepo: {
-    name: 'gcts_delete_repo',
-    description: 'Delete a gCTS repository (DELETE /repository/<rid>)',
+    toolName: 'gcts_delete_repo',
+    toolDescription: 'Delete a gCTS repository (DELETE /repository/<rid>)',
     execute: executeGctsDeleteRepo,
   },
   pull: {
-    name: 'gcts_pull',
-    description: 'Pull a gCTS repository (GET /pullByCommit)',
+    toolName: 'gcts_pull',
+    toolDescription: 'Pull a gCTS repository (GET /pullByCommit)',
     execute: executeGctsPull,
   },
   push: {
-    name: 'gcts_push',
-    description: 'Push a gCTS repository (GET /push)',
+    toolName: 'gcts_push',
+    toolDescription: 'Push a gCTS repository (GET /push)',
     execute: executeGctsPush,
   },
   listBranches: {
-    name: 'gcts_list_branches',
-    description: 'List branches of a gCTS repository',
+    toolName: 'gcts_list_branches',
+    toolDescription: 'List branches of a gCTS repository',
     execute: executeGctsListBranchesRead,
   },
   log: {
-    name: 'gcts_log',
-    description: 'Show the commit history of a gCTS repository',
+    toolName: 'gcts_log',
+    toolDescription: 'Show the commit history of a gCTS repository',
     execute: executeGctsLogRead,
   },
 } as const;
 
 function createGctsRidToolRegistrar(
-  definition: Pick<GctsRidToolConfig, 'name' | 'description' | 'execute'>,
+  definition: Pick<
+    GctsRidToolConfig,
+    'toolName' | 'toolDescription' | 'execute'
+  >,
 ): (server: McpServer, ctx: ToolContext) => void {
   return (server, ctx) => registerGctsRidTool({ server, ctx, ...definition });
 }
