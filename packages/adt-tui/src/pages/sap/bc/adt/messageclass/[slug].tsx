@@ -80,7 +80,12 @@ export function messageClassPage({
     icon: '💬',
     color: 'yellow',
     subtitle: messageClass.version,
-    content: <MessageClassContent messageClass={messageClass} />,
+    content: (
+      <MessageClassContent
+        key={url}
+        messageClass={messageClass}
+      />
+    ),
     menu: buildMenu(url, messageClass, response),
     footer:
       '[o] raw body | [e] Eclipse ADT | read-only message class navigation',

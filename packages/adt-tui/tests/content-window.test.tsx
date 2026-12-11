@@ -42,6 +42,14 @@ test('pageWindowOffset retreats from a partial final page without overlap', () =
   assert.equal(pageWindowOffset(20, 25, 20, -1), 0);
 });
 
+test('pageWindowOffset validates before arithmetic and clamps large safe offsets', () => {
+  assert.throws(
+    () => pageWindowOffset(Number.EPSILON, 100, 20, 1),
+    /offset must be a safe integer/,
+  );
+  assert.equal(pageWindowOffset(Number.MAX_SAFE_INTEGER, 100, 20, 1), 80);
+});
+
 test('contentWindow slices [start, end) clamped to total', () => {
   assert.deepEqual(contentWindow(100, 0, 20), [0, 20]);
   assert.deepEqual(contentWindow(100, 80, 20), [80, 100]);

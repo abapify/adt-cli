@@ -78,6 +78,33 @@ test('MSAG page bounds long message lists and shows hidden-row evidence', async 
   unmount();
 });
 
+test('MSAG window state resets when the object URL changes', async () => {
+  const response = parseResponse(buildLongMessageClassXml(50));
+  const contentFor = (url: string): ReactElement => {
+    const result = messageClassPage({ url, response });
+    assert.ok(result);
+    return result.content as ReactElement;
+  };
+  const firstUrl = `${messageClassUrl}_first`;
+  const secondUrl = `${messageClassUrl}_second`;
+
+  const { lastFrame, stdin, rerender, unmount } = render(contentFor(firstUrl));
+  await tick();
+
+  stdin.write('n');
+  await tick();
+  assert.match(lastFrame() ?? '', /rows 21–40 of 50/);
+
+  rerender(contentFor(secondUrl));
+  await tick();
+  assert.match(lastFrame() ?? '', /rows 1–20 of 50/);
+
+  rerender(contentFor(firstUrl));
+  await tick();
+  assert.match(lastFrame() ?? '', /rows 1–20 of 50/);
+  unmount();
+});
+
 test('MSAG page with few messages renders all rows without indicators', async () => {
   const response = parseResponse(loadMessageClassXml());
   const result = messageClassPage({ url: messageClassUrl, response });

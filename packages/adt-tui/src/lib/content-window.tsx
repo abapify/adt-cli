@@ -64,8 +64,12 @@ export function pageWindowOffset(
   pageSize: number,
   direction: 1 | -1,
 ): number {
-  validateWindowInputs(total, pageSize, offset);
-  return clampWindowOffset(offset + direction * pageSize, total, pageSize);
+  const visibleOffset = clampWindowOffset(offset, total, pageSize);
+  return clampWindowOffset(
+    visibleOffset + direction * pageSize,
+    total,
+    pageSize,
+  );
 }
 
 /**

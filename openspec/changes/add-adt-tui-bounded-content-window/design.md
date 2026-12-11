@@ -30,5 +30,5 @@ Assumption: at most one `WindowedRows`/paged window per page, because Ink broadc
 
 ## Integrations
 
-- MSAG typed page: message rows are built as a keyed React-node array and rendered through `WindowedRows`. Metadata fields above the list stay static.
+- MSAG typed page: message rows are built as a keyed React-node array and rendered through `WindowedRows`. The content component itself is keyed by object URL so paging state cannot transfer between objects during navigation. Metadata fields above the list stay static.
 - `_TextPreview`: refactored onto `useContentWindow`; for content longer than one window the footer format (`lines X–Y of N · [n] next page [p] previous page`) is preserved, while short content omits inactive paging controls. Offsets remain aligned to page multiples as before, so backward paging does not overlap rows after a short final page.

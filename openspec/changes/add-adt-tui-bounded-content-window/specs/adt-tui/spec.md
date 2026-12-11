@@ -46,6 +46,11 @@ The TUI message-class page SHALL render message rows through the shared bounded 
 - **THEN** the rendered output shows only a bounded slice of message rows
 - **AND** hidden-row evidence appears below (and above once paged) the visible slice
 
+#### Scenario: navigation moves to another object
+
+- **WHEN** the user pages within one message class and then opens or returns to a different object URL
+- **THEN** the message window resets to that object's first page instead of carrying over the previous object's offset
+
 ### Requirement: bounded window inputs and dynamic row counts
 
 The bounded content-window contract SHALL reject non-integer, negative, or non-positive window inputs that cannot produce a meaningful slice, use aligned non-overlapping page starts, and page relative to the currently visible clamped window when row counts shrink.
