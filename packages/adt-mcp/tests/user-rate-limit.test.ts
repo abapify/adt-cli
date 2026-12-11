@@ -649,6 +649,43 @@ describe('MCP user quota Streamable HTTP integration (loopback/mock evidence)', 
     }
   });
 
+  it('keeps quota state independent for multiple embedded HTTP handlers in one process', async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => 60_000);
+    const firstServer = await startTestServer({
+      trustForwardedAuth: true,
+      mcpUserRateLimitPerMinute: 1,
+    });
+    const secondServer = await startTestServer({
+      trustForwardedAuth: true,
+      mcpUserRateLimitPerMinute: 1,
+    });
+    const firstHarness = await connectHttpUser({
+      url: firstServer.url,
+      user: 'alice',
+    });
+    const secondHarness = await connectHttpUser({
+      url: secondServer.url,
+      user: 'alice',
+    });
+    try {
+      const first = await disconnectOnce(firstHarness.client);
+      assert.equal(first.isError, undefined, resultText(first));
+      rateLimitPayload(await disconnectOnce(firstHarness.client));
+
+      const independentHandler = await disconnectOnce(secondHarness.client);
+      assert.equal(
+        independentHandler.isError,
+        undefined,
+        'a second embedded handler owns an independent in-memory allowance',
+      );
+    } finally {
+      await firstHarness.transport.close();
+      await secondHarness.transport.close();
+      await firstServer.close();
+      await secondServer.close();
+    }
+  });
+
   it('keeps explicit embedded zero disabled even when the environment enables a quota', async () => {
     const previous = process.env.MCP_USER_RATE_LIMIT_PER_MINUTE;
     process.env.MCP_USER_RATE_LIMIT_PER_MINUTE = '1';

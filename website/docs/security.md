@@ -321,7 +321,7 @@ identity tuple is hashed to a fixed-length SHA-256 hex key so raw principal PII
 is not retained in the in-memory limiter map and composite key parts cannot
 collide by concatenation.
 
-The shared process/handler limiter counts every registered tool-call dispatch
+The shared per-handler limiter counts every registered tool-call dispatch
 once, including reads, writes, transport/session lifecycle tools, and calls
 later denied by write safety or scope. `tools/list`, initialize, health, and
 other non-tool methods do not count. Enforcement runs before write-safety
@@ -335,9 +335,10 @@ and perform no lease or SAP I/O.
 
 Evidence is static, unit, and in-process mock/loopback HTTP coverage only; no
 live SAP or BTP validation is claimed. The store is bounded in-memory and
-per-process, using a reserved overflow bucket so same-window key churn cannot
-evict and reset active users. It is not a multi-instance global fairness
-mechanism, hosted governance, central audit, or SAP-bound concurrency control.
+scoped to one HTTP handler, using a reserved overflow bucket so same-window key
+churn cannot evict and reset active users. It is not a multi-instance global
+fairness mechanism, hosted governance, central audit, or SAP-bound concurrency
+control.
 The stdio transport is exempt; direct embedded use of `registerTools` remains an
 escape hatch without quota semantics.
 
@@ -749,7 +750,7 @@ around them today rather than assuming undocumented controls exist.
    is still no ARC-1-style hosted governance layer combining server ceilings,
    identity-aware user role scopes, centrally governed per-user quota policy,
    dynamic tool pruning, centralized audit, and validated BTP operation. The
-   HTTP MCP transport now has an optional local per-process per-principal
+   HTTP MCP transport now has an optional local per-HTTP-handler per-principal
    tool-call quota, but it is disabled by default and is not a hosted or
    multi-instance governance control. Existing OAuth and
    destination-aware scoped-invocation machinery is narrower and

@@ -40,11 +40,11 @@ cost weighting is out of scope.
 ### Requirement: Shared bounded in-memory limiter
 
 When enabled, one limiter instance SHALL be shared across all HTTP MCP
-sessions owned by one server handler/process. A per-session limiter SHALL NOT
-be used. The store SHALL be in-memory and per-process only, SHALL use
-deterministic expiry-bounded cleanup, and SHALL prevent same-window key churn
-from evicting and resetting established active user allowances. Multi-instance
-global fairness is not provided.
+sessions owned by one server handler. A per-session limiter SHALL NOT be used.
+The store SHALL be handler-scoped in-memory, use deterministic expiry-bounded
+cleanup, and prevent same-window key churn from evicting and resetting
+established active user allowances. Multi-instance global fairness is not
+provided.
 
 #### Scenario: Two sessions for one principal share allowance
 
@@ -61,6 +61,13 @@ global fairness is not provided.
 - **THEN** expired entries are purged first, excess new keys share the bounded
   overflow bucket, and the active principal's established allowance is not
   evicted or reset
+
+#### Scenario: Embedded handlers do not share quota state
+
+- **GIVEN** two embedded HTTP handlers exist in one process with the quota
+  enabled
+- **WHEN** the same authenticated principal uses both handlers in one window
+- **THEN** each handler consumes an independent per-handler allowance
 
 ### Requirement: Trusted session-lifetime identity keying
 

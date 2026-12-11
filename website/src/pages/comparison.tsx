@@ -63,7 +63,8 @@ const scorecardRows: ScorecardRowData[] = [
         validated BTP operation evidence. The explicit hyperfocused MCP surface
         exists, but it does not support destination/scoped execution in this
         slice. Its optional local HTTP per-principal tool-call quota is disabled
-        by default and per-process, not hosted governance.
+        by default and scoped in memory to each HTTP handler, not hosted
+        governance.
       </>
     ),
     links: (
@@ -456,7 +457,7 @@ function McpRow(): React.JSX.Element {
         emits baseline browser/security headers, and applies a configurable
         per-client-IP fixed-window edge rate limit (600 requests per minute by
         default) before authentication. HTTP also has an optional,
-        default-disabled, in-memory per-process per-authenticated-principal
+        default-disabled, in-memory per-HTTP-handler per-authenticated-principal
         tool-call quota for Layer-2 fairness. Supported stdio/embedded and HTTP
         MCP composition additionally uses a default-on Layer-3 SAP-bound FIFO
         semaphore (10 concurrent logical SAP operations per MCP server or HTTP

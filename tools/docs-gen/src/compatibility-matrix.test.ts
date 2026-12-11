@@ -191,35 +191,81 @@ describe('compatibility evidence matrix', () => {
         ),
         'utf8',
       ),
-    ) as BenchmarkArtifact;
+    ) as Partial<BenchmarkArtifact> | null;
     const page = readFileSync(
       join(ROOT, 'website/src/pages/comparison.tsx'),
       'utf8',
     );
-    const facadeValues = [
-      benchmark.comparison.toolCount.baseline,
-      benchmark.comparison.toolCount.productionFacade,
-      benchmark.comparison.toolsListResultJsonUtf8Bytes.baseline,
-      benchmark.comparison.toolsListResultJsonUtf8Bytes.productionFacade,
-      benchmark.comparison.inputSchemaUtf8Bytes.baseline,
-      benchmark.comparison.inputSchemaUtf8Bytes.productionFacade,
-      benchmark.comparison.approximateToolsListTokens.baseline,
-      benchmark.comparison.approximateToolsListTokens.productionFacade,
-      benchmark.hyperfocusedSurface.surface.toolCount,
-      benchmark.hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes,
-      benchmark.hyperfocusedSurface.surface.inputSchemas.utf8Bytes,
-      benchmark.hyperfocusedSurface.surface.toolsListResultJson
-        .approximateTokens.tokens,
+    const facadeValues: Array<[string, unknown]> = [
+      [
+        'comparison.toolCount.baseline',
+        benchmark?.comparison?.toolCount.baseline,
+      ],
+      [
+        'comparison.toolCount.productionFacade',
+        benchmark?.comparison?.toolCount.productionFacade,
+      ],
+      [
+        'comparison.toolsListResultJsonUtf8Bytes.baseline',
+        benchmark?.comparison?.toolsListResultJsonUtf8Bytes.baseline,
+      ],
+      [
+        'comparison.toolsListResultJsonUtf8Bytes.productionFacade',
+        benchmark?.comparison?.toolsListResultJsonUtf8Bytes.productionFacade,
+      ],
+      [
+        'comparison.inputSchemaUtf8Bytes.baseline',
+        benchmark?.comparison?.inputSchemaUtf8Bytes.baseline,
+      ],
+      [
+        'comparison.inputSchemaUtf8Bytes.productionFacade',
+        benchmark?.comparison?.inputSchemaUtf8Bytes.productionFacade,
+      ],
+      [
+        'comparison.approximateToolsListTokens.baseline',
+        benchmark?.comparison?.approximateToolsListTokens.baseline,
+      ],
+      [
+        'comparison.approximateToolsListTokens.productionFacade',
+        benchmark?.comparison?.approximateToolsListTokens.productionFacade,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolCount',
+        benchmark?.hyperfocusedSurface?.surface.toolCount,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolsListResultJson.utf8Bytes',
+        benchmark?.hyperfocusedSurface?.surface.toolsListResultJson.utf8Bytes,
+      ],
+      [
+        'hyperfocusedSurface.surface.inputSchemas.utf8Bytes',
+        benchmark?.hyperfocusedSurface?.surface.inputSchemas.utf8Bytes,
+      ],
+      [
+        'hyperfocusedSurface.surface.toolsListResultJson.approximateTokens.tokens',
+        benchmark?.hyperfocusedSurface?.surface.toolsListResultJson
+          .approximateTokens.tokens,
+      ],
     ];
-    for (const value of facadeValues) {
+    for (const [path, value] of facadeValues) {
+      if (typeof value !== 'number') {
+        assert.fail(`benchmark artifact lacks numeric ${path}`);
+      }
       assert.ok(
         page.includes(numberEvidence(value)),
-        `comparison page lacks benchmark evidence ${value}`,
+        `comparison page lacks benchmark evidence ${path}=${value}`,
       );
+    }
+    const roundTrips = benchmark?.comparison?.canonicalRoundTrips;
+    if (
+      typeof roundTrips?.baselineTotal !== 'number' ||
+      typeof roundTrips.productionFacadeTotal !== 'number'
+    ) {
+      assert.fail('benchmark artifact lacks numeric canonical round trips');
     }
     assert.ok(
       page.includes(
-        `${benchmark.comparison.canonicalRoundTrips.baselineTotal} → ${benchmark.comparison.canonicalRoundTrips.productionFacadeTotal}`,
+        `${roundTrips.baselineTotal} → ${roundTrips.productionFacadeTotal}`,
       ),
       'comparison page lacks canonical round-trip evidence',
     );
