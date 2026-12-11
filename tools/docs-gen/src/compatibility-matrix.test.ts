@@ -139,10 +139,19 @@ describe('compatibility evidence matrix', () => {
     assert.equal(row('CLAS').lifecycle.tui.read.state, 'native');
     assert.equal(row('INCL').lifecycle.tui.read.state, 'native');
     assert.equal(row('PROG/I').lifecycle.tui.read.state, 'native');
-    for (const type of ['DDLS', 'DCLS', 'SRVD', 'BDEF']) {
+    for (const type of [
+      'DDLS',
+      'DCLS',
+      'SRVD',
+      'BDEF',
+      'DOMA',
+      'DTEL',
+      'TABL',
+      'TABL/DS',
+    ]) {
       assert.equal(row(type).lifecycle.tui.read.state, 'native');
     }
-    assert.equal(row('TABL').lifecycle.tui.read.state, 'generic-fallback');
+    assert.equal(row('TTYP').lifecycle.tui.read.state, 'generic-fallback');
     assert.equal(row('CLAS').lifecycle.tui.write.state, 'unsupported');
   });
 

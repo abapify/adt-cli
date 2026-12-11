@@ -32,6 +32,7 @@ test('recognizes every registered read-only object endpoint family', () => {
       'SRVB',
       'SRVD',
       'TABL',
+      'TABL/DS',
       'TRAN',
       'TTYP',
       'VIEW',
@@ -45,12 +46,16 @@ test('recognizes every registered read-only object endpoint family', () => {
   }
 });
 
-test('registers typed routes for CDS/RAP source families only where implemented', () => {
+test('registers typed routes only where implemented', () => {
   const typedRoutes = new Map([
     ['DDLS', '/sap/bc/adt/ddic/ddl/sources/:slug'],
     ['DCLS', '/sap/bc/adt/acm/dcl/sources/:slug'],
     ['SRVD', '/sap/bc/adt/ddic/srvd/sources/:slug'],
     ['BDEF', '/sap/bc/adt/bo/behaviordefinitions/:slug'],
+    ['DOMA', '/sap/bc/adt/ddic/domains/:slug'],
+    ['DTEL', '/sap/bc/adt/ddic/dataelements/:slug'],
+    ['TABL', '/sap/bc/adt/ddic/tables/:slug'],
+    ['TABL/DS', '/sap/bc/adt/ddic/structures/:slug'],
   ]);
 
   for (const endpoint of ADT_OBJECT_ENDPOINTS) {

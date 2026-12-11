@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import * as React from 'react';
@@ -10,6 +11,8 @@ import { App } from '../src/App';
 import { PageRenderer } from '../src/lib/PageRenderer';
 import type { PageResult } from '../src/lib/types';
 import { messageClassPage } from '../src/pages/sap/bc/adt/messageclass/[slug]';
+import { domainPage } from '../src/pages/sap/bc/adt/ddic/domains/[slug]';
+import { dataElementPage } from '../src/pages/sap/bc/adt/ddic/dataelements/[slug]';
 import { genericPage } from '../src/pages/GenericPage';
 import { TextPreview } from '../src/pages/_TextPreview';
 
@@ -185,6 +188,140 @@ test('MSAG page adapts below the fallback inside the full PageRenderer frame', a
   assert.match(frame, /↑ 3 more rows/);
   assert.match(frame, /rows 4–6 of 50/);
   assert.match(frame, /↓ 44 more rows/);
+  assert.ok(frameRowCount(frame) <= 24);
+  instance.unmount();
+});
+
+function schemaValidDomainWindowXml(fixValueCount: number): string {
+  const fixValues = Array.from({ length: fixValueCount }, (_, index) => {
+    const position = index + 1;
+    return `<doma:fixValue><doma:position>${position}</doma:position><doma:low>V${position}</doma:low><doma:high></doma:high><doma:text>Value ${position}</doma:text></doma:fixValue>`;
+  }).join('');
+  return `<doma:domain xmlns:doma="http://www.sap.com/dictionary/domain" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDOM_WINDOW" adtcore:type="DOMA/DD" adtcore:version="active" adtcore:description="Schema-shaped window fixture">
+  <doma:content>
+    <doma:typeInformation><doma:datatype>CHAR</doma:datatype><doma:length>10</doma:length><doma:decimals>0</doma:decimals></doma:typeInformation>
+    <doma:outputInformation><doma:length>10</doma:length><doma:style>normal</doma:style><doma:conversionExit>ALPHA</doma:conversionExit><doma:signExists>false</doma:signExists><doma:lowercase>false</doma:lowercase><doma:ampmFormat>false</doma:ampmFormat></doma:outputInformation>
+    <doma:valueInformation>
+      <doma:valueTableRef adtcore:name="ZTAB" adtcore:type="TABL/DT" />
+      <doma:appendExists>false</doma:appendExists>
+      <doma:fixValues>${fixValues}</doma:fixValues>
+    </doma:valueInformation>
+  </doma:content>
+</doma:domain>`;
+}
+
+function visibleDomainFixedValueRows(frame: string): number {
+  return frame.split('\n').filter((line) => /^\s*\d+: V\d+/.test(line)).length;
+}
+
+test('DOMA page bounds fixed values and fits an adaptive PageRenderer frame', async () => {
+  const response = parseResponse(schemaValidDomainWindowXml(50));
+  const result = domainPage({
+    url: '/sap/bc/adt/ddic/domains/zdom_window',
+    response,
+  });
+  assert.ok(result, 'domain page should match the schema-shaped document');
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 40, renderPageResult(result));
+  await tick();
+
+  // Frame/menu reserve is 10 rows and three core metadata rows are static.
+  // Worst-case window chrome reserve leaves 25 shared detail rows, of which
+  // 11 are metadata rows and one is the fixed-values heading.
+  const frame = stripVTControlCharacters(instance.lastFrame() ?? '');
+  assert.equal(visibleDomainFixedValueRows(frame), 13);
+  assert.match(frame, /rows 1–25 of 62/);
+  assert.match(frame, /↓ 37 more rows/);
+  assert.match(frame, /Data Type: CHAR/);
+  assert.ok(frameRowCount(frame) <= 40);
+  instance.unmount();
+});
+
+test('DOMA shared content window state resets when the object URL changes', async () => {
+  const response = parseResponse(schemaValidDomainWindowXml(50));
+  const contentFor = (url: string): ReactElement => {
+    const result = domainPage({ url, response });
+    assert.ok(result);
+    return result.content as ReactElement;
+  };
+  const firstUrl = '/sap/bc/adt/ddic/domains/zdom_first';
+  const secondUrl = '/sap/bc/adt/ddic/domains/zdom_second';
+
+  const { lastFrame, stdin, rerender, unmount } = render(contentFor(firstUrl));
+  await tick();
+  assert.match(stripVTControlCharacters(lastFrame() ?? ''), /rows 1–20 of 62/);
+
+  stdin.write('n');
+  await tick();
+  assert.match(stripVTControlCharacters(lastFrame() ?? ''), /rows 21–40 of 62/);
+
+  rerender(contentFor(secondUrl));
+  await tick();
+  assert.match(stripVTControlCharacters(lastFrame() ?? ''), /rows 1–20 of 62/);
+
+  rerender(contentFor(firstUrl));
+  await tick();
+  assert.match(stripVTControlCharacters(lastFrame() ?? ''), /rows 1–20 of 62/);
+  unmount();
+});
+
+function schemaValidLongDataElementXml(): string {
+  return `<blue:wbobj xmlns:blue="http://www.sap.com/wbobj/dictionary/dtel" xmlns:dtel="http://www.sap.com/adt/dictionary/dataelements" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDTEL_LONG" adtcore:type="DTEL/DE" adtcore:version="active" adtcore:description="Schema-shaped long metadata input">
+  <dtel:dataElement>
+    <dtel:typeKind>domain</dtel:typeKind>
+    <dtel:typeName>ZDOM_DETAIL</dtel:typeName>
+    <dtel:dataType>CHAR</dtel:dataType>
+    <dtel:dataTypeLength>10</dtel:dataTypeLength>
+    <dtel:dataTypeLengthEnabled>true</dtel:dataTypeLengthEnabled>
+    <dtel:dataTypeDecimals>0</dtel:dataTypeDecimals>
+    <dtel:dataTypeDecimalsEnabled>false</dtel:dataTypeDecimalsEnabled>
+    <dtel:shortFieldLabel>Short</dtel:shortFieldLabel>
+    <dtel:mediumFieldLabel>Medium</dtel:mediumFieldLabel>
+    <dtel:longFieldLabel>Long</dtel:longFieldLabel>
+    <dtel:headingFieldLabel>Heading</dtel:headingFieldLabel>
+    <dtel:searchHelp>ZSHLP</dtel:searchHelp>
+    <dtel:searchHelpParameter>PARAM</dtel:searchHelpParameter>
+    <dtel:setGetParameter>SPA</dtel:setGetParameter>
+    <dtel:defaultComponentName>COMPONENT</dtel:defaultComponentName>
+    <dtel:deactivateInputHistory>false</dtel:deactivateInputHistory>
+    <dtel:changeDocument>false</dtel:changeDocument>
+    <dtel:leftToRightDirection>true</dtel:leftToRightDirection>
+    <dtel:deactivateBIDIFiltering>false</dtel:deactivateBIDIFiltering>
+    <dtel:documentationStatus>required</dtel:documentationStatus>
+  </dtel:dataElement>
+</blue:wbobj>`;
+}
+
+test('DTEL pages long metadata details in one adaptive content window', async () => {
+  const response = parseResponse(schemaValidLongDataElementXml());
+  const result = dataElementPage({
+    url: '/sap/bc/adt/ddic/dataelements/zdtel_long',
+    response,
+  });
+  assert.ok(result, 'data element page should match the long document');
+
+  const instance = render(renderPageResult(result));
+  rerenderWithRows(instance, 24, renderPageResult(result));
+  await tick();
+
+  let frame = stripVTControlCharacters(instance.lastFrame() ?? '');
+  assert.match(frame, /rows 1–9 of 20/);
+  assert.doesNotMatch(frame, /Documentation Status:/);
+  assert.ok(frameRowCount(frame) <= 24);
+
+  instance.stdin.write('n');
+  await tick();
+  frame = stripVTControlCharacters(instance.lastFrame() ?? '');
+  assert.match(frame, /rows 10–18 of 20/);
+  assert.doesNotMatch(frame, /Documentation Status:/);
+  assert.ok(frameRowCount(frame) <= 24);
+
+  instance.stdin.write('n');
+  await tick();
+  frame = stripVTControlCharacters(instance.lastFrame() ?? '');
+  assert.match(frame, /rows 19–20 of 20/);
+  assert.match(frame, /Documentation Status: required/);
   assert.ok(frameRowCount(frame) <= 24);
   instance.unmount();
 });
