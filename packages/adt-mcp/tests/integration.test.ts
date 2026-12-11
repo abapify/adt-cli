@@ -625,10 +625,22 @@ describe('adt-mcp integration tests', () => {
         packageName: string;
         count: number;
         objects: unknown[];
+        objectListing: {
+          returnedCount: number;
+          limit: number;
+          requestedMaxResults: number;
+          completeness: string;
+          totalCountAvailable: boolean;
+        };
       };
       assert.strictEqual(data.packageName, 'ZPACKAGE');
       assert.ok(typeof data.count === 'number');
       assert.ok(Array.isArray(data.objects));
+      assert.strictEqual(data.objectListing.returnedCount, data.count);
+      assert.strictEqual(data.objectListing.limit, 200);
+      assert.strictEqual(data.objectListing.requestedMaxResults, 201);
+      assert.strictEqual(data.objectListing.completeness, 'complete');
+      assert.strictEqual(data.objectListing.totalCountAvailable, false);
     });
   });
 
@@ -1347,9 +1359,19 @@ describe('adt-mcp integration tests', () => {
         metadata: unknown;
         objects?: unknown[];
         count?: number;
+        objectListing?: {
+          returnedCount: number;
+          limit: number;
+          requestedMaxResults: number;
+          completeness: string;
+        };
       };
       assert.strictEqual(data.packageName, 'ZPACKAGE');
       assert.ok(Array.isArray(data.objects), 'should include objects array');
+      assert.strictEqual(data.objectListing?.returnedCount, data.count);
+      assert.strictEqual(data.objectListing?.limit, 1000);
+      assert.strictEqual(data.objectListing?.requestedMaxResults, 1001);
+      assert.strictEqual(data.objectListing?.completeness, 'complete');
     });
   });
 

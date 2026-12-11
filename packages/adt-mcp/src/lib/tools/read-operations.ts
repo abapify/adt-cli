@@ -7,7 +7,11 @@
 
 import type { AdtClient } from '@abapify/adt-client';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { getSource, GetSourceTooLargeError } from '@abapify/adt-services';
+import {
+  getSource,
+  GetSourceTooLargeError,
+  listPackageObjectsBounded,
+} from '@abapify/adt-services';
 import type { ToolContext } from '../types';
 import {
   extractDiscoveryWorkspaces,
@@ -244,6 +248,8 @@ export async function executeObjectStructureRead(
   }
 }
 
+const PACKAGE_OVERVIEW_OBJECT_LIMIT = 1000;
+
 export interface PackageReadInput extends LegacyConnectionArgs {
   packageName: string;
   includeObjects?: boolean;
@@ -260,26 +266,17 @@ export async function executePackageRead(
 
     const metadata = await client.adt.packages.get(pkgName);
 
-    let objects: ReturnType<typeof extractObjectReferences> | undefined;
-
-    if (args.includeObjects) {
-      const searchResult =
-        await client.adt.repository.informationsystem.search.quickSearch({
-          query: '*',
+    const listing = args.includeObjects
+      ? await listPackageObjectsBounded(client, {
           packageName: pkgName,
-          maxResults: 1000,
-        });
-      objects = extractObjectReferences(searchResult).filter(
-        (o) =>
-          o.type !== 'DEVC/K' &&
-          (!o.packageName || o.packageName.toUpperCase() === pkgName),
-      );
-    }
+          maxResults: PACKAGE_OVERVIEW_OBJECT_LIMIT,
+        })
+      : undefined;
 
     return successResult({
       packageName: pkgName,
       metadata,
-      ...(objects ? { objects, count: objects.length } : {}),
+      ...(listing ?? {}),
     });
   } catch (error) {
     return errorResult(

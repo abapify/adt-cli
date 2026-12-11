@@ -164,7 +164,9 @@ export function registerSapReadTool(server: McpServer, ctx: ToolContext): void {
       packageName: z
         .string()
         .optional()
-        .describe('ABAP package name for package_overview'),
+        .describe(
+          'ABAP package name for package_overview; object listings are bounded at 1000 returned rows and include truthfulness metadata',
+        ),
       version: z
         .enum(['active', 'inactive'])
         .optional()

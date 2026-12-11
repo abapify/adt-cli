@@ -147,22 +147,22 @@
       "flow_index_tr"
     ],
     "toolsListResultJson": {
-      "utf8Bytes": 115485,
-      "characters": 115461,
+      "utf8Bytes": 115884,
+      "characters": 115860,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 28866,
+        "tokens": 28965,
         "label": "approximate_heuristic_not_exact"
       },
-      "sha256": "8524c9795c369ba70b6159804203c43979f2a8f03e27882b603be045c02d6f0e",
+      "sha256": "866a8480dc3b15ba551b9745439d9a6825cf677e8e6e10b5a119bcb01f8368d9",
       "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
     },
     "inputSchemas": {
-      "utf8Bytes": 93262,
-      "characters": 93248,
+      "utf8Bytes": 93466,
+      "characters": 93452,
       "approximateTokens": {
         "heuristic": "ceil(unicode_characters / 4)",
-        "tokens": 23312,
+        "tokens": 23363,
         "label": "approximate_heuristic_not_exact"
       },
       "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -534,13 +534,13 @@
       },
       {
         "name": "list_package_objects",
-        "descriptionCharacters": 83,
+        "descriptionCharacters": 135,
         "inputSchema": {
-          "utf8Bytes": 787,
-          "characters": 787,
+          "utf8Bytes": 891,
+          "characters": 891,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 197,
+            "tokens": 223,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1054,13 +1054,13 @@
       },
       {
         "name": "get_package",
-        "descriptionCharacters": 77,
+        "descriptionCharacters": 220,
         "inputSchema": {
-          "utf8Bytes": 701,
-          "characters": 701,
+          "utf8Bytes": 801,
+          "characters": 801,
           "approximateTokens": {
             "heuristic": "ceil(unicode_characters / 4)",
-            "tokens": 176,
+            "tokens": 201,
             "label": "approximate_heuristic_not_exact"
           }
         }
@@ -1757,22 +1757,22 @@
         "sap_transport"
       ],
       "toolsListResultJson": {
-        "utf8Bytes": 35857,
-        "characters": 35853,
+        "utf8Bytes": 35942,
+        "characters": 35938,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 8964,
+          "tokens": 8985,
           "label": "approximate_heuristic_not_exact"
         },
-        "sha256": "fefeff2ae110af9472b2dccdc426221f2300735d2ea5adce1f9b3bc22000d640",
+        "sha256": "11b57e14a1ffc0a09412bbb323e1b5d294c5e31f202fc7eeff20d0a0c5674b4f",
         "serialization": "Compact JSON.stringify serialization of the ListToolsResult object returned by the MCP SDK client; no whitespace."
       },
       "inputSchemas": {
-        "utf8Bytes": 30893,
-        "characters": 30889,
+        "utf8Bytes": 30978,
+        "characters": 30974,
         "approximateTokens": {
           "heuristic": "ceil(unicode_characters / 4)",
-          "tokens": 7723,
+          "tokens": 7744,
           "label": "approximate_heuristic_not_exact"
         },
         "aggregation": "Sum of compact per-tool inputSchema serializations; concatenation delimiters are not included."
@@ -1795,11 +1795,11 @@
           "name": "sap_read",
           "descriptionCharacters": 248,
           "inputSchema": {
-            "utf8Bytes": 2142,
-            "characters": 2142,
+            "utf8Bytes": 2227,
+            "characters": 2227,
             "approximateTokens": {
               "heuristic": "ceil(unicode_characters / 4)",
-              "tokens": 536,
+              "tokens": 557,
               "label": "approximate_heuristic_not_exact"
             }
           }
@@ -1895,10 +1895,10 @@
         "perToolInputSchemaApproximateTokens": 3750
       },
       "measurements": {
-        "toolsListUtf8Bytes": 35857,
-        "toolsListApproximateTokens": 8964,
-        "aggregateInputSchemasUtf8Bytes": 30893,
-        "aggregateInputSchemasApproximateTokens": 7723,
+        "toolsListUtf8Bytes": 35942,
+        "toolsListApproximateTokens": 8985,
+        "aggregateInputSchemasUtf8Bytes": 30978,
+        "aggregateInputSchemasApproximateTokens": 7744,
         "largestPerToolInputSchemaUtf8Bytes": 13312,
         "largestPerToolInputSchemaApproximateTokens": 3328
       },
@@ -3818,22 +3818,22 @@
       "reductionPercent": 93.33
     },
     "toolsListResultJsonUtf8Bytes": {
-      "baseline": 115485,
-      "productionFacade": 35857,
-      "reduction": 79628,
-      "reductionPercent": 68.95
+      "baseline": 115884,
+      "productionFacade": 35942,
+      "reduction": 79942,
+      "reductionPercent": 68.98
     },
     "inputSchemaUtf8Bytes": {
-      "baseline": 93262,
-      "productionFacade": 30893,
-      "reduction": 62369,
-      "reductionPercent": 66.88
+      "baseline": 93466,
+      "productionFacade": 30978,
+      "reduction": 62488,
+      "reductionPercent": 66.86
     },
     "approximateToolsListTokens": {
-      "baseline": 28866,
-      "productionFacade": 8964,
-      "reduction": 19902,
-      "reductionPercent": 68.95,
+      "baseline": 28965,
+      "productionFacade": 8985,
+      "reduction": 19980,
+      "reductionPercent": 68.98,
       "heuristic": "Approximate only: ceil(unicode_characters / 4); tokenization is model-specific."
     },
     "canonicalRoundTrips": {

@@ -3,8 +3,7 @@
  *
  * CLI equivalent: `adt get package <name> --objects`
  *
- * Uses quickSearch with packageName filter – same pattern as resolvePackageObjects
- * in packages/adt-cli/src/lib/commands/check.ts.
+ * Uses the shared bounded quickSearch package-object listing service.
  */
 
 import { z } from 'zod';
@@ -12,7 +11,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolContext } from '../types';
 import { sessionOrConnectionShape } from './shared-schemas';
 import { resolveClient } from './session-helpers';
-import { extractObjectReferences } from './utils';
+import { listPackageObjectsBounded } from '@abapify/adt-services';
+
+const DEFAULT_PACKAGE_OBJECTS_LIMIT = 200;
 
 export function registerListPackageObjectsTool(
   server: McpServer,
@@ -20,7 +21,7 @@ export function registerListPackageObjectsTool(
 ): void {
   server.tool(
     'list_package_objects',
-    'List ABAP objects contained in a package (uses quickSearch with packageName filter)',
+    'List ABAP objects contained in a package with explicit bounded-listing evidence; count means returned rows, not an exact package total.',
     {
       ...sessionOrConnectionShape,
       packageName: z.string().describe('Package name (e.g. ZPACKAGE)'),
@@ -30,29 +31,24 @@ export function registerListPackageObjectsTool(
         .describe('Filter by object type (e.g. CLAS, PROG, INTF)'),
       maxResults: z
         .number()
+        .int()
+        .min(1)
+        .max(Number.MAX_SAFE_INTEGER - 1)
         .optional()
-        .default(200)
-        .describe('Maximum number of results (default: 200)'),
+        .default(DEFAULT_PACKAGE_OBJECTS_LIMIT)
+        .describe(
+          'Maximum number of returned objects (default: 200). This is a display limit, not a total-count guarantee.',
+        ),
     },
     async (args, extra) => {
       try {
         const { client } = await resolveClient(ctx, args, extra ?? {});
 
-        const searchResult =
-          await client.adt.repository.informationsystem.search.quickSearch({
-            query: '*',
-            maxResults: args.maxResults ?? 200,
-            packageName: args.packageName,
-            ...(args.objectType ? { objectType: args.objectType } : {}),
-          });
-
-        const objects = extractObjectReferences(searchResult).filter(
-          (o) =>
-            // Exclude the package itself (DEVC) and objects from other packages
-            o.type !== 'DEVC/K' &&
-            (!o.packageName ||
-              o.packageName.toUpperCase() === args.packageName.toUpperCase()),
-        );
+        const listing = await listPackageObjectsBounded(client, {
+          packageName: args.packageName,
+          objectType: args.objectType,
+          maxResults: args.maxResults ?? DEFAULT_PACKAGE_OBJECTS_LIMIT,
+        });
 
         return {
           content: [
@@ -61,8 +57,7 @@ export function registerListPackageObjectsTool(
               text: JSON.stringify(
                 {
                   packageName: args.packageName,
-                  count: objects.length,
-                  objects,
+                  ...listing,
                 },
                 null,
                 2,

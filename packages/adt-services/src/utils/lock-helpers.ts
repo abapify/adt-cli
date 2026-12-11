@@ -18,14 +18,12 @@ import {
   FileLockStore,
   type LockService,
 } from '@abapify/adt-locks';
+import {
+  extractAdtObjectReferences,
+  type AdtObjectReference,
+} from './object-references';
 
-export type SearchObject = {
-  name?: string;
-  type?: string;
-  uri?: string;
-  description?: string;
-  packageName?: string;
-};
+export type SearchObject = AdtObjectReference;
 
 /**
  * Normalize a quickSearch result into a flat SearchObject[].
@@ -37,27 +35,7 @@ export type SearchObject = {
 export function normalizeSearchResults(
   searchResult: Record<string, unknown>,
 ): SearchObject[] {
-  let raw: SearchObject | SearchObject[] | undefined;
-
-  if ('objectReference' in searchResult) {
-    raw = searchResult.objectReference as SearchObject | SearchObject[];
-  } else if (
-    'objectReferences' in searchResult &&
-    searchResult.objectReferences
-  ) {
-    const refs = searchResult.objectReferences as {
-      objectReference?: SearchObject | SearchObject[];
-    };
-    raw = refs.objectReference;
-  } else if ('mainObject' in searchResult && searchResult.mainObject) {
-    const main = searchResult.mainObject as {
-      objectReference?: SearchObject | SearchObject[];
-    };
-    raw = main.objectReference;
-  }
-
-  const single = raw ? ([raw] as SearchObject[]) : [];
-  return (Array.isArray(raw) ? raw : single) as SearchObject[];
+  return extractAdtObjectReferences(searchResult);
 }
 
 /** Shared lock store instance */

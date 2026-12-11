@@ -105,6 +105,18 @@ export {
   type CheckSourceVersion,
 } from '@abapify/adt-services';
 
+// Bounded package object listings — canonical service API used by MCP and
+// intended for CLI package-surface migration (tracked separately), so
+// returned-row counts cannot be mistaken for exact package totals.
+export {
+  listPackageObjectsBounded,
+  type ListPackageObjectsBoundedInput,
+  type PackageObjectListingCompleteness,
+  type PackageObjectListingMetadata,
+  type PackageObjectListingResult,
+  type PackageObjectReference,
+} from '@abapify/adt-services';
+
 export {
   CtsTransportLifecycleService,
   type CtsTransportLifecycleOperations,
