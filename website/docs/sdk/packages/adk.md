@@ -99,6 +99,8 @@ applying the display limit. Direct subpackage listing uses hierarchical
 quickSearch candidates and proves directness from each candidate package's
 `superPackage`. Object rows preserve the quickSearch `uri` when SAP provides it.
 Recursive results aggregate per-package evidence and do not invent exact totals.
+Candidate metadata lookups and recursive per-package probes use bounded
+concurrency rather than one simultaneous SAP request per candidate or tree node.
 
 ## Dependencies
 

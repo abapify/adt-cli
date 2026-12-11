@@ -8,6 +8,7 @@ import { AdkMainObject } from '../../../base/model';
 import type { PackageResponse } from '../../../base/adt';
 import { Package as PackageKind } from '../../../base/kinds';
 import { getGlobalContext } from '../../../base/global-context';
+import { mapOrdered } from '../../../base/map-ordered';
 import type { AdkContext } from '../../../base/context';
 import type { AbapObject } from '../../../base/types';
 import type {
@@ -39,6 +40,9 @@ export type PackageXml = NonNullable<PackageResponse['package']>;
 
 /** Default bounded display limit used by the legacy package listing methods. */
 export const DEFAULT_PACKAGE_LISTING_LIMIT = 1000;
+
+/** Bounded fan-out for package metadata probes, matching ADK's conservative default concurrency. */
+const PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY = 4;
 
 export interface PackageListingOptions {
   /** Maximum rows returned per package listing probe. Defaults to 1000. */
@@ -186,8 +190,10 @@ async function loadSubpackageCandidates(
 ): Promise<AdkPackage[]> {
   // Rows beyond the display limit are evidence probes: a stale extra row must
   // not reject rows inside the legacy window, while in-window failures do.
-  const loaded: LoadedSubpackageCandidate[] = await Promise.all(
-    candidates.map(async ({ ref, probeIndex }) => {
+  const loaded: LoadedSubpackageCandidate[] = await mapOrdered(
+    candidates,
+    PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+    async ({ ref, probeIndex }) => {
       const pkg = new AdkPackage(ctx, ref.name);
       try {
         await pkg.load();
@@ -195,7 +201,7 @@ async function loadSubpackageCandidates(
       } catch (error) {
         return { probeIndex, error } as const;
       }
-    }),
+    },
   );
 
   for (const entry of loaded) {
@@ -437,11 +443,13 @@ export class AdkPackage
         let frontier: AdkPackage[] = [this];
 
         while (frontier.length > 0) {
-          const listings = await Promise.all(
-            frontier.map(async (pkg) => ({
+          const listings = await mapOrdered(
+            frontier,
+            PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+            async (pkg) => ({
               pkg,
               listing: await pkg.listSubpackages({ maxResults }),
-            })),
+            }),
           );
           const nextFrontier: AdkPackage[] = [];
 
@@ -499,11 +507,13 @@ export class AdkPackage
       async () => {
         const traversal = await this.listAllSubpackages({ maxResults });
         const packages = [this, ...traversal.subpackages];
-        const directListings = await Promise.all(
-          packages.map(async (pkg) => ({
+        const directListings = await mapOrdered(
+          packages,
+          PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+          async (pkg) => ({
             pkg,
             listing: await pkg.listObjects({ maxResults }),
-          })),
+          }),
         );
 
         const allObjects: AbapObject[] = [];

@@ -209,6 +209,29 @@ describe('AdkPackage metadata-preserving listing', () => {
     });
   });
 
+  it('bounds concurrent subpackage metadata probes', async () => {
+    const rows = Array.from({ length: 8 }, (_, index) =>
+      packageRow(`ZCHILD${index}`),
+    );
+    const { ctx, packagesGet } = createCtx(rows);
+    let active = 0;
+    let maxActive = 0;
+    packagesGet.mockImplementation(async (name: string) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1;
+      return packageResponse(name, 'ZROOT');
+    });
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listSubpackages({ maxResults: 7 });
+
+    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(result.subpackages).toHaveLength(7);
+    expect(result.objectListing.directSubpackages.candidateCount).toBe(8);
+  });
+
   it('excludes the self package case-insensitively without dropping evidence', async () => {
     const { ctx, packagesGet } = createCtx([
       packageRow('zroot'),
@@ -299,6 +322,48 @@ describe('AdkPackage metadata-preserving listing', () => {
       packageCount: 3,
     });
     expect(result.objectListing.subpackageListings).toHaveLength(3);
+  });
+
+  it('bounds recursive package listing fan-out', async () => {
+    const children = Array.from({ length: 8 }, (_, index) =>
+      packageRow(`ZCHILD${index}`),
+    );
+    const { ctx, quickSearch, packagesGet } = createCtx([]);
+    let active = 0;
+    let maxActive = 0;
+    quickSearch.mockImplementation(
+      async (input: {
+        packageName?: string;
+        objectType?: string;
+        maxResults?: number;
+      }) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          if (input.objectType === 'DEVC' && input.packageName === 'ZROOT') {
+            return searchResponse(children);
+          }
+          return searchResponse([]);
+        } finally {
+          active -= 1;
+        }
+      },
+    );
+    packagesGet.mockImplementation(async (name: string) =>
+      packageResponse(name, 'ZROOT'),
+    );
+    const pkg = new AdkPackage(ctx, 'ZROOT');
+
+    const result = await pkg.listAllSubpackages({ maxResults: 10 });
+
+    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(result.subpackages).toHaveLength(8);
+
+    active = 0;
+    maxActive = 0;
+    await pkg.listAllObjects({ maxResults: 10 });
+    expect(maxActive).toBeLessThanOrEqual(4);
   });
 
   it('preserves truncated and unknown recursive subpackage evidence counts', async () => {

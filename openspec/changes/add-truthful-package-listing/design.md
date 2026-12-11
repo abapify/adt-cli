@@ -88,7 +88,10 @@ lookup for such an extra row therefore does not reject the verified legacy
 window; because the raw probe window was exhausted, evidence remains `unknown`
 unless already-successful direct candidates prove truncation. A failed lookup
 inside the display limit still rejects the listing, preserving legacy error
-behavior.
+behavior. Candidate metadata lookups and recursive per-package probes use
+bounded concurrency through the shared ordered mapper rather than one
+simultaneous request per probe row or tree node; otherwise a full default probe
+or broad package tree could fan out into roughly one thousand SAP GETs.
 
 ### Recursive aggregate evidence
 
