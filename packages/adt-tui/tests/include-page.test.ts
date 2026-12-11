@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { parseResponse } from '../src/lib/parser';
+import { selectPageResult } from '../src/lib/select-page';
 import { includePage } from '../src/pages/sap/bc/adt/programs/includes/[slug]';
 
 const includeUrl = '/sap/bc/adt/programs/includes/ztest_include';
@@ -55,4 +56,32 @@ test('declines include metadata without a required name', () => {
   const xml = loadIncludeXml().replace('  adtcore:name="ZTEST_INCLUDE"', '');
   const response = parseResponse(xml);
   assert.equal(includePage({ url: includeUrl, response }), null);
+});
+
+test('declines invalid xs:boolean lexical forms instead of coerced metadata', () => {
+  const xml = loadIncludeXml().replace(
+    'abapsource:fixPointArithmetic="true"',
+    'abapsource:fixPointArithmetic="invalid"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(includePage({ url: includeUrl, response }), null);
+  assert.equal(
+    selectPageResult({ url: includeUrl, response }).title,
+    'INCL Include',
+  );
+});
+
+test('accepts xs:boolean lexical one and zero', () => {
+  const xml = loadIncludeXml()
+    .replace(
+      'abapsource:fixPointArithmetic="true"',
+      'abapsource:fixPointArithmetic="1"',
+    )
+    .replace(
+      'abapsource:activeUnicodeCheck="true"',
+      'abapsource:activeUnicodeCheck="0"',
+    );
+  const response = parseResponse(xml);
+  const result = includePage({ url: includeUrl, response });
+  assert.equal(result?.title, 'Include: ZTEST_INCLUDE');
 });

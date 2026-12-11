@@ -88,3 +88,39 @@ test('generic page handles class metadata without a required name', () => {
   const fallback = selectPageResult({ url: classUrl, response });
   assert.equal(fallback.title, 'CLAS Class');
 });
+
+test('declines invalid xs:boolean lexical forms instead of coerced metadata', () => {
+  const xml = loadClassXml().replace(
+    'abapsource:fixPointArithmetic="true"',
+    'abapsource:fixPointArithmetic="invalid"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(classPage({ url: classUrl, response }), null);
+  assert.equal(
+    selectPageResult({ url: classUrl, response }).title,
+    'CLAS Class',
+  );
+});
+
+test('declines invalid class boolean lexical forms on final', () => {
+  const xml = loadClassXml().replace('class:final="true"', 'class:final="yes"');
+  const response = parseResponse(xml);
+  assert.equal(classPage({ url: classUrl, response }), null);
+});
+
+test('accepts xs:boolean lexical one and zero', () => {
+  const xml = loadClassXml()
+    .replace(
+      'abapsource:fixPointArithmetic="true"',
+      'abapsource:fixPointArithmetic="1"',
+    )
+    .replace(
+      'abapsource:activeUnicodeCheck="true"',
+      'abapsource:activeUnicodeCheck="0"',
+    )
+    .replace('class:final="true"', 'class:final="1"')
+    .replace('class:abstract="false"', 'class:abstract="0"');
+  const response = parseResponse(xml);
+  const result = classPage({ url: classUrl, response });
+  assert.equal(result?.title, 'Class: ZCL_AGE_SAMPLE_CLASS');
+});

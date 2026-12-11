@@ -3,6 +3,7 @@
  */
 
 import { includesSchema, type IncludeResponse } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../lib/source-boolean-validation';
 
 export type IncludeMetadata = Extract<
   IncludeResponse,
@@ -10,6 +11,7 @@ export type IncludeMetadata = Extract<
 >['abapInclude'];
 
 export function loadInclude(xml: string): IncludeMetadata {
+  assertValidSourceBooleanAttributes(xml, 'Include metadata');
   const parsed = includesSchema.parse(xml);
   if (!('abapInclude' in parsed)) {
     throw new Error('Include metadata response does not contain abapInclude');
