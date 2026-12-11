@@ -131,7 +131,7 @@ curl -k -sf https://127.0.0.1:3000/healthz
 
 ## CLI reference
 
-`adt-mcp-http` reads both CLI flags and environment variables. CLI flags win when both are set.
+`adt-mcp-http` reads both CLI flags and environment variables. Scalar CLI flags win when both are set. Repeatable `--allowed-host` and `--cors-origin` values are additive with their CSV environment lists rather than replacing them.
 
 | Flag                                      | Env var                                                                                                                 | Default                   | Description                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
