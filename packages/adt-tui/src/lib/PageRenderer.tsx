@@ -8,9 +8,16 @@
  * - Footer
  */
 
-import { useEffect, useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import * as React from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Box, Text, useInput, useStdout } from 'ink';
 import type { PageResult, MenuItem } from './types';
+import {
+  MENU_PAGE_SIZE,
+  PAGE_FRAME_RESERVE_ROWS,
+  PageViewportBudgetContext,
+  menuRowBudget,
+} from './viewport-budget';
 
 interface PageRendererProps {
   result: PageResult;
@@ -22,8 +29,6 @@ interface PageRendererProps {
 /**
  * Render a single menu item
  */
-const MENU_PAGE_SIZE = 15;
-
 export function menuWindow(
   length: number,
   selectedIndex: number,
@@ -94,6 +99,14 @@ export function PageRenderer({
   onAction,
 }: Readonly<PageRendererProps>): React.ReactNode {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const { stdout } = useStdout();
+  const viewportBudget = useMemo(
+    () => ({
+      reserveRows: PAGE_FRAME_RESERVE_ROWS + menuRowBudget(result.menu.length),
+      terminalRows: stdout.rows,
+    }),
+    [result.menu.length, stdout.rows],
+  );
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -146,12 +159,14 @@ export function PageRenderer({
       </Box>
 
       {/* Content */}
-      <Box
-        flexDirection="column"
-        marginBottom={1}
-      >
-        {result.content}
-      </Box>
+      <PageViewportBudgetContext.Provider value={viewportBudget}>
+        <Box
+          flexDirection="column"
+          marginBottom={1}
+        >
+          {result.content}
+        </Box>
+      </PageViewportBudgetContext.Provider>
 
       {/* Menu */}
       <Box flexDirection="column">

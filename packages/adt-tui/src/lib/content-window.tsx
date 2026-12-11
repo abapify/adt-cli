@@ -1,9 +1,10 @@
 /**
  * Bounded content window — shared windowing model for long read-only page content.
  *
- * Row-based (one React node = one row), fixed-size deterministic window: Ink in
- * unit tests has no reliable terminal viewport, so the page size is a defensible
- * fixed default rather than adaptive terminal-height layout.
+ * Row-based (one React node = one row), adaptive terminal-height window with
+ * deterministic fallbacks when stdout.rows is unavailable (notably non-TTY and
+ * ink-testing-library stdout). The budget is a bounded approximation, not exact
+ * wrapped terminal-line geometry.
  *
  * Interaction contract: arrow keys belong to menu navigation. Content paging uses
  * `n`/`p` and Ink-supported pageUp/pageDown keys, so there is no conflict.
@@ -13,10 +14,22 @@
  */
 
 import * as React from 'react';
-import { useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import { useContext, useState } from 'react';
+import { Box, Text, useInput, useStdout } from 'ink';
+import {
+  CONTENT_WINDOW_CONTROLS_RESERVE_ROWS,
+  PageViewportBudgetContext,
+  resolveAdaptiveContentPageSize,
+} from './viewport-budget';
 
 export const DEFAULT_CONTENT_PAGE_SIZE = 20;
+
+export interface AdaptiveContentPageSizeOptions {
+  /** Static rows inside the page surface surrounding the windowed rows. */
+  surfaceReserveRows?: number;
+  /** Deterministic size used when stdout.rows is unavailable or invalid. */
+  fallbackPageSize?: number;
+}
 
 function requireSafeInteger(value: number, name: string): void {
   if (!Number.isSafeInteger(value)) {
@@ -24,14 +37,52 @@ function requireSafeInteger(value: number, name: string): void {
   }
 }
 
-function validateWindowInputs(
-  total: number,
-  pageSize: number,
-  offset?: number,
-): void {
+/**
+ * Resolve the adaptive page size for the current render. PageRenderer provides
+ * its frame/menu reserve through context; standalone use has no invented frame
+ * reserve. Terminal resizes recompute through the application's render path.
+ */
+export function useAdaptiveContentPageSize({
+  surfaceReserveRows = 0,
+  fallbackPageSize = DEFAULT_CONTENT_PAGE_SIZE,
+}: AdaptiveContentPageSizeOptions = {}): number {
+  const { stdout } = useStdout();
+  const viewport = useContext(PageViewportBudgetContext);
+  requireSafeInteger(surfaceReserveRows, 'surfaceReserveRows');
+  if (surfaceReserveRows < 0) {
+    throw new Error('content window surfaceReserveRows must be non-negative');
+  }
+  return resolveAdaptiveContentPageSize(
+    viewport.terminalRows ?? stdout.rows,
+    viewport.reserveRows + surfaceReserveRows,
+    fallbackPageSize,
+  );
+}
+
+export interface WindowOffsetInput {
+  offset: number;
+  total: number;
+  pageSize: number;
+}
+
+export interface PageWindowOffsetInput extends WindowOffsetInput {
+  direction: 1 | -1;
+}
+
+export interface ContentWindowInput {
+  total: number;
+  offset: number;
+  pageSize?: number;
+}
+
+function validateWindowInputs({
+  total,
+  pageSize,
+  offset,
+}: WindowOffsetInput): void {
   requireSafeInteger(total, 'total');
   requireSafeInteger(pageSize, 'pageSize');
-  if (offset !== undefined) requireSafeInteger(offset, 'offset');
+  requireSafeInteger(offset, 'offset');
   if (total < 0) {
     throw new Error('content window total must be non-negative');
   }
@@ -43,12 +94,9 @@ function validateWindowInputs(
 /**
  * Normalize a paging offset onto an aligned page start within range.
  */
-export function clampWindowOffset(
-  offset: number,
-  total: number,
-  pageSize: number,
-): number {
-  validateWindowInputs(total, pageSize, offset);
+export function clampWindowOffset(input: WindowOffsetInput): number {
+  const { offset, total, pageSize } = input;
+  validateWindowInputs(input);
   if (total <= pageSize) return 0;
   const alignedOffset = Math.floor(offset / pageSize) * pageSize;
   const lastPageStart = Math.floor((total - 1) / pageSize) * pageSize;
@@ -58,29 +106,25 @@ export function clampWindowOffset(
 /**
  * Advance (direction = 1) or retreat (direction = -1) one aligned page.
  */
-export function pageWindowOffset(
-  offset: number,
-  total: number,
-  pageSize: number,
-  direction: 1 | -1,
-): number {
-  const visibleOffset = clampWindowOffset(offset, total, pageSize);
-  return clampWindowOffset(
-    visibleOffset + direction * pageSize,
+export function pageWindowOffset(input: PageWindowOffsetInput): number {
+  const { offset, total, pageSize, direction } = input;
+  const visibleOffset = clampWindowOffset({ offset, total, pageSize });
+  return clampWindowOffset({
+    offset: visibleOffset + direction * pageSize,
     total,
     pageSize,
-  );
+  });
 }
 
 /**
  * Compute the visible slice [start, end) for a windowed list.
  */
-export function contentWindow(
-  total: number,
-  offset: number,
+export function contentWindow({
+  total,
+  offset,
   pageSize = DEFAULT_CONTENT_PAGE_SIZE,
-): [number, number] {
-  const start = clampWindowOffset(offset, total, pageSize);
+}: ContentWindowInput): [number, number] {
+  const start = clampWindowOffset({ offset, total, pageSize });
   return [start, Math.min(total, start + pageSize)];
 }
 
@@ -91,29 +135,38 @@ export interface ContentWindow {
   pageSize: number;
 }
 
+export interface UseContentWindowInput {
+  totalRows: number;
+  pageSize?: number;
+}
+
 /**
  * Hook owning content-window offset state and keyboard paging.
  * Re-clamps on every render so shrinking content cannot strand the window.
  */
-export function useContentWindow(
-  totalRows: number,
+export function useContentWindow({
+  totalRows,
   pageSize = DEFAULT_CONTENT_PAGE_SIZE,
-): ContentWindow {
+}: UseContentWindowInput): ContentWindow {
   const [offset, setOffset] = useState(0);
-  const [start, end] = contentWindow(totalRows, offset, pageSize);
+  const [start, end] = contentWindow({ total: totalRows, offset, pageSize });
 
   useInput((input, key) => {
     const forward = input === 'n' || key.pageDown;
     const backward = input === 'p' || key.pageUp;
     if (!forward && !backward) return;
     setOffset((current) => {
-      const visibleStart = clampWindowOffset(current, totalRows, pageSize);
-      return pageWindowOffset(
-        visibleStart,
-        totalRows,
+      const visibleStart = clampWindowOffset({
+        offset: current,
+        total: totalRows,
         pageSize,
-        forward ? 1 : -1,
-      );
+      });
+      return pageWindowOffset({
+        offset: visibleStart,
+        total: totalRows,
+        pageSize,
+        direction: forward ? 1 : -1,
+      });
     });
   });
 
@@ -126,13 +179,25 @@ export function useContentWindow(
  */
 export function WindowedRows({
   rows,
-  pageSize = DEFAULT_CONTENT_PAGE_SIZE,
+  pageSize,
+  surfaceReserveRows = 0,
 }: Readonly<{
   rows: React.ReactNode[];
+  /** Explicit fixed size override; omit for adaptive terminal-height sizing. */
   pageSize?: number;
+  /** Static rows in the enclosing page surface outside this window. */
+  surfaceReserveRows?: number;
 }>): React.ReactNode {
-  const { start, end, total } = useContentWindow(rows.length, pageSize);
-  const paged = total > pageSize;
+  const adaptivePageSize = useAdaptiveContentPageSize({
+    surfaceReserveRows:
+      surfaceReserveRows + CONTENT_WINDOW_CONTROLS_RESERVE_ROWS,
+  });
+  const effectivePageSize = pageSize ?? adaptivePageSize;
+  const { start, end, total } = useContentWindow({
+    totalRows: rows.length,
+    pageSize: effectivePageSize,
+  });
+  const paged = total > effectivePageSize;
   return (
     <Box flexDirection="column">
       {start > 0 && <Text dimColor> ↑ {start} more rows</Text>}

@@ -5,6 +5,7 @@
  * Pages return PageResult, Navigator handles rendering.
  */
 
+import * as React from 'react';
 import { useState, useMemo } from 'react';
 import { Box, Text } from 'ink';
 import Spinner from 'ink-spinner';

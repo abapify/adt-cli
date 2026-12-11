@@ -4,7 +4,9 @@
  * Entry point for the TUI application.
  */
 
+import * as React from 'react';
 import { useState, useEffect, useDebugValue } from 'react';
+import { useStdout } from 'ink';
 import { Navigator } from './Navigator';
 import type { FetchFn } from './lib/types';
 import type { Router } from './lib/router';
@@ -35,17 +37,21 @@ export function App({
   const [resizeKey, setResizeKey] = useState(0);
   useDebugValue(resizeKey);
 
-  // Handle terminal resize - just trigger re-render, don't clear
+  const { stdout } = useStdout();
+
+  // Handle terminal resize - just trigger re-render, don't clear. Listen to
+  // the stdout stream Ink was given rather than process.stdout so custom or
+  // test stdout streams use the same resize path.
   useEffect(() => {
     const handleResize = () => {
       setResizeKey((k) => k + 1);
     };
 
-    process.stdout.on('resize', handleResize);
+    stdout.on('resize', handleResize);
     return () => {
-      process.stdout.off('resize', handleResize);
+      stdout.off('resize', handleResize);
     };
-  }, []);
+  }, [stdout]);
 
   return (
     <Navigator

@@ -5,15 +5,35 @@
 
 import * as React from 'react';
 import { Box, Text } from 'ink';
-import { useContentWindow } from '../lib/content-window';
+import {
+  useAdaptiveContentPageSize,
+  useContentWindow,
+} from '../lib/content-window';
+import { CONTENT_WINDOW_CONTROLS_RESERVE_ROWS } from '../lib/viewport-budget';
 
-const TEXT_PREVIEW_PAGE_SIZE = 30;
+const TEXT_PREVIEW_FALLBACK_PAGE_SIZE = 30;
+const TEXT_PREVIEW_MARGIN_ROWS = 1;
 
 export function TextPreview({
   raw,
-}: Readonly<{ raw: string }>): React.ReactNode {
+  surfaceReserveRows = 0,
+}: Readonly<{
+  raw: string;
+  /** Static rows rendered by the enclosing page outside this preview. */
+  surfaceReserveRows?: number;
+}>): React.ReactNode {
   const lines = raw.split('\n');
-  const { start, end } = useContentWindow(lines.length, TEXT_PREVIEW_PAGE_SIZE);
+  const pageSize = useAdaptiveContentPageSize({
+    surfaceReserveRows:
+      surfaceReserveRows +
+      TEXT_PREVIEW_MARGIN_ROWS +
+      CONTENT_WINDOW_CONTROLS_RESERVE_ROWS,
+    fallbackPageSize: TEXT_PREVIEW_FALLBACK_PAGE_SIZE,
+  });
+  const { start, end } = useContentWindow({
+    totalRows: lines.length,
+    pageSize,
+  });
   const visible = lines.slice(start, end);
 
   return (
@@ -34,7 +54,7 @@ export function TextPreview({
           </Text>
         );
       })}
-      {lines.length > TEXT_PREVIEW_PAGE_SIZE && (
+      {lines.length > pageSize && (
         <Text dimColor>
           {end < lines.length ? `↓ ${lines.length - end} more lines · ` : ''}
           lines {start + 1}–{end} of {lines.length} · [n] next page [p] previous

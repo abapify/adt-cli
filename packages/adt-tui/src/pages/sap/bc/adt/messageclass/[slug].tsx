@@ -15,6 +15,11 @@ import {
 import { WindowedRows } from '../../../../../lib/content-window';
 import { loadMessageClass, type MessageClassMetadata } from './[slug].loader';
 
+const MSAG_METADATA_ROWS = 7;
+const MSAG_SECTION_HEADING_ROWS = 1;
+const MSAG_MESSAGE_SURFACE_RESERVE_ROWS =
+  MSAG_METADATA_ROWS + MSAG_SECTION_HEADING_ROWS;
+
 function buildMenu(
   url: string,
   messageClass: MessageClassMetadata,
@@ -59,7 +64,10 @@ function MessageClassContent({
         ['Language', messageClass.language],
       ])}
       <Text color="yellow">Messages:</Text>
-      <WindowedRows rows={messageRows(messageClass.messages)} />
+      <WindowedRows
+        rows={messageRows(messageClass.messages)}
+        surfaceReserveRows={MSAG_MESSAGE_SURFACE_RESERVE_ROWS}
+      />
     </Box>
   );
 }
