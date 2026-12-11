@@ -40,6 +40,91 @@ function securitySessionCreateResponse(sessionPath: string): Response {
   );
 }
 
+interface FakeFetchRequest {
+  url: URL;
+  method: string;
+  securityMode: string | undefined;
+}
+
+const SESSIONS_PATH = '/sap/bc/adt/core/http/sessions';
+
+function fakeFetchRequest(
+  input: unknown,
+  init?: RequestInit,
+): FakeFetchRequest {
+  const headers = init?.headers as Record<string, string> | undefined;
+  return {
+    url: new URL(String(input)),
+    method: init?.method ?? 'GET',
+    securityMode: headers?.['x-sap-security-session'],
+  };
+}
+
+function isSessionsGet(request: FakeFetchRequest): boolean {
+  return request.method === 'GET' && request.url.pathname === SESSIONS_PATH;
+}
+
+function isSecuritySessionCreate(request: FakeFetchRequest): boolean {
+  return isSessionsGet(request) && request.securityMode === 'create';
+}
+
+function isMethodPath(
+  request: FakeFetchRequest,
+  method: string,
+  path: string,
+): boolean {
+  return request.method === method && request.url.pathname === path;
+}
+
+type FakeFetchHandler = (
+  request: FakeFetchRequest,
+  init?: RequestInit,
+) => Promise<Response>;
+
+interface SecuritySessionFakeHandlers {
+  sessionPath: string;
+  create: FakeFetchHandler;
+  csrf: FakeFetchHandler;
+  deleteSession: FakeFetchHandler;
+}
+
+function securitySessionFakeResponse(
+  request: FakeFetchRequest,
+  handlers: SecuritySessionFakeHandlers,
+  init?: RequestInit,
+): Promise<Response> | undefined {
+  if (isSecuritySessionCreate(request)) return handlers.create(request, init);
+  if (isSessionsGet(request)) return handlers.csrf(request, init);
+  if (isMethodPath(request, 'DELETE', handlers.sessionPath)) {
+    return handlers.deleteSession(request, init);
+  }
+  return undefined;
+}
+
+function writeFakeResponse(
+  request: FakeFetchRequest,
+  writes: Record<string, FakeFetchHandler>,
+  init?: RequestInit,
+): Promise<Response> | undefined {
+  if (request.method !== 'POST') return undefined;
+  return writes[request.url.pathname]?.(request, init);
+}
+
+function routeFakeRequest(
+  request: FakeFetchRequest,
+  sessionHandlers: SecuritySessionFakeHandlers,
+  writes: Record<string, FakeFetchHandler>,
+  init?: RequestInit,
+): Promise<Response> {
+  const response =
+    securitySessionFakeResponse(request, sessionHandlers, init) ??
+    writeFakeResponse(request, writes, init);
+  if (response) return response;
+  return Promise.reject(
+    new Error(`unexpected ${request.method} ${request.url.pathname}`),
+  );
+}
+
 function adapterFor(
   semaphore: SapRequestSemaphore,
   overrides: Partial<AdtAdapterConfig> = {},
@@ -168,48 +253,43 @@ describe('ADT adapter SAP request semaphore integration', () => {
     const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
     let createCount = 0;
 
-    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const method = init?.method ?? 'GET';
-      const securityMode = (init?.headers as Record<string, string>)?.[
-        'x-sap-security-session'
-      ];
-
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions' &&
-        securityMode === 'create'
-      ) {
-        createCount += 1;
-        events.push('security-session create');
-        createStarted.resolve();
-        return createResponse.promise;
-      }
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions'
-      ) {
-        events.push('csrf fetch');
-        return Promise.resolve(
-          textResponse('', { 'x-csrf-token': 'csrf-token' }),
-        );
-      }
-      if (method === 'DELETE' && url.pathname === sessionPath) {
-        events.push('security-session delete');
-        return Promise.resolve(textResponse(''));
-      }
-      if (method === 'POST' && url.pathname === '/write-one') {
-        events.push('write one');
-        firstWriteStarted.resolve();
-        return firstWriteResponse.promise;
-      }
-      if (method === 'POST' && url.pathname === '/write-two') {
-        events.push('write two');
-        secondWriteStarted.resolve();
-        return secondWriteResponse.promise;
-      }
-      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
-    });
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push('security-session create');
+            createStarted.resolve();
+            return createResponse.promise;
+          },
+          csrf: () => {
+            events.push('csrf fetch');
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            firstWriteStarted.resolve();
+            return firstWriteResponse.promise;
+          },
+          '/write-two': () => {
+            events.push('write two');
+            secondWriteStarted.resolve();
+            return secondWriteResponse.promise;
+          },
+        },
+        init,
+      ),
+    );
     vi.stubGlobal('fetch', fetch);
     const adapter = adapterFor(semaphore);
 
@@ -255,46 +335,41 @@ describe('ADT adapter SAP request semaphore integration', () => {
     const sessionPath = '/sap/bc/adt/core/http/sessions/SESSIONID';
     let createCount = 0;
 
-    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const method = init?.method ?? 'GET';
-      const securityMode = (init?.headers as Record<string, string>)?.[
-        'x-sap-security-session'
-      ];
-
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions' &&
-        securityMode === 'create'
-      ) {
-        createCount += 1;
-        events.push('security-session create');
-        createStarted.resolve();
-        return createResponse.promise;
-      }
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions'
-      ) {
-        events.push('csrf fetch');
-        return Promise.resolve(
-          textResponse('', { 'x-csrf-token': 'csrf-token' }),
-        );
-      }
-      if (method === 'DELETE' && url.pathname === sessionPath) {
-        events.push('security-session delete');
-        return Promise.resolve(textResponse(''));
-      }
-      if (method === 'POST' && url.pathname === '/write-one') {
-        events.push('write one');
-        return Promise.resolve(textResponse('one written'));
-      }
-      if (method === 'POST' && url.pathname === '/write-two') {
-        events.push('write two');
-        return Promise.resolve(textResponse('two written'));
-      }
-      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
-    });
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push('security-session create');
+            createStarted.resolve();
+            return createResponse.promise;
+          },
+          csrf: () => {
+            events.push('csrf fetch');
+            return Promise.resolve(
+              textResponse('', { 'x-csrf-token': 'csrf-token' }),
+            );
+          },
+          deleteSession: () => {
+            events.push('security-session delete');
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
     vi.stubGlobal('fetch', fetch);
     const adapter = createAdtAdapter({
       baseUrl: 'https://sap.example.test',
@@ -341,68 +416,63 @@ describe('ADT adapter SAP request semaphore integration', () => {
     let cleanupCsrfSignal: AbortSignal | null | undefined;
     let cleanupDeleteSignal: AbortSignal | null | undefined;
 
-    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const method = init?.method ?? 'GET';
-      const securityMode = (init?.headers as Record<string, string>)?.[
-        'x-sap-security-session'
-      ];
-
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions' &&
-        securityMode === 'create'
-      ) {
-        createCount += 1;
-        events.push(`security-session create ${createCount}`);
-        return Promise.resolve(securitySessionCreateResponse(sessionPath));
-      }
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions'
-      ) {
-        csrfFetchCount += 1;
-        events.push(`csrf fetch ${csrfFetchCount}`);
-        if (csrfFetchCount === 2) {
-          cleanupCsrfSignal = init?.signal ?? null;
-        }
-        if (csrfFetchCount === 1) {
-          firstCsrfStarted.resolve();
-          return new Promise<Response>((_resolve, reject) => {
-            const signal = init?.signal;
-            if (!signal) {
-              reject(new Error('first CSRF fetch missing abort signal'));
-              return;
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            events.push(`security-session create ${createCount}`);
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: (_request, init) => {
+            csrfFetchCount += 1;
+            events.push(`csrf fetch ${csrfFetchCount}`);
+            if (csrfFetchCount === 2) {
+              cleanupCsrfSignal = init?.signal ?? null;
             }
-            signal.addEventListener('abort', () => reject(signal.reason), {
-              once: true,
-            });
-          });
-        }
-        return Promise.resolve(
-          textResponse('', {
-            'x-csrf-token':
-              csrfFetchCount === 2 ? 'cleanup-csrf-token' : 'csrf-token',
-          }),
-        );
-      }
-      if (method === 'DELETE' && url.pathname === sessionPath) {
-        events.push('security-session delete');
-        if (cleanupDeleteSignal === undefined) {
-          cleanupDeleteSignal = init?.signal ?? null;
-        }
-        return Promise.resolve(textResponse(''));
-      }
-      if (method === 'POST' && url.pathname === '/write-one') {
-        events.push('write one');
-        return Promise.resolve(textResponse('one written'));
-      }
-      if (method === 'POST' && url.pathname === '/write-two') {
-        events.push('write two');
-        return Promise.resolve(textResponse('two written'));
-      }
-      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
-    });
+            if (csrfFetchCount === 1) {
+              firstCsrfStarted.resolve();
+              return new Promise<Response>((_resolve, reject) => {
+                const signal = init?.signal;
+                if (!signal) {
+                  reject(new Error('first CSRF fetch missing abort signal'));
+                  return;
+                }
+                signal.addEventListener('abort', () => reject(signal.reason), {
+                  once: true,
+                });
+              });
+            }
+            return Promise.resolve(
+              textResponse('', {
+                'x-csrf-token':
+                  csrfFetchCount === 2 ? 'cleanup-csrf-token' : 'csrf-token',
+              }),
+            );
+          },
+          deleteSession: (_request, init) => {
+            events.push('security-session delete');
+            if (cleanupDeleteSignal === undefined) {
+              cleanupDeleteSignal = init?.signal ?? null;
+            }
+            return Promise.resolve(textResponse(''));
+          },
+        },
+        {
+          '/write-one': () => {
+            events.push('write one');
+            return Promise.resolve(textResponse('one written'));
+          },
+          '/write-two': () => {
+            events.push('write two');
+            return Promise.resolve(textResponse('two written'));
+          },
+        },
+        init,
+      ),
+    );
     vi.stubGlobal('fetch', fetch);
     const adapter = adapterFor(semaphore);
     const firstAbort = new AbortController();
@@ -450,50 +520,40 @@ describe('ADT adapter SAP request semaphore integration', () => {
     let firstWriteCount = 0;
     let secondWriteCount = 0;
 
-    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const method = init?.method ?? 'GET';
-      const securityMode = (init?.headers as Record<string, string>)?.[
-        'x-sap-security-session'
-      ];
-
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions' &&
-        securityMode === 'create'
-      ) {
-        createCount += 1;
-        if (createCount === 1) {
-          return Promise.resolve(
-            new Response('create failed', {
-              status: 500,
-              headers: { 'content-type': 'text/plain' },
-            }),
-          );
-        }
-        return Promise.resolve(securitySessionCreateResponse(sessionPath));
-      }
-      if (
-        method === 'GET' &&
-        url.pathname === '/sap/bc/adt/core/http/sessions'
-      ) {
-        return Promise.resolve(
-          textResponse('', { 'x-csrf-token': 'csrf-token' }),
-        );
-      }
-      if (method === 'DELETE' && url.pathname === sessionPath) {
-        return Promise.resolve(textResponse(''));
-      }
-      if (method === 'POST' && url.pathname === '/write-first') {
-        firstWriteCount += 1;
-        return Promise.resolve(textResponse('first written'));
-      }
-      if (method === 'POST' && url.pathname === '/write-second') {
-        secondWriteCount += 1;
-        return Promise.resolve(textResponse('second written'));
-      }
-      return Promise.reject(new Error(`unexpected ${method} ${url.pathname}`));
-    });
+    const fetch = vi.fn().mockImplementation((input, init?: RequestInit) =>
+      routeFakeRequest(
+        fakeFetchRequest(input, init),
+        {
+          sessionPath,
+          create: () => {
+            createCount += 1;
+            if (createCount === 1) {
+              return Promise.resolve(
+                new Response('create failed', {
+                  status: 500,
+                  headers: { 'content-type': 'text/plain' },
+                }),
+              );
+            }
+            return Promise.resolve(securitySessionCreateResponse(sessionPath));
+          },
+          csrf: () =>
+            Promise.resolve(textResponse('', { 'x-csrf-token': 'csrf-token' })),
+          deleteSession: () => Promise.resolve(textResponse('')),
+        },
+        {
+          '/write-first': () => {
+            firstWriteCount += 1;
+            return Promise.resolve(textResponse('first written'));
+          },
+          '/write-second': () => {
+            secondWriteCount += 1;
+            return Promise.resolve(textResponse('second written'));
+          },
+        },
+        init,
+      ),
+    );
     vi.stubGlobal('fetch', fetch);
     const adapter = createAdtAdapter({
       baseUrl: 'https://sap.example.test',
