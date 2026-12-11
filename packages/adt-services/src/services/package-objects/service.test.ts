@@ -93,6 +93,23 @@ describe('listPackageObjectsBounded', () => {
     assert.equal(result.objectListing.completeness, 'truncated');
   });
 
+  it('classifies overflow by local-filter survival even when packageName evidence is absent', async () => {
+    const rows = [
+      { ...object('ZCL_ONE'), packageName: undefined },
+      { ...object('ZCL_TWO'), packageName: undefined },
+    ];
+    const { client } = clientReturning(rows);
+
+    const result = await listPackageObjectsBounded(client, {
+      packageName: 'ZPACKAGE',
+      maxResults: 1,
+    });
+
+    assert.equal(result.count, 1);
+    assert.equal(result.objectListing.filteredResultCount, 2);
+    assert.equal(result.objectListing.completeness, 'truncated');
+  });
+
   it('does not call post-filtered output complete when probe rows were consumed by filtered rows', async () => {
     const { client } = clientReturning([
       object('ZCL_ONE'),

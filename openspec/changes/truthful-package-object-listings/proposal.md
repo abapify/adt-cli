@@ -10,7 +10,7 @@ caller-controlled limit. The modeled ADT `quickSearch` response is an unbounded
 surfaces could silently convert bounded evidence into an apparently complete
 package inventory. Post-filtering package rows after a capped response makes
 that especially unsafe: filtered-out rows can consume part of the server-side
-window and hide matching package objects.
+window and hide objects satisfying the local filter.
 
 ## What Changes
 

@@ -20,7 +20,7 @@ raw-count, filtered-count, completeness, and total-count availability metadata.
 - **AND** `objectListing.completeness` is `complete`
 - **AND** no exact total count is emitted
 
-#### Scenario: Definite matching overflow is truncated
+#### Scenario: Definite local-filter overflow is truncated
 
 - **GIVEN** the number of rows surviving local package filtering exceeds the
   display limit

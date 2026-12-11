@@ -22,7 +22,7 @@ export interface PackageObjectListingMetadata {
   filteredResultCount: number;
   /**
    * Evidence classification: complete means no overflow evidence in the
-   * one-extra probe; truncated means matching rows were omitted; unknown means
+   * one-extra probe; truncated means rows surviving the local filter were omitted; unknown means
    * the bounded server response plus post-filtering cannot prove completeness.
    */
   completeness: PackageObjectListingCompleteness;

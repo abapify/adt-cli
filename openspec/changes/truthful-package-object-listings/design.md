@@ -88,8 +88,8 @@ The service requests one more row than the display limit and returns at most
   filter were necessarily omitted by the display limit.
 - `unknown`: `rawResultCount > limit` while `filteredResultCount <= limit`.
   The probe window was filled, but rows filtered out locally make it impossible
-  to know whether additional package-matching objects existed beyond the
-  bounded server response.
+  to know whether additional objects satisfying the local filter existed beyond
+  the bounded server response.
 
 The post-filter trap is explicit: a response full of rows later excluded as
 `DEVC/K` or wrong-package rows must not be called complete merely because few

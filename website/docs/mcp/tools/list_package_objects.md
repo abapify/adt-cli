@@ -55,7 +55,7 @@ The result contains `objects`, `count`, and `objectListing`.
 | `totalCount`          | Always `null`; quickSearch provides no modeled exact total count         |
 | `totalCountAvailable` | Always `false` for this quickSearch-backed listing                       |
 
-Completeness is evidence, not a fake exact total: `complete` means the one-extra probe did not fill its window; `truncated` means package-matching rows were necessarily omitted by the display limit; `unknown` means the bounded server response was filled but rows filtered out locally (such as package `DEVC/K` or wrong-package rows) make completeness impossible to prove. This classification is limited to observable quickSearch response evidence and cannot prove the absence of undocumented server-side caps. These semantics are validated only with offline/mock evidence; no live SAP/BTP validation is claimed.
+Completeness is evidence, not a fake exact total: `complete` means the one-extra probe did not fill its window; `truncated` means rows surviving the local filter were necessarily omitted by the display limit; `unknown` means the bounded server response was filled but rows filtered out locally (such as package `DEVC/K` or wrong-package rows) make completeness impossible to prove. This classification is limited to observable quickSearch response evidence and cannot prove the absence of undocumented server-side caps. These semantics are validated only with offline/mock evidence; no live SAP/BTP validation is claimed.
 
 `maxResults` is the display `limit` and defaults to 200. The server requests one additional row as an overflow probe but still returns at most `maxResults` objects.
 
