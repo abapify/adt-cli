@@ -17,10 +17,12 @@ coordination, or evidence of live SAP/BTP behavior.
 ## What changes
 
 - Add a small dependency-free `Retry-After` parser in `@abapify/adt-client`.
-  It accepts RFC 7231 delta-seconds and HTTP-date values, treats missing,
-  malformed, negative, or past values as fallback, clamps delays to the
-  existing bounded 5 second adapter cap, and returns header-vs-fallback
-  provenance. Tests inject the clock rather than relying on wall-clock time.
+  It accepts RFC 7231 delta-seconds and HTTP-date values, validates calendar
+  and time fields explicitly, applies the RFC 850 two-digit-year future-window
+  rule, treats missing, malformed, negative, or past values as fallback,
+  clamps delays to the existing bounded 5 second adapter cap, and returns
+  header-vs-fallback provenance. Tests inject the clock rather than relying on
+  wall-clock time or host timezone.
 - Unify `readTextBounded` retry delay selection on that parser. Explicitly
   opted-in bounded reads honor `Retry-After` on both `429` and `503` while
   retaining their existing broader retryable status/network policy, oversized
@@ -48,8 +50,11 @@ coordination, or evidence of live SAP/BTP behavior.
   logical SAP semaphore operation. Do not re-enter the public adapter wrapper
   or recursively initialize SAML/security-session state.
 - Log only bounded diagnostics such as status, delay, and header/fallback
-  provenance. Never log secrets, credential-bearing URLs, or response bodies
-  for the intermediate retry decision.
+  provenance. Never log secrets, credential-bearing URLs (including userinfo
+  or credential-like query parameters), or response bodies for the
+  intermediate retry decision. Bound terminal HTTP error-body consumption with
+  the existing diagnostic cap rather than materializing arbitrarily large
+  error responses.
 - Update truthful operator-facing Layer-3 documentation: the exact behavior is
   a bounded single retry for eligible typed/idempotent reads plus the existing
   explicit bounded-read opt-in. Comparison documentation must not claim write
@@ -68,7 +73,8 @@ coordination, or evidence of live SAP/BTP behavior.
 - **Security boundaries**: no retry of writes, locks/unlocks, activation,
   CSRF/security-session handshakes, SAML retry flows themselves, action-style
   GET requests, known mutation-shaped gCTS GETs, or arbitrary raw GETs by
-  default. No secrets or response bodies in retry diagnostics.
+  default. No secrets, credential-bearing URLs, or response bodies in retry
+  diagnostics; terminal error bodies are bounded diagnostic input only.
 - **Evidence boundary**: parser unit tests, fake-fetch/deferred adapter tests,
   in-memory/static speci regression tests, and semaphore ordering tests only.
   No live SAP/BTP validation is claimed.

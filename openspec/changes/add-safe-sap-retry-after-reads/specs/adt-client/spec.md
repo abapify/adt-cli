@@ -3,12 +3,12 @@
 ### Requirement: Bounded Retry-After parsing
 
 The ADT client SHALL provide a pure dependency-free parser for RFC 7231
-`Retry-After` values supporting both delta-seconds and HTTP-date forms. The
-parser SHALL support an injectable clock, SHALL clamp delays to a documented
-bounded maximum of 5000 milliseconds in adapter use, and SHALL report whether
-the resulting delay came from the header or from fallback. Missing, empty,
-malformed, negative, non-finite, or past HTTP-date values SHALL use fallback
-provenance rather than header provenance.
+`Retry-After` delta-seconds and HTTP-date values. It SHALL use an injectable
+clock, enforce RFC 7231 HTTP-date grammar/calendar/time semantics without
+host-timezone-dependent parsing, apply the RFC 850 two-digit-year future
+window, clamp adapter delays to 5000 milliseconds, and report whether the
+result came from the header or fallback. Invalid or unusable values SHALL use
+fallback provenance.
 
 #### Scenario: Delta seconds are honored
 
@@ -23,6 +23,21 @@ provenance rather than header provenance.
 - **WHEN** the value is parsed
 - **THEN** the result uses header provenance and the positive date delta,
   clamped to the configured maximum
+
+#### Scenario: RFC 850 years use the future-window rule
+
+- **GIVEN** an RFC 850 HTTP-date whose initial two-digit-year interpretation
+  is more than 50 years in the future relative to the injected clock
+- **WHEN** the value is parsed
+- **THEN** it is interpreted as the most recent past year with the same final
+  two digits rather than as a far-future server delay
+
+#### Scenario: Calendar-invalid HTTP dates fall back
+
+- **WHEN** an otherwise grammar-valid HTTP-date contains a nonexistent
+  calendar date or invalid time-of-day
+- **THEN** the result uses fallback provenance rather than host-normalized
+  date arithmetic
 
 #### Scenario: Invalid values fall back
 
@@ -83,21 +98,22 @@ Typed contract GET and HEAD operations invoked through `createAdtClient` SHALL
 be distinguishable from raw fetches by explicit request metadata. The adapter
 SHALL permit at most one automatic transient retry only for bodyless GET or
 HEAD requests carrying `metadata.retryTransient: true`, excluding handshakes,
-mutation-shaped gCTS GET endpoints, and `_action` requests. The automatic retry SHALL apply only to HTTP 429 and
-503 responses.
+mutation-shaped gCTS GET endpoints, and `_action` requests. The automatic
+retry SHALL apply only to HTTP 429 and 503 responses.
 
 #### Scenario: Typed GET receives one automatic retry
 
 - **GIVEN** a typed contract GET invoked through `createAdtClient`
 - **WHEN** the first response is HTTP 429 or 503
-- **THEN** at most one second network attempt is made after a bounded delay
+- **THEN** at most one automatic transient retry is scheduled after a
+  bounded delay
 
 #### Scenario: Typed GET does not repeatedly retry
 
 - **GIVEN** a typed contract GET whose first response is HTTP 429 or 503
 - **WHEN** the second response is also HTTP 429 or 503
-- **THEN** the second response is terminal and no third network attempt is
-  made
+- **THEN** the second response is terminal and no additional automatic
+  transient retry is scheduled
 
 #### Scenario: Other transient statuses are not automatically retried
 
@@ -185,15 +201,26 @@ the public adapter request wrapper recursively.
 - **THEN** the retry budget remains consumed and no additional automatic
   transient retry is attempted
 
-### Requirement: Safe retry diagnostics and documented boundaries
+### Requirement: Terminal HTTP error bodies are bounded
+
+Terminal HTTP error handling SHALL NOT materialize an unbounded response body
+only to produce diagnostics. Error-body consumption SHALL be capped at the
+adapter's bounded diagnostic limit, while small bodies remain available for
+structured ADT exception parsing.
+
+#### Scenario: Oversized terminal error body is not fully materialized
+
+- **GIVEN** a terminal HTTP error response declares a body larger than the
+  diagnostic limit
+- **WHEN** the adapter creates the terminal error
+- **THEN** it does not retain the full oversized body in the error or logs
+
+### Requirement: Safe retry diagnostics
 
 Retry diagnostics SHALL include only bounded metadata such as status, delay,
 and header-versus-fallback provenance. They SHALL NOT include secrets,
-credential-bearing URLs, request bodies, or response bodies. Public and
-operator-facing documentation SHALL state the exact typed-read/raw-fetch
-boundary and SHALL explicitly exclude write replay, arbitrary raw-fetch
-automatic retry, circuit breakers, distributed coordination, and live SAP/BTP
-proof.
+credential-bearing URLs (including userinfo and credential-like query
+parameters), request bodies, or response bodies.
 
 #### Scenario: Intermediate retry response body is not logged
 
@@ -201,6 +228,14 @@ proof.
 - **WHEN** retry scheduling is logged
 - **THEN** no response body, secret, or credential-bearing URL is included in
   the retry diagnostic
+
+### Requirement: Truthful Retry-After operator documentation
+
+Public and operator-facing documentation SHALL state the exact
+typed-read/raw-fetch boundary, including the distinction between the
+transient retry budget and independent SAML re-authentication re-dispatch.
+It SHALL explicitly exclude write replay, arbitrary raw-fetch automatic
+retry, circuit breakers, distributed coordination, and live SAP/BTP proof.
 
 #### Scenario: Operator documentation is truthful
 

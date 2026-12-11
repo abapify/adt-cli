@@ -57,6 +57,100 @@ describe('parseRetryAfter', () => {
     },
   );
 
+  it('resolves RFC 850 two-digit years with the 50-year future window', () => {
+    expect(
+      parseRetryAfter('Saturday, 01-Jan-50 00:00:00 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({
+      delayMs: DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+      source: 'header',
+    });
+    expect(
+      parseRetryAfter('Tuesday, 01-Jan-80 00:00:00 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({ delayMs: 250, source: 'fallback' });
+  });
+
+  it('applies the RFC 850 fifty-year window to the exact timestamp', () => {
+    expect(
+      parseRetryAfter('Tuesday, 12-May-76 12:00:01 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({ delayMs: 250, source: 'fallback' });
+    expect(
+      parseRetryAfter('Tuesday, 12-May-76 11:59:59 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({
+      delayMs: DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+      source: 'header',
+    });
+  });
+
+  it('uses fallback provenance for a calendar-invalid HTTP-date', () => {
+    expect(
+      parseRetryAfter('Sat, 30 Feb 2027 00:00:02 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({ delayMs: 250, source: 'fallback' });
+  });
+
+  it('preserves valid leap-day HTTP-dates', () => {
+    expect(
+      parseRetryAfter('Tue, 29 Feb 2028 12:00:02 GMT', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({
+      delayMs: DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+      source: 'header',
+    });
+  });
+
+  it('requires the RFC 7231 padding for single-digit asctime days', () => {
+    expect(
+      parseRetryAfter('Tue Jun  2 12:00:02 2026', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({
+      delayMs: DEFAULT_RETRY_AFTER_MAX_DELAY_MS,
+      source: 'header',
+    });
+    expect(
+      parseRetryAfter('Tue May 2 12:00:02 2026', {
+        fallbackMs: 250,
+        now,
+      }),
+    ).toEqual({ delayMs: 250, source: 'fallback' });
+  });
+
+  it('parses asctime dates as UTC independent of the process timezone', () => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    try {
+      expect(
+        parseRetryAfter('Tue May 12 12:00:02 2026', {
+          fallbackMs: 250,
+          now,
+        }),
+      ).toEqual({ delayMs: 2000, source: 'header' });
+    } finally {
+      if (originalTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTz;
+      }
+    }
+  });
+
   it.each([undefined, null, '', '   ', 'tomorrow', '1.5', 'NaN'])(
     'uses fallback provenance for missing or malformed input %j',
     (header) => {

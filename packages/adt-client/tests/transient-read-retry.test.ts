@@ -119,6 +119,65 @@ describe('automatic transient typed-read retry', () => {
     expect(serializedDebug).not.toContain('urlsecret');
   });
 
+  it('redacts credential-like query parameters in retry diagnostics', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        textResponse('slow down', 429, { 'retry-after': '0' }),
+      )
+      .mockResolvedValueOnce(textResponse('ok'));
+    vi.stubGlobal('fetch', fetch);
+    const sleep = silentSleep();
+    const { logger, debug } = loggerSpy();
+    const client = createAdtClient({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+      logger,
+      transientReadRetry: { sleep },
+    });
+
+    await expect(
+      client.fetch('/sap/bc/adt/example?access_token=QUERYSECRET', {
+        retryTransient: true,
+      }),
+    ).resolves.toBe('ok');
+
+    const serializedDebug = debug.mock.calls
+      .map((args) => JSON.stringify(args))
+      .join('\n');
+    expect(serializedDebug).toContain('access_token=%5Bredacted%5D');
+    expect(serializedDebug).not.toContain('QUERYSECRET');
+  });
+
+  it('bounds terminal HTTP error body reads', async () => {
+    const largeBody = 'x'.repeat(70 * 1024);
+    const fetch = vi.fn().mockResolvedValue(
+      textResponse(largeBody, 500, {
+        'content-length': String(largeBody.length),
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+    });
+
+    const error = await adapter
+      .request({
+        method: 'GET',
+        url: '/sap/bc/adt/example',
+        metadata: { retryTransient: true },
+      })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toMatchObject({ rawBody: '' });
+  });
+
   it('uses at most one automatic retry for a typed contract GET', async () => {
     const fetch = vi
       .fn()

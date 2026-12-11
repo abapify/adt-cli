@@ -42,7 +42,9 @@ lock/unlock/activation flows, CSRF/security-session handshakes, action-style
 GETs (`_action`), mutation-shaped gCTS pull/push/branch-switch GETs, and
 other HTTP statuses or network errors are never retried by this automatic
 path. SAML re-authentication neither resets nor adds to the one-retry
-budget.
+budget; if SAML re-authentication separately re-dispatches the logical
+request, total network attempts can exceed two even though transient retries
+remain capped at one.
 
 Raw `client.fetch` does not retry merely because the method is GET. Only pass
 `retryTransient: true` for a raw GET/HEAD endpoint you have proven idempotent;

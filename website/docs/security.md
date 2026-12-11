@@ -415,14 +415,16 @@ Evidence is static, deterministic unit, in-memory MCP composition, controlled
 adapter fake-fetch/deferred, and loopback HTTP coverage only; no live SAP or
 BTP validation is claimed. SAP `Retry-After` support is deliberately narrow:
 typed contract GET/HEAD reads created through `createAdtClient` may make at
-most one additional network attempt after SAP 429/503, with RFC 7231
+most one automatic transient retry after SAP 429/503, with RFC 7231
 delta-seconds or HTTP-date `Retry-After` clamped to 5 seconds. Raw
 `client.fetch` does not retry unless explicitly opted in for a proven
 idempotent read. Writes, lock/unlock/activation, security-session/CSRF
 handshakes, action-style GETs, mutation-shaped gCTS pull/push/branch-switch
 GETs, other statuses, and network failures are outside the automatic
 typed-read retry. SAML re-authentication neither resets nor adds to the
-one-retry budget. The pre-existing `readTextBounded` API remains an explicit
+one-retry budget; if SAML re-authentication separately re-dispatches the
+logical request, total network attempts can exceed two even though transient
+retries remain capped at one. The pre-existing `readTextBounded` API remains an explicit
 opt-in for its broader bounded transient-read policy. This still does not
 add circuit breakers, cost weighting, or a distributed/global limiter.
 

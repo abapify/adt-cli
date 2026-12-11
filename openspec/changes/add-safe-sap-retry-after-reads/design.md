@@ -42,9 +42,12 @@ header, a fallback delay, an optional injectable clock, and an optional maximum
 - delta-seconds: digits only after trimming; negative or signed forms are not
   accepted as header values;
 - HTTP-date: only the three RFC 7231 date grammars (IMF-fixdate, RFC 850,
-  and asctime), interpreted relative to the injected clock. `Date.parse` is
-  used only after that grammar check, so ISO-like or otherwise malformed
-  date strings cannot accidentally become server guidance.
+  and asctime), interpreted relative to the injected clock. The implementation
+  parses the captured fields explicitly instead of delegating to host-dependent
+  `Date.parse`: calendar overflow and invalid time-of-day are rejected, all
+  three grammars are interpreted as UTC, and RFC 850 two-digit years use the
+  exact 50-year future-window pivot required by RFC 7231. ISO-like or
+  otherwise malformed date strings therefore cannot become server guidance.
 
 Missing, empty, malformed, negative, non-finite, and past/zero-date values use
 the fallback and report `source: 'fallback'`. Valid zero delta-seconds remains
@@ -131,8 +134,12 @@ the retry count: the automatic policy remains fixed at one retry.
 
 Retry scheduling may log status, clamped delay, and `header`/`fallback`
 provenance. It must not log authorization/cookie values, credential-bearing
-URLs, request bodies, or response bodies. Existing terminal error logging is
-unchanged.
+URLs, request bodies, or response bodies. Diagnostic URLs redact userinfo and
+credential-like query parameters while before-request hooks and response
+plugins continue to receive the exact materialized URL. Terminal HTTP error
+handling uses the same bounded error-body reader as the explicit bounded-read
+path, so a large terminal error response is not fully materialized merely for
+diagnostics.
 
 ## Non-goals
 
