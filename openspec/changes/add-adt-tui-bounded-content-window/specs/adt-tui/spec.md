@@ -31,6 +31,11 @@ The TUI SHALL keep arrow keys exclusively for menu navigation and SHALL page con
 - **WHEN** the user presses `n`/`p` (or `pageUp`/`pageDown`)
 - **THEN** the content window pages forward/backward within bounds and never scrolls out of range
 
+#### Scenario: partial final page
+
+- **WHEN** the final page contains fewer rows than the page size
+- **THEN** backward paging returns to the preceding aligned page without overlapping rows
+
 ### Requirement: message-class page bounds long message lists
 
 The TUI message-class page SHALL render message rows through the shared bounded window.
@@ -43,7 +48,7 @@ The TUI message-class page SHALL render message rows through the shared bounded 
 
 ### Requirement: bounded window inputs and dynamic row counts
 
-The bounded content-window contract SHALL reject non-integer, negative, or non-positive window inputs that cannot produce a meaningful slice, and SHALL page relative to the currently visible clamped window when row counts shrink.
+The bounded content-window contract SHALL reject non-integer, negative, or non-positive window inputs that cannot produce a meaningful slice, use aligned non-overlapping page starts, and page relative to the currently visible clamped window when row counts shrink.
 
 #### Scenario: invalid window input
 

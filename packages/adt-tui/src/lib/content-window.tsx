@@ -41,7 +41,7 @@ function validateWindowInputs(
 }
 
 /**
- * Clamp a paging offset so the window never goes out of range.
+ * Normalize a paging offset onto an aligned page start within range.
  */
 export function clampWindowOffset(
   offset: number,
@@ -49,12 +49,14 @@ export function clampWindowOffset(
   pageSize: number,
 ): number {
   validateWindowInputs(total, pageSize, offset);
-  const maxOffset = Math.max(0, total - pageSize);
-  return Math.max(0, Math.min(offset, maxOffset));
+  if (total <= pageSize) return 0;
+  const alignedOffset = Math.floor(offset / pageSize) * pageSize;
+  const lastPageStart = Math.floor((total - 1) / pageSize) * pageSize;
+  return Math.max(0, Math.min(alignedOffset, lastPageStart));
 }
 
 /**
- * Advance (direction = 1) or retreat (direction = -1) one page within bounds.
+ * Advance (direction = 1) or retreat (direction = -1) one aligned page.
  */
 export function pageWindowOffset(
   offset: number,
@@ -62,6 +64,7 @@ export function pageWindowOffset(
   pageSize: number,
   direction: 1 | -1,
 ): number {
+  validateWindowInputs(total, pageSize, offset);
   return clampWindowOffset(offset + direction * pageSize, total, pageSize);
 }
 

@@ -13,8 +13,8 @@ Ink 5 exposes real `key.pageUp`/`key.pageDown` booleans (verified against the in
 
 Pure functions in `lib/content-window.tsx`:
 
-- `clampWindowOffset(offset, total, pageSize)` — clamps into `[0, max(0, total - pageSize)]`; invalid input is bounded, never negative, never past the last full window.
-- `pageWindowOffset(offset, total, pageSize, direction)` — one page step, clamped.
+- `clampWindowOffset(offset, total, pageSize)` — normalizes onto aligned page starts and clamps into the valid page range; final partial content forms a short final page instead of an overlapping end-aligned page.
+- `pageWindowOffset(offset, total, pageSize, direction)` — one aligned page step, clamped.
 - `contentWindow(total, offset, pageSize)` — returns `[start, end)` for slicing.
 
 The window is row-based, not terminal-line-based: a row is one React node. Rows with long text may visually wrap to multiple terminal lines; the window bounds the number of rows, not exact terminal height. This is a deliberate, documented approximation — Ink in unit tests has no reliable viewport, so the default page size is fixed at 20 rows rather than adaptive.
@@ -31,4 +31,4 @@ Assumption: at most one `WindowedRows`/paged window per page, because Ink broadc
 ## Integrations
 
 - MSAG typed page: message rows are built as a keyed React-node array and rendered through `WindowedRows`. Metadata fields above the list stay static.
-- `_TextPreview`: refactored onto `useContentWindow`; for content longer than one window the footer format (`lines X–Y of N · [n] next page [p] previous page`) is preserved, while short content omits inactive paging controls. One deliberate internal change: offsets clamp to the true last window instead of aligning strictly to page multiples — the user-visible paging contract is unchanged.
+- `_TextPreview`: refactored onto `useContentWindow`; for content longer than one window the footer format (`lines X–Y of N · [n] next page [p] previous page`) is preserved, while short content omits inactive paging controls. Offsets remain aligned to page multiples as before, so backward paging does not overlap rows after a short final page.
