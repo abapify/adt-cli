@@ -70,6 +70,21 @@ repository objects.
 | -------- | ---------------------- |
 | `--json` | Output result as JSON. |
 
+## Listing count evidence
+
+Package object and subpackage listings are bounded quickSearch result windows.
+Human output therefore labels counts as returned rows and shows completeness
+evidence (`complete`, `truncated`, or `unknown`) instead of presenting those
+counts as exact package totals. JSON output includes structured
+`objectListing` and `subpackageListing` metadata when objects or subpackages
+are listed. SAP quickSearch does not expose an exact total-count field, so
+`totalCount` is `null` and `totalCountAvailable` is `false`. Recursive output
+contains aggregate per-package evidence; it is not an exact recursive total.
+JSON subpackage rows expose public fields such as `name`, `type`,
+`description`, and `uri` rather than internal `AdkPackage` class fields. With
+`--subpackages-only`, JSON output omits `objects` and `objectListing` rather
+than presenting an unqueried empty array as package evidence.
+
 ## Examples
 
 ```bash

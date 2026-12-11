@@ -8,6 +8,7 @@ import { AdkMainObject } from '../../../base/model';
 import type { PackageResponse } from '../../../base/adt';
 import { Package as PackageKind } from '../../../base/kinds';
 import { getGlobalContext } from '../../../base/global-context';
+import { mapOrdered } from '../../../base/map-ordered';
 import type { AdkContext } from '../../../base/context';
 import type { AbapObject } from '../../../base/types';
 import type {
@@ -17,6 +18,17 @@ import type {
   ApplicationComponent,
   TransportConfig,
 } from './devc.types';
+import {
+  aggregatePackageListingCompleteness,
+  createPackageObjectListingMetadata,
+  listPackageObjectsBounded,
+  queryPackageRowsBounded,
+  validatePackageObjectListingLimit,
+  type PackageObjectListingCompleteness,
+  type PackageObjectListingMetadata,
+  type PackageObjectReference,
+  type PackageRowsBoundedResult,
+} from './listing';
 
 /**
  * Package data type - inferred from packagesContract response
@@ -25,6 +37,243 @@ import type {
  * to provide a flat structure for ADK consumers.
  */
 export type PackageXml = NonNullable<PackageResponse['package']>;
+
+/** Default bounded display limit used by the legacy package listing methods. */
+export const DEFAULT_PACKAGE_LISTING_LIMIT = 1000;
+
+/** Bounded fan-out for package metadata probes, matching ADK's conservative default concurrency. */
+const PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY = 4;
+
+export interface PackageListingOptions {
+  /** Maximum rows returned per package listing probe. Defaults to 1000. */
+  maxResults?: number;
+}
+
+export interface AdkPackageObjectsListing {
+  objects: AbapObject[];
+  objectListing: PackageObjectListingMetadata;
+}
+
+export interface PackageSubpackageListingMetadata extends PackageObjectListingMetadata {
+  /** Evidence specific to hierarchical quickSearch direct-child discovery. */
+  directSubpackages: {
+    hierarchical: true;
+    /** Hierarchical DEVC candidates inside the bounded probe window. */
+    candidateCount: number;
+    /** Candidates proven to be direct children before applying the limit. */
+    directCandidateCount: number;
+  };
+}
+
+export interface AdkPackageSubpackagesListing {
+  subpackages: AdkPackage[];
+  objectListing: PackageSubpackageListingMetadata;
+}
+
+export interface AdkPackageScopedObjectListing {
+  packageName: string;
+  objectListing: PackageObjectListingMetadata;
+}
+
+export interface AdkPackageScopedSubpackageListing {
+  packageName: string;
+  objectListing: PackageSubpackageListingMetadata;
+}
+
+export interface AdkPackageRecursiveSubpackageListingMetadata {
+  /** Subpackage rows returned by the bounded recursive traversal. */
+  returnedCount: number;
+  /** Per-package display limit used by every direct listing probe. */
+  limit: number;
+  /** Conservative aggregate of all contributing per-package listings. */
+  completeness: PackageObjectListingCompleteness;
+  /** quickSearch does not model total-count evidence. */
+  totalCount: null;
+  totalCountAvailable: false;
+  /** Number of packages visited in the discovered tree, including the root. */
+  packageCount: number;
+  subpackageListings: AdkPackageScopedSubpackageListing[];
+  completeListingCount: number;
+  truncatedListingCount: number;
+  unknownListingCount: number;
+}
+
+export interface AdkPackageAllSubpackagesListing {
+  subpackages: AdkPackage[];
+  objectListing: AdkPackageRecursiveSubpackageListingMetadata;
+}
+
+export interface AdkPackageRecursiveObjectListingMetadata {
+  /** Deduplicated object rows returned by the bounded recursive traversal. */
+  returnedCount: number;
+  /** Per-package display limit used by every direct listing probe. */
+  limit: number;
+  /** Conservative aggregate of all contributing per-package listings. */
+  completeness: PackageObjectListingCompleteness;
+  /** quickSearch does not model total-count evidence. */
+  totalCount: null;
+  totalCountAvailable: false;
+  /** Number of packages visited in the discovered tree, including the root. */
+  packageCount: number;
+  objectListings: AdkPackageScopedObjectListing[];
+  subpackageListings: AdkPackageScopedSubpackageListing[];
+  completeListingCount: number;
+  truncatedListingCount: number;
+  unknownListingCount: number;
+}
+
+export interface AdkPackageAllObjectsListing {
+  objects: AbapObject[];
+  objectListing: AdkPackageRecursiveObjectListingMetadata;
+}
+
+function countListingsByCompleteness(
+  listings: readonly Pick<PackageObjectListingMetadata, 'completeness'>[],
+): Pick<
+  AdkPackageRecursiveSubpackageListingMetadata,
+  'completeListingCount' | 'truncatedListingCount' | 'unknownListingCount'
+> {
+  return {
+    completeListingCount: listings.filter(
+      (listing) => listing.completeness === 'complete',
+    ).length,
+    truncatedListingCount: listings.filter(
+      (listing) => listing.completeness === 'truncated',
+    ).length,
+    unknownListingCount: listings.filter(
+      (listing) => listing.completeness === 'unknown',
+    ).length,
+  };
+}
+
+function packageListingCacheKey(kind: string, maxResults: number): string {
+  return maxResults === DEFAULT_PACKAGE_LISTING_LIMIT
+    ? kind
+    : `${kind}:maxResults:${maxResults}`;
+}
+
+function resolvePackageListingLimit(options?: PackageListingOptions): number {
+  const maxResults = options?.maxResults ?? DEFAULT_PACKAGE_LISTING_LIMIT;
+  validatePackageObjectListingLimit(maxResults);
+  return maxResults;
+}
+
+type SubpackageCandidate = {
+  ref: PackageObjectReference & { name: string };
+  probeIndex: number;
+};
+
+function collectSubpackageCandidates(
+  rows: readonly PackageObjectReference[],
+  packageName: string,
+): SubpackageCandidate[] {
+  const normalizedPackageName = packageName.toUpperCase();
+  return rows
+    .map((ref, probeIndex) => ({ ref, probeIndex }))
+    .filter(
+      (candidate): candidate is SubpackageCandidate =>
+        typeof candidate.ref.name === 'string' &&
+        candidate.ref.name.length > 0 &&
+        candidate.ref.type === 'DEVC/K' &&
+        candidate.ref.name.toUpperCase() !== normalizedPackageName,
+    );
+}
+
+type LoadedSubpackageCandidate =
+  | { probeIndex: number; pkg: AdkPackage }
+  | { probeIndex: number; error: unknown };
+
+async function loadSubpackageCandidates(
+  ctx: AdkContext,
+  candidates: readonly SubpackageCandidate[],
+  limit: number,
+): Promise<AdkPackage[]> {
+  // Rows beyond the display limit are evidence probes: a stale extra row must
+  // not reject rows inside the legacy window, while in-window failures do.
+  const loaded: LoadedSubpackageCandidate[] = await mapOrdered(
+    candidates,
+    PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+    async ({ ref, probeIndex }) => {
+      const pkg = new AdkPackage(ctx, ref.name);
+      try {
+        await pkg.load();
+        return { probeIndex, pkg } as const;
+      } catch (error) {
+        if (probeIndex < limit) throw error;
+        return { probeIndex, error } as const;
+      }
+    },
+  );
+
+  return loaded.flatMap((entry) => ('pkg' in entry ? [entry.pkg] : []));
+}
+
+function createDirectSubpackageListing(input: {
+  probe: PackageRowsBoundedResult;
+  subpackages: AdkPackage[];
+  candidateCount: number;
+  directCandidateCount: number;
+}): AdkPackageSubpackagesListing {
+  const { probe, subpackages, candidateCount, directCandidateCount } = input;
+  const completeness: PackageObjectListingCompleteness =
+    directCandidateCount > probe.limit
+      ? 'truncated'
+      : probe.rows.length > probe.limit
+        ? 'unknown'
+        : 'complete';
+  const baseMetadata = createPackageObjectListingMetadata({
+    returnedCount: subpackages.length,
+    limit: probe.limit,
+    requestedMaxResults: probe.requestedMaxResults,
+    rawResultCount: probe.rows.length,
+    filteredResultCount: directCandidateCount,
+    completeness,
+    // Legacy subpackage discovery never required per-row packageName;
+    // directness is established from loaded superPackage metadata.
+    missingPackageName: 'include',
+  });
+
+  return {
+    subpackages,
+    objectListing: {
+      ...baseMetadata,
+      directSubpackages: {
+        hierarchical: true,
+        candidateCount,
+        directCandidateCount,
+      },
+    },
+  };
+}
+
+async function listDirectSubpackages(
+  ctx: AdkContext,
+  packageName: string,
+  maxResults: number,
+): Promise<AdkPackageSubpackagesListing> {
+  const probe = await queryPackageRowsBounded(ctx.client, {
+    packageName,
+    objectType: 'DEVC',
+    maxResults,
+  });
+  const candidates = collectSubpackageCandidates(probe.rows, packageName);
+  const loadedPackages = await loadSubpackageCandidates(
+    ctx,
+    candidates,
+    probe.limit,
+  );
+  const normalizedPackageName = packageName.toUpperCase();
+  const directCandidates = loadedPackages.filter(
+    (pkg) => pkg.superPackage?.name?.toUpperCase() === normalizedPackageName,
+  );
+
+  return createDirectSubpackageListing({
+    probe,
+    subpackages: directCandidates.slice(0, probe.limit),
+    candidateCount: candidates.length,
+    directCandidateCount: directCandidates.length,
+  });
+}
 
 /**
  * ADK Package object
@@ -110,104 +359,216 @@ export class AdkPackage
 
   // Lazy segments
 
+  /**
+   * List direct package objects with bounded returned-row evidence.
+   *
+   * This metadata-preserving form uses strict packageName equality, matching
+   * the legacy getObjects() filter. Rows with missing packageName evidence are
+   * explicitly excluded here even though the shared service-level helper
+   * defaults to lenient inclusion.
+   */
+  async listObjects(
+    options?: PackageListingOptions,
+  ): Promise<AdkPackageObjectsListing> {
+    const maxResults = resolvePackageListingLimit(options);
+    return this.lazy(
+      packageListingCacheKey('objects', maxResults),
+      async () => {
+        const result = await listPackageObjectsBounded(this.ctx.client, {
+          packageName: this.name,
+          maxResults,
+          missingPackageName: 'exclude',
+          requireObjectName: true,
+        });
+
+        const objects = result.objects
+          .filter((ref): ref is typeof ref & { name: string } =>
+            Boolean(ref.name),
+          )
+          .map((ref) => ({
+            kind: ref.type ?? '',
+            type: ref.type ?? '',
+            name: ref.name,
+            description: ref.description ?? '',
+            package: ref.packageName ?? '',
+            ...(ref.uri ? { uri: ref.uri } : {}),
+          }));
+
+        return {
+          objects,
+          objectListing: {
+            ...result.objectListing,
+            returnedCount: objects.length,
+          },
+        };
+      },
+    );
+  }
+
+  /**
+   * List direct subpackages with bounded hierarchical-search evidence.
+   *
+   * quickSearch with packageName is hierarchical, so directness is proven by
+   * loading every candidate in the probe window and comparing superPackage.
+   */
+  async listSubpackages(
+    options?: PackageListingOptions,
+  ): Promise<AdkPackageSubpackagesListing> {
+    const maxResults = resolvePackageListingLimit(options);
+    return this.lazy(packageListingCacheKey('subpackages', maxResults), () =>
+      listDirectSubpackages(this.ctx, this.name, maxResults),
+    );
+  }
+
+  /**
+   * List recursive subpackages with conservative per-package aggregate
+   * evidence. The returned count is returned-row evidence, never an exact
+   * package-tree total.
+   */
+  async listAllSubpackages(
+    options?: PackageListingOptions,
+  ): Promise<AdkPackageAllSubpackagesListing> {
+    const maxResults = resolvePackageListingLimit(options);
+    return this.lazy(
+      packageListingCacheKey('allSubpackages', maxResults),
+      async () => {
+        const subpackages: AdkPackage[] = [];
+        const subpackageListings: AdkPackageScopedSubpackageListing[] = [];
+        const visited = new Set([this.name.toUpperCase()]);
+        let frontier: AdkPackage[] = [this];
+
+        while (frontier.length > 0) {
+          const listings = await mapOrdered(
+            frontier,
+            PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+            async (pkg) => ({
+              pkg,
+              listing: await pkg.listSubpackages({ maxResults }),
+            }),
+          );
+          const nextFrontier: AdkPackage[] = [];
+
+          for (const { pkg, listing } of listings) {
+            subpackageListings.push({
+              packageName: pkg.name,
+              objectListing: listing.objectListing,
+            });
+
+            for (const child of listing.subpackages) {
+              const key = child.name.toUpperCase();
+              if (visited.has(key)) continue;
+              visited.add(key);
+              subpackages.push(child);
+              nextFrontier.push(child);
+            }
+          }
+
+          frontier = nextFrontier;
+        }
+
+        const contributingListings = subpackageListings.map(
+          (entry) => entry.objectListing,
+        );
+
+        return {
+          subpackages,
+          objectListing: {
+            returnedCount: subpackages.length,
+            limit: maxResults,
+            completeness:
+              aggregatePackageListingCompleteness(contributingListings),
+            totalCount: null,
+            totalCountAvailable: false,
+            packageCount: subpackageListings.length,
+            subpackageListings,
+            ...countListingsByCompleteness(contributingListings),
+          },
+        };
+      },
+    );
+  }
+
+  /**
+   * List recursive objects with conservative per-package aggregate evidence.
+   * The returned count is deduplicated returned-row evidence, never an exact
+   * package total.
+   */
+  async listAllObjects(
+    options?: PackageListingOptions,
+  ): Promise<AdkPackageAllObjectsListing> {
+    const maxResults = resolvePackageListingLimit(options);
+    return this.lazy(
+      packageListingCacheKey('allObjects', maxResults),
+      async () => {
+        const traversal = await this.listAllSubpackages({ maxResults });
+        const packages = [this, ...traversal.subpackages];
+        const directListings = await mapOrdered(
+          packages,
+          PACKAGE_CANDIDATE_LOOKUP_CONCURRENCY,
+          async (pkg) => ({
+            pkg,
+            listing: await pkg.listObjects({ maxResults }),
+          }),
+        );
+
+        const allObjects: AbapObject[] = [];
+        const objectListings: AdkPackageScopedObjectListing[] = [];
+        for (const { pkg, listing } of directListings) {
+          allObjects.push(...listing.objects);
+          objectListings.push({
+            packageName: pkg.name,
+            objectListing: listing.objectListing,
+          });
+        }
+
+        // Deduplicate by type+name — SAP quickSearch may return the same
+        // object at multiple package hierarchy levels.
+        const seen = new Set<string>();
+        const objects = allObjects.filter((obj) => {
+          const key = `${obj.type}:${obj.name}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+
+        const subpackageListings = traversal.objectListing.subpackageListings;
+        const contributingListings = [
+          ...objectListings.map((entry) => entry.objectListing),
+          ...subpackageListings.map((entry) => entry.objectListing),
+        ];
+
+        return {
+          objects,
+          objectListing: {
+            returnedCount: objects.length,
+            limit: maxResults,
+            completeness:
+              aggregatePackageListingCompleteness(contributingListings),
+            totalCount: null,
+            totalCountAvailable: false,
+            packageCount: packages.length,
+            objectListings,
+            subpackageListings,
+            ...countListingsByCompleteness(contributingListings),
+          },
+        };
+      },
+    );
+  }
+
+  /** Legacy compatibility form: direct subpackages without metadata. */
   async getSubpackages(): Promise<AbapPackage[]> {
-    return this.lazy('subpackages', async () => {
-      // Search for subpackages using repository search
-      // NOTE: SAP quickSearch with packageName is hierarchical — it returns
-      // ALL descendant DEVC packages, not just direct children. We load each
-      // package and then filter by superPackage to keep only direct children.
-      const response =
-        await this.ctx.client.adt.repository.informationsystem.search.quickSearch(
-          {
-            query: '*',
-            packageName: this.name,
-            objectType: 'DEVC',
-            maxResults: 1000,
-          },
-        );
-
-      // Parse object references - filter for DEVC type and exclude self.
-      // adtcore response is a union; narrow to the objectReferences variant.
-      const refs =
-        'objectReferences' in response
-          ? (response.objectReferences?.objectReference ?? [])
-          : [];
-      const subpkgRefs = (Array.isArray(refs) ? refs : [refs]).filter(
-        (ref): ref is typeof ref & { name: string } =>
-          !!ref.name && ref.type === 'DEVC/K' && ref.name !== this.name,
-      );
-
-      // Load all candidate packages and filter to direct children only
-      const loaded = await Promise.all(
-        subpkgRefs.map(async (ref) => {
-          const pkg = new AdkPackage(this.ctx, ref.name);
-          await pkg.load();
-          return pkg;
-        }),
-      );
-
-      return loaded.filter(
-        (pkg) =>
-          pkg.superPackage?.name?.toUpperCase() === this.name.toUpperCase(),
-      );
-    });
+    return (await this.listSubpackages()).subpackages;
   }
 
+  /** Legacy compatibility form: direct objects without metadata. */
   async getObjects(): Promise<AbapObject[]> {
-    return this.lazy('objects', async () => {
-      // Search for objects in this package (exact match, not subpackages)
-      const response =
-        await this.ctx.client.adt.repository.informationsystem.search.quickSearch(
-          {
-            query: '*',
-            packageName: this.name,
-            maxResults: 1000,
-          },
-        );
-
-      // Parse object references - filter out packages (DEVC) and objects from other packages.
-      // adtcore response is a union; narrow to the objectReferences variant.
-      const refs =
-        'objectReferences' in response
-          ? (response.objectReferences?.objectReference ?? [])
-          : [];
-      const objRefs = (Array.isArray(refs) ? refs : [refs]).filter(
-        (ref): ref is typeof ref & { name: string } =>
-          !!ref.name &&
-          ref.type !== 'DEVC/K' &&
-          ref.packageName?.toUpperCase() === this.name.toUpperCase(),
-      );
-
-      // Return as AbapObject array
-      return objRefs.map((ref) => ({
-        kind: ref.type ?? '',
-        type: ref.type ?? '',
-        name: ref.name,
-        description: ref.description ?? '',
-        package: ref.packageName ?? '',
-      }));
-    });
+    return (await this.listObjects()).objects;
   }
 
+  /** Legacy compatibility form: recursive objects without metadata. */
   async getAllObjects(): Promise<AbapObject[]> {
-    return this.lazy('allObjects', async () => {
-      const direct = await this.getObjects();
-      const subpackages = await this.getSubpackages();
-
-      const nested = await Promise.all(
-        subpackages.map((pkg) => pkg.getAllObjects()),
-      );
-
-      // Deduplicate by type+name — SAP quickSearch may return
-      // the same object at multiple package hierarchy levels
-      const seen = new Set<string>();
-      return [...direct, ...nested.flat()].filter((obj) => {
-        const key = `${obj.type}:${obj.name}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    });
+    return (await this.listAllObjects()).objects;
   }
 
   // ============================================

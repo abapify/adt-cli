@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-11
+goal: Add a non-breaking metadata-preserving ADK and CLI package listing contract that reports bounded returned-row evidence instead of false exact totals

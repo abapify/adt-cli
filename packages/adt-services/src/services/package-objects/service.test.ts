@@ -55,6 +55,7 @@ describe('listPackageObjectsBounded', () => {
       completeness: 'complete',
       totalCount: null,
       totalCountAvailable: false,
+      missingPackageName: 'include',
     });
   });
 
@@ -147,6 +148,83 @@ describe('listPackageObjectsBounded', () => {
     assert.equal(quickSearch.mock.calls[0]?.[0]?.objectType, 'CLAS');
     assert.equal(result.objects.length, 2);
     assert.equal(result.objectListing.completeness, 'complete');
+  });
+
+  it('keeps missing-packageName rows by default for lenient service consumers', async () => {
+    const { client } = clientReturning([
+      { ...object('ZCL_MISSING_PACKAGE'), packageName: undefined },
+    ]);
+
+    const result = await listPackageObjectsBounded(client, {
+      packageName: 'ZPACKAGE',
+      maxResults: 5,
+    });
+
+    assert.equal(result.objects.length, 1);
+    assert.equal(result.objectListing.missingPackageName, 'include');
+  });
+
+  it('excludes missing-packageName rows when strict policy is explicit', async () => {
+    const { client } = clientReturning([
+      object('ZCL_ONE'),
+      { ...object('ZCL_MISSING_PACKAGE'), packageName: undefined },
+    ]);
+
+    const result = await listPackageObjectsBounded(client, {
+      packageName: 'ZPACKAGE',
+      maxResults: 5,
+      missingPackageName: 'exclude',
+    });
+
+    assert.deepEqual(
+      result.objects.map((entry) => entry.name),
+      ['ZCL_ONE'],
+    );
+    assert.equal(result.objectListing.returnedCount, 1);
+    assert.equal(result.objectListing.missingPackageName, 'exclude');
+  });
+
+  it('rejects an invalid missing-packageName policy before quickSearch', async () => {
+    const { client, quickSearch } = clientReturning([]);
+
+    await assert.rejects(
+      listPackageObjectsBounded(client, {
+        packageName: 'ZPACKAGE',
+        maxResults: 5,
+        missingPackageName: 'sometimes' as unknown as 'include' | 'exclude',
+      }),
+      /missingPackageName must be 'include' or 'exclude'/u,
+    );
+    assert.equal(quickSearch.mock.calls.length, 0);
+  });
+
+  it('keeps unnamed rows by default for lenient service consumers', async () => {
+    const { client } = clientReturning([
+      { type: 'CLAS/OC', packageName: 'ZPACKAGE' },
+    ]);
+
+    const result = await listPackageObjectsBounded(client, {
+      packageName: 'ZPACKAGE',
+      maxResults: 5,
+    });
+
+    assert.equal(result.objects.length, 1);
+    assert.equal(result.objectListing.objectNameRequired, undefined);
+  });
+
+  it('rejects empty package names before quickSearch', async () => {
+    const { client, quickSearch } = clientReturning([]);
+
+    for (const packageName of ['', '   ']) {
+      await assert.rejects(
+        listPackageObjectsBounded(client, {
+          packageName,
+          maxResults: 5,
+        }),
+        /packageName must be non-empty/u,
+      );
+    }
+    assert.equal(quickSearch.mock.calls.length, 0);
   });
 
   it('rejects invalid limits before quickSearch', async () => {

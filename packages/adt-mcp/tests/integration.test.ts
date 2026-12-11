@@ -631,6 +631,7 @@ describe('adt-mcp integration tests', () => {
           requestedMaxResults: number;
           completeness: string;
           totalCountAvailable: boolean;
+          missingPackageName: string;
         };
       };
       assert.strictEqual(data.packageName, 'ZPACKAGE');
@@ -641,6 +642,7 @@ describe('adt-mcp integration tests', () => {
       assert.strictEqual(data.objectListing.requestedMaxResults, 201);
       assert.strictEqual(data.objectListing.completeness, 'complete');
       assert.strictEqual(data.objectListing.totalCountAvailable, false);
+      assert.strictEqual(data.objectListing.missingPackageName, 'include');
     });
   });
 
@@ -1364,6 +1366,7 @@ describe('adt-mcp integration tests', () => {
           limit: number;
           requestedMaxResults: number;
           completeness: string;
+          missingPackageName: string;
         };
       };
       assert.strictEqual(data.packageName, 'ZPACKAGE');
@@ -1372,6 +1375,7 @@ describe('adt-mcp integration tests', () => {
       assert.strictEqual(data.objectListing?.limit, 1000);
       assert.strictEqual(data.objectListing?.requestedMaxResults, 1001);
       assert.strictEqual(data.objectListing?.completeness, 'complete');
+      assert.strictEqual(data.objectListing?.missingPackageName, 'include');
     });
   });
 

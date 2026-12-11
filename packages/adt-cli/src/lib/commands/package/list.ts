@@ -14,8 +14,16 @@ import { getAdtClientV2, getCliContext } from '../../utils/adt-client-v2';
 import { createProgressReporter } from '../../utils/progress-reporter';
 import { createCliLogger } from '../../utils/logger-config';
 import { asText } from '../../utils/text';
+import { formatReturnedRowsEvidence } from './listing-output';
 import { AdkPackage } from '@abapify/adk';
-import type { AbapObject } from '@abapify/adk';
+import type {
+  AbapObject,
+  AdkPackageRecursiveObjectListingMetadata,
+  AdkPackageRecursiveSubpackageListingMetadata,
+  PackageObjectListingCompleteness,
+  PackageObjectListingMetadata,
+  PackageSubpackageListingMetadata,
+} from '@abapify/adk';
 
 // Stringify an unknown field safely (avoids "[object Object]").
 // JSON.stringify can throw on circular refs / BigInt — fall back to
@@ -32,23 +40,65 @@ function asStr(v: unknown, fallback = ''): string {
   return asText(v);
 }
 
-// Recursively collect all descendant packages (breadth-first).
-async function collectAllSubpackages(pkg: AbapObject): Promise<AbapObject[]> {
-  const allSubPkgs: AbapObject[] = [];
-  const queue: AbapObject[] = [pkg];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const children = (await (current as any).getSubpackages()) as AbapObject[];
-    allSubPkgs.push(...children);
-    queue.push(...children);
+function readPublicField(row: unknown, key: string): unknown {
+  if (typeof row !== 'object') return undefined;
+  if (row === null) return undefined;
+  try {
+    return (row as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
   }
-  return allSubPkgs;
+}
+
+function normalizeSubpackageForJson(row: unknown): Record<string, unknown> {
+  if (typeof row === 'string') return { name: row };
+  const normalized: Record<string, unknown> = {
+    name: asStr(readPublicField(row, 'name')),
+  };
+  for (const key of ['type', 'description'] as const) {
+    const value = readPublicField(row, key);
+    if (typeof value === 'string' && value.length > 0) normalized[key] = value;
+  }
+  const uri = readPublicField(row, 'uri') ?? readPublicField(row, 'objectUri');
+  if (typeof uri === 'string' && uri.length > 0) normalized.uri = uri;
+  return normalized;
+}
+
+function normalizeSubpackagesForJson(subpackages: unknown): unknown {
+  if (!Array.isArray(subpackages)) return subpackages;
+  return subpackages.map((row) => normalizeSubpackageForJson(row));
+}
+
+export function buildPackageListJsonPayload(input: {
+  subpackages: unknown;
+  objects?: unknown;
+  subpackageListing:
+    | PackageSubpackageListingMetadata
+    | AdkPackageRecursiveSubpackageListingMetadata;
+  objectListing?:
+    PackageObjectListingMetadata | AdkPackageRecursiveObjectListingMetadata;
+}): Record<string, unknown> {
+  return {
+    subpackages: normalizeSubpackagesForJson(input.subpackages),
+    subpackageListing: input.subpackageListing,
+    ...(input.objects ? { objects: input.objects } : {}),
+    ...(input.objectListing ? { objectListing: input.objectListing } : {}),
+  };
 }
 
 // Print the subpackage list section.
-function printSubpackages(subpackages: AbapObject[], long: boolean): void {
-  if (subpackages.length === 0) return;
-  console.log(chalk.underline(`\n▼ Subpackages (${subpackages.length})`));
+function printSubpackages(
+  subpackages: AbapObject[],
+  long: boolean,
+  objectListing: {
+    completeness: PackageObjectListingCompleteness;
+  },
+): void {
+  console.log(
+    chalk.underline(
+      `\n▼ Subpackages (${formatReturnedRowsEvidence(subpackages.length, objectListing.completeness)})`,
+    ),
+  );
   for (const sp of subpackages) {
     const spObj = sp as unknown as Record<string, unknown>;
     if (long) {
@@ -88,7 +138,9 @@ function printObjectRow(
   const o = obj as unknown as Record<string, unknown>;
   const objPkg = asStr(o.package);
   const pkgNote =
-    opts.recursive && objPkg !== opts.pkgName ? chalk.dim(` [${objPkg}]`) : '';
+    opts.recursive && objPkg.toUpperCase() !== opts.pkgName.toUpperCase()
+      ? chalk.dim(` [${objPkg}]`)
+      : '';
   console.log(
     `    ${chalk.green(asStr(o.name))}${pkgNote}  ${chalk.dim(asStr(o.description))}`,
   );
@@ -100,7 +152,7 @@ function printTypeGroup(
   list: AbapObject[],
   opts: { recursive: boolean; pkgName: string },
 ): void {
-  console.log(chalk.dim(`  ${type} (${list.length})`));
+  console.log(chalk.dim(`  ${type} (${list.length} returned rows)`));
   for (const obj of list) {
     printObjectRow(obj, opts);
   }
@@ -109,9 +161,20 @@ function printTypeGroup(
 // Print the object list section, grouped by type in long mode.
 function printObjects(
   objects: AbapObject[],
-  opts: { long: boolean; recursive: boolean; pkgName: string },
+  opts: {
+    long: boolean;
+    recursive: boolean;
+    pkgName: string;
+    objectListing: {
+      completeness: PackageObjectListingCompleteness;
+    };
+  },
 ): void {
-  console.log(chalk.underline(`\n▼ Objects (${objects.length})`));
+  console.log(
+    chalk.underline(
+      `\n▼ Objects (${formatReturnedRowsEvidence(objects.length, opts.objectListing.completeness)})`,
+    ),
+  );
   if (!opts.long) {
     printObjectNames(objects);
     return;
@@ -126,19 +189,28 @@ function printObjects(
 }
 
 // Print the human-readable package listing.
-function printPackageListing(
+export function printPackageListing(
   subpackages: AbapObject[],
   objects: AbapObject[],
   opts: { recursive: boolean; long: boolean; subpackagesOnly: boolean },
   pkgName: string,
+  listingEvidence: {
+    subpackageListing: {
+      completeness: PackageObjectListingCompleteness;
+    };
+    objectListing?: {
+      completeness: PackageObjectListingCompleteness;
+    };
+  },
 ): void {
-  printSubpackages(subpackages, opts.long);
+  printSubpackages(subpackages, opts.long, listingEvidence.subpackageListing);
   if (opts.subpackagesOnly) return;
-  if (objects.length > 0) {
+  if (listingEvidence.objectListing) {
     printObjects(objects, {
       long: opts.long,
       recursive: opts.recursive,
       pkgName,
+      objectListing: listingEvidence.objectListing,
     });
   } else if (subpackages.length === 0) {
     console.log(chalk.dim('  (empty)'));
@@ -181,29 +253,59 @@ export const packageListCommand = new Command('list')
       const pkg = await AdkPackage.get(pkgName);
       progress.done();
 
-      // Load subpackages
+      // Load subpackages with bounded-listing evidence.
       progress.step('📦 Loading subpackages...');
-      const subpackages: AbapObject[] = options.recursive
-        ? await collectAllSubpackages(pkg)
-        : ((await pkg.getSubpackages()) as AbapObject[]);
+      let subpackages: AbapObject[] = [];
+      let subpackageListing:
+        | PackageSubpackageListingMetadata
+        | AdkPackageRecursiveSubpackageListingMetadata;
+      if (options.recursive) {
+        const traversal = await pkg.listAllSubpackages();
+        subpackages = traversal.subpackages;
+        subpackageListing = traversal.objectListing;
+      } else {
+        const listing = await pkg.listSubpackages();
+        subpackages = listing.subpackages;
+        subpackageListing = listing.objectListing;
+      }
       progress.done();
 
-      // Load objects (if not --subpackages-only)
-      let objects: AbapObject[] = [];
+      // Load objects (if not --subpackages-only) with bounded-listing evidence.
+      let objects: AbapObject[] | undefined;
+      let objectListing:
+        | PackageObjectListingMetadata
+        | AdkPackageRecursiveObjectListingMetadata
+        | undefined;
       if (!options.subpackagesOnly) {
         progress.step('📄 Loading objects...');
-        objects = options.recursive
-          ? await pkg.getAllObjects()
-          : await pkg.getObjects();
+        const listing = options.recursive
+          ? await pkg.listAllObjects()
+          : await pkg.listObjects();
+        objects = listing.objects;
+        objectListing = listing.objectListing;
         progress.done();
       }
 
       if (options.json) {
-        console.log(JSON.stringify({ subpackages, objects }, null, 2));
+        console.log(
+          JSON.stringify(
+            buildPackageListJsonPayload({
+              subpackages,
+              objects,
+              subpackageListing,
+              objectListing,
+            }),
+            null,
+            2,
+          ),
+        );
         return;
       }
 
-      printPackageListing(subpackages, objects, options, pkgName);
+      printPackageListing(subpackages, objects ?? [], options, pkgName, {
+        subpackageListing,
+        objectListing,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error('❌ List failed:', message);
