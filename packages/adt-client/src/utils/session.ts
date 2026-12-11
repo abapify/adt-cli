@@ -6,6 +6,7 @@
  */
 
 import type { Logger } from '@abapify/logger';
+import { SapRequestSemaphore } from './semaphore';
 
 /**
  * Fetch function injected into SessionManager so the adapter can route
@@ -321,6 +322,7 @@ export class SessionManager {
   private readonly cookieStore = new CookieStore();
   private readonly csrfManager = new CsrfTokenManager();
   private readonly etagManager = new ETagManager();
+  private readonly csrfInitializationMutex = new SapRequestSemaphore(1);
   private securitySessionActive = false;
 
   constructor(
@@ -529,9 +531,71 @@ export class SessionManager {
     },
   ): Promise<boolean>;
   async initializeCsrf(baseUrl: string, ...args: unknown[]): Promise<boolean> {
-    const { authHeader, client, language, signal } =
-      this.resolveInitializeCsrfArgs(...args);
+    const options = this.resolveInitializeCsrfArgs(...args);
+    return await this.runSerializedCsrfInitialization(options.signal, () =>
+      this.performCsrfInitialization(baseUrl, options),
+    );
+  }
 
+  /**
+   * Initialize CSRF only when no token is cached. The cache check happens
+   * while this session manager's initialization mutex is held, so concurrent
+   * first writes cannot all decide to create security sessions.
+   */
+  async initializeCsrfIfNeeded(
+    baseUrl: string,
+    authHeader?: string,
+    client?: string,
+    language?: string,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
+  async initializeCsrfIfNeeded(
+    baseUrl: string,
+    options?: {
+      authHeader?: string;
+      client?: string;
+      language?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<boolean>;
+  async initializeCsrfIfNeeded(
+    baseUrl: string,
+    ...args: unknown[]
+  ): Promise<boolean> {
+    const options = this.resolveInitializeCsrfArgs(...args);
+    return await this.runSerializedCsrfInitialization(
+      options.signal,
+      async () => {
+        if (this.hasCsrfToken()) {
+          this.logger?.debug('Session: CSRF token already cached');
+          return true;
+        }
+        return await this.performCsrfInitialization(baseUrl, options);
+      },
+    );
+  }
+
+  private async runSerializedCsrfInitialization<T>(
+    signal: AbortSignal | undefined,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    return await this.csrfInitializationMutex.run(operation, signal);
+  }
+
+  private async performCsrfInitialization(
+    baseUrl: string,
+    {
+      authHeader,
+      client,
+      language,
+      signal,
+    }: {
+      authHeader?: string;
+      client?: string;
+      language?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<boolean> {
     signal?.throwIfAborted();
     const sessionsUrl = this.buildSessionsUrl(baseUrl, client, language);
     let sessionPath: string | undefined;

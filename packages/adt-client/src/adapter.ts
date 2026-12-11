@@ -860,9 +860,11 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     const needsCsrf = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(
       method.toUpperCase(),
     );
-    if (needsCsrf && !sessionManager.hasCsrfToken()) {
-      logger?.debug('Adapter: Initializing CSRF token before write operation');
-      await sessionManager.initializeCsrf(baseUrl, {
+    if (needsCsrf) {
+      // No unlocked cached-token fast path here: the authoritative cache check
+      // and initialization decision are atomic inside the session mutex.
+      logger?.debug('Adapter: Ensuring CSRF token before write operation');
+      await sessionManager.initializeCsrfIfNeeded(baseUrl, {
         authHeader, // undefined for cookie auth — SessionManager uses stored cookies
         client,
         language,
