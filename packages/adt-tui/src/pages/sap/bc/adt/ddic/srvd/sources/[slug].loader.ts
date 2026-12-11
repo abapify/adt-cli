@@ -6,6 +6,7 @@ import {
   srvdSourcesContract,
   type SrvdSourceResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../../lib/source-boolean-validation';
 
 export type SrvdSourceMetadata = Extract<
   SrvdSourceResponse,
@@ -13,6 +14,7 @@ export type SrvdSourceMetadata = Extract<
 >['srvdSource'];
 
 export function loadSrvdSource(xml: string): SrvdSourceMetadata {
+  assertValidSourceBooleanAttributes(xml, 'SRVD source');
   const parsed = srvdSourcesContract.bodySchema.parse(xml);
   if (!('srvdSource' in parsed)) {
     throw new Error('SRVD source response does not contain srvdSource');

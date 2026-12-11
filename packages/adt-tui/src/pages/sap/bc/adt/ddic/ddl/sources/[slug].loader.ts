@@ -6,6 +6,7 @@ import {
   ddlSourcesContract,
   type DdlSourceResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../../lib/source-boolean-validation';
 
 export type DdlSourceMetadata = Extract<
   DdlSourceResponse,
@@ -13,6 +14,7 @@ export type DdlSourceMetadata = Extract<
 >['ddlSource'];
 
 export function loadDdlSource(xml: string): DdlSourceMetadata {
+  assertValidSourceBooleanAttributes(xml, 'DDL source');
   const parsed = ddlSourcesContract.bodySchema.parse(xml);
   let metadata: DdlSourceMetadata | undefined;
   if ('ddlSource' in parsed) {

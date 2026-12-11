@@ -15,3 +15,5 @@ Some CDS/RAP fixtures represent source links as `./<object>/source/main` even wh
 ## Fallback behavior
 
 Schema parse failures, wrong root payloads, and missing or whitespace-only names are invalid for typed rendering. Loaders throw in those cases; the page factory declines and centralized selection keeps the existing generic fallback.
+
+The shared `ts-xsd` conversion currently coerces some invalid `xs:boolean` lexemes to `false`. These loaders therefore preflight only the source-object root `fixPointArithmetic` and `activeUnicodeCheck` attributes against the XML Schema boolean lexical forms (`true`, `false`, `1`, `0`) before contract parsing. This narrow TUI validation does not change shared schema/parser behavior for other consumers.

@@ -6,6 +6,7 @@ import {
   dclSourcesContract,
   type DclSourceResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../../lib/source-boolean-validation';
 
 export type DclSourceMetadata = Extract<
   DclSourceResponse,
@@ -13,6 +14,7 @@ export type DclSourceMetadata = Extract<
 >['dclSource'];
 
 export function loadDclSource(xml: string): DclSourceMetadata {
+  assertValidSourceBooleanAttributes(xml, 'DCL source');
   const parsed = dclSourcesContract.bodySchema.parse(xml);
   if (!('dclSource' in parsed)) {
     throw new Error('DCL source response does not contain dclSource');

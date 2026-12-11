@@ -22,6 +22,7 @@ interface CdsRapCase {
   fixture: string;
   page: PageComponent;
   title: string;
+  objectName: string;
   fallbackTitle: string;
   packageLabel: string;
   packageHref: string;
@@ -38,6 +39,7 @@ const cases: CdsRapCase[] = [
     fixture: 'ddic/ddl/source.xml',
     page: ddlSourcePage,
     title: 'DDL Source: Z_AFF_DDLS',
+    objectName: 'Z_AFF_DDLS',
     fallbackTitle: 'DDLS DDL Source',
     packageLabel: 'Package: Z_AFF',
     packageHref: '/sap/bc/adt/packages/z_aff',
@@ -58,6 +60,7 @@ const cases: CdsRapCase[] = [
     fixture: 'ddic/dcl/source.xml',
     page: dclSourcePage,
     title: 'DCL Source: Z_AFF_DCLS',
+    objectName: 'Z_AFF_DCLS',
     fallbackTitle: 'DCLS DCL Source',
     packageLabel: 'Package: Z_AFF',
     packageHref: '/sap/bc/adt/packages/z_aff',
@@ -76,6 +79,7 @@ const cases: CdsRapCase[] = [
     fixture: 'ddic/srvd/single.xml',
     page: srvdSourcePage,
     title: 'Service Definition: ZUI_MOCK_SRVD',
+    objectName: 'ZUI_MOCK_SRVD',
     fallbackTitle: 'SRVD Service Definition',
     packageLabel: 'Package: Z_AFF',
     packageHref: '/sap/bc/adt/packages/z_aff',
@@ -96,6 +100,7 @@ const cases: CdsRapCase[] = [
     fixture: 'bo/bdef/single.xml',
     page: behaviorDefinitionPage,
     title: 'Behavior Definition: ZMOCK_BDEF',
+    objectName: 'ZMOCK_BDEF',
     fallbackTitle: 'BDEF Behavior Definition',
     packageLabel: 'Package: $TMP',
     packageHref: '/sap/bc/adt/packages/%24tmp',
@@ -163,6 +168,19 @@ test('DDLS accepts the schema-supported v2 source root alias', () => {
     'ddl:source',
   );
   assert.equal(pageResultFor(cases[0], xml).title, cases[0].title);
+});
+
+test('BDEF accepts xs:boolean lexical one and zero', () => {
+  const xml = loadFixture(cases[3].fixture)
+    .replace(
+      'abapsource:fixPointArithmetic="true"',
+      'abapsource:fixPointArithmetic="1"',
+    )
+    .replace(
+      'abapsource:activeUnicodeCheck="true"',
+      'abapsource:activeUnicodeCheck="0"',
+    );
+  assert.equal(pageResultFor(cases[3], xml).title, cases[3].title);
 });
 
 test('DDLS collection-relative hypermedia stays deduplicated for uppercase object URLs', () => {
@@ -247,7 +265,7 @@ for (const testCase of cases) {
 
     const fixture = loadFixture(testCase.fixture);
     const missingName = parseResponse(
-      fixture.replace(/\s+adtcore:name="[^"]+"/u, ''),
+      fixture.replace(` adtcore:name="${testCase.objectName}"`, ''),
     );
     assert.equal(
       testCase.page({ url: testCase.url, response: missingName }),
@@ -255,6 +273,21 @@ for (const testCase of cases) {
     );
     assert.equal(
       selectPageResult({ url: testCase.url, response: missingName }).title,
+      testCase.fallbackTitle,
+    );
+
+    const invalidBoolean = parseResponse(
+      fixture.replace(
+        /abapsource:fixPointArithmetic="[^"]+"/u,
+        'abapsource:fixPointArithmetic="invalid"',
+      ),
+    );
+    assert.equal(
+      testCase.page({ url: testCase.url, response: invalidBoolean }),
+      null,
+    );
+    assert.equal(
+      selectPageResult({ url: testCase.url, response: invalidBoolean }).title,
       testCase.fallbackTitle,
     );
   });

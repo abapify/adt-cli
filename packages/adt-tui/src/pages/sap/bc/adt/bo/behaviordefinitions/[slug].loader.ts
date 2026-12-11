@@ -6,6 +6,7 @@ import {
   behaviordefinitionsContract,
   type BehaviorDefinitionResponse,
 } from '@abapify/adt-contracts';
+import { assertValidSourceBooleanAttributes } from '../../../../../../lib/source-boolean-validation';
 
 export type BehaviorDefinitionMetadata = Extract<
   BehaviorDefinitionResponse,
@@ -15,6 +16,7 @@ export type BehaviorDefinitionMetadata = Extract<
 export function loadBehaviorDefinition(
   xml: string,
 ): BehaviorDefinitionMetadata {
+  assertValidSourceBooleanAttributes(xml, 'Behavior definition');
   const parsed = behaviordefinitionsContract.bodySchema.parse(xml);
   if (!('blueSource' in parsed)) {
     throw new Error('Behavior definition response does not contain blueSource');

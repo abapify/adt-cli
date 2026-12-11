@@ -32,3 +32,9 @@ The TUI SHALL decline typed rendering when a CDS/RAP payload is malformed, has t
 - **WHEN** DDLS, DCLS, SRVD, or BDEF metadata cannot satisfy its canonical schema/name boundary
 - **THEN** the typed page returns no result
 - **AND** centralized page selection uses the existing generic object fallback
+
+#### Scenario: invalid source boolean lexical form
+
+- **WHEN** source metadata uses a value outside `true`, `false`, `1`, or `0` for `fixPointArithmetic` or `activeUnicodeCheck`
+- **THEN** the typed page returns no result instead of displaying the coerced boolean as metadata truth
+- **AND** centralized page selection uses the existing generic object fallback
