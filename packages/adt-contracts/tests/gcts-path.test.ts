@@ -35,6 +35,18 @@ describe('gCTS path safety', () => {
     );
   });
 
+  it('marks mutation-shaped GET operations as non-retryable transport metadata', () => {
+    for (const descriptor of [
+      repository.pull(RID),
+      repository.push(RID),
+      repository.checkout(RID, 'main', 'feature'),
+      branches.switch(RID, 'main', 'feature'),
+    ]) {
+      expect(descriptor.method).toBe('GET');
+      expect(descriptor.metadata).toMatchObject({ retryTransient: false });
+    }
+  });
+
   it('encodes repository and config-key values as single path segments', () => {
     expect(repository.push('repo id').path).toBe(
       '/sap/bc/cts_abapvcs/repository/repo%20id/push',

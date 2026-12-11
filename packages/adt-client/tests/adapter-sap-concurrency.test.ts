@@ -276,6 +276,63 @@ describe('ADT adapter SAP request semaphore integration', () => {
     expect(semaphore.waiting).toBe(0);
   });
 
+  it('keeps typed-read retry delay and retry network attempt inside one logical operation', async () => {
+    const semaphore = new SapRequestSemaphore(1);
+    const backoff = deferred();
+    const retryDispatched = deferred();
+    const afterStarted = deferred();
+    let flakyCalls = 0;
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/flaky-typed')) {
+        flakyCalls += 1;
+        if (flakyCalls === 1) {
+          return Promise.resolve(
+            new Response('slow down', {
+              status: 429,
+              headers: { 'content-type': 'text/plain' },
+            }),
+          );
+        }
+        retryDispatched.resolve();
+        return Promise.resolve(textResponse('typed retry succeeded'));
+      }
+      if (url.includes('/after')) {
+        afterStarted.resolve();
+        return Promise.resolve(textResponse('after'));
+      }
+      return Promise.reject(new Error(`unexpected URL ${url}`));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const sleep = vi.fn(async () => backoff.promise);
+    const adapter = adapterFor(semaphore, {
+      transientReadRetry: { sleep },
+    });
+
+    const first = adapter.request({
+      method: 'GET',
+      url: '/flaky-typed',
+      metadata: { retryTransient: true },
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    const after = adapter.request({ method: 'GET', url: '/after' });
+    await flushMicrotasks();
+
+    expect(semaphore.inflight).toBe(1);
+    expect(semaphore.waiting).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    backoff.resolve();
+    await retryDispatched.promise;
+    await expect(first).resolves.toBe('typed retry succeeded');
+    await afterStarted.promise;
+    await expect(after).resolves.toBe('after');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(semaphore.inflight).toBe(0);
+    expect(semaphore.waiting).toBe(0);
+  });
+
   it('keeps a write security-session handshake inside the same logical operation', async () => {
     const semaphore = new SapRequestSemaphore(1);
     const writeResponse = deferred<Response>();

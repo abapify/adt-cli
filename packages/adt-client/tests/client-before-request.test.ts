@@ -138,6 +138,33 @@ describe('ADT client pre-dispatch hooks', () => {
     }
   });
 
+  it('preserves the exact materialized URL for guard decisions', async () => {
+    const seen: string[] = [];
+    const release = registerAdtBeforeRequestHook((options) => {
+      seen.push(options.url);
+    });
+    const fetch = vi.fn(
+      async () =>
+        new Response('ok', { headers: { 'content-type': 'text/plain' } }),
+    );
+    vi.stubGlobal('fetch', fetch);
+
+    try {
+      const adapter = createAdtAdapter({
+        baseUrl: 'https://urluser:urlsecret@sap.example.test',
+        username: 'test',
+        password: 'test',
+      });
+      await adapter.request({ method: 'GET', url: '/sap/bc/adt/example' });
+
+      expect(seen).toEqual([
+        'https://urluser:urlsecret@sap.example.test/sap/bc/adt/example',
+      ]);
+    } finally {
+      release();
+    }
+  });
+
   it('checks and dispatches the materialized method, URL, and query snapshot', async () => {
     const seen: Array<{
       method: string;

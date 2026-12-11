@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { http } from './helpers';
 import { createClient } from './client';
+import type { HttpAdapter, HttpRequestOptions } from './client/types';
 import type { RestContract } from './types';
 
 describe('http helpers', () => {
@@ -155,5 +156,65 @@ describe('client type inference', () => {
     expect(authorCheck).toBe(true);
     expect(post.title).toBe('Test');
     expect(post.author.name).toBe('John');
+  });
+
+  it('passes endpoint descriptor metadata through to HttpRequestOptions', async () => {
+    const api = {
+      status: {
+        get: () =>
+          http.get('/status', {
+            responses: { 200: undefined as unknown as { ok: boolean } },
+            metadata: { retryTransient: true, owner: 'contract-test' },
+          }),
+      },
+    } satisfies RestContract;
+
+    let received: HttpRequestOptions | undefined;
+    const mockAdapter: HttpAdapter = {
+      async request<TResponse>(
+        options?: HttpRequestOptions,
+      ): Promise<TResponse> {
+        received = options;
+        return { ok: true } as TResponse;
+      },
+    };
+    const client = createClient(api, {
+      baseUrl: 'https://api.example.com',
+      adapter: mockAdapter,
+    });
+
+    await expect(client.status.get()).resolves.toEqual({ ok: true });
+    expect(received?.metadata).toEqual({
+      retryTransient: true,
+      owner: 'contract-test',
+    });
+    expect(received?.method).toBe('GET');
+    expect(received?.url).toBe('https://api.example.com/status');
+  });
+
+  it('does not invent metadata for endpoints without descriptor metadata', async () => {
+    const api = {
+      status: {
+        get: () =>
+          http.get('/status', {
+            responses: { 200: undefined as unknown as { ok: boolean } },
+          }),
+      },
+    } satisfies RestContract;
+
+    let received: HttpRequestOptions | undefined;
+    const mockAdapter: HttpAdapter = {
+      async request<TResponse>(options?: HttpRequestOptions) {
+        received = options;
+        return { ok: true } as TResponse;
+      },
+    };
+    const client = createClient(api, {
+      baseUrl: 'https://api.example.com',
+      adapter: mockAdapter,
+    });
+
+    await client.status.get();
+    expect(received && 'metadata' in received).toBe(false);
   });
 });

@@ -47,6 +47,7 @@ const switchBranch = (rid: string, currentBranch: string, target: string) =>
     query: { branch: target },
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
+    metadata: { retryTransient: false },
   });
 
 export const branches = {

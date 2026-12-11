@@ -17,6 +17,7 @@ import {
 import {
   createAdtClient as createAdtContractClient,
   type AdtClientType,
+  type HttpAdapter,
   type HttpRequestOptions,
 } from '@abapify/adt-contracts';
 import {
@@ -44,9 +45,16 @@ import {
  * Fetch options for generic HTTP requests
  */
 export interface FetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   headers?: Record<string, string>;
   body?: string;
+  /**
+   * Explicitly assert that this arbitrary GET/HEAD endpoint is idempotent and
+   * may receive at most one bounded retry after SAP HTTP 429/503. Never use
+   * for writes, actions, security-session/CSRF handshakes, or endpoints whose
+   * replay safety is unknown. Omitted means raw fetch never retries implicitly.
+   */
+  retryTransient?: boolean;
 }
 
 /** Options for a bounded authenticated GET that returns plain text. */
@@ -121,9 +129,32 @@ interface AdtClientReturn {
 
 export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
   const adapter = createAdtAdapter(config);
+  /**
+   * Only calls crossing the typed speci client boundary receive the default
+   * transient-read marker. Raw fetch below uses the original adapter and is
+   * therefore never retried merely because its method is GET/HEAD. Endpoint
+   * metadata is spread after the default so a contract can opt out explicitly.
+   */
+  const typedContractAdapter: HttpAdapter = {
+    request: <TResponse = unknown>(
+      options?: HttpRequestOptions,
+    ): Promise<TResponse> => {
+      if (!options) {
+        throw new TypeError('Typed contract requests require options.');
+      }
+      const method = options.method.toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') {
+        return adapter.request<TResponse>(options);
+      }
+      return adapter.request<TResponse>({
+        ...options,
+        metadata: { retryTransient: true, ...options.metadata },
+      });
+    },
+  };
   const adtClient = createAdtContractClient({
     baseUrl: config.baseUrl,
-    adapter,
+    adapter: typedContractAdapter,
   });
 
   // Create fetch function for raw HTTP access
@@ -137,6 +168,9 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
       url,
       headers,
       body,
+      ...(options?.retryTransient === true
+        ? { metadata: { retryTransient: true } }
+        : {}),
     };
 
     return adapter.request<unknown>(requestOptions);

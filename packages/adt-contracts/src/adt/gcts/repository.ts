@@ -64,6 +64,7 @@ const pull = (rid: string) =>
   http.get(`${gctsRepositoryPath(rid)}/pullByCommit`, {
     responses: { 200: gctsPullSchema },
     headers: { Accept: 'application/json' },
+    metadata: { retryTransient: false },
   });
 
 /** Push (GET /repository/<rid>/push) — gCTS uses GET, not POST. */
@@ -71,6 +72,7 @@ const push = (rid: string) =>
   http.get(`${gctsRepositoryPath(rid)}/push`, {
     responses: { 200: gctsGenericOkSchema },
     headers: { Accept: 'application/json' },
+    metadata: { retryTransient: false },
   });
 
 /**
@@ -85,6 +87,7 @@ const checkout = (rid: string, currentBranch: string, targetBranch: string) =>
       query: { branch: targetBranch },
       responses: { 200: gctsGenericOkSchema },
       headers: { Accept: 'application/json' },
+      metadata: { retryTransient: false },
     },
   );
 

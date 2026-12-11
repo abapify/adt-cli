@@ -13,6 +13,7 @@ import type {
   RestEndpointDescriptor,
   InferSuccessResponse,
   InferErrorResponse,
+  RestMetadata,
 } from '../types';
 
 /**
@@ -40,6 +41,8 @@ export interface HttpRequestOptions {
   headers?: Record<string, string>;
   bodySchema?: unknown; // Schema for serializing body (passed when body is Inferrable)
   responses?: Record<number, unknown>; // Response schemas by status code
+  /** Endpoint metadata pass-through; never interpreted as schema inference. */
+  metadata?: RestMetadata;
 }
 
 /**
