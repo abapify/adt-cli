@@ -185,7 +185,10 @@ for (const testCase of cases) {
     const result = pageResultFor(testCase);
     assert.equal(result.title, testCase.title);
     assert.equal(result.subtitle, 'active');
-    assert.match(result.footer ?? '', new RegExp(testCase.footerNeedle));
+    assert.ok(
+      result.footer?.includes(testCase.footerNeedle),
+      `${result.footer ?? 'missing footer'} lacks ${testCase.footerNeedle}`,
+    );
 
     const { lastFrame, unmount } = render(result.content as ReactElement);
     await new Promise((resolve) => setTimeout(resolve, 20));
