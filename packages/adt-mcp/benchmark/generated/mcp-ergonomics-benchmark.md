@@ -29,16 +29,16 @@ bunx nx run adt-mcp:mcp-ergonomics:check --skip-nx-cache
 | Metric | Full fine-grained baseline | Production facade (default) | Reduction | Reduction % |
 | --- | ---: | ---: | ---: | ---: |
 | Advertised tools | 120 | 8 | 112 | 93.33% |
-| Compact tools/list result UTF-8 bytes | 115,884 | 35,942 | 79,942 | 68.98% |
-| Input-schema UTF-8 bytes | 93,466 | 30,978 | 62,488 | 66.86% |
-| Approximate tools/list tokens (heuristic) | 28,965 | 8,985 | 19,980 | 68.98% |
+| Compact tools/list result UTF-8 bytes | 115,637 | 35,920 | 79,717 | 68.94% |
+| Input-schema UTF-8 bytes | 93,369 | 30,956 | 62,413 | 66.85% |
+| Approximate tools/list tokens (heuristic) | 28,904 | 8,979 | 19,925 | 68.94% |
 | Canonical scripted round trips (sum) | 25 | 20 | 5 | 20% |
 
 Baseline is the explicit advanced full fine-grained surface; productionFacade is the canonical implemented intent facade surface that is the default production surface. Canonical round trips compare the fine-grained baseline sequence (currentSequence) with the facade sequence (projectedSequence, now implemented by the production facade).
 
-The full fine-grained baseline advertises **120 tools**. Its compact serialized `tools/list` result is **115,884 UTF-8 bytes** / **115,860 Unicode characters**; per-tool input schemas sum to **93,466 UTF-8 bytes** / **93,452 Unicode characters**.
+The full fine-grained baseline advertises **120 tools**. Its compact serialized `tools/list` result is **115,637 UTF-8 bytes** / **115,613 Unicode characters**; per-tool input schemas sum to **93,369 UTF-8 bytes** / **93,355 Unicode characters**.
 
-Baseline compact `tools/list` SHA-256 digest: `866a8480dc3b15ba551b9745439d9a6825cf677e8e6e10b5a119bcb01f8368d9`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
+Baseline compact `tools/list` SHA-256 digest: `7e2ff92f5b180ae23ec1456fbeac3f2e6809ab8ed8e00c89403e30da861f65c2`. This fingerprint detects equal-length schema or description mutations that byte counts alone cannot distinguish.
 
 The token row uses the explicit heuristic `ceil(unicode_characters / 4)` and is **approximate, not exact**. Exact bytes and characters are the reproducible measurements.
 
@@ -261,10 +261,10 @@ Initial ratchet budgets, not proof of optimal ergonomics. They deterministically
 
 | Measurement | Value | Budget |
 | --- | ---: | ---: |
-| tools/list serialized UTF-8 bytes | 35,942 | 40,000 |
-| tools/list approximate heuristic tokens | 8,985 | 10,000 |
-| Aggregate input-schema UTF-8 bytes | 30,978 | 32,000 |
-| Aggregate input-schema approximate heuristic tokens | 7,744 | 8,000 |
+| tools/list serialized UTF-8 bytes | 35,920 | 40,000 |
+| tools/list approximate heuristic tokens | 8,979 | 10,000 |
+| Aggregate input-schema UTF-8 bytes | 30,956 | 32,000 |
+| Aggregate input-schema approximate heuristic tokens | 7,738 | 8,000 |
 | Largest per-tool input-schema UTF-8 bytes | 13,312 | 15,000 |
 | Largest per-tool input-schema approximate heuristic tokens | 3,328 | 3,750 |
 
@@ -274,12 +274,12 @@ All initial ratchet budgets are met.
 
 Status: `implemented_production_default`. Measured through the real registration path in facade mode, which is the default production surface. The facade is canonical for the modeled intent surface and implements complete coverage for the currently modeled projection actions: sap_admin implements connect/disconnect session lifecycle control, read-only system_info/discovery, typed flp_list_catalogs/flp_list_groups/flp_list_tiles/flp_get_tile and certificates_list_pses/certificates_list reads, write/destructive-delete-gated certificates_upload/certificates_delete mutations, external-side-effects-gated rfc invocation, typed read-only gcts_list_repos/gcts_get_repo/gcts_list_branches/gcts_log/gcts_config_get/gcts_config_list actions, typed write-gated gcts_config_set/gcts_config_unset mutations, typed transport-mutation-gated gcts_create_branch/gcts_checkout_branch/gcts_switch_branch mutations, typed transport-mutation-gated gcts_create_repo/gcts_clone_repo/gcts_pull repository mutations, destructive-delete-gated gcts_delete_repo/gcts_delete_branch, and external-side-effects-gated gcts_commit/gcts_push. The coarse gcts action is deliberately unimplemented and unlisted mutating gCTS operations fail closed; coarse certificates/flp dispatch and generic operation/parameters dispatch are deliberately absent. sap_transport implements the read-only inspect_current/list/inspect/objects/metadata inspection slice plus write-gated create_task, composite create_request_with_task, release, reassign, update, and destructive delete. sap_write implements create_object_with_source, update_source/edit_method, write-gated destructive delete_object, write-gated clone_object, and checkin_dry_run/checkin_apply; composite creation/clone actions never activate, checkin_apply preserves the shared activation behavior controlled by activate (default true), and composites add no rollback beyond the shared fine-grained behavior. sap_quality implements syntax_check, local-only lint, local-only lint_and_fix, local-only list_rules, safe-execute unit_tests, and safe-execute atc_run. sap_activate implements object/objects/package, mutates SAP repository state, and requires explicit write and activation policy enablement. sap_navigate impact is a deterministic client-side references+callers composite, not SAP-native transitive closure. This is not evidence for live SAP behavior.
 
-The canonical `facade` surface — the default production surface — advertises **8 tools**: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **35,942 UTF-8 bytes** / **35,938 Unicode characters**; per-tool input schemas sum to **30,978 UTF-8 bytes** / **30,974 Unicode characters**.
+The canonical `facade` surface — the default production surface — advertises **8 tools**: `sap_admin`, `sap_read`, `sap_search`, `sap_navigate`, `sap_quality`, `sap_activate`, `sap_write`, `sap_transport`. Its compact serialized `tools/list` result is **35,920 UTF-8 bytes** / **35,916 Unicode characters**; per-tool input schemas sum to **30,956 UTF-8 bytes** / **30,952 Unicode characters**.
 
 | Production facade tool | Input-schema UTF-8 bytes | Input-schema characters |
 | --- | ---: | ---: |
 | `sap_admin` | 13,312 | 13,312 |
-| `sap_read` | 2,227 | 2,227 |
+| `sap_read` | 2,205 | 2,205 |
 | `sap_search` | 1,584 | 1,584 |
 | `sap_navigate` | 1,999 | 1,999 |
 | `sap_quality` | 3,168 | 3,168 |

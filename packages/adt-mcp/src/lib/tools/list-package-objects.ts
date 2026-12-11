@@ -21,7 +21,7 @@ export function registerListPackageObjectsTool(
 ): void {
   server.tool(
     'list_package_objects',
-    'List ABAP objects contained in a package with explicit bounded-listing evidence; count means returned rows, not an exact package total.',
+    'List objects in a package with bounded-listing evidence; count is returned rows, not a total.',
     {
       ...sessionOrConnectionShape,
       packageName: z.string().describe('Package name (e.g. ZPACKAGE)'),
@@ -37,7 +37,7 @@ export function registerListPackageObjectsTool(
         .optional()
         .default(DEFAULT_PACKAGE_OBJECTS_LIMIT)
         .describe(
-          'Maximum number of returned objects (default: 200). This is a display limit, not a total-count guarantee.',
+          'Maximum returned objects (default: 200); display limit, not a total-count guarantee.',
         ),
     },
     async (args, extra) => {
