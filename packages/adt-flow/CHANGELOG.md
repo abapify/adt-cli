@@ -1,3 +1,7 @@
+## 0.4.168 (2026-12-11)
+
+This was a version bump only for adt-flow to align it with other projects, there were no code changes.
+
 ## 0.4.167 (2026-12-10)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.

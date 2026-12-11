@@ -1,3 +1,14 @@
+## 0.4.168 (2026-12-11)
+
+### 🚀 Features
+
+- **client:** add bounded transient read retries ([#541](https://github.com/abapify/adt-cli/pull/541))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.167 (2026-12-10)
 
 This was a version bump only for adt-contracts to align it with other projects, there were no code changes.
