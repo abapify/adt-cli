@@ -1,3 +1,14 @@
+## 0.4.182 (2026-12-12)
+
+### 🚀 Features
+
+- **tui:** add typed package page ([#556](https://github.com/abapify/adt-cli/pull/556))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.181 (2026-12-12)
 
 ### 🚀 Features
