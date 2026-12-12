@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-proxy",
-  "version": "0.4.179",
+  "version": "0.4.180",
   "description": "ADT proxy server with JSON↔XML conversion",
   "license": "MIT",
   "publishConfig": {
@@ -17,8 +17,8 @@
     "README.md"
   ],
   "dependencies": {
-    "@abapify/adt-contracts": "0.4.179",
-    "@abapify/speci": "0.4.179"
+    "@abapify/adt-contracts": "0.4.180",
+    "@abapify/speci": "0.4.180"
   },
   "repository": {
     "type": "git",

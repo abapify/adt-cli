@@ -1,3 +1,14 @@
+## 0.4.180 (2026-12-12)
+
+### 🚀 Features
+
+- **tui:** add typed table type page ([#554](https://github.com/abapify/adt-cli/pull/554))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.179 (2026-12-12)
 
 This was a version bump only for @abapify/adt-fixtures to align it with other projects, there were no code changes.
