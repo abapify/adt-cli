@@ -2,7 +2,7 @@
 
 ## Typed metadata boundary
 
-The SRVB loader parses response XML with `bindingsContract.bodySchema` and requires the canonical `serviceBinding` root with a nonblank object name. Parse failures, wrong roots, missing names, and invalid root boolean lexemes throw inside the typed page loader so centralized page selection falls back to the generic object page.
+The SRVB loader parses response XML with `bindingsContract.bodySchema` and requires the canonical `serviceBinding` root with a nonblank object name. Parse failures, wrong roots, missing names, and invalid root boolean lexemes throw inside the typed page loader so centralized page selection falls back to the generic object page. XML well-formedness failures are rejected at the shared `ts-xsd` parser boundary when `@xmldom/xmldom` reports error-level diagnostics, rather than being duplicated in each object loader.
 
 Before schema parsing, the loader validates only the schema-owned root `xs:boolean` attributes `releaseSupported`, `published`, `repair`, and `bindingCreated`. Accepted lexical forms are exactly `true`, `false`, `1`, and `0`.
 

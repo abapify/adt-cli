@@ -121,6 +121,18 @@ test('SRVB route selection reaches the typed page', () => {
   );
 });
 
+test('SRVB trailing content after the document element falls back generically', () => {
+  const response = parseResponse(`${loadFixture()}junk`);
+  assert.equal(
+    serviceBindingPage({ url: SERVICE_BINDING_URL, response }),
+    null,
+  );
+  assert.equal(
+    selectPageResult({ url: SERVICE_BINDING_URL, response }).title,
+    FALLBACK_TITLE,
+  );
+});
+
 test('SRVB malformed, wrong-root, and missing-name payloads fall back generically', () => {
   const malformedResponse: ParsedResponse = {
     raw: '<srvb:serviceBinding',
