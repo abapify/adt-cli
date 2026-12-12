@@ -2339,6 +2339,16 @@ const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   // application-component filtering.
   'DMC_MIGRATION_OBJECT_UNSUPPORTED',
   'WAPP_BSP_SUBOBJECT_UNSUPPORTED',
+  // BSP applications, SAP Gateway artifacts, MIME repository objects, OTR
+  // texts, TOBJ maintenance objects and DMEE format trees are pre-resolved
+  // unsupported boundaries: the manifest already proves there is nothing to
+  // load for application-component filtering.
+  'BSP_OBJECT_UNSUPPORTED',
+  'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+  'MIME_OBJECT_UNSUPPORTED',
+  'OTR_TEXT_OBJECT_UNSUPPORTED',
+  'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
+  'DMEE_FORMAT_TREE_UNSUPPORTED',
   // SNOTE rows have no repository metadata at all: the manifest already
   // proves there is no owner model to load for application-component
   // filtering.

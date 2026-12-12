@@ -61,6 +61,12 @@ export type SourceHistoryDiagnosticCode =
   | 'DOCU_SUBOBJECT_UNSUPPORTED'
   | 'DMC_MIGRATION_OBJECT_UNSUPPORTED'
   | 'WAPP_BSP_SUBOBJECT_UNSUPPORTED'
+  | 'BSP_OBJECT_UNSUPPORTED'
+  | 'ODATA_GATEWAY_OBJECT_UNSUPPORTED'
+  | 'MIME_OBJECT_UNSUPPORTED'
+  | 'OTR_TEXT_OBJECT_UNSUPPORTED'
+  | 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED'
+  | 'DMEE_FORMAT_TREE_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'FUNC_SOURCE_OWNER_UNRESOLVED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
@@ -240,6 +246,11 @@ const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'R3TR/SUSK',
   'R3TR/TABU',
   'R3TR/CDAT',
+  // VDAT (view maintenance data) and TDAT (customizing table contents) are
+  // transported data rows; VARX is report-selection-variant runtime data.
+  'R3TR/VDAT',
+  'R3TR/TDAT',
+  'LIMU/VARX',
   'LIMU/ADIR',
   // CORR/RELE marks the release of a transport request itself, never a
   // repository object row.
@@ -2251,6 +2262,13 @@ const DMC_MIGRATION_OBJECT_TYPES = new Set([
   'VRBL',
   'CNTN',
   'MC02',
+  'RCAL',
+  'COBJ',
+  'SREL',
+  'CNPA',
+  'MC01',
+  'PROJ',
+  'SPRJ',
 ]);
 
 function resolveDmcMigrationReference(
@@ -2264,8 +2282,283 @@ function resolveDmcMigrationReference(
   return unresolvedRepsReference(reference, {
     code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
     message:
-      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
+      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, runtime/calibration object, package or project container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
   });
+}
+
+/** Fail closed: an R3TR WAPA BSP application is a classic BSP / UI5 BSP
+ * application container without an ADT source-history feed. Its LIMU/WAPP
+ * page subobjects keep their dedicated subobject diagnostic. */
+function resolveBspApplicationReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'WAPA') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'BSP_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR WAPA BSP application has no evidenced source boundary: SAP ADT exposes no BSP application source-history feed, so it cannot be materialized from source history. BSP page subobjects stay on the LIMU/WAPP subobject diagnostic.',
+  });
+}
+
+/** Fail closed: SAP Gateway (SEGW OData V2 and OData V4 service-group
+ * publishing) artifacts have no ADT source endpoints. */
+const ODATA_GATEWAY_OBJECT_TYPES = new Set([
+  'IWSV',
+  'IWSG',
+  'IWMO',
+  'IWOM',
+  'IWVB',
+  'IWPR',
+  'G4BA',
+  'G4BS',
+]);
+
+function resolveOdataGatewayReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || !ODATA_GATEWAY_OBJECT_TYPES.has(rawType)) {
+    return undefined;
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SAP Gateway row (OData V2 SEGW service or OData V4 service-group publishing artifact) has no evidenced source boundary: SAP ADT exposes no REST resource for Gateway model or service artifacts, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR SMIM MIME repository object is a binary/asset object
+ * without an ADT source-history feed. */
+function resolveMimeReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'SMIM') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'MIME_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SMIM MIME repository object is a binary/asset object without an ADT source-history feed, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: Online Text Repository concept/long-text rows have no ADT
+ * source endpoints. */
+function resolveOtrTextReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  const isOtrRow =
+    (pgmid === 'R3TR' && (rawType === 'SOTR' || rawType === 'SOTS')) ||
+    (pgmid === 'LIMU' && rawType === 'SOTT');
+  if (!isOtrRow) return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+    message:
+      'The Online Text Repository concept or long-text row has no evidenced source boundary: SAP ADT exposes no REST resource for OTR concepts or texts, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR TOBJ logical transport/maintenance object definition
+ * (OBJH/OBJS) has no ADT endpoint. */
+function resolveTobjReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'TOBJ') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR TOBJ logical transport/maintenance object definition (OBJH/OBJS) has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR DMEE Data Medium Exchange Engine format tree has no
+ * ADT endpoint. */
+function resolveDmeeReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'DMEE') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
+    message:
+      'The R3TR DMEE format tree has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/**
+ * Fail closed: a DDIC LIMU row whose explicit URI or workbench subtype is
+ * unsafe or contradicts its CTS identity is never silently re-resolved from
+ * the bare leaf name — the row keeps its CTS identity with a diagnostic.
+ */
+function ddicLimuOwnerUnresolved(
+  reference: TransportObjectReference,
+  reason: string,
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'OBJECT_TYPE_UNSUPPORTED',
+    message: `The LIMU DDIC row cannot be resolved to its repository owner: ${reason} Fail closed instead of falling back to the bare CTS name.`,
+  });
+}
+
+/** The DDIC URI collection prefix per LIMU type. TABD accepts both the table
+ * and the structure collection; TABT additionally accepts the technical
+ * settings collection. */
+const DDIC_LIMU_URI_PREFIXES: Record<string, readonly string[]> = {
+  DOMD: ['/sap/bc/adt/ddic/domains/'],
+  DTED: ['/sap/bc/adt/ddic/dataelements/'],
+  TABD: ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/structures/'],
+  TABT: ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/db/settings/'],
+};
+
+/** The TABL subtype implied by a DDIC URI collection: tables → `TABL/DT`,
+ * structures → `TABL/DS`; the technical-settings collection implies none. */
+function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
+  if (uriPath.startsWith('/sap/bc/adt/ddic/tables/')) return 'TABL/DT';
+  if (uriPath.startsWith('/sap/bc/adt/ddic/structures/')) return 'TABL/DS';
+  return undefined;
+}
+
+/** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
+ * closed instead of guessing. */
+const DDIC_LIMU_WBTYPES: Record<string, readonly string[]> = {
+  DOMD: ['DOMA', 'DOMD'],
+  DTED: ['DTEL', 'DTED'],
+  TABD: ['TABL', 'TABD', 'TABL/DT', 'TABL/DS'],
+  TABT: ['TABL', 'TABT', 'TABL/DT'],
+};
+
+/** The R3TR repository subtype a LIMU DDIC leaf resolves to. A specific
+ * `TABL/DT`/`TABL/DS` workbench subtype wins; otherwise the URI collection
+ * decides, and absent both the bare `TABL` owner is used. */
+function ddicLimuRepositoryType(
+  rawType: string,
+  wbtype: string | undefined,
+  uriPath: string | undefined,
+): string {
+  if (rawType === 'DOMD') return 'DOMA';
+  if (rawType === 'DTED') return 'DTEL';
+  if (wbtype === 'TABL/DT' || wbtype === 'TABL/DS') return wbtype;
+  return (uriPath ? ddicUriSubtype(uriPath) : undefined) ?? 'TABL';
+}
+
+/** A decoded SAP DDIC identifier: a plain or `/NS/`-namespaced name whose
+ * total length stays within the 30-character `DD01L`/`DD04L`/`DD02L` name
+ * limit — the limit covers the namespace prefix too. */
+function validDdicLeafName(normalizedName: string): boolean {
+  return validSapIdentifier(normalizedName) && normalizedName.length <= 30;
+}
+
+interface DdicLimuUriEvidence {
+  ok: true;
+  path: string;
+}
+interface DdicLimuUriContradiction {
+  ok: false;
+  reason: string;
+}
+
+/** Validate an explicit DDIC leaf URI: it must be a safe ADT URI that
+ * addresses the row type's DDIC collection and names the CTS object. */
+function ddicLimuUriEvidence(
+  reference: TransportObjectReference,
+  rawType: string,
+  normalizedName: string,
+): DdicLimuUriEvidence | DdicLimuUriContradiction {
+  let validatedUri: string;
+  try {
+    validatedUri = assertAdtUri(reference.uri?.trim() ?? '');
+  } catch {
+    return {
+      ok: false,
+      reason: 'The explicit URI is not a safe ADT resource URI.',
+    };
+  }
+  const path = validatedUri.replace(/[?#].*$/, '');
+  const prefix = DDIC_LIMU_URI_PREFIXES[rawType]?.find((candidate) =>
+    path.startsWith(candidate),
+  );
+  if (!prefix) {
+    return {
+      ok: false,
+      reason:
+        'The explicit URI does not address the DDIC collection for this row type.',
+    };
+  }
+  const uriName = decodeUriSegment(path.slice(prefix.length).split(/[/?#]/)[0]);
+  if (uriName !== normalizedName) {
+    return {
+      ok: false,
+      reason: 'The explicit URI names a different object than the CTS row.',
+    };
+  }
+  return { ok: true, path };
+}
+
+/**
+ * Resolve LIMU DDIC leaf rows (DOMD, DTED, TABD, TABT) to their R3TR
+ * repository owners (DOMA, DTEL, TABL). Explicit URIs are validated with
+ * `assertAdtUri` and must agree with the CTS name; contradictory or unsafe
+ * evidence fails closed with a diagnostic instead of falling back to the
+ * bare leaf name. Leaf rows never carry deletion evidence for their whole
+ * repository owner, so `isDeleted` stays false.
+ */
+function resolveDdicLimuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || DDIC_LIMU_URI_PREFIXES[rawType] === undefined) {
+    return undefined;
+  }
+  const normalizedName = reference.name.trim().toUpperCase();
+  if (!validDdicLeafName(normalizedName)) {
+    return ddicLimuOwnerUnresolved(
+      reference,
+      'The CTS leaf name is not a valid DDIC identifier.',
+    );
+  }
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const allowedWbtypes = DDIC_LIMU_WBTYPES[rawType] ?? [];
+  if (wbtype !== undefined && !allowedWbtypes.includes(wbtype)) {
+    return ddicLimuOwnerUnresolved(
+      reference,
+      `The workbench subtype ${wbtype} contradicts the ${rawType} row.`,
+    );
+  }
+  let uriPath: string | undefined;
+  if (reference.uri?.trim()) {
+    const evidence = ddicLimuUriEvidence(reference, rawType, normalizedName);
+    if (!evidence.ok)
+      return ddicLimuOwnerUnresolved(reference, evidence.reason);
+    const uriSubtype = ddicUriSubtype(evidence.path);
+    const contradicts =
+      uriSubtype !== undefined &&
+      wbtype !== undefined &&
+      wbtype !== 'TABL' &&
+      wbtype !== rawType &&
+      wbtype !== uriSubtype;
+    if (contradicts) {
+      return ddicLimuOwnerUnresolved(
+        reference,
+        `The workbench subtype ${wbtype} contradicts the URI collection.`,
+      );
+    }
+    uriPath = evidence.path;
+  }
+  return {
+    pgmid: 'R3TR',
+    type: ddicLimuRepositoryType(rawType, wbtype, uriPath),
+    name: normalizedName,
+    isDeleted: false,
+  };
 }
 
 /**
@@ -2378,6 +2671,13 @@ async function repositoryObjectReference(
     resolveDocuReference(reference, pgmid, rawType) ??
     resolveDmcMigrationReference(reference, pgmid, rawType) ??
     resolveWappSubobjectReference(reference, pgmid, rawType) ??
+    resolveBspApplicationReference(reference, pgmid, rawType) ??
+    resolveOdataGatewayReference(reference, pgmid, rawType) ??
+    resolveMimeReference(reference, pgmid, rawType) ??
+    resolveOtrTextReference(reference, pgmid, rawType) ??
+    resolveTobjReference(reference, pgmid, rawType) ??
+    resolveDmeeReference(reference, pgmid, rawType) ??
+    resolveDdicLimuReference(reference, pgmid, rawType) ??
     (await resolveLimuReference(
       reference,
       pgmid,
