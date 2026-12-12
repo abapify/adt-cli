@@ -72,6 +72,12 @@ interface SourceObjectPageConfig<T extends SourceObjectMetadata> {
   load: (xml: string) => T;
   relatedLinks?: (object: T) => RelatedObjectLink[];
   extraRows?: (object: T) => Array<[string, unknown]>;
+  /**
+   * When true, a missing schema-declared sourceUri remains absent instead of
+   * falling back to the conventional source/main path. Existing source-centric
+   * object pages keep the legacy default unless they opt in.
+   */
+  requireDeclaredSourceUri?: boolean;
 }
 
 function buildSourceObjectMenu<T extends SourceObjectMetadata>(
@@ -85,16 +91,20 @@ function buildSourceObjectMenu<T extends SourceObjectMetadata>(
   ];
   const seen = new Set<string>();
 
-  const sourceUri = object.sourceUri || 'source/main';
-  addLinkMenuItem({
-    menu,
-    seen,
-    url,
-    href: sourceUri,
-    label: `Source: ${sourceDisplayName(sourceUri)}`,
-    icon: '📝',
-    info: object.version,
-  });
+  const sourceUri =
+    object.sourceUri ||
+    (config.requireDeclaredSourceUri === true ? undefined : 'source/main');
+  if (sourceUri) {
+    addLinkMenuItem({
+      menu,
+      seen,
+      url,
+      href: sourceUri,
+      label: `Source: ${sourceDisplayName(sourceUri)}`,
+      icon: '📝',
+      info: object.version,
+    });
+  }
   addObjectStructureItem(menu, seen, url, response);
   addPackageItem(menu, seen, url, object.packageRef);
 
@@ -149,9 +159,11 @@ function SourceObjectContent<T extends SourceObjectMetadata>({
   return (
     <Box flexDirection="column">
       {metadataFields(metadataRows(object, config))}
-      <Text dimColor>
-        Source: {sourceDisplayName(object.sourceUri || 'source/main')}
-      </Text>
+      {(object.sourceUri || config.requireDeclaredSourceUri !== true) && (
+        <Text dimColor>
+          Source: {sourceDisplayName(object.sourceUri || 'source/main')}
+        </Text>
+      )}
     </Box>
   );
 }

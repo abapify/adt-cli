@@ -78,6 +78,7 @@ export const templatelinkExtended = toSpeciSchema(
 );
 export const textelements = toSpeciSchema(adtSchemas.textelements);
 export const traces = toSpeciSchema(adtSchemas.traces);
+export const transformation = toSpeciSchema(adtSchemas.transformation);
 export const transportfind = toSpeciSchema(adtSchemas.transportfind);
 export const transportmanagment = toSpeciSchema(adtSchemas.transportmanagment);
 export const transportmanagmentCreate = toSpeciSchema(

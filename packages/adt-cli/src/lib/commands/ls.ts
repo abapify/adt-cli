@@ -44,7 +44,7 @@ const TYPE_TO_URI_PATH: Record<string, string> = {
   tran: '/sap/bc/adt/transactions',
   enho: '/sap/bc/adt/enhancements/enhobjects',
   enhs: '/sap/bc/adt/enhancements/enhspots',
-  xslt: '/sap/bc/adt/transformations/xslt',
+  xslt: '/sap/bc/adt/xslt/transformations',
   // Add more as needed
 };
 
@@ -86,9 +86,35 @@ async function detectFormat(
   return 'unknown';
 }
 
+function parseAbapgitObjectFile(
+  fileName: string,
+  fullPath: string,
+  dir: string,
+): AbapObject | undefined {
+  const isAbapSource = fileName.endsWith('.abap');
+  const isXsltMetadata =
+    fileName.endsWith('.xslt.xml') && !fileName.endsWith('.xslt.source.xml');
+  if (!isAbapSource && !isXsltMetadata) return undefined;
+
+  const parts = fileName.split('.');
+  if (parts.length < 3) return undefined;
+  const type = parts[parts.length - 2].toLowerCase();
+  const name = parts.slice(0, -2).join('.').toUpperCase();
+  const uriPath = TYPE_TO_URI_PATH[type];
+  if (!uriPath) return undefined;
+
+  return {
+    uri: `${uriPath}/${name.toLowerCase()}`,
+    type: type.toUpperCase(),
+    name,
+    path: fullPath.replace(dir + '/', ''),
+  };
+}
+
 /**
  * Scan abapgit format repository
- * Pattern: src/<type>/<name>.<type>.abap
+ * Patterns: src/<type>/<name>.<type>.abap and XSLT metadata
+ * src/<type>/<name>.xslt.xml (source lives in <name>.xslt.source.xml).
  */
 async function scanAbapgitFormat(dir: string): Promise<AbapObject[]> {
   const objects: AbapObject[] = [];
@@ -108,23 +134,9 @@ async function scanAbapgitFormat(dir: string): Promise<AbapObject[]> {
 
         if (entry.isDirectory()) {
           found.push(...(await scanDirectory(fullPath)));
-        } else if (entry.isFile() && entry.name.endsWith('.abap')) {
-          // Parse filename: <name>.<type>.abap
-          const parts = entry.name.split('.');
-          if (parts.length >= 3) {
-            const type = parts[parts.length - 2].toLowerCase();
-            const name = parts.slice(0, -2).join('.').toUpperCase();
-
-            const uriPath = TYPE_TO_URI_PATH[type];
-            if (uriPath) {
-              found.push({
-                uri: `${uriPath}/${name.toLowerCase()}`,
-                type: type.toUpperCase(),
-                name,
-                path: fullPath.replace(dir + '/', ''),
-              });
-            }
-          }
+        } else if (entry.isFile()) {
+          const object = parseAbapgitObjectFile(entry.name, fullPath, dir);
+          if (object) found.push(object);
         }
         return found;
       }),

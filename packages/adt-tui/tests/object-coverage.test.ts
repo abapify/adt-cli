@@ -58,6 +58,7 @@ test('registers typed routes only where implemented', () => {
     ['TABL/DS', '/sap/bc/adt/ddic/structures/:slug'],
     ['TTYP', '/sap/bc/adt/ddic/tabletypes/:slug'],
     ['SRVB', '/sap/bc/adt/businessservices/bindings/:slug'],
+    ['XSLT', '/sap/bc/adt/xslt/transformations/:slug'],
   ]);
 
   for (const endpoint of ADT_OBJECT_ENDPOINTS) {
