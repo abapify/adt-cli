@@ -232,7 +232,7 @@ export function typedTuiTypes(root: string): ReadonlySet<string> {
   );
   const typedTypes = new Set<string>();
   for (const match of endpointSource.matchAll(
-    /^\s*\['([^']+)',\s*'[^']+',\s*'([^']+)'\]/gmu,
+    /^\s*\[\s*'([^']+)',\s*'[^']+',\s*'([^']+)'\s*(?:,\s*)?\]/gmu,
   )) {
     if (routePatterns.has(`${match[2]}/:slug`)) typedTypes.add(match[1]);
   }
