@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-contracts",
-  "version": "0.4.182",
+  "version": "0.4.183",
   "description": "SAP ADT REST API contracts using speci + ts-xsd",
   "license": "MIT",
   "publishConfig": {
@@ -15,12 +15,12 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@abapify/adt-schemas": "0.4.182",
-    "@abapify/speci": "0.4.182",
-    "@abapify/ts-xsd": "0.4.182"
+    "@abapify/adt-schemas": "0.4.183",
+    "@abapify/speci": "0.4.183",
+    "@abapify/ts-xsd": "0.4.183"
   },
   "devDependencies": {
-    "@abapify/adt-fixtures": "0.4.182"
+    "@abapify/adt-fixtures": "0.4.183"
   },
   "files": [
     "dist"

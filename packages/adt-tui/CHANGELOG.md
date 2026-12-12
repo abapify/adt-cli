@@ -1,3 +1,14 @@
+## 0.4.183 (2026-12-12)
+
+### 🚀 Features
+
+- **tui:** add typed enhancement implementation page ([#558](https://github.com/abapify/adt-cli/pull/558))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.182 (2026-12-12)
 
 ### 🚀 Features
