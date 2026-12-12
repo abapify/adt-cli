@@ -47,18 +47,26 @@ interface MetadataPageConfig<T extends MetadataObject> {
   load: (xml: string) => T;
   extraRows?: (object: T) => Array<[string, unknown]>;
   extraWindowRows?: (object: T) => React.ReactNode[];
+  extraMenuItems?: (
+    menu: MenuItem[],
+    seen: Set<string>,
+    url: string,
+    object: T,
+  ) => void;
 }
 
 function buildMetadataMenu<T extends MetadataObject>(
   url: string,
   object: T,
   response: PageProps['response'],
+  config: MetadataPageConfig<T>,
 ): MenuItem[] {
   const menu: MenuItem[] = [
     { key: 'back', label: 'Back', icon: '←', isBack: true },
   ];
   const seen = new Set<string>();
   addPackageItem(menu, seen, url, object.packageRef);
+  config.extraMenuItems?.(menu, seen, url, object);
   addHypermediaItems(menu, seen, url, response);
   return menu;
 }
@@ -138,7 +146,7 @@ export function createMetadataPage<T extends MetadataObject>(
           config={config}
         />
       ),
-      menu: buildMetadataMenu(url, object, response),
+      menu: buildMetadataMenu(url, object, response, config),
       footer: config.footer,
     };
   };

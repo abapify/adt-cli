@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `c44cce80edb76510ed0a1789b63778b1fab4b63013270141439a5d17c27c3941`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `0f7faa1d4693e880762b0bc478988c25ed4e15625dea71aeba3c913c8e187384`.
 
 ## Legend
 
@@ -37,7 +37,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 226                    |
+| Native operation/surface cells         | 227                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -73,7 +73,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `DDLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `DDLX`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DESD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DEVC`    | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ◐———— |
+| `DEVC`    | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ●———— |
 | `DMON`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `DOBJ`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `DOMA`    | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |

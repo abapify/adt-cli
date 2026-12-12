@@ -22,6 +22,7 @@ import Page15 from './sap/bc/adt/ddic/domains/[slug]';
 import Page16 from './sap/bc/adt/messageclass/[slug]';
 import Page17 from './sap/bc/adt/ddic/tables/[slug]';
 import Page18 from './sap/bc/adt/oo/classes/[slug]';
+import Page19 from './sap/bc/adt/packages/[slug]';
 import type { PageComponent } from '../lib/types';
 
 export interface Route {
@@ -125,6 +126,11 @@ export const routes: Route[] = [
     pattern: '/sap/bc/adt/oo/classes/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/classes\/([^/]+)$/,
     page: Page18,
+  },
+  {
+    pattern: '/sap/bc/adt/packages/:slug',
+    regex: /^\/sap\/bc\/adt\/packages\/([^/]+)$/,
+    page: Page19,
   },
 ];
 
