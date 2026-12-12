@@ -149,10 +149,10 @@ describe('compatibility evidence matrix', () => {
       'TABL',
       'TABL/DS',
       'SRVB',
+      'TTYP',
     ]) {
       assert.equal(row(type).lifecycle.tui.read.state, 'native');
     }
-    assert.equal(row('TTYP').lifecycle.tui.read.state, 'generic-fallback');
     assert.equal(row('CLAS').lifecycle.tui.write.state, 'unsupported');
   });
 

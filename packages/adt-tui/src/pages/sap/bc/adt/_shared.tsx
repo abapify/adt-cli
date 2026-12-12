@@ -149,3 +149,24 @@ export function metadataFields(
     .map(([label, value]) => textField(label, value))
     .filter((field) => field !== null);
 }
+
+/**
+ * Stable non-index keys for repeated collection row shapes. The occurrence
+ * suffix is a deterministic composite fallback when two rows have identical
+ * schema-visible identity.
+ */
+export function stableRowKeys(): (
+  kind: string,
+  parts: readonly unknown[],
+) => string {
+  const occurrences = new Map<string, number>();
+  return (kind, parts) => {
+    const identity = JSON.stringify([
+      kind,
+      ...parts.map((part) => (part === undefined ? null : part)),
+    ]);
+    const occurrence = (occurrences.get(identity) ?? 0) + 1;
+    occurrences.set(identity, occurrence);
+    return `${identity}#${occurrence}`;
+  };
+}

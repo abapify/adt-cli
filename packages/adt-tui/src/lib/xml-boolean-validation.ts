@@ -122,3 +122,36 @@ export function assertValidBooleanElementPaths(
     }
   }
 }
+
+export interface BooleanAttributePath {
+  readonly path: readonly string[];
+  readonly attribute: string;
+}
+
+/**
+ * Validate attributes at exact schema-owned element paths. Repetition is not
+ * rejected here: callers may target children of schema-unbounded elements,
+ * while missing elements or attributes remain optional unless schema parsing
+ * rejects them.
+ */
+export function assertValidBooleanAttributePaths(
+  target: BooleanValidationTarget,
+  attributePaths: readonly BooleanAttributePath[],
+): void {
+  const root = rootElement(target.xml);
+  if (!root) return;
+
+  for (const attributePath of attributePaths) {
+    const { values } = valuesAtPath(root, attributePath.path);
+    for (const value of values) {
+      if (!isRecord(value)) continue;
+      const attributeValue = value[`@_${attributePath.attribute}`];
+      if (attributeValue === undefined) continue;
+      requireValidLexeme(
+        attributeValue,
+        target,
+        `attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`,
+      );
+    }
+  }
+}

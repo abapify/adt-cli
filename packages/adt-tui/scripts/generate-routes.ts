@@ -149,8 +149,13 @@ function generateRoutesFile(routes: RouteInfo[]): string {
     if (a.isDynamic !== b.isDynamic) {
       return a.isDynamic ? 1 : -1;
     }
-    // Longer patterns first (more specific)
-    return b.pattern.length - a.pattern.length;
+    // Longer patterns first (more specific), with a deterministic tie-break
+    // because filesystem traversal order is platform-dependent.
+    const lengthOrder = b.pattern.length - a.pattern.length;
+    if (lengthOrder !== 0) return lengthOrder;
+    if (a.pattern < b.pattern) return -1;
+    if (a.pattern > b.pattern) return 1;
+    return 0;
   });
 
   const imports = routes
@@ -163,9 +168,9 @@ function generateRoutesFile(routes: RouteInfo[]): string {
     pattern: '${r.pattern}',
     regex: /${r.regex}/,
     page: Page${i},
-  }`,
+  },`,
     )
-    .join(',\n');
+    .join('\n');
 
   return `/**
  * Auto-generated route manifest

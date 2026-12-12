@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Fixture: GET /sap/bc/adt/ddic/tabletypes/{name}
+
+  SAP ADT represents TTYP metadata as `ttyp:tableType` (namespace
+  http://www.sap.com/dictionary/tabletype) extending adtcore:AdtMainObject.
+
+  Synthetic/schema-shaped sanitized mock: this file was authored from the
+  official tabletype.xsd shape. It is not a live SAP capture and must not be
+  cited as live-system evidence. Replace it with a real sanitized SAP response
+  when suitable capture evidence becomes available.
+-->
+<ttyp:tableType
+  xmlns:ttyp="http://www.sap.com/dictionary/tabletype"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  xmlns:atom="http://www.w3.org/2005/Atom"
+  adtcore:name="ZTTYP_SAMPLE"
+  adtcore:type="TTYP/TT"
+  adtcore:version="active"
+  adtcore:description="Sample table type"
+  adtcore:responsible="DEVELOPER"
+  adtcore:masterLanguage="EN"
+  adtcore:language="EN"
+  adtcore:createdBy="DEVELOPER"
+  adtcore:createdAt="2025-01-01T12:00:00Z"
+  adtcore:changedBy="DEVELOPER"
+  adtcore:changedAt="2025-01-01T12:00:00Z"
+>
+  <adtcore:packageRef
+    adtcore:uri="/sap/bc/adt/packages/%24tmp"
+    adtcore:type="DEVC/K"
+    adtcore:name="$TMP"
+  />
+  <ttyp:rowType>
+    <ttyp:typeKind>structure</ttyp:typeKind>
+    <ttyp:typeName>ZROW_SAMPLE</ttyp:typeName>
+    <ttyp:builtInType>
+      <ttyp:dataType>CHAR</ttyp:dataType>
+      <ttyp:length>30</ttyp:length>
+      <ttyp:decimals>0</ttyp:decimals>
+    </ttyp:builtInType>
+    <ttyp:rangeType>standard</ttyp:rangeType>
+  </ttyp:rowType>
+  <ttyp:initialRowCount>0</ttyp:initialRowCount>
+  <ttyp:accessType>standard</ttyp:accessType>
+  <ttyp:primaryKey ttyp:isVisible="true" ttyp:isEditable="false">
+    <ttyp:definition>KEY_PRIMARY</ttyp:definition>
+    <ttyp:kind>primary</ttyp:kind>
+    <ttyp:components ttyp:isVisible="true">
+      <ttyp:component ttyp:name="KEY_ONE" />
+      <ttyp:component ttyp:name="KEY_TWO" />
+    </ttyp:components>
+    <ttyp:alias>PRIMARY</ttyp:alias>
+  </ttyp:primaryKey>
+  <ttyp:secondaryKeys ttyp:isVisible="true" ttyp:isEditable="false">
+    <ttyp:allowed>allowed</ttyp:allowed>
+    <ttyp:secondaryKey
+      ttyp:identifier="S1"
+      ttyp:access="sorted"
+      ttyp:definition="SEC_ONE"
+      ttyp:description="First secondary key"
+      ttyp:language="EN"
+    >
+      <ttyp:components ttyp:isVisible="false">
+        <ttyp:component ttyp:name="KEY_ONE" />
+        <ttyp:component ttyp:name="FIELD_A" />
+      </ttyp:components>
+    </ttyp:secondaryKey>
+  </ttyp:secondaryKeys>
+  <ttyp:valueHelps>
+    <ttyp:typeKindValues>
+      <ttyp:valueHelp ttyp:key="structure" ttyp:value="Structure" ttyp:description="VH_TYPE_KIND_ONLY" />
+    </ttyp:typeKindValues>
+    <ttyp:keyDefinitionValues>
+      <ttyp:valueHelp ttyp:key="primary" ttyp:value="Primary" ttyp:description="VH_KEY_DEFINITION_ONLY" />
+    </ttyp:keyDefinitionValues>
+    <ttyp:keyKindValues>
+      <ttyp:valueHelp ttyp:key="primary" ttyp:value="Primary" ttyp:description="VH_KEY_KIND_ONLY" />
+    </ttyp:keyKindValues>
+    <ttyp:accessTypeValues>
+      <ttyp:valueHelp ttyp:key="standard" ttyp:value="Standard" ttyp:description="VH_ACCESS_TYPE_ONLY" />
+    </ttyp:accessTypeValues>
+    <ttyp:secKeyAccessValues>
+      <ttyp:valueHelp ttyp:key="sorted" ttyp:value="Sorted" ttyp:description="VH_SEC_ACCESS_ONLY" />
+    </ttyp:secKeyAccessValues>
+    <ttyp:secKeyDefinitionValues>
+      <ttyp:valueHelp ttyp:key="sec" ttyp:value="Secondary" ttyp:description="VH_SEC_DEFINITION_ONLY" />
+    </ttyp:secKeyDefinitionValues>
+    <ttyp:secKeyAllowedValues>
+      <ttyp:valueHelp ttyp:key="allowed" ttyp:value="Allowed" ttyp:description="VH_SEC_ALLOWED_ONLY" />
+    </ttyp:secKeyAllowedValues>
+  </ttyp:valueHelps>
+</ttyp:tableType>
