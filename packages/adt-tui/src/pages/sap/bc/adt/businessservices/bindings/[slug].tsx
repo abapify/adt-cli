@@ -4,7 +4,7 @@
 
 import * as React from 'react';
 import { Text } from 'ink';
-import { objectFields, yesNo } from '../../_shared';
+import { objectFields, stableRowKeys, yesNo } from '../../_shared';
 import { createMetadataPage } from '../../_metadata-page';
 import {
   loadServiceBinding,
@@ -46,19 +46,6 @@ function metadataRows(
     ['Implementation', referenceText(implementation)],
     ['Implementation Type', nonEmpty(implementation.type)],
   ];
-}
-
-function stableRowKeys(): (kind: string, parts: readonly unknown[]) => string {
-  const occurrences = new Map<string, number>();
-  return (kind, parts) => {
-    const identity = JSON.stringify([
-      kind,
-      ...parts.map((part) => (part === undefined ? null : part)),
-    ]);
-    const occurrence = (occurrences.get(identity) ?? 0) + 1;
-    occurrences.set(identity, occurrence);
-    return `${identity}#${occurrence}`;
-  };
 }
 
 type ServiceBindingService = ServiceBindingMetadata['services'][number];

@@ -15,11 +15,12 @@ import Page8 from './sap/bc/adt/ddic/ddl/sources/[slug]';
 import Page9 from './sap/bc/adt/functions/groups/[slug]';
 import Page10 from './sap/bc/adt/acm/dcl/sources/[slug]';
 import Page11 from './sap/bc/adt/ddic/structures/[slug]';
-import Page12 from './sap/bc/adt/oo/interfaces/[slug]';
-import Page13 from './sap/bc/adt/ddic/domains/[slug]';
-import Page14 from './sap/bc/adt/messageclass/[slug]';
-import Page15 from './sap/bc/adt/ddic/tables/[slug]';
-import Page16 from './sap/bc/adt/oo/classes/[slug]';
+import Page12 from './sap/bc/adt/ddic/tabletypes/[slug]';
+import Page13 from './sap/bc/adt/oo/interfaces/[slug]';
+import Page14 from './sap/bc/adt/ddic/domains/[slug]';
+import Page15 from './sap/bc/adt/messageclass/[slug]';
+import Page16 from './sap/bc/adt/ddic/tables/[slug]';
+import Page17 from './sap/bc/adt/oo/classes/[slug]';
 import type { PageComponent } from '../lib/types';
 
 export interface Route {
@@ -90,29 +91,34 @@ export const routes: Route[] = [
     page: Page11,
   },
   {
+    pattern: '/sap/bc/adt/ddic/tabletypes/:slug',
+    regex: /^\/sap\/bc\/adt\/ddic\/tabletypes\/([^/]+)$/,
+    page: Page12,
+  },
+  {
     pattern: '/sap/bc/adt/oo/interfaces/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/interfaces\/([^/]+)$/,
-    page: Page12,
+    page: Page13,
   },
   {
     pattern: '/sap/bc/adt/ddic/domains/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/domains\/([^/]+)$/,
-    page: Page13,
+    page: Page14,
   },
   {
     pattern: '/sap/bc/adt/messageclass/:slug',
     regex: /^\/sap\/bc\/adt\/messageclass\/([^/]+)$/,
-    page: Page14,
+    page: Page15,
   },
   {
     pattern: '/sap/bc/adt/ddic/tables/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/tables\/([^/]+)$/,
-    page: Page15,
+    page: Page16,
   },
   {
     pattern: '/sap/bc/adt/oo/classes/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/classes\/([^/]+)$/,
-    page: Page16,
+    page: Page17,
   },
 ];
 

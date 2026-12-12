@@ -163,6 +163,10 @@ export const registry = {
     structures: {
       single: 'ddic/structures/single.xml',
     },
+    tabletypes: {
+      // Synthetic/schema-shaped sanitized mock, not a live SAP capture.
+      single: 'ddic/tabletypes/single.xml',
+    },
   },
   datapreview: {
     freestyle: 'datapreview/freestyle.json',
