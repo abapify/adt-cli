@@ -1,3 +1,14 @@
+## 0.4.181 (2026-12-12)
+
+### 🚀 Features
+
+- **tui:** add typed transformation page ([#555](https://github.com/abapify/adt-cli/pull/555))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.180 (2026-12-12)
 
 ### 🚀 Features
