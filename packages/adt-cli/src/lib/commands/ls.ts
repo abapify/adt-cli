@@ -15,6 +15,14 @@ import { Command } from 'commander';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
+import {
+  hasAffMetadataShape,
+  isAbapgitEnhoSourceFile,
+  parseAbapgitEnhoEvidenceFile,
+  parseAffEnhoEvidenceFile,
+  type SerializedObjectFileInput,
+  type ParsedEnhoFile,
+} from './ls-enho';
 
 interface AbapObject {
   uri: string;
@@ -23,30 +31,56 @@ interface AbapObject {
   path: string;
 }
 
+interface ScanResult {
+  objects: AbapObject[];
+  diagnostics: string[];
+}
+
+interface ObjectFileScan {
+  object?: AbapObject;
+  diagnostic?: string;
+}
+
+type ObjectFileScanner = (
+  input: SerializedObjectFileInput,
+) => Promise<ObjectFileScan | undefined>;
+
 // Map file extensions/types to ADT URI paths
-const TYPE_TO_URI_PATH: Record<string, string> = {
-  clas: '/sap/bc/adt/oo/classes',
-  intf: '/sap/bc/adt/oo/interfaces',
-  prog: '/sap/bc/adt/programs/programs',
-  fugr: '/sap/bc/adt/functions/groups',
-  tabl: '/sap/bc/adt/ddic/tables',
-  dtel: '/sap/bc/adt/ddic/dataelements',
-  doma: '/sap/bc/adt/ddic/domains',
-  shlp: '/sap/bc/adt/ddic/searchhelps',
-  ttyp: '/sap/bc/adt/ddic/tabletypes',
-  view: '/sap/bc/adt/ddic/views',
-  ddls: '/sap/bc/adt/ddic/ddl/sources',
-  dcls: '/sap/bc/adt/acm/dcl/sources',
-  bdef: '/sap/bc/adt/bo/behaviordefinitions',
-  srvd: '/sap/bc/adt/ddic/srvd/sources',
-  srvb: '/sap/bc/adt/businessservices/bindings',
-  msag: '/sap/bc/adt/messageclass',
-  tran: '/sap/bc/adt/transactions',
-  enho: '/sap/bc/adt/enhancements/enhobjects',
-  enhs: '/sap/bc/adt/enhancements/enhspots',
-  xslt: '/sap/bc/adt/xslt/transformations',
+const TYPE_TO_URI_PATH = new Map<string, string>([
+  ['clas', '/sap/bc/adt/oo/classes'],
+  ['intf', '/sap/bc/adt/oo/interfaces'],
+  ['prog', '/sap/bc/adt/programs/programs'],
+  ['fugr', '/sap/bc/adt/functions/groups'],
+  ['tabl', '/sap/bc/adt/ddic/tables'],
+  ['dtel', '/sap/bc/adt/ddic/dataelements'],
+  ['doma', '/sap/bc/adt/ddic/domains'],
+  ['shlp', '/sap/bc/adt/ddic/searchhelps'],
+  ['ttyp', '/sap/bc/adt/ddic/tabletypes'],
+  ['view', '/sap/bc/adt/ddic/views'],
+  ['ddls', '/sap/bc/adt/ddic/ddl/sources'],
+  ['dcls', '/sap/bc/adt/acm/dcl/sources'],
+  ['bdef', '/sap/bc/adt/bo/behaviordefinitions'],
+  ['srvd', '/sap/bc/adt/ddic/srvd/sources'],
+  ['srvb', '/sap/bc/adt/businessservices/bindings'],
+  ['msag', '/sap/bc/adt/messageclass'],
+  ['tran', '/sap/bc/adt/transactions'],
+  ['enhs', '/sap/bc/adt/enhancements/enhspots'],
+  ['xslt', '/sap/bc/adt/xslt/transformations'],
   // Add more as needed
-};
+]);
+
+function normalizeAbapgitObjectName(fileNameName: string): string {
+  // abapGit writes /NS/ object namespace separators as #ns# in file names.
+  return fileNameName.toUpperCase().replace(/#/g, '/');
+}
+
+function objectUri(input: { uriPath: string; name: string }): string {
+  return `${input.uriPath}/${encodeURIComponent(input.name.toLowerCase())}`;
+}
+
+function relativeObjectPath(input: { fullPath: string; dir: string }): string {
+  return input.fullPath.replace(`${input.dir}/`, '');
+}
 
 /**
  * Detect repository format
@@ -62,7 +96,7 @@ async function detectFormat(
     return 'abapgit';
   }
 
-  // Check for AFF format (look for .json files with aff schema)
+  // Check for AFF format (look for .json files with AFF root metadata)
   const srcDir = join(dir, 'src');
   if (existsSync(srcDir)) {
     try {
@@ -73,7 +107,7 @@ async function detectFormat(
             join(srcDir, file.toString()),
             'utf-8',
           );
-          if (content.includes('"$schema"') && content.includes('aff')) {
+          if (hasAffMetadataShape(content)) {
             return 'aff';
           }
         }
@@ -87,29 +121,27 @@ async function detectFormat(
 }
 
 function parseAbapgitObjectFile(
-  fileName: string,
-  fullPath: string,
-  dir: string,
+  input: SerializedObjectFileInput,
 ): AbapObject | undefined {
-  const isAbapSource = fileName.endsWith('.abap');
+  const isAbapSource = input.fileName.endsWith('.abap');
   const isXsltMetadata =
-    fileName.endsWith('.xslt.xml') && !fileName.endsWith('.xslt.source.xml');
+    input.fileName.endsWith('.xslt.xml') &&
+    !input.fileName.endsWith('.xslt.source.xml');
   if (!isAbapSource && !isXsltMetadata) return undefined;
 
-  const parts = fileName.split('.');
+  const parts = input.fileName.split('.');
   if (parts.length < 3) return undefined;
   const type = parts.at(-2)?.toLowerCase();
   if (!type) return undefined;
-  // abapGit writes /NS/ object namespace separators as #ns# in file names.
-  const name = parts.slice(0, -2).join('.').toUpperCase().replace(/#/g, '/');
-  const uriPath = TYPE_TO_URI_PATH[type];
+  const name = normalizeAbapgitObjectName(parts.slice(0, -2).join('.'));
+  const uriPath = TYPE_TO_URI_PATH.get(type);
   if (!uriPath) return undefined;
 
   return {
-    uri: `${uriPath}/${encodeURIComponent(name.toLowerCase())}`,
+    uri: objectUri({ uriPath, name }),
     type: type.toUpperCase(),
     name,
-    path: fullPath.replace(dir + '/', ''),
+    path: relativeObjectPath(input),
   };
 }
 
@@ -124,91 +156,149 @@ function deduplicateObjects(objects: AbapObject[]): AbapObject[] {
   return [...byUri.values()];
 }
 
+interface ScanContext {
+  dir: string;
+  scanFile: ObjectFileScanner;
+}
+
+async function scanObjectTree(
+  currentDir: string,
+  context: ScanContext,
+): Promise<ObjectFileScan[]> {
+  const entries = await readdir(currentDir, { withFileTypes: true });
+  const perEntry = await Promise.all(
+    entries.map(async (entry): Promise<ObjectFileScan[]> => {
+      const fullPath = join(currentDir, entry.name);
+      if (entry.isDirectory()) return scanObjectTree(fullPath, context);
+      if (!entry.isFile()) return [];
+      const scanned = await context.scanFile({
+        fileName: entry.name,
+        fullPath,
+        dir: context.dir,
+      });
+      return scanned ? [scanned] : [];
+    }),
+  );
+  return perEntry.flat();
+}
+
+async function scanRepositoryFormat(input: {
+  dir: string;
+  scanFile: ObjectFileScanner;
+  deduplicate: boolean;
+}): Promise<ScanResult> {
+  const diagnostics = new Set<string>();
+  const srcDir = join(input.dir, 'src');
+  if (!existsSync(srcDir)) return { objects: [], diagnostics: [] };
+
+  const scannedFiles = await scanObjectTree(srcDir, {
+    dir: input.dir,
+    scanFile: input.scanFile,
+  });
+  const objects: AbapObject[] = [];
+  for (const scanned of scannedFiles) {
+    if (scanned.diagnostic) diagnostics.add(scanned.diagnostic);
+    if (scanned.object) objects.push(scanned.object);
+  }
+  return {
+    objects: input.deduplicate ? deduplicateObjects(objects) : objects,
+    diagnostics: [...diagnostics].sort(),
+  };
+}
+
+interface ScanFileRules {
+  isEvidenceFile: (input: SerializedObjectFileInput) => boolean;
+  parseEvidenceFile: (
+    input: SerializedObjectFileInput,
+  ) => Promise<ParsedEnhoFile | undefined>;
+  parseMappedFile: (input: SerializedObjectFileInput) => AbapObject | undefined;
+}
+
+async function scanFileUsingRules(
+  input: SerializedObjectFileInput,
+  rules: ScanFileRules,
+): Promise<ObjectFileScan | undefined> {
+  if (rules.isEvidenceFile(input)) return rules.parseEvidenceFile(input);
+  const object = rules.parseMappedFile(input);
+  return object ? { object } : undefined;
+}
+
+const ABAPGIT_SCAN_RULES: ScanFileRules = {
+  isEvidenceFile: (input) =>
+    input.fileName.endsWith('.enho.xml') ||
+    isAbapgitEnhoSourceFile(input.fileName),
+  parseEvidenceFile: parseAbapgitEnhoEvidenceFile,
+  parseMappedFile: parseAbapgitObjectFile,
+};
+
 /**
  * Scan abapgit format repository
  * Patterns: src/<type>/<name>.<type>.abap and XSLT metadata
  * src/<type>/<name>.xslt.xml (source lives in <name>.xslt.source.xml).
  */
-async function scanAbapgitFormat(dir: string): Promise<AbapObject[]> {
-  const objects: AbapObject[] = [];
-  const srcDir = join(dir, 'src');
-
-  if (!existsSync(srcDir)) {
-    return objects;
-  }
-
-  async function scanDirectory(currentDir: string): Promise<AbapObject[]> {
-    const entries = await readdir(currentDir, { withFileTypes: true });
-
-    const perEntry = await Promise.all(
-      entries.map(async (entry) => {
-        const found: AbapObject[] = [];
-        const fullPath = join(currentDir, entry.name);
-
-        if (entry.isDirectory()) {
-          found.push(...(await scanDirectory(fullPath)));
-        } else if (entry.isFile()) {
-          const object = parseAbapgitObjectFile(entry.name, fullPath, dir);
-          if (object) found.push(object);
-        }
-        return found;
-      }),
-    );
-    return perEntry.flat();
-  }
-
-  objects.push(...(await scanDirectory(srcDir)));
-  return deduplicateObjects(objects);
+async function scanAbapgitFormat(dir: string): Promise<ScanResult> {
+  return scanRepositoryFormat({
+    dir,
+    scanFile: (input) => scanFileUsingRules(input, ABAPGIT_SCAN_RULES),
+    deduplicate: true,
+  });
 }
+
+function affFileType(fileName: string): string | undefined {
+  const parts = fileName.split('.');
+  if (parts.length < 3 || parts[parts.length - 1] !== 'json') {
+    return undefined;
+  }
+  return parts[parts.length - 2]?.toLowerCase();
+}
+
+function parseAffMappedObjectFile(input: {
+  fileName: string;
+  fullPath: string;
+  dir: string;
+  type: string;
+}): AbapObject | undefined {
+  const parts = input.fileName.split('.');
+  if (parts.length < 3) return undefined;
+  const type = input.type;
+  const name = parts.slice(0, -2).join('.').toUpperCase();
+  const uriPath = TYPE_TO_URI_PATH.get(type);
+  if (!uriPath) return undefined;
+
+  return {
+    uri: `${uriPath}/${name.toLowerCase()}`,
+    type: type.toUpperCase(),
+    name,
+    path: relativeObjectPath(input),
+  };
+}
+
+function parseAffNonEnhoObjectFile(
+  input: SerializedObjectFileInput,
+): AbapObject | undefined {
+  const type = affFileType(input.fileName);
+  if (!type || type === 'enho') return undefined;
+  return parseAffMappedObjectFile({ ...input, type });
+}
+
+const AFF_SCAN_RULES: ScanFileRules = {
+  isEvidenceFile: (input) =>
+    affFileType(input.fileName) === 'enho' ||
+    input.fileName.endsWith('.enho.abap'),
+  parseEvidenceFile: parseAffEnhoEvidenceFile,
+  parseMappedFile: parseAffNonEnhoObjectFile,
+};
 
 /**
  * Scan AFF format repository
  * Pattern: src/<type>/<name>.<type>.json (metadata) + .abap (source)
  */
-async function scanAffFormat(dir: string): Promise<AbapObject[]> {
-  const objects: AbapObject[] = [];
-  const srcDir = join(dir, 'src');
-
-  if (!existsSync(srcDir)) {
-    return objects;
-  }
-
-  async function scanDirectory(currentDir: string): Promise<AbapObject[]> {
-    const entries = await readdir(currentDir, { withFileTypes: true });
-
-    const perEntry = await Promise.all(
-      entries.map(async (entry) => {
-        const found: AbapObject[] = [];
-        const fullPath = join(currentDir, entry.name);
-
-        if (entry.isDirectory()) {
-          found.push(...(await scanDirectory(fullPath)));
-        } else if (entry.isFile() && entry.name.endsWith('.json')) {
-          // Parse filename: <name>.<type>.json
-          const parts = entry.name.split('.');
-          if (parts.length >= 3 && parts[parts.length - 1] === 'json') {
-            const type = parts[parts.length - 2].toLowerCase();
-            const name = parts.slice(0, -2).join('.').toUpperCase();
-
-            const uriPath = TYPE_TO_URI_PATH[type];
-            if (uriPath) {
-              found.push({
-                uri: `${uriPath}/${name.toLowerCase()}`,
-                type: type.toUpperCase(),
-                name,
-                path: fullPath.replace(dir + '/', ''),
-              });
-            }
-          }
-        }
-        return found;
-      }),
-    );
-    return perEntry.flat();
-  }
-
-  objects.push(...(await scanDirectory(srcDir)));
-  return objects;
+async function scanAffFormat(dir: string): Promise<ScanResult> {
+  return scanRepositoryFormat({
+    dir,
+    scanFile: (input) => scanFileUsingRules(input, AFF_SCAN_RULES),
+    deduplicate: false,
+  });
 }
 
 /**
@@ -241,11 +331,13 @@ export const lsCommand = new Command('ls')
     }
 
     // Scan objects based on format
-    let objects: AbapObject[];
-    if (format === 'abapgit') {
-      objects = await scanAbapgitFormat(dir);
-    } else {
-      objects = await scanAffFormat(dir);
+    const scan =
+      format === 'abapgit'
+        ? await scanAbapgitFormat(dir)
+        : await scanAffFormat(dir);
+    let objects = scan.objects;
+    for (const diagnostic of scan.diagnostics) {
+      console.error(`⚠️ ${diagnostic}`);
     }
 
     // Filter by type if specified

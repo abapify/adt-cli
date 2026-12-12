@@ -8,8 +8,9 @@ description: List ABAP objects in the repository.
 
 List ABAP objects in the repository (format-aware: abapGit, AFF/gCTS). By
 default, scans the current directory for serialised objects; with `--dir`, the
-scan root can be changed. When no directory is supplied, `ls` falls back to a
-live SAP listing.
+scan root can be changed. When no directory is supplied, `ls` scans the current
+working directory; if no supported repository format is detected, it exits with
+an error.
 
 ## Options
 
@@ -19,6 +20,24 @@ live SAP listing.
 | `-t, --type <types>`    | Filter by object type (comma-separated, e.g. `CLAS,INTF`). |
 | `-o, --output <file>`   | Write output to file.                                      |
 | `-d, --dir <directory>` | Directory to scan (default: current directory).            |
+
+## ENHO subtype evidence
+
+Enhancement implementations (`ENHO`) have incompatible ADT subtype collections.
+`ls` therefore does not emit the stale, unevidenced `enhancements/enhobjects`
+collection. For abapGit it reads the sibling `<name>.enho.xml` `TOOL` value:
+`HOOK_IMPL` maps to `enhancements/enhoxhh`, and `BADI_IMPL` maps to
+`enhancements/enhoxhb`. AFF metadata is recognized by its required
+`formatVersion`/`header` shape rather than an optional `$schema` URI. For AFF it
+reads `<name>.enho.json`: v2 `sourceCodePlugin` maps to `enhoxhh`; v2
+`badiImplementation` and coherent BAdI-only v1 metadata map to `enhoxhb`. Both
+the current v1 `generalInformation.enhancementSpot` shape and the legacy root
+`enhancementSpot`/`referencedObjects` shape are accepted when complete and
+non-contradictory.
+
+Files with missing, malformed, unsupported, or contradictory subtype evidence
+are omitted from the object payload and reported on stderr. Other ENHO tool
+kinds are not guessed.
 
 ## Examples
 
