@@ -284,7 +284,7 @@ test('DEVC wrong-root, wrong-namespace, packageTree, and missing-name payloads f
   }
 });
 
-test('DEVC v2-shaped payloads fall back because this slice is explicitly v1-only', () => {
+test('DEVC unverified packagesV2-model-shaped payloads fall back generically', () => {
   const v2 =
     '<package:adtPackage xmlns:package="http://www.sap.com/adt/pak/packages" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZV2" adtcore:type="DEVC/K" package:softwareComponent="LOCAL" package:level="development" />';
   assertFallsBackGenerically(v2);

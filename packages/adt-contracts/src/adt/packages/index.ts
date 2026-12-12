@@ -4,7 +4,10 @@
  *
  * Full CRUD operations for ABAP packages (DEVC).
  *
- * Uses the crud() helper with packagesV1 schema.
+ * Uses the crud() helper with packagesV1 schema. The v2 media type is not
+ * evidence for the adjacent packagesV2.xsd model shape: captured package
+ * traffic using that media type still uses the canonical pak:package /
+ * packagesV1 wire model.
  * Package names are case-sensitive (uppercase) — no lowercase transform.
  *
  * @example
