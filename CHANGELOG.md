@@ -1,3 +1,14 @@
+## 0.4.184 (2026-12-12)
+
+### 🩹 Fixes
+
+- **cli:** map ENHO ls URIs by subtype evidence ([#559](https://github.com/abapify/adt-cli/pull/559))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.183 (2026-12-12)
 
 ### 🚀 Features
