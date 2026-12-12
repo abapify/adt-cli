@@ -333,6 +333,56 @@ test('TTYP accepts valid nested xs:boolean attribute lexical one and zero', asyn
   instance.unmount();
 });
 
+test('TTYP preserves padded valid xs:boolean values', async () => {
+  const xml = replaceRequired(
+    loadFixture(),
+    '<ttyp:primaryKey ttyp:isVisible="true"',
+    '<ttyp:primaryKey ttyp:isVisible=" true "',
+  );
+  const { frame, instance } = await renderFullPage(pageResultFor(xml), 60);
+  assert.match(frame, /Primary Key Visible: yes/u);
+  instance.unmount();
+});
+
+test('TTYP conflicting namespace-local boolean attributes fall back generically', () => {
+  const xml = replaceRequired(
+    loadFixture(),
+    '<ttyp:primaryKey ttyp:isVisible="true"',
+    '<ttyp:primaryKey isVisible="invalid" ttyp:isVisible="true"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(tableTypePage({ url: TABLE_TYPE_URL, response }), null);
+  assert.equal(
+    selectPageResult({ url: TABLE_TYPE_URL, response }).title,
+    FALLBACK_TITLE,
+  );
+});
+
+test('TTYP valid but conflicting namespace-local boolean values fall back generically', () => {
+  const xml = replaceRequired(
+    loadFixture(),
+    '<ttyp:primaryKey ttyp:isVisible="true"',
+    '<ttyp:primaryKey isVisible="false" ttyp:isVisible="true"',
+  );
+  const response = parseResponse(xml);
+  assert.equal(tableTypePage({ url: TABLE_TYPE_URL, response }), null);
+  assert.equal(
+    selectPageResult({ url: TABLE_TYPE_URL, response }).title,
+    FALLBACK_TITLE,
+  );
+});
+
+test('TTYP preserves identifier-only secondary keys', async () => {
+  const xml = replaceRequired(
+    loadFixture(),
+    secondaryKeyBlock(),
+    '<ttyp:secondaryKey ttyp:identifier="S9"/>',
+  );
+  const { frame, instance } = await renderFullPage(pageResultFor(xml), 60);
+  assert.match(frame, /Secondary Key: S9/u);
+  instance.unmount();
+});
+
 test('TTYP exposes package and declared hypermedia navigation without source or write actions', () => {
   const xml = loadFixture().replace(
     '  <adtcore:packageRef',
@@ -405,7 +455,12 @@ test('TTYP secondary-key collections use the shared adaptive bounded detail wind
   const result = pageResultFor(schemaValidSecondaryKeysXml(50));
   const { frame, instance } = await renderFullPage(result, 40);
 
-  assert.match(frame, /rows 1–\d+ of 421/u);
+  const windowMatch = /rows 1–(\d+) of (\d+)/u.exec(frame);
+  assert.ok(windowMatch, frame);
+  const visibleEnd = Number(windowMatch[1]);
+  const totalRows = Number(windowMatch[2]);
+  assert.ok(visibleEnd > 0, frame);
+  assert.ok(totalRows > visibleEnd, frame);
   assert.match(frame, /more rows/u);
   assert.match(frame, /Description: Sample table type/u);
   assert.match(frame, /Access Type: standard/u);

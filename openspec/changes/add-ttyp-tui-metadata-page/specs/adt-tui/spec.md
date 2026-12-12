@@ -29,7 +29,12 @@ The typed TTYP page SHALL decline malformed XML, wrong-root documents, missing-n
 #### Scenario: nested boolean lexical forms are strict before coercion
 
 - **WHEN** a schema-owned `isVisible` or `isEditable` attribute is present on primary-key, secondary-keys, or applicable key-components containers
-- **THEN** only `true`, `false`, `1`, and `0` are accepted for typed rendering
+- **THEN** only `true`, `false`, `1`, and `0` after XML Schema whitespace collapsing are accepted for typed rendering
+
+#### Scenario: conflicting namespace-local boolean forms fall back
+
+- **WHEN** the same schema-owned boolean attribute is present in multiple namespace-local forms with conflicting values
+- **THEN** the typed TTYP page returns no result rather than depending on attribute order or parser selection precedence
 
 ### Requirement: Key collections remain viewport-bounded
 

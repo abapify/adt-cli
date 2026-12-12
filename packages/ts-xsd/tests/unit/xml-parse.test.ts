@@ -93,6 +93,23 @@ describe('parseXml', () => {
       assert.deepStrictEqual(result, { Person: { id: '123' } });
     });
 
+    it('should collapse whitespace around boolean attribute values', () => {
+      const schema = {
+        element: [{ name: 'Person', type: 'PersonType' }],
+        complexType: [
+          {
+            name: 'PersonType',
+            attribute: [{ name: 'active', type: 'xs:boolean' }],
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const xml = `<Person active=" true "/>`;
+      const result = parseXml(schema, xml);
+
+      assert.deepStrictEqual(result, { Person: { active: true } });
+    });
+
     it('should apply default attribute values', () => {
       const schema = {
         element: [{ name: 'Person', type: 'PersonType' }],

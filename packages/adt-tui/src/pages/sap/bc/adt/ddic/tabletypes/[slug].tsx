@@ -46,14 +46,6 @@ function metadataRows(tableType: TableTypeMetadata): Array<[string, unknown]> {
   ];
 }
 
-function componentNames(
-  components: Partial<KeyComponents> | undefined,
-): string[] {
-  return asArray(objectFields(components).component)
-    .map((component) => nonEmpty(component.name))
-    .filter((name): name is string => name !== undefined);
-}
-
 function componentRows(
   components: Partial<KeyComponents> | undefined,
   ownerParts: readonly unknown[],
@@ -96,14 +88,15 @@ function primaryKeyWindowRows(
 }
 
 function secondaryKeyIdentity(key: SecondaryKey): readonly unknown[] {
+  const components = objectFields(key.components);
   return [
     key.identifier,
     key.access,
     key.definition,
     key.description,
     key.language,
-    objectFields(key.components).isVisible,
-    ...componentNames(objectFields(key.components)),
+    components.isVisible,
+    asArray(components.component).length,
   ];
 }
 
@@ -131,6 +124,16 @@ function secondaryKeyDetailRows(
   ));
 }
 
+function hasSecondaryKeyRows(
+  identifier: string | undefined,
+  detailRows: React.ReactNode[],
+  keyComponents: React.ReactNode[],
+): boolean {
+  if (identifier !== undefined) return true;
+  if (detailRows.length > 0) return true;
+  return keyComponents.length > 0;
+}
+
 function rowsForSecondaryKey(
   key: SecondaryKey,
   keyFor: RowKeyFactory,
@@ -144,8 +147,10 @@ function rowsForSecondaryKey(
     keyFor,
     '      ',
   );
-  if (detailRows.length === 0 && keyComponents.length === 0) return [];
   const identifier = nonEmpty(key.identifier);
+  if (!hasSecondaryKeyRows(identifier, detailRows, keyComponents)) {
+    return [];
+  }
   return [
     <Text key={keyFor('secondary-key', identity)}>
       {'  '}Secondary Key{identifier ? `: ${identifier}` : ''}

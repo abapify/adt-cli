@@ -4,7 +4,7 @@
 
 The TTYP loader parses response XML with `tabletypesContract.bodySchema` and requires the canonical `tableType` root with a nonblank object name. Parse failures, wrong roots, missing names, and invalid nested boolean lexemes throw inside the typed page loader so centralized page selection falls back to the generic object page. XML well-formedness failures remain rejected at the shared parser boundary when error-level diagnostics are reported.
 
-Before schema parsing, the loader validates only schema-owned `xs:boolean` attributes at exact paths: `primaryKey/@isVisible`, `primaryKey/@isEditable`, `primaryKey/components/@isVisible`, `secondaryKeys/@isVisible`, `secondaryKeys/@isEditable`, and each `secondaryKeys/secondaryKey/components/@isVisible`. Accepted lexical forms are exactly `true`, `false`, `1`, and `0`. The reusable validator accepts caller-supplied exact element paths plus attribute names; it is not a generic scan for attributes whose names look boolean.
+Before schema parsing, the loader validates only schema-owned `xs:boolean` attributes at exact paths: `primaryKey/@isVisible`, `primaryKey/@isEditable`, `primaryKey/components/@isVisible`, `secondaryKeys/@isVisible`, `secondaryKeys/@isEditable`, and each `secondaryKeys/secondaryKey/components/@isVisible`. Accepted lexical forms are exactly `true`, `false`, `1`, and `0` after XML Schema whitespace collapsing. The reusable validator accepts caller-supplied exact element paths plus attribute names; it is not a generic scan for attributes whose names look boolean. Namespace-local duplicate forms are validated independently and conflicting boolean values decline typed rendering rather than depending on attribute order.
 
 ## Rendering model
 

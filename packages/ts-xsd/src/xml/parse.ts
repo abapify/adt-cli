@@ -510,8 +510,10 @@ function convertValue(value: string, type: string): unknown {
     case 'nonNegativeInteger':
       return Number(value);
 
-    case 'boolean':
-      return value === 'true' || value === '1';
+    case 'boolean': {
+      const collapsed = value.trim();
+      return collapsed === 'true' || collapsed === '1';
+    }
 
     case 'date':
     case 'dateTime':

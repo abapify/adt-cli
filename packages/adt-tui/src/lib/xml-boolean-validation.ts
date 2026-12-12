@@ -4,14 +4,23 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-const parser = new XMLParser({
+const parserOptions = {
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
-  removeNSPrefix: true,
   parseAttributeValue: false,
   parseTagValue: false,
   trimValues: true,
   ignorePiTags: true,
+} as const;
+
+const parser = new XMLParser({
+  ...parserOptions,
+  removeNSPrefix: true,
+});
+
+const namespacePreservingParser = new XMLParser({
+  ...parserOptions,
+  removeNSPrefix: false,
 });
 
 const XML_BOOLEAN_VALUES = new Set(['true', 'false', '1', '0']);
@@ -20,8 +29,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function rootElement(xml: string): Record<string, unknown> | undefined {
-  const parsed = parser.parse(xml) as unknown;
+function rootElement(
+  xml: string,
+  xmlParser: XMLParser = parser,
+): Record<string, unknown> | undefined {
+  const parsed = xmlParser.parse(xml) as unknown;
   if (!isRecord(parsed)) return undefined;
   const rootEntry = Object.entries(parsed).find(
     ([key]) => !key.startsWith('?'),
@@ -123,6 +135,43 @@ export function assertValidBooleanElementPaths(
   }
 }
 
+function localXmlName(name: string): string {
+  return name.split(':').pop() ?? name;
+}
+
+function localChildValues(value: unknown, segment: string): unknown[] {
+  if (!isRecord(value)) return [];
+  const result: unknown[] = [];
+  for (const [key, child] of Object.entries(value)) {
+    if (key.startsWith('@_') || key === '#text') continue;
+    if (localXmlName(key) === segment) result.push(...childValues(child));
+  }
+  return result;
+}
+
+function valuesAtLocalPath(
+  root: Record<string, unknown>,
+  path: readonly string[],
+): unknown[] {
+  let values: unknown[] = [root];
+  for (const segment of path) {
+    values = values.flatMap((value) => localChildValues(value, segment));
+  }
+  return values;
+}
+
+function localAttributeValues(
+  value: Record<string, unknown>,
+  attribute: string,
+): unknown[] {
+  return Object.entries(value)
+    .filter(
+      ([key]) =>
+        key.startsWith('@_') && localXmlName(key.slice(2)) === attribute,
+    )
+    .map(([, attributeValue]) => attributeValue);
+}
+
 export interface BooleanAttributePath {
   readonly path: readonly string[];
   readonly attribute: string;
@@ -138,20 +187,28 @@ export function assertValidBooleanAttributePaths(
   target: BooleanValidationTarget,
   attributePaths: readonly BooleanAttributePath[],
 ): void {
-  const root = rootElement(target.xml);
+  const root = rootElement(target.xml, namespacePreservingParser);
   if (!root) return;
 
   for (const attributePath of attributePaths) {
-    const { values } = valuesAtPath(root, attributePath.path);
+    const values = valuesAtLocalPath(root, attributePath.path);
     for (const value of values) {
       if (!isRecord(value)) continue;
-      const attributeValue = value[`@_${attributePath.attribute}`];
-      if (attributeValue === undefined) continue;
-      requireValidLexeme(
-        attributeValue,
-        target,
-        `attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`,
+      const attributeValues = localAttributeValues(
+        value,
+        attributePath.attribute,
       );
+      const normalizedValues = new Set<string>();
+      for (const attributeValue of attributeValues) {
+        const description = `attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`;
+        requireValidLexeme(attributeValue, target, description);
+        normalizedValues.add(String(attributeValue).trim());
+      }
+      if (normalizedValues.size > 1) {
+        throw new Error(
+          `${target.objectLabel} response contains conflicting xs:boolean attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`,
+        );
+      }
     }
   }
 }
