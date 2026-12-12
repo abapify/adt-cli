@@ -275,6 +275,64 @@ function skippedMatchesResolution(
   );
 }
 
+/**
+ * Repository owners whose manifest entries the report skipped.
+ *
+ * A skipped row names only its winning CTS leaf (`TYPE/NAME`), while the
+ * report inventory carries every leaf that deduplicated onto the same
+ * repository owner. The owner is recovered from the report's own resolved
+ * inventory resolutions: a skipped row matches the resolution of its leaf
+ * (same source transport, identity `LIMU/<object>`, `R3TR/<object>` or the
+ * raw object string), and the resolution's repository owner inherits the
+ * skip so sibling leaves are recognized as skipped instead of unmapped.
+ *
+ * The inheritance is bounded: only whole-object-level skips (`object`,
+ * `main` or `metadata` components) may cover an owner — a companion-only
+ * skip (e.g. `definitions` alongside a materialized `main`) must not mask
+ * a missing owner descriptor. And `LIMU FUNC` resolutions are excluded:
+ * function modules stay independent manifest entries even though their
+ * resolution reports the owning `R3TR FUGR` group, so one skipped `FUNC`
+ * leaf must not mask its sibling `FUNC` leaves or the group itself. An
+ * ambiguous owner match inherits nothing — the leaves keep their ordinary
+ * classification instead of inventing coverage.
+ */
+const SKIPPED_OWNER_COMPONENTS = new Set(['object', 'main', 'metadata']);
+
+function skippedOwnerSet(report: CoverageReport): Set<string> {
+  const owners = new Set<string>();
+  const resolutions = (report.inventoryResolutions ?? []).filter(
+    (row) => row.outcome === 'resolved',
+  );
+  for (const row of report.skipped) {
+    if (row.sourceTransport === undefined) continue;
+    if (!SKIPPED_OWNER_COMPONENTS.has(row.component)) continue;
+    const leafKeys = new Set(
+      [row.object, `LIMU/${row.object}`, `R3TR/${row.object}`].map((key) =>
+        key.toUpperCase(),
+      ),
+    );
+    const matchedOwners = new Set(
+      resolutions
+        .filter(
+          (resolution) =>
+            resolution.sourceTransport === row.sourceTransport &&
+            // `LIMU FUNC` leaves do not deduplicate onto `R3TR FUGR/<GROUP>`:
+            // each function module stays an independent manifest entry.
+            resolution.object.type.trim().toUpperCase() !== 'FUNC' &&
+            leafKeys.has(canonicalIdentity(resolution.object).toUpperCase()),
+        )
+        .map(
+          (resolution) => objectIdentity(resolution.repositoryObject).canonical,
+        ),
+    );
+    const [owner] = matchedOwners;
+    // Ambiguous owner matches inherit nothing: two different repository
+    // owners cannot both be proven by one skipped leaf.
+    if (matchedOwners.size === 1 && owner !== undefined) owners.add(owner);
+  }
+  return owners;
+}
+
 function ownerLookup(
   report: CoverageReport,
   descriptors: readonly Descriptor[],
@@ -302,6 +360,7 @@ function ownerLookup(
         `R3TR/${row.object.toUpperCase()}`,
       ]),
     ),
+    skippedOwners: skippedOwnerSet(report),
     absent: new Set((report.absentObjects ?? []).map((row) => row)),
   };
 }
@@ -324,6 +383,17 @@ function resolvedOwnership(
   return lookup.byIdentity.has(ownerIdentity) ? ownerIdentity : undefined;
 }
 
+function inventoryOwnerSkipped(
+  entry: { pgmid: string; type: string; name: string },
+  lookup: OwnerLookup,
+): boolean {
+  const owner = lookup.resolutions.get(canonicalIdentity(entry));
+  return (
+    owner !== undefined &&
+    lookup.skippedOwners.has(objectIdentity(owner).canonical)
+  );
+}
+
 function inventoryCoverage(
   entry: { pgmid: string; type: string; name: string },
   lookup: OwnerLookup,
@@ -334,6 +404,11 @@ function inventoryCoverage(
   if (resolvedOwnership(entry, lookup) !== undefined) return 'claimed';
   if (lookup.absent.has(identity)) return 'absent';
   if (lookup.skippedKeys.has(identity.toUpperCase())) return 'skipped';
+  // A leaf whose resolved repository owner is itself skipped shares that
+  // skip: the manifest processes one owner once, so sibling leaves of the
+  // same owner (e.g. LIMU CLSD and LIMU CINC of one class) must not be
+  // reported as unmapped when only the winning leaf carries the skip row.
+  if (inventoryOwnerSkipped(entry, lookup)) return 'skipped';
   return 'unmapped';
 }
 

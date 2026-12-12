@@ -19,6 +19,7 @@
 import { srvb } from '../../../schemas/generated';
 import { createHandler, type SerializedFile, unwrapData } from '../base';
 import { buildAffJson } from '../source-resolver';
+import { encodeAffObjectName } from '../../filename-parser';
 import type { FormatSerializeOptions } from '@abapify/adt-plugin';
 
 // SRVB is not derived from AdkObject — we cast to the minimal handler shape
@@ -88,10 +89,11 @@ export const serviceBindingHandler = createHandler<any, typeof srvb>('SRVB', {
     ctx,
     options?: FormatSerializeOptions,
   ): Promise<SerializedFile[]> {
-    const objectName = ctx.getObjectName(object);
-
     // AFF JSON format
     if (options?.format === 'aff') {
+      // AFF filenames encode namespaced names as `(ns)name` — never the
+      // legacy `#ns#` escaping that ctx.getObjectName applies.
+      const affObjectName = encodeAffObjectName(object.name);
       const bindingType = String(
         object?.bindingType ?? object?.data?.bindingType ?? 'odataV4',
       );
@@ -116,11 +118,15 @@ export const serviceBindingHandler = createHandler<any, typeof srvb>('SRVB', {
         },
       );
       return Promise.resolve([
-        ctx.createFile(`${objectName}.${ctx.fileExtension}.json`, jsonContent),
+        ctx.createFile(
+          `${affObjectName}.${ctx.fileExtension}.json`,
+          jsonContent,
+        ),
       ]);
     }
 
     // Default: legacy XML format
+    const objectName = ctx.getObjectName(object);
     const xmlContent = ctx.toAbapGitXml(object);
     return Promise.resolve([
       ctx.createFile(`${objectName}.${ctx.fileExtension}.xml`, xmlContent),

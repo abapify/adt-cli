@@ -28,7 +28,11 @@ import { extractFunctionDescriptors } from './handlers/objects/fugr';
  * - AFF source files: {name}.{type}.abdl, {name}.{type}.acds, {name}.{type}.asrvd
  */
 
-import { decodeAffObjectName, parseAbapGitFilename } from './filename-parser';
+import {
+  decodeAbapGitObjectName,
+  decodeAffObjectName,
+  parseAbapGitFilename,
+} from './filename-parser';
 
 // Re-export for backward compatibility — format-plugin and other modules
 // import parseAbapGitFilename from deserializer.
@@ -178,7 +182,8 @@ function collectXmlCompanions(
  * Binary/other companions ({name}.{type}.{filename}, e.g. SMIM MIME
  * objects) don't match the source/metadata extensions at all.
  */
-function collectBinaryCompanions(
+/** Exported for unit tests: binary/other companion filename indexing. */
+export function collectBinaryCompanions(
   allFiles: string[],
   objectMap: Map<string, ObjectFiles>,
 ): void {
@@ -186,7 +191,13 @@ function collectBinaryCompanions(
     const filename = sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
     const match = /^([^.]+)\.([^.]+)\..+$/.exec(filename);
     if (!match) continue;
-    const objectName = decodeAffObjectName(match[1]).toUpperCase();
+    // Companion filenames escape `/` as `#` (namespaced SMIM/IATU objects
+    // serialize as `#ns#...`), so decode through the shared object-name
+    // decoding before indexing into the object map.
+    const objectName = decodeAbapGitObjectName(
+      decodeAffObjectName(match[1]),
+      match[2],
+    ).toUpperCase();
     const key = `${objectName}:${match[2].toUpperCase()}`;
     const obj = objectMap.get(key);
     if (!obj) continue;

@@ -1,6 +1,7 @@
 import { bdef } from '../../../schemas/generated';
 import { createHandler, type SerializedFile, unwrapData } from '../base';
 import { affFromAffJson } from '../source-resolver';
+import { encodeAffObjectName } from '../../filename-parser';
 
 type DesdLike = {
   name: string;
@@ -29,7 +30,9 @@ export const externalSchemaHandler = createHandler<DesdLike, typeof bdef>(
       };
       return Promise.resolve([
         ctx.createFile(
-          `${ctx.getObjectName(object)}.desd.json`,
+          // AFF filenames encode namespaced names as `(ns)name` — never the
+          // legacy `#ns#` escaping that ctx.getObjectName applies.
+          `${encodeAffObjectName(object.name)}.desd.json`,
           `${JSON.stringify({ formatVersion: '1', header }, null, 2)}\n`,
         ),
       ]);

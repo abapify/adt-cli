@@ -204,4 +204,28 @@ describe('parseAbapGitFilename', () => {
       assert.strictEqual(decodeAbapGitObjectName('a%20b', 'clas'), 'a%20b');
     });
   });
+
+  describe('#-escaped namespace names', () => {
+    it('decodes the upstream abapGit # escape back to /', () => {
+      assert.strictEqual(
+        decodeAbapGitObjectName('#ns#cl_demo', 'clas'),
+        '/ns/cl_demo',
+      );
+    });
+
+    it('round-trips escaped namespace filenames through the parser', () => {
+      const result = parseAbapGitFilename('#ns#cl_demo.clas.locals_imp.abap');
+      assert.ok(result);
+      assert.strictEqual(result.name, '/NS/CL_DEMO');
+      assert.strictEqual(result.type, 'CLAS');
+      assert.strictEqual(result.suffix, 'locals_imp');
+    });
+
+    it('decodes # for space-padded keys without touching their %20 bytes', () => {
+      assert.strictEqual(
+        decodeAbapGitObjectName('#ns#key%20pad', 'sush'),
+        '/ns/key pad',
+      );
+    });
+  });
 });

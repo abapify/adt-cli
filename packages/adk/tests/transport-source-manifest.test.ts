@@ -40,12 +40,14 @@ function version(
   id: string,
   ordinal: number,
   transports: string[],
+  updatedAt?: string,
 ): SourceVersionRef {
   return {
     id,
     ordinal,
     sourceUri: `/sap/bc/adt/repository/source/versions/${id}/content`,
     transports,
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 
@@ -7747,8 +7749,10 @@ describe('buildTransportSourceManifest', () => {
     const listVersions = vi.fn(async (uri: string) =>
       uri.includes('definitions')
         ? [
-            version('00040', 0, ['DEVK800001']),
-            version('00060', 1, ['DEVK800002']),
+            // Newest-first feed order: ordinal 0 is the newest version, so
+            // the newer 00060 sits at ordinal 0 and the older 00040 at 1.
+            version('00060', 0, ['DEVK800002']),
+            version('00040', 1, ['DEVK800001']),
           ]
         : [
             version('00050', 0, ['DEVK900002']),
@@ -7770,6 +7774,531 @@ describe('buildTransportSourceManifest', () => {
       base: { id: '00040' },
       head: { id: '00040' },
       diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('derives the newest version at or below the sibling head bound, not the oldest', async () => {
+    // The feed is newest-first (ordinal 0 is the newest version). The
+    // derivation must pick the NEWEST version <= headBound (00040), never
+    // the oldest version ever created (00010).
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00060', 0, ['DEVK800002']),
+            version('00040', 1, ['DEVK800001']),
+            version('00010', 2, ['DEVK800001']),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002']),
+            version('00048', 1, ['DEVK800001']),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    const definitions = manifest.entries.find(
+      ({ component }) => component.id === 'definitions',
+    );
+    expect(definitions).toMatchObject({
+      exact: false,
+      base: { id: '00040' },
+      head: { id: '00040' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+    expect(definitions?.head?.id).not.toBe('00010');
+    expect(definitions?.base?.id).not.toBe('00010');
+  });
+
+  it('derives unchanged sibling bounds from updatedAt timestamps when every feed version carries one', async () => {
+    // SAP keys VERSNO per include, so numeric ids are not comparable across
+    // component feeds; the <atom:updated> timestamps are the primary
+    // cross-component bound. The numeric fallback would wrongly pick 00030
+    // (numericId <= 50); the timestamp window must pick 00055 instead.
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00070', 0, ['DEVK800002'], '2026-04-01T10:00:00Z'),
+            version('00055', 1, ['DEVK800002'], '2026-02-01T10:00:00Z'),
+            version('00030', 2, ['DEVK800001'], '2025-12-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'definitions'),
+    ).toMatchObject({
+      exact: false,
+      base: { id: '00055' },
+      head: { id: '00055' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('keeps the scope-missing omission when no feed version existed at or before the sibling timestamp bound', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_LATE_MAIN',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_main',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ]
+        : [
+            // The whole main feed postdates the in-scope definitions
+            // window: no version existed at/before oldestInScopeMs.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('omits an optional class companion include whose every version postdates the scope', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_LATE_COMPANION',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_companion',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('implementations')
+        ? [
+            // The implementations include was first created in a later
+            // transport: it did not exist during the requested scope.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'modified', exact: true });
+    expect(
+      manifest.entries.find(
+        ({ component }) => component.id === 'implementations',
+      ),
+    ).toBeUndefined();
+    expect(manifest.entries).toHaveLength(1);
+  });
+
+  it('derives a companion include created at version 00001 inside the scope onto the pre-scope sibling head', async () => {
+    // The in-scope companion include was created at version 00001, which
+    // pins the numeric base bound to 1; the unchanged testclasses include
+    // pre-exists at 00001, so `numericId < 1` is unsatisfiable and the
+    // pre-scope head doubles as the base instead of falsely failing.
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+          {
+            includeType: 'testclasses',
+            sourceUri: 'includes/testclasses',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/testclasses/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) => {
+      if (uri.includes('implementations')) {
+        return [version('00001', 0, ['DEVK900002'])];
+      }
+      if (uri.includes('testclasses')) {
+        return [version('00001', 0, ['DEVK800001'])];
+      }
+      return [
+        version('00015', 0, ['DEVK900002']),
+        version('00010', 1, ['DEVK800001']),
+      ];
+    });
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'testclasses'),
+    ).toMatchObject({
+      exact: false,
+      base: { id: '00001' },
+      head: { id: '00001' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('derives the function-group main feed from co-imported FUGR/FF sibling bounds', async () => {
+    // CTS edits function modules, never the group main program: the R3TR
+    // FUGR main feed has no in-scope version of its own. The co-imported
+    // LIMU FUNC sibling proves the in-scope bounds, so the group main is
+    // derived instead of failing with SOURCE_HISTORY_SCOPE_VERSION_MISSING.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUNC')
+        ?.repositoryObject,
+    ).toEqual({
+      pgmid: 'R3TR',
+      type: 'FUGR',
+      name: 'ZFG_DEMO',
+      packageName: 'ZPACKAGE',
+    });
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG_DEMO' },
+      component: { id: 'main' },
+      exact: false,
+      base: { id: '00001' },
+      head: { id: '00001' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('keeps a function group without co-imported FUGR/FF siblings failing closed', async () => {
+    const fugrRow = transportObject({
+      name: 'ZFG_LONELY',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_lonely',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    mockResolution([fugrRow], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('fetches the co-imported FUGR/FF version feed only once per build', async () => {
+    // The sibling collector and the per-object manifest builder share one
+    // memoized version-feed cache per build: the FUGR/FF feed must be
+    // fetched exactly once over HTTP, not once per consumer.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    await buildTransportSourceManifest(['DEVK900001'], {}, ctx);
+
+    const functionModuleFeedCalls = listVersions.mock.calls.filter(
+      ([uri]) => !String(uri).includes('group-main'),
+    );
+    expect(functionModuleFeedCalls).toHaveLength(1);
+  });
+
+  it('does not take bounds from an inexact FUGR/FF sibling with an intervening foreign version', async () => {
+    // The function-module feed carries an out-of-scope version BETWEEN its
+    // in-scope versions: its own selection is inexact, so it may not supply
+    // provenance and the R3TR FUGR owner keeps failing closed.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [
+            version('00005', 0, ['DEVK900002']),
+            version('00004', 1, ['DEVK800009']),
+            version('00003', 2, ['DEVK900002']),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('does not take bounds from a deleted FUGR/FF sibling', async () => {
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      deleted: true,
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('fails closed when a foreign version sits inside the sibling timestamp window', async () => {
+    // An untouched sibling (no in-scope version of its own) must resolve to
+    // ONE pre-scope version on both boundaries. A foreign transport that
+    // edited the component inside the sibling window makes head and base
+    // differ — the derivation must fail closed instead of fabricating a
+    // foreign diff.
+    const classObject = transportObject({
+      name: 'ZCL_FOREIGN_GAP',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_foreign_gap',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00070', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+            // Foreign edit inside [Jan1 .. Mar1]: head !== base.
+            version('00055', 1, ['DEVK800002'], '2026-02-01T10:00:00Z'),
+            version('00030', 2, ['DEVK800001'], '2025-12-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK900002'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'added', exact: true });
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'definitions'),
+    ).toMatchObject({
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
     });
   });
 

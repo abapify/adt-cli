@@ -1,6 +1,7 @@
 import { bdef } from '../../../schemas/generated';
 import { createHandler, type SerializedFile } from '../base';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
+import { encodeAffObjectName } from '../../filename-parser';
 
 interface DsfiDefinition {
   formatVersion: '1';
@@ -82,7 +83,9 @@ export const scalarFunctionImplementationHandler = createHandler<
     );
     return [
       ctx.createFile(
-        `${ctx.getObjectName(object)}.dsfi.json`,
+        // AFF filenames encode namespaced names as `(ns)name` — never the
+        // legacy `#ns#` escaping that ctx.getObjectName applies.
+        `${encodeAffObjectName(object.name)}.dsfi.json`,
         `${JSON.stringify(definition, null, 2)}\n`,
       ),
     ];
