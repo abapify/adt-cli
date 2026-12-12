@@ -16,6 +16,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import {
+  affMetadataObjectType,
   hasAffMetadataShape,
   isAbapgitEnhoSourceFile,
   parseAbapgitEnhoEvidenceFile,
@@ -244,14 +245,6 @@ async function scanAbapgitFormat(dir: string): Promise<ScanResult> {
   });
 }
 
-function affFileType(fileName: string): string | undefined {
-  const parts = fileName.split('.');
-  if (parts.length < 3 || parts.at(-1) !== 'json') {
-    return undefined;
-  }
-  return parts.at(-2)?.toLowerCase();
-}
-
 function parseAffMappedObjectFile(input: {
   fileName: string;
   fullPath: string;
@@ -276,14 +269,14 @@ function parseAffMappedObjectFile(input: {
 function parseAffNonEnhoObjectFile(
   input: SerializedObjectFileInput,
 ): AbapObject | undefined {
-  const type = affFileType(input.fileName);
+  const type = affMetadataObjectType(input.fileName);
   if (!type || type === 'enho') return undefined;
   return parseAffMappedObjectFile({ ...input, type });
 }
 
 const AFF_SCAN_RULES: ScanFileRules = {
   isEvidenceFile: (input) =>
-    affFileType(input.fileName) === 'enho' ||
+    affMetadataObjectType(input.fileName) === 'enho' ||
     input.fileName.endsWith('.enho.abap'),
   parseEvidenceFile: parseAffEnhoEvidenceFile,
   parseMappedFile: parseAffNonEnhoObjectFile,

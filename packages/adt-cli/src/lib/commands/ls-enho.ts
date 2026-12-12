@@ -34,6 +34,14 @@ export interface ParsedEnhoFile {
   diagnostic?: string;
 }
 
+export function affMetadataObjectType(fileName: string): string | undefined {
+  const parts = fileName.split('.');
+  if (parts.length < 3 || parts.at(-1) !== 'json') {
+    return undefined;
+  }
+  return parts.at(-2)?.toLowerCase();
+}
+
 const ENHOXHH_URI_PATH = '/sap/bc/adt/enhancements/enhoxhh';
 const ENHOXHB_URI_PATH = '/sap/bc/adt/enhancements/enhoxhb';
 const ABAPXML_NAMESPACE = 'http://www.sap.com/abapxml';
@@ -272,20 +280,30 @@ function hasAffHeader(metadata: Record<string, unknown>): boolean {
   );
 }
 
+function isOptionalVersionString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
+
+function consistentFormatVersions(
+  rootVersion: string | undefined,
+  headerVersion: string | undefined,
+): boolean {
+  return (
+    rootVersion === undefined ||
+    headerVersion === undefined ||
+    rootVersion === headerVersion
+  );
+}
+
 function affMetadataFormatVersion(
   metadata: Record<string, unknown>,
 ): string | undefined {
-  const rootVersion =
-    typeof metadata.formatVersion === 'string'
-      ? metadata.formatVersion
-      : undefined;
-  const nestedVersion = asRecord(metadata.header)?.formatVersion;
-  const headerVersion =
-    typeof nestedVersion === 'string' ? nestedVersion : undefined;
-  if (rootVersion === undefined) return headerVersion;
-  if (headerVersion === undefined) return rootVersion;
-  if (rootVersion !== headerVersion) return undefined;
-  return rootVersion;
+  const rootVersion = metadata.formatVersion;
+  const headerVersion = asRecord(metadata.header)?.formatVersion;
+  if (!isOptionalVersionString(rootVersion)) return undefined;
+  if (!isOptionalVersionString(headerVersion)) return undefined;
+  if (!consistentFormatVersions(rootVersion, headerVersion)) return undefined;
+  return rootVersion ?? headerVersion;
 }
 
 export function hasAffMetadataShape(content: string): boolean {
@@ -516,7 +534,9 @@ export async function parseAffEnhoFile(
 export async function parseAffEnhoEvidenceFile(
   input: SerializedObjectFileInput,
 ): Promise<ParsedEnhoFile | undefined> {
-  if (input.fileName.endsWith('.enho.json')) return parseAffEnhoFile(input);
+  if (affMetadataObjectType(input.fileName) === 'enho') {
+    return parseAffEnhoFile(input);
+  }
   if (input.fileName.endsWith('.enho.abap')) {
     return missingSourceMetadata(
       input,

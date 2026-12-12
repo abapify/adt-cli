@@ -575,6 +575,67 @@ describe('adt ls AFF ENHO subtype evidence', () => {
     expect(result.errors).toEqual([]);
   });
 
+  it('parses uppercase AFF ENHO object-type metadata through the same dispatch', async () => {
+    const directory = await makeRepository('aff');
+    await writeFile(
+      join(directory, 'src', 'zupper_hook.ENHO.json'),
+      affV2('sourceCodePlugin'),
+      'utf8',
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([
+      {
+        uri: '/sap/bc/adt/enhancements/enhoxhh/zupper_hook',
+        type: 'ENHO',
+        name: 'ZUPPER_HOOK',
+        path: 'src/zupper_hook.ENHO.json',
+      },
+    ]);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('fails closed for present non-string AFF format version fields', async () => {
+    const directory = await makeRepository('aff');
+    const legacyV1Evidence = {
+      header: affHeader(),
+      enhancementSpot: 'Z_AFF_ENHS',
+      referencedObjects: [],
+    };
+    await writeFile(
+      join(directory, 'src', 'zformat_marker.xsec.json'),
+      affEnvelope({ formatVersion: '1', header: affHeader() }),
+      'utf8',
+    );
+    await writeFile(
+      join(directory, 'src', 'zaff_invalid_root.enho.json'),
+      affEnvelope({
+        ...legacyV1Evidence,
+        formatVersion: 2,
+        header: { ...affHeader(), formatVersion: '1' },
+      }),
+      'utf8',
+    );
+    await writeFile(
+      join(directory, 'src', 'zaff_invalid_header.enho.json'),
+      affEnvelope({
+        ...legacyV1Evidence,
+        formatVersion: '1',
+        header: { ...affHeader(), formatVersion: 2 },
+      }),
+      'utf8',
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([]);
+    expect(result.errors).toEqual([
+      '⚠️ Skipping ENHO src/zaff_invalid_header.enho.json: missing or unsupported subtype evidence',
+      '⚠️ Skipping ENHO src/zaff_invalid_root.enho.json: missing or unsupported subtype evidence',
+    ]);
+  });
+
   it('keeps existing non-ENHO AFF mappings unchanged', async () => {
     const directory = await makeRepository('aff');
     await writeFile(

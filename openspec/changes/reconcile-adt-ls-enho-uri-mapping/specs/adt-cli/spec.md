@@ -34,7 +34,12 @@ When deciding whether a repository uses AFF, `adt ls` SHALL recognize AFF metada
 
 ### Requirement: evidenced AFF ENHO subtype URI generation
 
-When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence only from `<name>.enho.json`. AFF v2 `sourceCodePlugin` SHALL map to `enhoxhh`; AFF v2 `badiImplementation` and coherent BAdI-only AFF v1 metadata SHALL map to `enhoxhb`. Coherent AFF v1 evidence includes both the current `generalInformation.enhancementSpot` shape and the legacy root `enhancementSpot` plus `referencedObjects` shape.
+When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence only from AFF object metadata filenames recognized as ENHO by the shared AFF object-type normalization. AFF v2 `sourceCodePlugin` SHALL map to `enhoxhh`; AFF v2 `badiImplementation` and coherent BAdI-only AFF v1 metadata SHALL map to `enhoxhb`.
+
+#### Scenario: AFF metadata object type normalization
+
+- **WHEN** an AFF metadata filename has an uppercase or mixed-case object-type segment that normalizes to `enho`
+- **THEN** the file reaches the same ENHO metadata parser and diagnostics as lowercase `.enho.json`
 
 #### Scenario: AFF v2 source-code plug-in evidence
 
@@ -105,6 +110,12 @@ When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence onl
 #### Scenario: contradictory AFF version evidence
 
 - **WHEN** AFF v2 ENHO metadata also contains root legacy format-version-1 `enhancementSpot` or `referencedObjects` evidence
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and missing or unsupported subtype evidence
+
+#### Scenario: invalid AFF version field evidence
+
+- **WHEN** AFF ENHO metadata contains a present root `formatVersion` or `header.formatVersion` field whose value is not a string
 - **THEN** that ENHO file is omitted from stdout and JSON output
 - **AND** stderr includes a diagnostic identifying the file and missing or unsupported subtype evidence
 
