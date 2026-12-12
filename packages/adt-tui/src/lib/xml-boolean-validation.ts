@@ -2,26 +2,11 @@
  * Scoped xs:boolean lexical validation before ts-xsd coercion.
  */
 
-import { XMLParser } from 'fast-xml-parser';
-
-const parserOptions = {
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  parseAttributeValue: false,
-  parseTagValue: false,
-  trimValues: true,
-  ignorePiTags: true,
-} as const;
-
-const parser = new XMLParser({
-  ...parserOptions,
-  removeNSPrefix: true,
-});
-
-const namespacePreservingParser = new XMLParser({
-  ...parserOptions,
-  removeNSPrefix: false,
-});
+import {
+  localXmlName,
+  namespacePreservingRootElement,
+  rootElement,
+} from './xml-root';
 
 const XML_BOOLEAN_VALUES = new Set(['true', 'false', '1', '0']);
 
@@ -29,21 +14,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function rootElement(
-  xml: string,
-  xmlParser: XMLParser = parser,
-): Record<string, unknown> | undefined {
-  const parsed = xmlParser.parse(xml) as unknown;
-  if (!isRecord(parsed)) return undefined;
-  const rootEntry = Object.entries(parsed).find(
-    ([key]) => !key.startsWith('?'),
-  );
-  return rootEntry && isRecord(rootEntry[1]) ? rootEntry[1] : undefined;
-}
-
 export interface BooleanValidationTarget {
   xml: string;
   objectLabel: string;
+}
+
+function collapseXmlSchemaWhitespace(value: string): string {
+  return value.replace(/[\t\n\r ]+/g, ' ').replace(/^ | $/g, '');
+}
+
+function normalizedBooleanLexeme(value: unknown): string {
+  return collapseXmlSchemaWhitespace(String(value));
 }
 
 function requireValidLexeme(
@@ -51,7 +32,7 @@ function requireValidLexeme(
   target: BooleanValidationTarget,
   description: string,
 ): void {
-  if (!XML_BOOLEAN_VALUES.has(String(value).trim())) {
+  if (!XML_BOOLEAN_VALUES.has(normalizedBooleanLexeme(value))) {
     throw new Error(
       `${target.objectLabel} response contains invalid xs:boolean ${description}`,
     );
@@ -135,10 +116,6 @@ export function assertValidBooleanElementPaths(
   }
 }
 
-function localXmlName(name: string): string {
-  return name.split(':').pop() ?? name;
-}
-
 function localChildValues(value: unknown, segment: string): unknown[] {
   if (!isRecord(value)) return [];
   const result: unknown[] = [];
@@ -177,6 +154,43 @@ export interface BooleanAttributePath {
   readonly attribute: string;
 }
 
+function attributeDescription(attributePath: BooleanAttributePath): string {
+  return `attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`;
+}
+
+function assertConsistentBooleanAttributes(
+  target: BooleanValidationTarget,
+  attributeValues: unknown[],
+  description: string,
+): void {
+  const normalizedValues = new Set<string>();
+  for (const attributeValue of attributeValues) {
+    requireValidLexeme(attributeValue, target, description);
+    normalizedValues.add(normalizedBooleanLexeme(attributeValue));
+  }
+  if (normalizedValues.size > 1) {
+    throw new Error(
+      `${target.objectLabel} response contains conflicting xs:boolean ${description}`,
+    );
+  }
+}
+
+function assertBooleanAttributesAtPath(
+  target: BooleanValidationTarget,
+  root: Record<string, unknown>,
+  attributePath: BooleanAttributePath,
+): void {
+  const description = attributeDescription(attributePath);
+  for (const value of valuesAtLocalPath(root, attributePath.path)) {
+    if (!isRecord(value)) continue;
+    assertConsistentBooleanAttributes(
+      target,
+      localAttributeValues(value, attributePath.attribute),
+      description,
+    );
+  }
+}
+
 /**
  * Validate attributes at exact schema-owned element paths. Repetition is not
  * rejected here: callers may target children of schema-unbounded elements,
@@ -187,28 +201,10 @@ export function assertValidBooleanAttributePaths(
   target: BooleanValidationTarget,
   attributePaths: readonly BooleanAttributePath[],
 ): void {
-  const root = rootElement(target.xml, namespacePreservingParser);
+  const root = namespacePreservingRootElement(target.xml)?.value;
   if (!root) return;
 
   for (const attributePath of attributePaths) {
-    const values = valuesAtLocalPath(root, attributePath.path);
-    for (const value of values) {
-      if (!isRecord(value)) continue;
-      const attributeValues = localAttributeValues(
-        value,
-        attributePath.attribute,
-      );
-      const normalizedValues = new Set<string>();
-      for (const attributeValue of attributeValues) {
-        const description = `attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`;
-        requireValidLexeme(attributeValue, target, description);
-        normalizedValues.add(String(attributeValue).trim());
-      }
-      if (normalizedValues.size > 1) {
-        throw new Error(
-          `${target.objectLabel} response contains conflicting xs:boolean attribute ${attributePath.path.join('/')}/@${attributePath.attribute}`,
-        );
-      }
-    }
+    assertBooleanAttributesAtPath(target, root, attributePath);
   }
 }

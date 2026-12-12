@@ -98,17 +98,30 @@ function parseAbapgitObjectFile(
 
   const parts = fileName.split('.');
   if (parts.length < 3) return undefined;
-  const type = parts[parts.length - 2].toLowerCase();
-  const name = parts.slice(0, -2).join('.').toUpperCase();
+  const type = parts.at(-2)?.toLowerCase();
+  if (!type) return undefined;
+  // abapGit writes /NS/ object namespace separators as #ns# in file names.
+  const name = parts.slice(0, -2).join('.').toUpperCase().replace(/#/g, '/');
   const uriPath = TYPE_TO_URI_PATH[type];
   if (!uriPath) return undefined;
 
   return {
-    uri: `${uriPath}/${name.toLowerCase()}`,
+    uri: `${uriPath}/${encodeURIComponent(name.toLowerCase())}`,
     type: type.toUpperCase(),
     name,
     path: fullPath.replace(dir + '/', ''),
   };
+}
+
+function deduplicateObjects(objects: AbapObject[]): AbapObject[] {
+  const byUri = new Map<string, AbapObject>();
+  for (const object of objects) {
+    const existing = byUri.get(object.uri);
+    if (!existing || object.path.endsWith('.xml')) {
+      byUri.set(object.uri, object);
+    }
+  }
+  return [...byUri.values()];
 }
 
 /**
@@ -145,7 +158,7 @@ async function scanAbapgitFormat(dir: string): Promise<AbapObject[]> {
   }
 
   objects.push(...(await scanDirectory(srcDir)));
-  return objects;
+  return deduplicateObjects(objects);
 }
 
 /**

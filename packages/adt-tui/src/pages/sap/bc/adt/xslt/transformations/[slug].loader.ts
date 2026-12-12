@@ -8,6 +8,10 @@ import {
   type TransformationResponse,
 } from '@abapify/adt-contracts';
 import { assertValidTransformationBooleanAttributes } from '../../../../../../lib/transformation-boolean-validation';
+import {
+  localXmlName,
+  namespacePreservingRootElement,
+} from '../../../../../../lib/xml-root';
 
 type ParsedTransformation = TransformationResponse['transformation'];
 
@@ -30,7 +34,24 @@ function transformationTypeOf(value: unknown): TransformationType | undefined {
   );
 }
 
+const TRANSFORMATION_NAMESPACE = 'http://www.sap.com/adt/transformation';
+
+function assertTransformationRoot(xml: string): void {
+  const root = namespacePreservingRootElement(xml);
+  if (!root || localXmlName(root.name) !== 'transformation') {
+    throw new Error('Transformation response has an invalid root element');
+  }
+
+  const separator = root.name.indexOf(':');
+  const namespaceAttribute =
+    separator === -1 ? '@_xmlns' : `@_xmlns:${root.name.slice(0, separator)}`;
+  if (root.value[namespaceAttribute] !== TRANSFORMATION_NAMESPACE) {
+    throw new Error('Transformation response has an invalid root namespace');
+  }
+}
+
 export function loadTransformation(xml: string): TransformationMetadata {
+  assertTransformationRoot(xml);
   assertValidTransformationBooleanAttributes(xml);
   const parsed = transformationSchema.parse(xml);
   if (!('transformation' in parsed)) {

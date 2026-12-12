@@ -54,9 +54,13 @@ const xml = await load('transport/single.xml');
 
 ## Fixture Requirements
 
-- **MUST be real SAP responses** - not fabricated XML
+- **MUST be real SAP responses** - not fabricated XML, unless an explicit exception is documented here
 - **Sanitize sensitive data** - remove real transport numbers, usernames
 - **Document source** - add comment with endpoint that produced it
+
+### Documented exceptions
+
+- `fixtures/xslt/single.xml` is a synthetic/schema-shaped sanitized mock because no real sanitized SAP capture is currently available. Its header must keep that boundary explicit, and it must be replaced when suitable capture evidence becomes available.
 
 ## Directory Structure
 

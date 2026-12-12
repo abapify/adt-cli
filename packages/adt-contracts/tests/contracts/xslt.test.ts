@@ -2,8 +2,9 @@
  * XSLT/Simple Transformation contract scenarios.
  */
 
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fixtures } from '@abapify/adt-fixtures';
+import { createServer } from '@abapify/speci/rest/server';
 import { transformation } from '../../src/schemas';
 import {
   transformationsContract,
@@ -58,24 +59,30 @@ describe('XSLT transformation contract scenarios', () => {
   }
 
   it('uses the evidenced collection path and exposes no write lifecycle', () => {
-    expectEvidenceOnlyCollection();
+    expect(TRANSFORMATIONS_COLLECTION).toBe('/sap/bc/adt/xslt/transformations');
+    for (const key of [
+      'post',
+      'put',
+      'delete',
+      'lock',
+      'unlock',
+      'activate',
+    ] as const) {
+      expect(transformationsContract).not.toHaveProperty(key);
+    }
+  });
+
+  it('server route matching reaches real transformation object names', () => {
+    const server = createServer({ transformations: transformationsContract });
+
+    expect(
+      server.match('GET', '/sap/bc/adt/xslt/transformations/zxslt_sample'),
+    ).not.toBeNull();
+    expect(
+      server.match(
+        'GET',
+        '/sap/bc/adt/xslt/transformations/%2Fns%2Fzxslt_sample',
+      ),
+    ).not.toBeNull();
   });
 });
-
-function expectEvidenceOnlyCollection(): void {
-  if (TRANSFORMATIONS_COLLECTION !== '/sap/bc/adt/xslt/transformations') {
-    throw new Error('Transformation collection path drifted from evidence');
-  }
-  for (const key of [
-    'post',
-    'put',
-    'delete',
-    'lock',
-    'unlock',
-    'activate',
-  ] as const) {
-    if (key in transformationsContract) {
-      throw new Error(`Transformation contract unexpectedly exposes ${key}`);
-    }
-  }
-}

@@ -125,6 +125,31 @@ describe('createServer', () => {
       expect(match!.params).toEqual({ p1: '123' });
     });
 
+    it('should match routes when operations encode extracted parameters', () => {
+      const encodedContract = {
+        objects: {
+          get: (name: string) =>
+            http.get(`/objects/${encodeURIComponent(name.toLowerCase())}`, {
+              responses: {
+                200: {
+                  parse: (s: string) => JSON.parse(s),
+                  _infer: undefined as unknown as any,
+                },
+              },
+            }),
+        },
+      };
+      const server = createServer(encodedContract);
+
+      expect(server.routes[0]?.pathTemplate).toBe('/objects/${p1}');
+      expect(server.match('GET', '/objects/zxslt_sample')?.params).toEqual({
+        p1: 'zxslt_sample',
+      });
+      expect(
+        server.match('GET', '/objects/%2Fns%2Fzxslt_sample')?.params,
+      ).toEqual({ p1: '%2Fns%2Fzxslt_sample' });
+    });
+
     it('should match paths with multiple parameters', () => {
       const server = createServer(testContract);
       const match = server.match('GET', '/users/456/posts/789');

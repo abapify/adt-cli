@@ -292,6 +292,41 @@ test('XSLT preserves padded valid xs:boolean values', async () => {
   instance.unmount();
 });
 
+test('XSLT accepts XML whitespace padding and rejects non-XML whitespace padding', () => {
+  const xmlWhitespace = replaceRequired(
+    loadFixture(),
+    'trans:isGenerated="false"',
+    'trans:isGenerated="\t true \n"',
+  );
+  assert.equal(loadTransformation(xmlWhitespace).isGenerated, true);
+
+  const nonXmlWhitespace = replaceRequired(
+    loadFixture(),
+    'trans:isGenerated="false"',
+    'trans:isGenerated="\u00a0true\u00a0"',
+  );
+  assertFallsBackGenerically(nonXmlWhitespace);
+});
+
+test('XSLT validates the transformation root namespace and accepts any SAP-bound prefix', () => {
+  const foreignNamespace = replaceRequired(
+    loadFixture(),
+    'xmlns:trans="http://www.sap.com/adt/transformation"',
+    'xmlns:trans="urn:not-sap"',
+  );
+  assertFallsBackGenerically(foreignNamespace);
+
+  const alternatePrefix = replaceRequired(
+    loadFixture().replaceAll('trans:', 'saptr:'),
+    'xmlns:trans=',
+    'xmlns:saptr=',
+  );
+  assert.equal(
+    loadTransformation(alternatePrefix).transformationType,
+    'SimpleTransformation',
+  );
+});
+
 test('XSLT invalid lexical and enum values fall back generically', () => {
   const invalidReplacements = [
     ['trans:isGenerated="false"', 'trans:isGenerated="invalid"'],

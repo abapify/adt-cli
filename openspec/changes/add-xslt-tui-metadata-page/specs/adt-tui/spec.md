@@ -17,6 +17,17 @@ XSLT/Simple Transformation object URLs SHALL be recognized under `/sap/bc/adt/xs
 - **THEN** it emits one XSLT object row using `/sap/bc/adt/xslt/transformations/{name}`
 - **AND** the source sidecar does not produce a duplicate row
 
+#### Scenario: legacy XSLT ABAP source does not duplicate metadata
+
+- **WHEN** `adt ls` scans both `<name>.xslt.xml` metadata and a legacy `<name>.xslt.abap` source row
+- **THEN** it emits one XSLT object row and prefers the metadata path
+
+#### Scenario: namespace-escaped abapGit names produce encoded ADT URI segments
+
+- **WHEN** `adt ls` scans `#ns#zxslt_sample.xslt.xml`
+- **THEN** it decodes the object name to `/NS/ZXSLT_SAMPLE`
+- **AND** emits the object name as one encoded URI path segment
+
 #### Scenario: legacy inverted collection path is not canonical
 
 - **WHEN** endpoint configuration is inspected
@@ -69,15 +80,26 @@ The typed transformation loader SHALL validate schema-owned root `xs:boolean` at
 - **THEN** the typed transformation page returns no result
 - **AND** centralized selection uses the generic object page
 
+#### Scenario: non-XML whitespace does not make a boolean valid
+
+- **WHEN** root `isGenerated` is padded with whitespace outside the XML Schema whitespace set, such as U+00A0
+- **THEN** it is not accepted as a valid `xs:boolean` lexical form
+- **AND** the typed transformation page returns no result
+
 ### Requirement: Invalid or unsupported transformation payloads fall back generically
 
 The typed transformation page SHALL decline malformed XML, trailing document content, wrong-root documents, and missing-name documents. Centralized route selection SHALL render the existing generic fallback for declined payloads.
 
 #### Scenario: wrong root falls back
 
-- **WHEN** the transformation URL response has a non-`transformation` root
+- **WHEN** the transformation URL response has a non-`transformation` root or the root is not in namespace `http://www.sap.com/adt/transformation`
 - **THEN** the typed transformation page returns no result
 - **AND** centralized selection uses the generic object page
+
+#### Scenario: any prefix bound to the canonical namespace is accepted
+
+- **WHEN** the transformation root local name is `transformation` and its prefix is bound to `http://www.sap.com/adt/transformation`
+- **THEN** typed parsing may proceed regardless of the chosen prefix spelling
 
 #### Scenario: missing object name falls back
 

@@ -117,7 +117,9 @@ function buildPathInfo(resolvedPath: string): {
   template: string;
   paramNames: string[];
 } {
-  const sentinelCount = resolvedPath.split(PARAM_MARKER).length - 1;
+  // Contract operations may percent-encode the sentinel as part of object-name encoding.
+  const markerPath = resolvedPath.replaceAll('%00', PARAM_MARKER);
+  const sentinelCount = markerPath.split(PARAM_MARKER).length - 1;
 
   // Generate parameter names (p1, p2, ... if we don't know the real names)
   const paramNames = Array.from(
@@ -126,11 +128,11 @@ function buildPathInfo(resolvedPath: string): {
   );
 
   // Build regex by replacing sentinels with capture groups
-  const escaped = resolvedPath.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const escaped = markerPath.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
   const regexStr = escaped.split(PARAM_MARKER).join('([^/]+)');
 
   // Build template by replacing sentinels with ${paramName} syntax
-  let template = resolvedPath;
+  let template = markerPath;
   for (const name of paramNames) {
     template = template.replace(PARAM_MARKER, `\${${name}}`);
   }
