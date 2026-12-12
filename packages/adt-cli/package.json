@@ -45,6 +45,7 @@
     "@abapify/adt-tui": "0.4.183",
     "@abapify/logger": "0.4.183",
     "@inquirer/prompts": "^7.9.0",
+    "@xmldom/xmldom": "^0.9.12",
     "chalk": "^5.6.2",
     "commander": "^12.0.0",
     "ink": "5.1.0",
