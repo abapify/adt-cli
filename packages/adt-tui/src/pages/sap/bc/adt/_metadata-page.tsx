@@ -1,5 +1,5 @@
 /**
- * Shared typed read-only page factory for metadata-only DDIC objects.
+ * Shared typed read-only page factory for metadata-only ADT objects.
  */
 
 import * as React from 'react';
@@ -9,21 +9,21 @@ import type {
   PageComponent,
   PageProps,
   PageResult,
-} from '../../../../../lib/types';
-import { WindowedRows } from '../../../../../lib/content-window';
+} from '../../../../lib/types';
+import { WindowedRows } from '../../../../lib/content-window';
 import {
   addHypermediaItems,
   addPackageItem,
   lifecycleText,
   metadataFields,
-} from '../_shared';
+} from './_shared';
 
 interface MetadataObjectRef {
   uri?: string;
   name?: string;
 }
 
-export interface DdicMetadataObject {
+export interface MetadataObject {
   name: string;
   type: string;
   description?: string;
@@ -39,7 +39,7 @@ export interface DdicMetadataObject {
   changedAt?: string;
 }
 
-interface DdicMetadataPageConfig<T extends DdicMetadataObject> {
+interface MetadataPageConfig<T extends MetadataObject> {
   objectLabel: string;
   icon: string;
   color: string;
@@ -49,7 +49,7 @@ interface DdicMetadataPageConfig<T extends DdicMetadataObject> {
   extraWindowRows?: (object: T) => React.ReactNode[];
 }
 
-function buildMetadataMenu<T extends DdicMetadataObject>(
+function buildMetadataMenu<T extends MetadataObject>(
   url: string,
   object: T,
   response: PageProps['response'],
@@ -63,7 +63,7 @@ function buildMetadataMenu<T extends DdicMetadataObject>(
   return menu;
 }
 
-function coreMetadataRows<T extends DdicMetadataObject>(
+function coreMetadataRows<T extends MetadataObject>(
   object: T,
 ): Array<[string, unknown]> {
   return [
@@ -80,9 +80,9 @@ function coreMetadataRows<T extends DdicMetadataObject>(
   ];
 }
 
-function detailWindowRows<T extends DdicMetadataObject>(
+function detailWindowRows<T extends MetadataObject>(
   object: T,
-  config: DdicMetadataPageConfig<T>,
+  config: MetadataPageConfig<T>,
 ): React.ReactNode[] {
   return [
     ...metadataFields(config.extraRows?.(object) ?? []),
@@ -90,12 +90,12 @@ function detailWindowRows<T extends DdicMetadataObject>(
   ];
 }
 
-function MetadataObjectContent<T extends DdicMetadataObject>({
+function MetadataObjectContent<T extends MetadataObject>({
   object,
   config,
 }: Readonly<{
   object: T;
-  config: DdicMetadataPageConfig<T>;
+  config: MetadataPageConfig<T>;
 }>): React.ReactNode {
   const coreRows = metadataFields(coreMetadataRows(object));
   const detailRows = detailWindowRows(object, config);
@@ -112,10 +112,10 @@ function MetadataObjectContent<T extends DdicMetadataObject>({
   );
 }
 
-export function createDdicMetadataPage<T extends DdicMetadataObject>(
-  config: DdicMetadataPageConfig<T>,
+export function createMetadataPage<T extends MetadataObject>(
+  config: MetadataPageConfig<T>,
 ): PageComponent {
-  return function ddicMetadataPage({
+  return function metadataPage({
     url,
     response,
   }: PageProps): PageResult | null {
