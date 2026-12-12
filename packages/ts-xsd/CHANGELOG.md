@@ -1,3 +1,14 @@
+## 0.4.179 (2026-12-12)
+
+### 🚀 Features
+
+- **tui:** add typed service binding page ([#553](https://github.com/abapify/adt-cli/pull/553))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.178 (2026-12-11)
 
 This was a version bump only for ts-xsd to align it with other projects, there were no code changes.

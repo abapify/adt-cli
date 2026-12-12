@@ -1,3 +1,7 @@
+## 0.4.179 (2026-12-12)
+
+This was a version bump only for @abapify/adt-lint to align it with other projects, there were no code changes.
+
 ## 0.4.178 (2026-12-11)
 
 This was a version bump only for @abapify/adt-lint to align it with other projects, there were no code changes.
