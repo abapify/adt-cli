@@ -15,6 +15,6 @@ ABAP package (DEVC) metadata is already reachable at `/sap/bc/adt/packages/{name
 
 ## Scope boundaries
 
-This slice is explicitly v1-only. The checked-in SAP `packagesV2.xsd` uses a different namespace (`http://www.sap.com/adt/pak/packages`) and root shape (`adtPackage`/`adtPackageCommon`), while the typed contract currently parses `packagesV1` even though its Accept/Content-Type evidence mentions v2. Generating or redesigning v2 is therefore out of scope; v2-shaped, `packageTree`, wrong-root, wrong-namespace, malformed, or missing-name payloads fall back generically.
+This slice is explicitly limited to the evidenced `packagesV1` wire shape. The checked-in SAP `packagesV2.xsd` uses a different namespace (`http://www.sap.com/adt/pak/packages`) and root shape (`adtPackage`/`adtPackageCommon`), but that filename alone is not endpoint evidence: independent package traffic using the v2 media type still uses the canonical `pak:package`/`packagesV1` wire model. Generating or redesigning that unverified alternate model is therefore out of scope; `packagesV2`-model-shaped, `packageTree`, wrong-root, wrong-namespace, malformed, or missing-name payloads fall back generically.
 
 This slice does not implement writes, activation, locking, editing, creation, deletion, transport mutation, destination/auth behavior, live SAP validation, object listings, source links, tree rendering, or support for any additional object type.
