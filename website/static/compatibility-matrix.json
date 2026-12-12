@@ -7844,13 +7844,13 @@
         },
         "tui": {
           "read": {
-            "state": "generic-fallback",
+            "state": "native",
             "evidence": ["source"],
-            "summary": "The generic TUI object page can render reachable metadata/source read-only, without typed object UX.",
+            "summary": "A typed TUI route exists for this object family.",
             "refs": [
               {
-                "file": "packages/adt-tui/src/pages/GenericPage.tsx",
-                "symbol": "genericPage"
+                "file": "packages/adt-tui/src/pages/_routes.ts",
+                "symbol": "routes"
               }
             ]
           },
@@ -26299,5 +26299,5 @@
       "fileFormat": {}
     }
   ],
-  "contentDigest": "c44cce80edb76510ed0a1789b63778b1fab4b63013270141439a5d17c27c3941"
+  "contentDigest": "0f7faa1d4693e880762b0bc478988c25ed4e15625dea71aeba3c913c8e187384"
 }

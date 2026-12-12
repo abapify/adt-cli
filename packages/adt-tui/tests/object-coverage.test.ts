@@ -57,6 +57,7 @@ test('registers typed routes only where implemented', () => {
     ['TABL', '/sap/bc/adt/ddic/tables/:slug'],
     ['TABL/DS', '/sap/bc/adt/ddic/structures/:slug'],
     ['TTYP', '/sap/bc/adt/ddic/tabletypes/:slug'],
+    ['DEVC', '/sap/bc/adt/packages/:slug'],
     ['SRVB', '/sap/bc/adt/businessservices/bindings/:slug'],
     ['XSLT', '/sap/bc/adt/xslt/transformations/:slug'],
   ]);
