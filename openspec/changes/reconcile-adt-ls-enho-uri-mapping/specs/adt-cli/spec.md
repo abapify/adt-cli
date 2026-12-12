@@ -20,11 +20,16 @@ When scanning an abapGit repository, `adt ls` SHALL use `<name>.enho.xml` metada
 
 ### Requirement: AFF format recognition from AFF metadata evidence
 
-When deciding whether a repository uses AFF, `adt ls` SHALL recognize AFF metadata through required root `formatVersion` and `header` fields and SHALL NOT require a `$schema` URI.
+When deciding whether a repository uses AFF, `adt ls` SHALL recognize AFF metadata through the required `header` fields plus either the current root `formatVersion` or the legacy `header.formatVersion` form, and SHALL NOT require a `$schema` URI. Contradictory root and nested format versions SHALL NOT be treated as positive AFF evidence.
 
 #### Scenario: AFF metadata without a schema URI
 
 - **WHEN** a repository has no abapGit marker and contains an AFF object JSON document with root `formatVersion` and `header` but no `$schema` URI
+- **THEN** `adt ls` scans it as an AFF repository
+
+#### Scenario: legacy AFF metadata version location
+
+- **WHEN** a repository has no abapGit marker and contains an AFF object JSON document using the legacy `header.formatVersion` form
 - **THEN** `adt ls` scans it as an AFF repository
 
 ### Requirement: evidenced AFF ENHO subtype URI generation
@@ -53,7 +58,7 @@ When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence onl
 
 ### Requirement: unknown ENHO subtype evidence fails closed
 
-`adt ls` SHALL NOT infer an ENHO subtype from a filename, source sidecar, object family convention, or unverified tool value. Missing metadata, malformed XML or JSON, missing subtype fields, duplicate subtype fields, unsupported tools or kinds, unsupported AFF format versions, and structurally incoherent metadata SHALL be omitted from the object payload and reported as deterministic diagnostics on stderr.
+`adt ls` SHALL NOT infer an ENHO subtype from a filename, source sidecar, object family convention, or unverified tool value. Missing or unreadable metadata, malformed XML or JSON, missing subtype fields, duplicate subtype fields or envelopes, unsupported tools or kinds, unsupported AFF format versions, and structurally incoherent metadata SHALL be omitted from the object payload and reported as deterministic diagnostics on stderr.
 
 #### Scenario: unsupported abapGit tool
 
@@ -72,6 +77,36 @@ When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence onl
 - **WHEN** ENHO metadata is well-formed but lacks the required subtype evidence
 - **THEN** that ENHO file is omitted from stdout and JSON output
 - **AND** stderr includes a diagnostic identifying the file and missing subtype evidence
+
+#### Scenario: malformed duplicate abapGit tool evidence
+
+- **WHEN** abapGit ENHO metadata contains both a valid direct `TOOL` and another direct `TOOL` whose scalar value is malformed
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and duplicate subtype evidence
+
+#### Scenario: duplicate abapXML envelope evidence
+
+- **WHEN** abapGit ENHO metadata contains duplicate `asx:abap` or `asx:values` envelope elements
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and duplicate subtype evidence
+
+#### Scenario: duplicate JSON subtype evidence
+
+- **WHEN** AFF ENHO metadata contains duplicate JSON object keys
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and duplicate subtype evidence
+
+#### Scenario: unreadable object metadata
+
+- **WHEN** an existing ENHO object metadata file cannot be read
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and unreadable object metadata rather than malformed metadata
+
+#### Scenario: contradictory AFF version evidence
+
+- **WHEN** AFF v2 ENHO metadata also contains root legacy format-version-1 `enhancementSpot` or `referencedObjects` evidence
+- **THEN** that ENHO file is omitted from stdout and JSON output
+- **AND** stderr includes a diagnostic identifying the file and missing or unsupported subtype evidence
 
 #### Scenario: orphaned ENHO source sidecar
 
@@ -94,6 +129,16 @@ For scanned objects, `adt ls` SHALL preserve the existing object identity normal
 - **WHEN** an AFF non-ENHO metadata filename uses `(ns)` for a leading namespace
 - **THEN** the JSON object name uses `/NS/` separators
 - **AND** the emitted URI percent-encodes those separators in the final object-name segment
+
+### Requirement: deterministic bounded metadata scanning
+
+`adt ls` SHALL bound concurrent object-file metadata reads during repository scanning and SHALL preserve deterministic object and diagnostic ordering independent of read completion order.
+
+#### Scenario: large repository scan
+
+- **WHEN** a repository contains many scanned object files
+- **THEN** metadata reads are performed with bounded concurrency
+- **AND** output ordering remains deterministic
 
 ### Requirement: non-ENHO scan behavior remains stable
 

@@ -31,8 +31,9 @@ Enhancement implementations (`ENHO`) have incompatible ADT subtype collections.
 `ls` therefore does not emit the stale, unevidenced `enhancements/enhobjects`
 collection. For abapGit it reads the sibling `<name>.enho.xml` `TOOL` value:
 `HOOK_IMPL` maps to `enhancements/enhoxhh`, and `BADI_IMPL` maps to
-`enhancements/enhoxhb`. AFF metadata is recognized by its required
-`formatVersion`/`header` shape rather than an optional `$schema` URI. For AFF it
+`enhancements/enhoxhb`. AFF metadata is recognized by its required `header`
+plus either the current root `formatVersion` or legacy `header.formatVersion`,
+rather than an optional `$schema` URI. For AFF it
 reads `<name>.enho.json`: v2 `sourceCodePlugin` maps to `enhoxhh`; v2
 `badiImplementation` and coherent BAdI-only v1 metadata map to `enhoxhb`. Both
 the current v1 `generalInformation.enhancementSpot` shape and the legacy root

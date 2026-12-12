@@ -180,6 +180,7 @@
         "ink": "5.1.0",
         "ink-select-input": "^6.0.0",
         "ink-text-input": "^6.0.0",
+        "jsonc-parser": "^3.3.1",
         "open": "^11.0.4",
         "pino": "^8.17.2",
         "proxy-agent": "^6.4.0",

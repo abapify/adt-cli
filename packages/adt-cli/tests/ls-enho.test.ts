@@ -240,6 +240,51 @@ describe('adt ls abapGit ENHO subtype evidence', () => {
     ]);
   });
 
+  it('counts malformed direct tool elements as duplicate evidence', async () => {
+    const directory = await makeRepository('abapgit');
+    await writeAbapgitEnho(
+      directory,
+      'zmixed_tools.enho.xml',
+      abapgitEnhoXml('HOOK_IMPL<nested/></TOOL>\n   <TOOL>BADI_IMPL'),
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([]);
+    expect(result.errors).toEqual([
+      '⚠️ Skipping ENHO src/zmixed_tools.enho.xml: duplicate subtype evidence',
+    ]);
+  });
+
+  it('rejects duplicate abapXML envelope elements', async () => {
+    const directory = await makeRepository('abapgit');
+    const validHook = abapgitEnhoXml('HOOK_IMPL');
+    await writeAbapgitEnho(
+      directory,
+      'zduplicate_values.enho.xml',
+      validHook.replace(
+        '</asx:values>',
+        '</asx:values>\n  <asx:values><TOOL>BADI_IMPL</TOOL></asx:values>',
+      ),
+    );
+    await writeAbapgitEnho(
+      directory,
+      'zduplicate_abap.enho.xml',
+      validHook.replace(
+        '</abapGit>',
+        '<asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values><TOOL>BADI_IMPL</TOOL></asx:values></asx:abap>\n</abapGit>',
+      ),
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([]);
+    expect(result.errors).toEqual([
+      '⚠️ Skipping ENHO src/zduplicate_abap.enho.xml: duplicate subtype evidence',
+      '⚠️ Skipping ENHO src/zduplicate_values.enho.xml: duplicate subtype evidence',
+    ]);
+  });
+
   it('fails closed with a diagnostic for malformed XML', async () => {
     const directory = await makeRepository('abapgit');
     await writeAbapgitEnho(
@@ -247,12 +292,18 @@ describe('adt ls abapGit ENHO subtype evidence', () => {
       'zbroken.enho.xml',
       '<abapGit><asx:abap><asx:values><TOOL>HOOK_IMPL</TOOL>',
     );
+    await writeAbapgitEnho(
+      directory,
+      'zunquoted.enho.xml',
+      abapgitEnhoXml('HOOK_IMPL').replace('version="v1.0.0"', 'version=v1.0.0'),
+    );
 
     const result = await listObjects(directory);
 
     expect(result.objects).toEqual([]);
     expect(result.errors).toEqual([
       '⚠️ Skipping ENHO src/zbroken.enho.xml: malformed XML metadata',
+      '⚠️ Skipping ENHO src/zunquoted.enho.xml: malformed XML metadata',
     ]);
   });
 
@@ -455,6 +506,73 @@ describe('adt ls AFF ENHO subtype evidence', () => {
     expect(result.errors).toEqual([
       '⚠️ Skipping ENHO src/zaff_contradictory.enho.json: missing or unsupported subtype evidence',
     ]);
+  });
+
+  it('fails closed for AFF v2 metadata contaminated by legacy v1 root evidence', async () => {
+    const directory = await makeRepository('aff');
+    for (const [kind, fileName] of [
+      ['sourceCodePlugin', 'zaff_hook_legacy.enho.json'],
+      ['badiImplementation', 'zaff_badi_legacy.enho.json'],
+    ] as const) {
+      const metadata = JSON.parse(affV2(kind)) as Record<string, unknown>;
+      metadata.enhancementSpot = 'Z_AFF_ENHS';
+      metadata.referencedObjects = [];
+      await writeFile(
+        join(directory, 'src', fileName),
+        affEnvelope(metadata),
+        'utf8',
+      );
+    }
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([]);
+    expect(result.errors).toEqual([
+      '⚠️ Skipping ENHO src/zaff_badi_legacy.enho.json: missing or unsupported subtype evidence',
+      '⚠️ Skipping ENHO src/zaff_hook_legacy.enho.json: missing or unsupported subtype evidence',
+    ]);
+  });
+
+  it('rejects duplicate JSON subtype keys', async () => {
+    const directory = await makeRepository('aff');
+    await writeFile(
+      join(directory, 'src', 'zaff_duplicate_kind.enho.json'),
+      affV2('sourceCodePlugin').replace(
+        '"kind": "sourceCodePlugin"',
+        '"kind": "sourceCodePlugin", "kind": "badiImplementation"',
+      ),
+      'utf8',
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([]);
+    expect(result.errors).toEqual([
+      '⚠️ Skipping ENHO src/zaff_duplicate_kind.enho.json: duplicate subtype evidence',
+    ]);
+  });
+
+  it('detects legacy AFF metadata with the format version in the header', async () => {
+    const directory = await makeRepository('aff');
+    await writeFile(
+      join(directory, 'src', 'zlegacy_sample.clas.json'),
+      affEnvelope({
+        header: { ...affHeader(), formatVersion: '1' },
+      }),
+      'utf8',
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([
+      {
+        uri: '/sap/bc/adt/oo/classes/zlegacy_sample',
+        type: 'CLAS',
+        name: 'ZLEGACY_SAMPLE',
+        path: 'src/zlegacy_sample.clas.json',
+      },
+    ]);
+    expect(result.errors).toEqual([]);
   });
 
   it('keeps existing non-ENHO AFF mappings unchanged', async () => {

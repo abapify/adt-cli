@@ -28,6 +28,7 @@ import {
   normalizeAffObjectName,
   objectUri,
 } from './ls-object-names';
+import { createConcurrencyLimiter } from './ls-concurrency';
 
 interface AbapObject {
   uri: string;
@@ -49,6 +50,8 @@ interface ObjectFileScan {
 type ObjectFileScanner = (
   input: SerializedObjectFileInput,
 ) => Promise<ObjectFileScan | undefined>;
+
+const SCAN_FILE_CONCURRENCY = 5;
 
 // Map file extensions/types to ADT URI paths
 const TYPE_TO_URI_PATH = new Map<string, string>([
@@ -187,9 +190,10 @@ async function scanRepositoryFormat(input: {
   const srcDir = join(input.dir, 'src');
   if (!existsSync(srcDir)) return { objects: [], diagnostics: [] };
 
+  const limitFileScan = createConcurrencyLimiter(SCAN_FILE_CONCURRENCY);
   const scannedFiles = await scanObjectTree(srcDir, {
     dir: input.dir,
-    scanFile: input.scanFile,
+    scanFile: (file) => limitFileScan(() => input.scanFile(file)),
   });
   const objects: AbapObject[] = [];
   for (const scanned of scannedFiles) {

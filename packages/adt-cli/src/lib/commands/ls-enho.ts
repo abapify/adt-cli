@@ -6,8 +6,10 @@
  */
 
 import { readFile, stat } from 'node:fs/promises';
-import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
+import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
+import { getNodeValue, parseTree } from 'jsonc-parser';
+import type { Node as JsonNode, ParseError } from 'jsonc-parser';
 import {
   normalizeAbapgitObjectName,
   normalizeAffObjectName,
@@ -78,21 +80,30 @@ function elementChildren(parent: XmlElement): XmlElement[] {
   return children;
 }
 
-function firstAbapXmlChild(
+interface AbapXmlChildMatch {
+  element?: XmlElement;
+  duplicate: boolean;
+}
+
+function singleAbapXmlChild(
   parent: XmlElement,
   localName: string,
-): XmlElement | undefined {
-  return elementChildren(parent).find(
+): AbapXmlChildMatch {
+  const matches = elementChildren(parent).filter(
     (element) =>
       element.localName === localName &&
       element.namespaceURI === ABAPXML_NAMESPACE,
   );
+  return {
+    element: matches.length === 1 ? matches[0] : undefined,
+    duplicate: matches.length > 1,
+  };
 }
 
 function parseAbapgitXml(xml: string) {
   const xmlWithoutBom = xml.startsWith('\ufeff') ? xml.slice(1) : xml;
   return new DOMParser({
-    onError: onErrorStopParsing,
+    onError: onWarningStopParsing,
   }).parseFromString(xmlWithoutBom, 'text/xml');
 }
 
@@ -109,30 +120,44 @@ function abapGitRoot(xml: string): XmlElement {
   return root;
 }
 
-function abapGitValues(root: XmlElement): XmlElement | undefined {
-  const abap = firstAbapXmlChild(root, 'abap');
-  if (!abap) return undefined;
-  return firstAbapXmlChild(abap, 'values');
+interface AbapGitEnvelope {
+  values?: XmlElement;
+  duplicateEnvelope: boolean;
 }
 
-function isDirectToolElement(element: XmlElement): boolean {
-  return (
-    element.tagName === 'TOOL' &&
-    element.namespaceURI === null &&
-    elementChildren(element).length === 0
-  );
+interface AbapGitToolEvidence {
+  tools: string[];
+  duplicateEnvelope: boolean;
+}
+
+function abapGitValues(root: XmlElement): AbapGitEnvelope {
+  const abap = singleAbapXmlChild(root, 'abap');
+  if (abap.duplicate) return { duplicateEnvelope: true };
+  if (!abap.element) return { duplicateEnvelope: false };
+  const values = singleAbapXmlChild(abap.element, 'values');
+  return {
+    values: values.element,
+    duplicateEnvelope: values.duplicate,
+  };
+}
+
+function isToolElement(element: XmlElement): boolean {
+  return element.tagName === 'TOOL' && element.namespaceURI === null;
 }
 
 function directToolValues(values: XmlElement): string[] {
-  return elementChildren(values)
-    .filter(isDirectToolElement)
-    .map((element) => element.textContent ?? '');
+  const tools = elementChildren(values).filter(isToolElement);
+  if (tools.length !== 1) return tools.map((tool) => tool.textContent ?? '');
+  const [tool] = tools;
+  return elementChildren(tool).length === 0 ? [tool.textContent ?? ''] : [];
 }
 
-function extractAbapgitEnhoTools(xml: string): string[] {
-  const values = abapGitValues(abapGitRoot(xml));
-  if (!values) return [];
-  return directToolValues(values);
+function extractAbapgitEnhoTools(xml: string): AbapGitToolEvidence {
+  const envelope = abapGitValues(abapGitRoot(xml));
+  return {
+    tools: envelope.values ? directToolValues(envelope.values) : [],
+    duplicateEnvelope: envelope.duplicateEnvelope,
+  };
 }
 
 async function missingSourceMetadata(
@@ -165,13 +190,24 @@ export async function parseAbapgitEnhoFile(
     return skippedEnho({ path, reason: 'invalid object filename' });
   }
 
-  let tools: string[];
+  let xml: string;
   try {
-    tools = extractAbapgitEnhoTools(await readFile(input.fullPath, 'utf8'));
+    xml = await readFile(input.fullPath, 'utf8');
+  } catch {
+    return skippedEnho({ path, reason: 'unreadable object metadata' });
+  }
+
+  let evidence: AbapGitToolEvidence;
+  try {
+    evidence = extractAbapgitEnhoTools(xml);
   } catch {
     return skippedEnho({ path, reason: 'malformed XML metadata' });
   }
 
+  if (evidence.duplicateEnvelope) {
+    return skippedEnho({ path, reason: 'duplicate subtype evidence' });
+  }
+  const tools = evidence.tools;
   if (tools.length > 1) {
     return skippedEnho({ path, reason: 'duplicate subtype evidence' });
   }
@@ -236,12 +272,28 @@ function hasAffHeader(metadata: Record<string, unknown>): boolean {
   );
 }
 
+function affMetadataFormatVersion(
+  metadata: Record<string, unknown>,
+): string | undefined {
+  const rootVersion =
+    typeof metadata.formatVersion === 'string'
+      ? metadata.formatVersion
+      : undefined;
+  const nestedVersion = asRecord(metadata.header)?.formatVersion;
+  const headerVersion =
+    typeof nestedVersion === 'string' ? nestedVersion : undefined;
+  if (rootVersion === undefined) return headerVersion;
+  if (headerVersion === undefined) return rootVersion;
+  if (rootVersion !== headerVersion) return undefined;
+  return rootVersion;
+}
+
 export function hasAffMetadataShape(content: string): boolean {
   try {
     const metadata = asRecord(JSON.parse(content));
     return (
       metadata !== undefined &&
-      typeof metadata.formatVersion === 'string' &&
+      affMetadataFormatVersion(metadata) !== undefined &&
       hasAffHeader(metadata)
     );
   } catch {
@@ -257,6 +309,11 @@ function isValidAffObjectReference(value: unknown): boolean {
   );
 }
 
+const AFF_LEGACY_V1_ROOT_FIELDS = [
+  'enhancementSpot',
+  'referencedObjects',
+] as const;
+
 function isAffV2SourceCodePlugin(
   metadata: Record<string, unknown>,
   generalInformation: Record<string, unknown>,
@@ -264,6 +321,7 @@ function isAffV2SourceCodePlugin(
   if (generalInformation.kind !== 'sourceCodePlugin') return false;
   if (metadata.badiInformation !== undefined) return false;
   if (metadata.badiImplementations !== undefined) return false;
+  if (hasAnyMetadataField(metadata, AFF_LEGACY_V1_ROOT_FIELDS)) return false;
   if (!isMissingOrArray(metadata.sourceCodePlugins)) return false;
   const enhancedObject = asRecord(metadata.enhancedObject);
   return isValidAffObjectReference(enhancedObject?.mainObject);
@@ -276,6 +334,7 @@ function isAffV2BadiImplementation(
   if (generalInformation.kind !== 'badiImplementation') return false;
   if (metadata.enhancedObject !== undefined) return false;
   if (metadata.sourceCodePlugins !== undefined) return false;
+  if (hasAnyMetadataField(metadata, AFF_LEGACY_V1_ROOT_FIELDS)) return false;
   if (!isMissingOrArray(metadata.badiImplementations)) return false;
   const badiInformation = asRecord(metadata.badiInformation);
   return isNonBlankString(badiInformation?.enhancementSpot);
@@ -295,8 +354,7 @@ function affV2EnhoUriPath(input: {
 }
 
 const AFF_CURRENT_V1_FORBIDDEN_FIELDS = [
-  'enhancementSpot',
-  'referencedObjects',
+  ...AFF_LEGACY_V1_ROOT_FIELDS,
   'enhancedObject',
   'sourceCodePlugins',
   'badiInformation',
@@ -368,10 +426,53 @@ function affV1MetadataUriPath(
 function affEnhoUriPath(value: unknown): string | undefined {
   const metadata = asRecord(value);
   if (!metadata || !hasAffHeader(metadata)) return undefined;
-  if (metadata.formatVersion === '2') return affV2MetadataUriPath(metadata);
-  if (metadata.formatVersion === '1') return affV1MetadataUriPath(metadata);
+  const formatVersion = affMetadataFormatVersion(metadata);
+  if (formatVersion === '2') return affV2MetadataUriPath(metadata);
+  if (formatVersion === '1') return affV1MetadataUriPath(metadata);
   return undefined;
 }
+function inspectJsonObjectNode(node: JsonNode, pending: JsonNode[]): boolean {
+  const keys = new Set<string>();
+  for (const property of node.children ?? []) {
+    const [key, value] = property.children ?? [];
+    if (key?.type === 'string' && typeof key.value === 'string') {
+      if (keys.has(key.value)) return true;
+      keys.add(key.value);
+    }
+    if (value) pending.push(value);
+  }
+  return false;
+}
+
+function hasDuplicateJsonKeys(root: JsonNode): boolean {
+  const pending = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node) continue;
+    if (node.type === 'array') pending.push(...(node.children ?? []));
+    if (node.type === 'object' && inspectJsonObjectNode(node, pending)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+class DuplicateJsonKeysError extends Error {}
+
+function parseStrictJson(json: string): unknown {
+  const errors: ParseError[] = [];
+  const tree = parseTree(json, errors, {
+    allowEmptyContent: false,
+    allowTrailingComma: false,
+    disallowComments: true,
+  });
+  if (!tree || errors.length > 0) {
+    throw new Error('malformed JSON metadata');
+  }
+  if (hasDuplicateJsonKeys(tree)) throw new DuplicateJsonKeysError();
+  return getNodeValue(tree) as unknown;
+}
+
 export async function parseAffEnhoFile(
   input: SerializedObjectFileInput,
 ): Promise<ParsedEnhoFile> {
@@ -385,10 +486,20 @@ export async function parseAffEnhoFile(
     return skippedEnho({ path, reason: 'invalid object filename' });
   }
 
+  let json: string;
+  try {
+    json = await readFile(input.fullPath, 'utf8');
+  } catch {
+    return skippedEnho({ path, reason: 'unreadable object metadata' });
+  }
+
   let metadata: unknown;
   try {
-    metadata = JSON.parse(await readFile(input.fullPath, 'utf8'));
-  } catch {
+    metadata = parseStrictJson(json);
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeysError) {
+      return skippedEnho({ path, reason: 'duplicate subtype evidence' });
+    }
     return skippedEnho({ path, reason: 'malformed JSON metadata' });
   }
 
