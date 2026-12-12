@@ -148,6 +148,7 @@ describe('compatibility evidence matrix', () => {
       'DTEL',
       'TABL',
       'TABL/DS',
+      'SRVB',
     ]) {
       assert.equal(row(type).lifecycle.tui.read.state, 'native');
     }

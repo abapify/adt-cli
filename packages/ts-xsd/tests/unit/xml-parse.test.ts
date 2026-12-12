@@ -530,6 +530,17 @@ describe('parseXml', () => {
       }, /missing root element|Invalid XML/);
     });
 
+    it('should throw on trailing content after the document element', () => {
+      const schema = {
+        element: [{ name: 'Person', type: 'PersonType' }],
+        complexType: [{ name: 'PersonType' }],
+      } as const satisfies SchemaLike;
+
+      assert.throws(() => {
+        parseXml(schema, '<Person/>junk');
+      }, /Extra content at the end of the document|onErrorStopParsing/);
+    });
+
     it('should throw on missing element declaration', () => {
       const schema = {
         element: [{ name: 'Other', type: 'OtherType' }],

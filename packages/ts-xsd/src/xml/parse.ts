@@ -5,7 +5,7 @@
  * Uses the walker module for schema traversal.
  */
 
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
 import type {
   InferParsedSchema,
   SchemaLike,
@@ -112,7 +112,10 @@ export function parse<T extends SchemaLike>(
   schema: T,
   xml: string,
 ): InferParsedSchema<T> {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(
+    xml,
+    'text/xml',
+  );
   const root = doc?.documentElement;
 
   if (!root) {

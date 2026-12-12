@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { Text } from 'ink';
 import { asArray, objectFields, yesNo } from '../../_shared';
-import { createDdicMetadataPage } from '../_metadata-page';
+import { createMetadataPage } from '../../_metadata-page';
 import { loadDomain, type DomainMetadata } from './[slug].loader';
 
 function metadataRows(domain: DomainMetadata): Array<[string, unknown]> {
@@ -57,7 +57,7 @@ function detailWindowRows(domain: DomainMetadata): React.ReactNode[] {
   ];
 }
 
-export const domainPage = createDdicMetadataPage({
+export const domainPage = createMetadataPage({
   objectLabel: 'Domain',
   icon: '🔤',
   color: 'magenta',

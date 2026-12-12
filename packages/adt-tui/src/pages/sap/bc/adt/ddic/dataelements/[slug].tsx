@@ -3,7 +3,7 @@
  */
 
 import { objectFields, yesNo } from '../../_shared';
-import { createDdicMetadataPage } from '../_metadata-page';
+import { createMetadataPage } from '../../_metadata-page';
 import { loadDataElement, type DataElementMetadata } from './[slug].loader';
 
 function metadataRows(object: DataElementMetadata): Array<[string, unknown]> {
@@ -32,7 +32,7 @@ function metadataRows(object: DataElementMetadata): Array<[string, unknown]> {
   ];
 }
 
-export const dataElementPage = createDdicMetadataPage({
+export const dataElementPage = createMetadataPage({
   objectLabel: 'Data Element',
   icon: '🧾',
   color: 'yellow',
