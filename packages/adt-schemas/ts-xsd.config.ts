@@ -64,6 +64,8 @@ const targetSchemas = [
   'sap/log',
   'sap/templatelink',
   'sap/textelements', // Program/class/function-group text element metadata
+  // XSLT/Simple Transformations
+  'sap/transformation',
   // Data Dictionary
   'sap/domain',
   'sap/dataelements',

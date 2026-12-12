@@ -35,7 +35,7 @@ const ENDPOINT_ROWS = [
   ['TRAN', 'Transaction', '/sap/bc/adt/transactions'],
   ['ENHO', 'Enhancement Object', '/sap/bc/adt/enhancements/enhobjects'],
   ['ENHS', 'Enhancement Spot', '/sap/bc/adt/enhancements/enhspots'],
-  ['XSLT', 'XSLT Transformation', '/sap/bc/adt/transformations/xslt'],
+  ['XSLT', 'Transformation', '/sap/bc/adt/xslt/transformations'],
 ] as const;
 
 export const ADT_OBJECT_ENDPOINTS: readonly AdtObjectEndpoint[] =

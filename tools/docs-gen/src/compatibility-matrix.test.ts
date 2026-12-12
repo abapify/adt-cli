@@ -64,7 +64,7 @@ function row(type: string) {
 }
 
 describe('compatibility evidence matrix', () => {
-  it('uses the union of ADK registrations and official AFF types', () => {
+  it('uses the union of ADK registrations, official AFF types, and typed TUI routes', () => {
     assert.ok(matrix.rows.length >= 99);
     assert.equal(
       new Set(matrix.rows.map((entry) => entry.objectType)).size,
@@ -150,6 +150,7 @@ describe('compatibility evidence matrix', () => {
       'TABL/DS',
       'SRVB',
       'TTYP',
+      'XSLT',
     ]) {
       assert.equal(row(type).lifecycle.tui.read.state, 'native');
     }

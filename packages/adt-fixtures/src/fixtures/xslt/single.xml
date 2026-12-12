@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fixture: GET /sap/bc/adt/xslt/transformations/{name}
+
+  SAP ADT represents XSLT/Simple Transformation metadata as
+  `trans:transformation` (namespace http://www.sap.com/adt/transformation),
+  extending abapsource:AbapSourceMainObject.
+
+  Synthetic/schema-shaped sanitized mock: this file was authored from the
+  official transformation.xsd shape and public open-source response-shape
+  evidence. It is not a live SAP capture and must not be cited as live-system
+  evidence. Replace it with a real sanitized SAP response when suitable
+  capture evidence becomes available.
+-->
+<trans:transformation
+  xmlns:trans="http://www.sap.com/adt/transformation"
+  xmlns:abapsource="http://www.sap.com/adt/abapsource"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  xmlns:atom="http://www.w3.org/2005/Atom"
+  trans:transformationType="SimpleTransformation"
+  trans:isGenerated="false"
+  abapsource:sourceUri="source/main"
+  abapsource:fixPointArithmetic="false"
+  abapsource:activeUnicodeCheck="true"
+  adtcore:responsible="DEVELOPER"
+  adtcore:masterLanguage="EN"
+  adtcore:masterSystem="DEV"
+  adtcore:abapLanguageVersion="standard"
+  adtcore:name="ZXSLT_SAMPLE"
+  adtcore:type="XSLT/VT"
+  adtcore:changedAt="2025-01-01T12:00:00Z"
+  adtcore:version="active"
+  adtcore:createdAt="2025-01-01T00:00:00Z"
+  adtcore:changedBy="DEVELOPER"
+  adtcore:createdBy="DEVELOPER"
+  adtcore:description="Sample simple transformation"
+  adtcore:descriptionTextLimit="60"
+>
+  <atom:link
+    href="source/main"
+    rel="http://www.sap.com/adt/relations/source"
+    type="text/plain"
+    etag="202501011200000001"
+  />
+  <atom:link
+    href="source/main/versions"
+    rel="http://www.sap.com/adt/relations/versions"
+  />
+  <atom:link
+    href="objectstructure"
+    rel="http://www.sap.com/adt/relations/objectstructure"
+    type="application/vnd.sap.adt.objectstructure.v2+xml"
+  />
+  <adtcore:packageRef
+    adtcore:uri="/sap/bc/adt/packages/%24tmp"
+    adtcore:type="DEVC/K"
+    adtcore:name="$TMP"
+  />
+  <abapsource:syntaxConfiguration>
+    <abapsource:language>
+      <abapsource:version>X</abapsource:version>
+      <abapsource:description>Standard ABAP</abapsource:description>
+    </abapsource:language>
+  </abapsource:syntaxConfiguration>
+</trans:transformation>

@@ -47,6 +47,7 @@ import type { QuickfixesSchema } from './types/sap/quickfixes.types';
 import type { LogSchema } from './types/sap/log.types';
 import type { TemplatelinkSchema } from './types/sap/templatelink.types';
 import type { TextelementsSchema } from './types/sap/textelements.types';
+import type { TransformationSchema } from './types/sap/transformation.types';
 import type { DomainSchema } from './types/sap/domain.types';
 import type { DataelementsSchema } from './types/sap/dataelements.types';
 import type { TabletypeSchema } from './types/sap/tabletype.types';
@@ -179,6 +180,9 @@ export const templatelink: TypedSchema<TemplatelinkSchema> =
 import _textelements from './schemas/sap/textelements';
 export const textelements: TypedSchema<TextelementsSchema> =
   typedSchema<TextelementsSchema>(_textelements);
+import _transformation from './schemas/sap/transformation';
+export const transformation: TypedSchema<TransformationSchema> =
+  typedSchema<TransformationSchema>(_transformation);
 import _domain from './schemas/sap/domain';
 export const domain: TypedSchema<DomainSchema> =
   typedSchema<DomainSchema>(_domain);

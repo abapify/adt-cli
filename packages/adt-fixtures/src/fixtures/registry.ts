@@ -50,6 +50,10 @@ export const registry = {
     // Shape evidence: public abap-adt-py MSAG response fixture; sanitized.
     single: 'messageclass/single.xml',
   },
+  xslt: {
+    // Synthetic/schema-shaped sanitized mock, not a live SAP capture.
+    single: 'xslt/single.xml',
+  },
   oo: {
     class: 'oo/class.xml',
     interface: 'oo/interface.xml',

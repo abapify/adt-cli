@@ -148,7 +148,7 @@ function methodology(): CompatibilityMatrix['methodology'] {
     operations: LIFECYCLE_OPERATIONS,
     surfaces: SURFACES,
     rowUniverse:
-      'Union of ADK-registered ADT types and official AFF file-format type directories. Surface-specific aliases are mapped only when explicit metadata says so.',
+      'Union of ADK-registered ADT types, official AFF file-format type directories, and object types with typed TUI routes. Surface-specific aliases are mapped only when explicit metadata says so.',
     evidenceBoundary: [
       'No live SAP validation was performed and no live compatibility is claimed.',
       'AFF round-trip evidence is file-format evidence only and never proves ADT lifecycle reachability.',
@@ -192,7 +192,11 @@ export function collectCompatibilityMatrix(root: string): CompatibilityMatrix {
     typedTypes: typedTuiObjectTypes,
   });
   const rest = restLifecycle(root);
-  const universe = new Set<string>([...affRows.keys(), ...adkByType.keys()]);
+  const universe = new Set<string>([
+    ...affRows.keys(),
+    ...adkByType.keys(),
+    ...typedTuiObjectTypes,
+  ]);
   const rows = [...universe]
     .sort((a, b) => a.localeCompare(b))
     .map((objectType) =>

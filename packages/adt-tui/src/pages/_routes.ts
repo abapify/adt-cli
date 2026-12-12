@@ -7,20 +7,21 @@ import Page0 from './sap/bc/adt/discovery';
 import Page1 from './sap/bc/adt/businessservices/bindings/[slug]';
 import Page2 from './sap/bc/adt/bo/behaviordefinitions/[slug]';
 import Page3 from './sap/bc/adt/cts/transportrequests/[slug]';
-import Page4 from './sap/bc/adt/ddic/dataelements/[slug]';
-import Page5 from './sap/bc/adt/ddic/srvd/sources/[slug]';
-import Page6 from './sap/bc/adt/programs/includes/[slug]';
-import Page7 from './sap/bc/adt/programs/programs/[slug]';
-import Page8 from './sap/bc/adt/ddic/ddl/sources/[slug]';
-import Page9 from './sap/bc/adt/functions/groups/[slug]';
-import Page10 from './sap/bc/adt/acm/dcl/sources/[slug]';
-import Page11 from './sap/bc/adt/ddic/structures/[slug]';
-import Page12 from './sap/bc/adt/ddic/tabletypes/[slug]';
-import Page13 from './sap/bc/adt/oo/interfaces/[slug]';
-import Page14 from './sap/bc/adt/ddic/domains/[slug]';
-import Page15 from './sap/bc/adt/messageclass/[slug]';
-import Page16 from './sap/bc/adt/ddic/tables/[slug]';
-import Page17 from './sap/bc/adt/oo/classes/[slug]';
+import Page4 from './sap/bc/adt/xslt/transformations/[slug]';
+import Page5 from './sap/bc/adt/ddic/dataelements/[slug]';
+import Page6 from './sap/bc/adt/ddic/srvd/sources/[slug]';
+import Page7 from './sap/bc/adt/programs/includes/[slug]';
+import Page8 from './sap/bc/adt/programs/programs/[slug]';
+import Page9 from './sap/bc/adt/ddic/ddl/sources/[slug]';
+import Page10 from './sap/bc/adt/functions/groups/[slug]';
+import Page11 from './sap/bc/adt/acm/dcl/sources/[slug]';
+import Page12 from './sap/bc/adt/ddic/structures/[slug]';
+import Page13 from './sap/bc/adt/ddic/tabletypes/[slug]';
+import Page14 from './sap/bc/adt/oo/interfaces/[slug]';
+import Page15 from './sap/bc/adt/ddic/domains/[slug]';
+import Page16 from './sap/bc/adt/messageclass/[slug]';
+import Page17 from './sap/bc/adt/ddic/tables/[slug]';
+import Page18 from './sap/bc/adt/oo/classes/[slug]';
 import type { PageComponent } from '../lib/types';
 
 export interface Route {
@@ -51,74 +52,79 @@ export const routes: Route[] = [
     page: Page3,
   },
   {
+    pattern: '/sap/bc/adt/xslt/transformations/:slug',
+    regex: /^\/sap\/bc\/adt\/xslt\/transformations\/([^/]+)$/,
+    page: Page4,
+  },
+  {
     pattern: '/sap/bc/adt/ddic/dataelements/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/dataelements\/([^/]+)$/,
-    page: Page4,
+    page: Page5,
   },
   {
     pattern: '/sap/bc/adt/ddic/srvd/sources/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/srvd\/sources\/([^/]+)$/,
-    page: Page5,
+    page: Page6,
   },
   {
     pattern: '/sap/bc/adt/programs/includes/:slug',
     regex: /^\/sap\/bc\/adt\/programs\/includes\/([^/]+)$/,
-    page: Page6,
+    page: Page7,
   },
   {
     pattern: '/sap/bc/adt/programs/programs/:slug',
     regex: /^\/sap\/bc\/adt\/programs\/programs\/([^/]+)$/,
-    page: Page7,
+    page: Page8,
   },
   {
     pattern: '/sap/bc/adt/ddic/ddl/sources/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/ddl\/sources\/([^/]+)$/,
-    page: Page8,
+    page: Page9,
   },
   {
     pattern: '/sap/bc/adt/functions/groups/:slug',
     regex: /^\/sap\/bc\/adt\/functions\/groups\/([^/]+)$/,
-    page: Page9,
+    page: Page10,
   },
   {
     pattern: '/sap/bc/adt/acm/dcl/sources/:slug',
     regex: /^\/sap\/bc\/adt\/acm\/dcl\/sources\/([^/]+)$/,
-    page: Page10,
+    page: Page11,
   },
   {
     pattern: '/sap/bc/adt/ddic/structures/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/structures\/([^/]+)$/,
-    page: Page11,
+    page: Page12,
   },
   {
     pattern: '/sap/bc/adt/ddic/tabletypes/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/tabletypes\/([^/]+)$/,
-    page: Page12,
+    page: Page13,
   },
   {
     pattern: '/sap/bc/adt/oo/interfaces/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/interfaces\/([^/]+)$/,
-    page: Page13,
+    page: Page14,
   },
   {
     pattern: '/sap/bc/adt/ddic/domains/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/domains\/([^/]+)$/,
-    page: Page14,
+    page: Page15,
   },
   {
     pattern: '/sap/bc/adt/messageclass/:slug',
     regex: /^\/sap\/bc\/adt\/messageclass\/([^/]+)$/,
-    page: Page15,
+    page: Page16,
   },
   {
     pattern: '/sap/bc/adt/ddic/tables/:slug',
     regex: /^\/sap\/bc\/adt\/ddic\/tables\/([^/]+)$/,
-    page: Page16,
+    page: Page17,
   },
   {
     pattern: '/sap/bc/adt/oo/classes/:slug',
     regex: /^\/sap\/bc\/adt\/oo\/classes\/([^/]+)$/,
-    page: Page17,
+    page: Page18,
   },
 ];
 

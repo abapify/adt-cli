@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `567140f1e8ff4837e71e525863c2023428cd77229ff56359e3ef1ab6ae6368cb`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `c44cce80edb76510ed0a1789b63778b1fab4b63013270141439a5d17c27c3941`.
 
 ## Legend
 
@@ -33,11 +33,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 100                    |
+| Rows in union universe                 | 101                    |
 | Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 225                    |
+| Native operation/surface cells         | 226                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -144,10 +144,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `UIAD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `UIPG`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `UIST`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `XSLT`    | —                 | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ●———— |
 
 ## Methodology and limitations
 
-- **Row universe:** union of ADK-registered object types and official AFF types. AFF rows are included even when ADT CRUD is absent because file-format compatibility is independently useful evidence.
+- **Row universe:** union of ADK-registered object types, official AFF types, and object types with typed TUI routes. AFF rows are included even when ADT CRUD is absent because file-format compatibility is independently useful evidence; typed-TUI-only rows are included so native read-only UX coverage cannot disappear from the matrix.
 - **ADT evidence stays separate from AFF evidence:** AFF round-trips measure schema/file serialization behavior against upstream fixtures. They do not prove that ADT can create, read, write, delete, or activate the object.
 - **CLI/MCP native support:** comes only from explicit typed command/tool metadata backed by implementation files. Generic `get`, `source`, `update_source`, URI delete, and activation tools are marked `generic-fallback` at most.
 - **SDK/ADK:** registration and endpoint facts are exposed, but registration alone is not full CRUD proof. Writable inherited model paths are conservatively marked `source-backed-only` unless a concrete typed operation is visible.

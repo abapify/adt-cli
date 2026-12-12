@@ -113,7 +113,7 @@ function summaryRows(matrix: CompatibilityMatrix): string[][] {
 
 function methodologyLines(): string[] {
   return [
-    '- **Row universe:** union of ADK-registered object types and official AFF types. AFF rows are included even when ADT CRUD is absent because file-format compatibility is independently useful evidence.',
+    '- **Row universe:** union of ADK-registered object types, official AFF types, and object types with typed TUI routes. AFF rows are included even when ADT CRUD is absent because file-format compatibility is independently useful evidence; typed-TUI-only rows are included so native read-only UX coverage cannot disappear from the matrix.',
     '- **ADT evidence stays separate from AFF evidence:** AFF round-trips measure schema/file serialization behavior against upstream fixtures. They do not prove that ADT can create, read, write, delete, or activate the object.',
     '- **CLI/MCP native support:** comes only from explicit typed command/tool metadata backed by implementation files. Generic `get`, `source`, `update_source`, URI delete, and activation tools are marked `generic-fallback` at most.',
     '- **SDK/ADK:** registration and endpoint facts are exposed, but registration alone is not full CRUD proof. Writable inherited model paths are conservatively marked `source-backed-only` unless a concrete typed operation is visible.',
