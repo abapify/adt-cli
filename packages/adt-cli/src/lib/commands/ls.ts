@@ -23,6 +23,11 @@ import {
   type SerializedObjectFileInput,
   type ParsedEnhoFile,
 } from './ls-enho';
+import {
+  normalizeAbapgitObjectName,
+  normalizeAffObjectName,
+  objectUri,
+} from './ls-object-names';
 
 interface AbapObject {
   uri: string;
@@ -68,15 +73,6 @@ const TYPE_TO_URI_PATH = new Map<string, string>([
   ['xslt', '/sap/bc/adt/xslt/transformations'],
   // Add more as needed
 ]);
-
-function normalizeAbapgitObjectName(fileNameName: string): string {
-  // abapGit writes /NS/ object namespace separators as #ns# in file names.
-  return fileNameName.toUpperCase().replace(/#/g, '/');
-}
-
-function objectUri(input: { uriPath: string; name: string }): string {
-  return `${input.uriPath}/${encodeURIComponent(input.name.toLowerCase())}`;
-}
 
 function relativeObjectPath(input: { fullPath: string; dir: string }): string {
   return input.fullPath.replace(`${input.dir}/`, '');
@@ -202,7 +198,7 @@ async function scanRepositoryFormat(input: {
   }
   return {
     objects: input.deduplicate ? deduplicateObjects(objects) : objects,
-    diagnostics: [...diagnostics].sort(),
+    diagnostics: [...diagnostics].sort((a, b) => a.localeCompare(b)),
   };
 }
 
@@ -246,10 +242,10 @@ async function scanAbapgitFormat(dir: string): Promise<ScanResult> {
 
 function affFileType(fileName: string): string | undefined {
   const parts = fileName.split('.');
-  if (parts.length < 3 || parts[parts.length - 1] !== 'json') {
+  if (parts.length < 3 || parts.at(-1) !== 'json') {
     return undefined;
   }
-  return parts[parts.length - 2]?.toLowerCase();
+  return parts.at(-2)?.toLowerCase();
 }
 
 function parseAffMappedObjectFile(input: {
@@ -261,12 +257,12 @@ function parseAffMappedObjectFile(input: {
   const parts = input.fileName.split('.');
   if (parts.length < 3) return undefined;
   const type = input.type;
-  const name = parts.slice(0, -2).join('.').toUpperCase();
+  const name = normalizeAffObjectName(parts.slice(0, -2).join('.'));
   const uriPath = TYPE_TO_URI_PATH.get(type);
   if (!uriPath) return undefined;
 
   return {
-    uri: `${uriPath}/${name.toLowerCase()}`,
+    uri: objectUri({ uriPath, name }),
     type: type.toUpperCase(),
     name,
     path: relativeObjectPath(input),

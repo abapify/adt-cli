@@ -12,6 +12,10 @@ scan root can be changed. When no directory is supplied, `ls` scans the current
 working directory; if no supported repository format is detected, it exits with
 an error.
 
+Object names use format-specific namespace notation: abapGit `#ns#` and AFF
+`(ns)` filename prefixes are reported as `/NS/` object names, and the final
+object-name URI segment is percent-encoded.
+
 ## Options
 
 | Flag                    | Description                                                |

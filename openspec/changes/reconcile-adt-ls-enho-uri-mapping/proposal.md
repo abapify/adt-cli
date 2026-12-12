@@ -9,7 +9,7 @@
 - Scan abapGit `<name>.enho.xml` metadata and derive a subtype collection only from exact `TOOL` evidence: `HOOK_IMPL` -> `enhoxhh`, `BADI_IMPL` -> `enhoxhb`.
 - Scan AFF `<name>.enho.json` metadata and derive a subtype collection only from schema-versioned evidence: v2 `sourceCodePlugin` -> `enhoxhh`, v2 `badiImplementation` and coherent BAdI-only v1 metadata -> `enhoxhb`. Both the current v1 `generalInformation.enhancementSpot` shape and the legacy root `enhancementSpot`/`referencedObjects` shape are accepted when complete and non-contradictory. AFF detection uses the required `formatVersion`/`header` metadata shape because upstream AFF data does not rely on a `$schema` URI.
 - Omit ENHO files with missing, malformed, unsupported, or contradictory local subtype evidence and emit deterministic diagnostics to stderr. Do not emit the stale `enhobjects` URI and do not guess.
-- Keep object output deterministic, preserve stdout as the machine-readable payload stream, use format-specific namespace decoding plus percent-encoding for scanned ENHO rows, and preserve existing non-ENHO behavior.
+- Keep object output deterministic, preserve stdout as the machine-readable payload stream, use one shared format-specific namespace decoding plus percent-encoding seam for scanned rows, correct the inconsistent non-ENHO AFF namespace URI output, and preserve existing non-ENHO collection mappings/XSLT behavior.
 - Add focused regression tests for evidenced, unsupported, malformed, namespaced, abapGit, AFF, XSLT, and non-ENHO behavior.
 
 ## Scope boundaries

@@ -8,6 +8,11 @@
 import { readFile, stat } from 'node:fs/promises';
 import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
+import {
+  normalizeAbapgitObjectName,
+  normalizeAffObjectName,
+  objectUri,
+} from './ls-object-names';
 
 export interface SerializedObjectFileInput {
   fileName: string;
@@ -47,7 +52,7 @@ function encodedEnhoObject(input: {
   path: string;
 }): EnhoObjectIdentity {
   return {
-    uri: `${input.uriPath}/${encodeURIComponent(input.name.toLowerCase())}`,
+    uri: objectUri({ uriPath: input.uriPath, name: input.name }),
     type: 'ENHO',
     name: input.name,
     path: input.path,
@@ -155,7 +160,7 @@ export async function parseAbapgitEnhoFile(
     return skippedEnho({ path, reason: 'invalid object filename' });
   }
 
-  const name = parts.slice(0, -2).join('.').toUpperCase().replace(/#/g, '/');
+  const name = normalizeAbapgitObjectName(parts.slice(0, -2).join('.'));
   if (!isCompleteObjectName(name)) {
     return skippedEnho({ path, reason: 'invalid object filename' });
   }
@@ -184,7 +189,7 @@ export function isAbapgitEnhoSourceFile(fileName: string): boolean {
   const parts = fileName.split('.');
   const enhoIndex = parts.lastIndexOf('enho');
   return (
-    parts[parts.length - 1] === 'abap' &&
+    parts.at(-1) === 'abap' &&
     enhoIndex > 0 &&
     enhoIndex < parts.length - 1 &&
     parts.slice(enhoIndex + 1, -1).every((part) => part.length > 0)
@@ -308,7 +313,9 @@ function hasAnyMetadataField(
   metadata: Record<string, unknown>,
   fields: readonly string[],
 ): boolean {
-  return fields.some((field) => metadata[field] !== undefined);
+  return Object.entries(metadata).some(
+    ([field, value]) => value !== undefined && fields.includes(field),
+  );
 }
 
 function affV1EnhoUriPath(input: {
@@ -365,13 +372,6 @@ function affEnhoUriPath(value: unknown): string | undefined {
   if (metadata.formatVersion === '1') return affV1MetadataUriPath(metadata);
   return undefined;
 }
-
-function normalizeAffObjectName(fileNameName: string): string {
-  const namespaced = /^\(([^)]+)\)(.+)$/.exec(fileNameName);
-  if (!namespaced) return fileNameName.toUpperCase();
-  return `/${namespaced[1]}/${namespaced[2]}`.toUpperCase();
-}
-
 export async function parseAffEnhoFile(
   input: SerializedObjectFileInput,
 ): Promise<ParsedEnhoFile> {

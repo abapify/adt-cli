@@ -48,7 +48,7 @@ No local evidence is used for class enhancements, interface enhancements, functi
    - `HOOK_IMPL`/`sourceCodePlugin` -> `/sap/bc/adt/enhancements/enhoxhh/{name}`;
    - `BADI_IMPL`/`badiImplementation`/AFF v1 -> `/sap/bc/adt/enhancements/enhoxhb/{name}`.
 5. Unknown/unsupported evidence is fail-closed: omit the object from stdout/JSON and emit one deterministic stderr diagnostic naming the path and reason. This preserves the CLI stream contract while avoiding silent drops.
-6. Names are normalized by format evidence before URI construction: abapGit `#ns#` becomes `/NS/`; AFF `(ns)` becomes `/NS/`. URI segments use `encodeURIComponent` after lower-casing, preserving the existing abapGit namespace behavior and extending the same canonical encoding to AFF ENHO rows.
+6. Names are normalized by format evidence before URI construction: abapGit `#ns#` becomes `/NS/`; AFF `(ns)` becomes `/NS/`. URI segments use `encodeURIComponent` after lower-casing, preserving the existing abapGit namespace behavior and applying the same canonical encoding consistently to AFF rows through one shared normalization/URI seam.
 7. XSLT handling and all non-ENHO static mappings remain unchanged. ENHO ABAP source-sidecar files are not object identity rows and do not create duplicate objects. The abapGit sidecar family includes hook-specific hash suffixes such as `.enho.d773c878.abap` and class/main-source `.enho.abap` files; AFF uses `.enho.abap`. An orphaned sidecar without its readable format-specific metadata sibling produces the bounded missing/unreadable-metadata diagnostic.
 
 ## Alternatives considered

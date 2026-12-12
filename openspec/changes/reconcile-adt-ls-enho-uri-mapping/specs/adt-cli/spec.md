@@ -79,13 +79,19 @@ When scanning an AFF repository, `adt ls` SHALL derive ENHO subtype evidence onl
 - **THEN** no ENHO object is emitted for that sidecar
 - **AND** stderr includes a diagnostic identifying the sidecar and missing or unreadable object metadata
 
-### Requirement: canonical namespace encoding for scanned ENHO names
+### Requirement: canonical namespace encoding for scanned object names
 
-For scanned ENHO objects, `adt ls` SHALL preserve the existing object identity normalization while encoding the object-name URI segment. abapGit `#ns#` filename separators SHALL represent `/NS/` namespace separators, AFF `(ns)` filename prefixes SHALL represent `/NS/` namespace separators, and `/` in the object name SHALL be percent-encoded in the URI segment.
+For scanned objects, `adt ls` SHALL preserve the existing object identity normalization while encoding the object-name URI segment. abapGit `#ns#` filename separators SHALL represent `/NS/` namespace separators, AFF `(ns)` filename prefixes SHALL represent `/NS/` namespace separators, and `/` in the object name SHALL be percent-encoded in the URI segment.
 
 #### Scenario: namespaced abapGit ENHO object
 
 - **WHEN** an evidenced abapGit ENHO metadata filename uses `#ns#` for a namespace
+- **THEN** the JSON object name uses `/NS/` separators
+- **AND** the emitted URI percent-encodes those separators in the final object-name segment
+
+#### Scenario: namespaced AFF non-ENHO object
+
+- **WHEN** an AFF non-ENHO metadata filename uses `(ns)` for a leading namespace
 - **THEN** the JSON object name uses `/NS/` separators
 - **AND** the emitted URI percent-encodes those separators in the final object-name segment
 

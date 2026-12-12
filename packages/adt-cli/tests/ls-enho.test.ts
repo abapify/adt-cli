@@ -480,6 +480,29 @@ describe('adt ls AFF ENHO subtype evidence', () => {
     ]);
   });
 
+  it('normalizes and URI-encodes non-ENHO AFF namespaces', async () => {
+    const directory = await makeRepository('aff');
+    await writeFile(
+      join(directory, 'src', '(ns)zaff_sample.clas.json'),
+      affEnvelope({
+        formatVersion: '1',
+        header: { description: 'Class', originalLanguage: 'en' },
+      }),
+      'utf8',
+    );
+
+    const result = await listObjects(directory);
+
+    expect(result.objects).toEqual([
+      {
+        uri: '/sap/bc/adt/oo/classes/%2Fns%2Fzaff_sample',
+        type: 'CLAS',
+        name: '/NS/ZAFF_SAMPLE',
+        path: 'src/(ns)zaff_sample.clas.json',
+      },
+    ]);
+  });
+
   it('fails closed for an empty AFF object filename', async () => {
     const directory = await makeRepository('aff');
     await writeFile(
