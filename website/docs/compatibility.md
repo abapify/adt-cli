@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `0f7faa1d4693e880762b0bc478988c25ed4e15625dea71aeba3c913c8e187384`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `9cb080fc897c6c120ee55164f22bd5c2cad0c3f56f252f698317c4f60cae01ce`.
 
 ## Legend
 
@@ -33,118 +33,119 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 101                    |
+| Rows in union universe                 | 102                    |
 | Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 227                    |
+| Native operation/surface cells         | 228                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
 
-| Object    | AFF file-format   | CLI   | MCP   | SDK/ADK | REST  | TUI   |
-| --------- | ----------------- | ----- | ----- | ------- | ----- | ----- |
-| `ADVC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFF`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFN`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFP`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AIFR`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `AOBJ`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `APIC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `APLO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `APOB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `BDEF`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `BGQC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CDBO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CFDF`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CHDO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CHKC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CHKO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CHKV`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CLAS`    | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `COTA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `CSNM`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DCAT`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DCLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `DDLA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DDLS`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `DDLX`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DESD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DEVC`    | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ●———— |
-| `DMON`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DOBJ`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `DOMA`    | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `DRAS`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DRTY`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DSFD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DSFI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DTDC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DTEB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DTEL`    | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `DTIX`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `DTSC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `EDCC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EDCK`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EDCR`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EDOI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EEEC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `ENHO`    | generic-roundtrip | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
-| `ENHS`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `ENQU`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EVTB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `EVTO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `FUGR`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `FUGR/FF` | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
-| `GSMP`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `HTTP`    | unverified        | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `ILMB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `INCL`    | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `INTF`    | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `INTM`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `INTS`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `IWNG`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `MSAG`    | dedicated         | ◐◐——— | ◐◐—◐◐ | ●○○—○   | ◐———— | ●———— |
-| `NONT`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `NROB`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `NTTA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `NTTY`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `PARA`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `PROG`    | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `PROG/I`  | —                 | ●●●●● | ◐◐—◐◐ | ●○●●○   | ◐———— | ●———— |
-| `PROG/PX` | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `RONT`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `RVBC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SAIA`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SAJC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SAJT`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SCP1`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SFPF`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SIAD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SICF`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `SITO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SMBC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SMTG`    | unverified        | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SPRV`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SRVB`    | dedicated         | ●◐●●● | ●◐●●◐ | ●—●●○   | ◐———— | ●———— |
-| `SRVC`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SRVD`    | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `SUCO`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SUSH`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `SUSI`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SUSO`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `SWCR`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `SXTG`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `TABL`    | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `TABL/DS` | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `TRAN`    | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
-| `TTYP`    | —                 | ◐◐——— | ◐◐—◐◐ | ●○○—○   | ◐———— | ●———— |
-| `UIAD`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `UIPG`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `UIST`    | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
-| `XSLT`    | —                 | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ●———— |
+| Object     | AFF file-format   | CLI   | MCP   | SDK/ADK | REST  | TUI   |
+| ---------- | ----------------- | ----- | ----- | ------- | ----- | ----- |
+| `ADVC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFA`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFF`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFI`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFN`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFP`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AIFR`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `AOBJ`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `APIC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `APLO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `APOB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `BDEF`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `BGQC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CDBO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CFDF`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CHDO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CHKC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CHKO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CHKV`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CLAS`     | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `COTA`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `CSNM`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `DCAT`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `DCLS`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `DDLA`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `DDLS`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `DDLX`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DESD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DEVC`     | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ●———— |
+| `DMON`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `DOBJ`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `DOMA`     | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `DRAS`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DRTY`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DSFD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DSFI`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DTDC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DTEB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DTEL`     | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `DTIX`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `DTSC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `EDCC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EDCK`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EDCR`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EDOI`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EEEC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `ENHO`     | generic-roundtrip | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `ENHO/XHH` | —                 | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ●———— |
+| `ENHS`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `ENQU`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EVTB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `EVTO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `FUGR`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `FUGR/FF`  | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `GSMP`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `HTTP`     | unverified        | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `ILMB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `INCL`     | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `INTF`     | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `INTM`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `INTS`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `IWNG`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `MSAG`     | dedicated         | ◐◐——— | ◐◐—◐◐ | ●○○—○   | ◐———— | ●———— |
+| `NONT`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `NROB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `NTTA`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `NTTY`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `PARA`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `PROG`     | dedicated         | ●●●●● | ◐◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `PROG/I`   | —                 | ●●●●● | ◐◐—◐◐ | ●○●●○   | ◐———— | ●———— |
+| `PROG/PX`  | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `RONT`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `RVBC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SAIA`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SAJC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SAJT`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SCP1`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SFPF`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SIAD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SICF`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `SITO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SMBC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SMTG`     | unverified        | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SPRV`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SRVB`     | dedicated         | ●◐●●● | ●◐●●◐ | ●—●●○   | ◐———— | ●———— |
+| `SRVC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SRVD`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `SUCO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SUSH`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `SUSI`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SUSO`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `SWCR`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SXTG`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `TABL`     | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `TABL/DS`  | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
+| `TRAN`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `TTYP`     | —                 | ◐◐——— | ◐◐—◐◐ | ●○○—○   | ◐———— | ●———— |
+| `UIAD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `UIPG`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `UIST`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `XSLT`     | —                 | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ●———— |
 
 ## Methodology and limitations
 

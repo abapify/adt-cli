@@ -21,7 +21,7 @@ test('recognizes every registered read-only object endpoint family', () => {
       'DEVC',
       'DOMA',
       'DTEL',
-      'ENHO',
+      'ENHO/XHH',
       'ENHS',
       'FUGR',
       'INCL',
@@ -60,6 +60,7 @@ test('registers typed routes only where implemented', () => {
     ['DEVC', '/sap/bc/adt/packages/:slug'],
     ['SRVB', '/sap/bc/adt/businessservices/bindings/:slug'],
     ['XSLT', '/sap/bc/adt/xslt/transformations/:slug'],
+    ['ENHO/XHH', '/sap/bc/adt/enhancements/enhoxhh/:slug'],
   ]);
 
   for (const endpoint of ADT_OBJECT_ENDPOINTS) {

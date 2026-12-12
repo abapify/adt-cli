@@ -33,7 +33,14 @@ const ENDPOINT_ROWS = [
   ['SRVB', 'Service Binding', '/sap/bc/adt/businessservices/bindings'],
   ['MSAG', 'Message Class', '/sap/bc/adt/messageclass'],
   ['TRAN', 'Transaction', '/sap/bc/adt/transactions'],
-  ['ENHO', 'Enhancement Object', '/sap/bc/adt/enhancements/enhobjects'],
+  // Discovery evidence publishes the XHH enhancement implementation
+  // collection at enhoxhh; the former enhobjects row has no matching
+  // discovery, schema, fixture, or contract evidence and is not canonical.
+  [
+    'ENHO/XHH',
+    'Enhancement Implementation',
+    '/sap/bc/adt/enhancements/enhoxhh',
+  ],
   ['ENHS', 'Enhancement Spot', '/sap/bc/adt/enhancements/enhspots'],
   ['XSLT', 'Transformation', '/sap/bc/adt/xslt/transformations'],
 ] as const;

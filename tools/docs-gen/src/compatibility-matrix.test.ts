@@ -151,9 +151,11 @@ describe('compatibility evidence matrix', () => {
       'SRVB',
       'TTYP',
       'XSLT',
+      'ENHO/XHH',
     ]) {
       assert.equal(row(type).lifecycle.tui.read.state, 'native');
     }
+    assert.equal(row('ENHO').lifecycle.tui.read.state, 'generic-fallback');
     assert.equal(row('CLAS').lifecycle.tui.write.state, 'unsupported');
   });
 
