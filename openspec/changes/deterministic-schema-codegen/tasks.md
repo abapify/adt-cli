@@ -19,6 +19,7 @@
 - [x] 3.1 Add `ts-xsd` tests proving malformed XSD fails, dependency parse errors fail, transitive references are preserved, invalid required references fail loudly where designed, and dry-run mode does not delete outputs.
 - [x] 3.2 Add `adt-schemas` regression coverage proving generated flattened `blueSource` types expose `link` including optional `etag` consistently with runtime parsing.
 - [x] 3.3 Add the smallest robust generated-output freshness or idempotency gate and document its external SAP input boundary.
+- [x] 3.4 Prove the fresh-checkout download toolchain resolves the explicitly built `p2-cli` entrypoint without relying on a post-install workspace bin link.
 
 ## 4. Regeneration and validation
 

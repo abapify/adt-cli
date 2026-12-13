@@ -127,7 +127,10 @@ only that pinned cache directory, refreshes small metadata on each run, runs
 the download target, and then runs the freshness gate. Extraction receives the
 exact artifact list selected from that current metadata rather than scanning
 every stale sibling jar in the additive cache, and incomplete downloads fail
-before extraction. This does not claim reproducibility if SAP mutates the
+before extraction. The target invokes the built `p2-cli` entrypoint directly
+after its explicit Nx build dependency rather than resolving a workspace bin:
+fresh bun installs cannot link a bin whose target does not exist until the
+post-install build. This does not claim reproducibility if SAP mutates the
 versioned repository or serves different bytes; it makes the boundary explicit
 instead of hiding it behind moving `latest` input.
 
