@@ -22,6 +22,12 @@ describe('parseXsd', () => {
     assert.equal(schema.elementFormDefault, 'qualified');
   });
 
+  it('should accept exactly one leading UTF-8 encoding signature', () => {
+    const schema = parseXsd(`\ufeff${xsdContent}`);
+
+    assert.equal(schema.targetNamespace, 'http://www.w3.org/2001/XMLSchema');
+  });
+
   it('should parse complexTypes', () => {
     const schema = parseXsd(xsdContent);
 

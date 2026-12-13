@@ -535,6 +535,54 @@ describe('parseXml', () => {
     });
   });
 
+  describe('UTF-8 BOM handling', () => {
+    const personSchema = {
+      element: [{ name: 'Person', type: 'PersonType' }],
+      complexType: [
+        {
+          name: 'PersonType',
+          sequence: {
+            element: [{ name: 'name', type: 'xs:string' }],
+          },
+        },
+      ],
+    } as const satisfies SchemaLike;
+
+    it('should accept exactly one leading U+FEFF before a valid document', () => {
+      const xml = '<Person><name>Bob</name></Person>';
+      const result = parseXml(personSchema, `\ufeff${xml}`);
+
+      assert.deepStrictEqual(result, parseXml(personSchema, xml));
+    });
+
+    it('should reject repeated leading U+FEFF', () => {
+      assert.throws(() => {
+        parseXml(personSchema, '\ufeff\ufeff<Person><name>Bob</name></Person>');
+      }, /content outside|Extra content|Invalid XML|onWarningStopParsing/);
+    });
+
+    it('should reject U+FEFF after leading whitespace before the document element', () => {
+      assert.throws(() => {
+        parseXml(personSchema, ' \ufeff<Person><name>Bob</name></Person>');
+      }, /content outside|Extra content|Invalid XML|onWarningStopParsing/);
+    });
+
+    it('should preserve U+FEFF inside element character data', () => {
+      const result = parseXml(
+        personSchema,
+        '<Person><name>Bo\ufeffb</name></Person>',
+      );
+
+      assert.deepStrictEqual(result, { Person: { name: 'Bo\ufeffb' } });
+    });
+
+    it('should reject trailing content after one leading U+FEFF', () => {
+      assert.throws(() => {
+        parseXml(personSchema, '\ufeff<Person/>junk');
+      }, /Extra content at the end of the document|onWarningStopParsing/);
+    });
+  });
+
   describe('Error handling', () => {
     it('should throw on invalid XML', () => {
       const schema = {
