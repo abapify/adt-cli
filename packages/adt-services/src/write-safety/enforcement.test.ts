@@ -121,14 +121,11 @@ function pluginContext(): CliContext {
 function createDeleteByUriPlugin(calls: string[]): CliCommandPlugin & {
   execute: NonNullable<CliCommandPlugin['execute']>;
 } {
-  const client = {
-    fetch: async (
-      ...args: Parameters<AdtClient['fetch']>
-    ): Promise<unknown> => {
-      calls.push(`${args[1]?.method ?? 'GET'} ${args[0]}`);
-      return undefined;
-    },
-  } as unknown as AdtClient;
+  const fetch: AdtClient['fetch'] = async (url, options) => {
+    calls.push(`${options?.method ?? 'GET'} ${url}`);
+    return undefined;
+  };
+  const client = { fetch } as unknown as AdtClient;
 
   const plugin = {
     name: 'write-safety-delete-by-uri-fixture',
@@ -204,7 +201,7 @@ describe('explicit SDK write-safety enforcement', () => {
           invocations: [deleteTransportInvocation()],
           audit,
         },
-        () => undefined,
+        () => null,
       ),
     ).toThrowError(WriteSafetySdkOperationDeniedError);
 
@@ -224,7 +221,7 @@ describe('explicit SDK write-safety enforcement', () => {
           invocations: [deleteTransportInvocation()],
           audit: { ...audit, sink: throwingSink() },
         },
-        () => undefined,
+        () => null,
       ),
     ).toThrowError(WriteSafetySdkOperationDeniedError);
   });
@@ -385,7 +382,7 @@ describe('explicit SDK write-safety enforcement', () => {
     expect(() =>
       runWriteSafetySdkOperation(
         { policy: writePolicy(), invocations: [] },
-        () => undefined,
+        () => null,
       ),
     ).toThrowError(WriteSafetySdkActivationError);
 
@@ -395,7 +392,7 @@ describe('explicit SDK write-safety enforcement', () => {
           policy: writePolicy(),
           invocations: [{ surface: 'cli', operation: 'source put' }],
         },
-        () => undefined,
+        () => null,
       ),
     ).toThrowError(WriteSafetySdkActivationError);
   });
