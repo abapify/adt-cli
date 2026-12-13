@@ -1,3 +1,7 @@
+## 0.4.185 (2026-12-13)
+
+This was a version bump only for @abapify/abap-ast to align it with other projects, there were no code changes.
+
 ## 0.4.184 (2026-12-12)
 
 This was a version bump only for @abapify/abap-ast to align it with other projects, there were no code changes.

@@ -1,3 +1,15 @@
+## 0.4.185 (2026-12-13)
+
+### 🩹 Fixes
+
+- **docs-gen:** preserve inline literals and constraint accuracy ([#561](https://github.com/abapify/adt-cli/pull/561))
+- **schemas:** make codegen deterministic and strict ([#560](https://github.com/abapify/adt-cli/pull/560))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.184 (2026-12-12)
 
 ### 🩹 Fixes

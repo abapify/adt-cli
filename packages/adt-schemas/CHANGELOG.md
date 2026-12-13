@@ -1,3 +1,14 @@
+## 0.4.185 (2026-12-13)
+
+### 🩹 Fixes
+
+- **schemas:** make codegen deterministic and strict ([#560](https://github.com/abapify/adt-cli/pull/560))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.184 (2026-12-12)
 
 This was a version bump only for adt-schemas to align it with other projects, there were no code changes.
