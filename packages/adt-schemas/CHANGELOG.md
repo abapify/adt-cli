@@ -1,3 +1,14 @@
+## 0.4.191 (2026-12-13)
+
+### 🩹 Fixes
+
+- **ts-xsd:** preserve QName namespace bindings ([#567](https://github.com/abapify/adt-cli/pull/567))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.190 (2026-12-13)
 
 This was a version bump only for adt-schemas to align it with other projects, there were no code changes.
