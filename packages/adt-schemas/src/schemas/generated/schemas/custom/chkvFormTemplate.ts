@@ -15,6 +15,8 @@ export default {
   $xmlns: {
     xsd: 'http://www.w3.org/2001/XMLSchema',
     chkvFormTemplate: 'http://www.sap.com/wbobj/atc/chkvFormTemplate',
+    chkc: 'http://www.sap.com/wbobj/atc/chkc',
+    chkvcheck: 'http://www.sap.com/wbobj/atc/chkvCheck',
   },
   $imports: [adtcore, atom, chkc, chko, chkvcheck],
   targetNamespace: 'http://www.sap.com/wbobj/atc/chkvFormTemplate',

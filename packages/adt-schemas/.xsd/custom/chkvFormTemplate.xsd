@@ -38,6 +38,8 @@
 -->
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
     xmlns:chkvFormTemplate="http://www.sap.com/wbobj/atc/chkvFormTemplate"
+    xmlns:chkc="http://www.sap.com/wbobj/atc/chkc"
+    xmlns:chkvcheck="http://www.sap.com/wbobj/atc/chkvCheck"
     targetNamespace="http://www.sap.com/wbobj/atc/chkvFormTemplate"
     elementFormDefault="qualified"
     attributeFormDefault="unqualified">

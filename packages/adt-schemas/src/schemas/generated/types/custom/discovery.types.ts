@@ -29,13 +29,10 @@ export type DiscoverySchema = {
                       templateLink?:
                         | undefined
                         | {
-                            href: string;
-                            rel?: string | undefined;
+                            template: string;
+                            rel: string;
                             type?: string | undefined;
-                            hreflang?: string | undefined;
                             title?: string | undefined;
-                            length?: number | undefined;
-                            etag?: string | undefined;
                             _text?: string | undefined;
                           }[];
                     };

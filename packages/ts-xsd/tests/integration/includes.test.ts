@@ -7,9 +7,9 @@
  * 3. resolved - merges included content directly (self-contained)
  *
  * Output directories:
- * - generated/raw/      - Raw include directive preserved
- * - generated/linked/   - $includes with imports
- * - generated/resolved/ - Merged content, no includes
+ * - tmp/ts-xsd/integration/includes/raw/      - Raw include directive preserved
+ * - tmp/ts-xsd/integration/includes/linked/   - $includes with imports
+ * - tmp/ts-xsd/integration/includes/resolved/ - Merged content, no includes
  */
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert';
@@ -22,7 +22,11 @@ import type { CodegenConfig } from '../../src/codegen/types.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(__dirname, '../fixtures/includes');
-const generatedDir = join(__dirname, 'generated/includes');
+const generatedDir = join(
+  __dirname,
+  '../../../..',
+  'tmp/ts-xsd/integration/includes',
+);
 
 // Output directories for each variant (relative to fixturesDir for codegen, absolute for assertions)
 const outputDirs = {

@@ -576,13 +576,19 @@ describe('codegen/ts-morph', () => {
       const coreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
-        $xmlns: { atom: 'urn:atom', core: 'urn:core' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          atom: 'urn:atom',
+          core: 'urn:core',
+        },
         $imports: [atomSchema],
         complexType: [objectType],
       };
       const unresolvedDocumentSchema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
+        $xmlns: { core: 'urn:core', doc: 'urn:doc' },
         $imports: [coreSchema],
         complexType: [
           {
@@ -599,7 +605,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
       const documentSchema = resolveSchema(unresolvedDocumentSchema, {
         keepImportsRef: true,
@@ -645,7 +651,12 @@ describe('codegen/ts-morph', () => {
       const coreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
-        $xmlns: { atom: 'urn:atom', core: 'urn:core' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          atom: 'urn:atom',
+          core: 'urn:core',
+        },
         $imports: [atomSchema],
         complexType: [
           {
@@ -661,7 +672,12 @@ describe('codegen/ts-morph', () => {
       const unresolvedDocumentSchema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { other: 'urn:other' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          other: 'urn:other',
+          doc: 'urn:doc',
+        },
         $imports: [coreSchema, otherSchema],
         complexType: [
           {
@@ -677,7 +693,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
       const documentSchema = resolveSchema(unresolvedDocumentSchema, {
         keepImportsRef: true,
@@ -724,7 +740,11 @@ describe('codegen/ts-morph', () => {
       const coreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
-        $xmlns: { atom: 'urn:atom' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          atom: 'urn:atom',
+        },
         $imports: [foreignSchema, atomSchema],
         complexType: [
           {
@@ -741,6 +761,7 @@ describe('codegen/ts-morph', () => {
         {
           $filename: 'document.xsd',
           targetNamespace: 'urn:doc',
+          $xmlns: { core: 'urn:core', doc: 'urn:doc' },
           $imports: [coreSchema],
           complexType: [
             {
@@ -750,7 +771,7 @@ describe('codegen/ts-morph', () => {
               },
             },
           ],
-          element: [{ name: 'document', type: 'Document' }],
+          element: [{ name: 'document', type: 'doc:Document' }],
         },
         { keepImportsRef: true },
       );
@@ -785,7 +806,12 @@ describe('codegen/ts-morph', () => {
         {
           $filename: 'document.xsd',
           targetNamespace: 'urn:doc',
-          $xmlns: { atom: 'urn:atom' },
+          $xmlns: {
+            xs: 'http://www.w3.org/2001/XMLSchema',
+            xsd: 'http://www.w3.org/2001/XMLSchema',
+            atom: 'urn:atom',
+            doc: 'urn:doc',
+          },
           $imports: [foreignSchema],
           complexType: [
             {
@@ -797,7 +823,7 @@ describe('codegen/ts-morph', () => {
               },
             },
           ],
-          element: [{ name: 'document', type: 'Document' }],
+          element: [{ name: 'document', type: 'doc:Document' }],
         },
         { keepImportsRef: true },
       );
@@ -818,7 +844,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { doc: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          doc: 'urn:doc',
+        },
         complexType: [
           {
             name: 'Document',
@@ -827,7 +857,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       assert.throws(
@@ -851,7 +881,12 @@ describe('codegen/ts-morph', () => {
       const includedCoreSchema: Schema = {
         $filename: 'core.xsd',
         targetNamespace: 'urn:core',
-        $xmlns: { atom: 'urn:atom', core: 'urn:core' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          atom: 'urn:atom',
+          core: 'urn:core',
+        },
         $imports: [atomSchema],
         complexType: [
           {
@@ -867,7 +902,11 @@ describe('codegen/ts-morph', () => {
       const unresolvedExtensionSchema: Schema = {
         $filename: 'extension.xsd',
         targetNamespace: 'urn:core',
-        $xmlns: { core: 'urn:core' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          core: 'urn:core',
+        },
         $includes: [includedCoreSchema],
         complexType: [
           {
@@ -907,7 +946,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { doc: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          doc: 'urn:doc',
+        },
         $includes: [includedSchema],
         complexType: [
           {
@@ -917,7 +960,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -939,7 +982,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { doc: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          doc: 'urn:doc',
+        },
         $includes: [includedSchema],
         complexType: [
           {
@@ -949,7 +996,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -976,7 +1023,12 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { payload: 'urn:payload' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          payload: 'urn:payload',
+          doc: 'urn:doc',
+        },
         $imports: [importedSchema],
         complexType: [
           {
@@ -986,7 +1038,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -1174,12 +1226,13 @@ describe('codegen/ts-morph', () => {
       };
       const includedSchema: Schema = {
         $filename: 'included.xsd',
+        $xmlns: { foreign: 'urn:foreign' },
         $imports: [foreignSchema],
         complexType: [
           {
             name: 'Payload',
             sequence: {
-              element: [{ name: 'id', type: 'ForeignId' }],
+              element: [{ name: 'id', type: 'foreign:ForeignId' }],
             },
           },
         ],
@@ -1188,7 +1241,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { doc: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          doc: 'urn:doc',
+        },
         $includes: [includedSchema],
         complexType: [
           {
@@ -1198,7 +1255,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -1213,7 +1270,11 @@ describe('codegen/ts-morph', () => {
     it('keeps include namespace bindings available to merged declarations', () => {
       const includedSchema: Schema = {
         $filename: 'included.xsd',
-        $xmlns: { p: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          p: 'urn:doc',
+        },
         complexType: [
           {
             name: 'Holder',
@@ -1230,7 +1291,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { doc: 'urn:doc' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          doc: 'urn:doc',
+        },
         $includes: [includedSchema],
         complexType: [
           {
@@ -1240,7 +1305,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -1270,7 +1335,12 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
         targetNamespace: 'urn:doc',
-        $xmlns: { b: 'urn:b' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          b: 'urn:b',
+          doc: 'urn:doc',
+        },
         $imports: [schemaA, schemaB],
         complexType: [
           {
@@ -1280,7 +1350,7 @@ describe('codegen/ts-morph', () => {
             },
           },
         ],
-        element: [{ name: 'document', type: 'Document' }],
+        element: [{ name: 'document', type: 'doc:Document' }],
       };
 
       const { code } = generateInterfaces(schema);
@@ -1346,7 +1416,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'package.xsd',
         targetNamespace: 'urn:package',
-        $xmlns: { tns: 'urn:package' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          tns: 'urn:package',
+        },
         simpleType: [
           {
             name: 'PackageType',
@@ -1377,7 +1451,11 @@ describe('codegen/ts-morph', () => {
       const rootSchema: Schema = {
         $filename: 'root.xsd',
         targetNamespace: 'urn:root',
-        $xmlns: { payload: 'urn:payload' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          payload: 'urn:payload',
+        },
         element: [{ name: 'root', type: 'payload:Payload' }],
       };
       const importedSchema: Schema = {
@@ -1402,7 +1480,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'broken.xsd',
         targetNamespace: 'urn:broken',
-        $xmlns: { tns: 'urn:broken' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          tns: 'urn:broken',
+        },
         element: [{ name: 'broken', type: 'tns:MissingType' }],
       };
 
@@ -1416,7 +1498,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'broken.xsd',
         targetNamespace: 'urn:broken',
-        $xmlns: { tns: 'urn:broken' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          tns: 'urn:broken',
+        },
         simpleType: [
           {
             name: 'BrokenName',
@@ -1436,7 +1522,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'broken.xsd',
         targetNamespace: 'urn:broken',
-        $xmlns: { tns: 'urn:broken' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          tns: 'urn:broken',
+        },
         element: [
           {
             name: 'broken',
@@ -1455,7 +1545,11 @@ describe('codegen/ts-morph', () => {
       const schema: Schema = {
         $filename: 'broken.xsd',
         targetNamespace: 'urn:broken',
-        $xmlns: { tns: 'urn:broken' },
+        $xmlns: {
+          xs: 'http://www.w3.org/2001/XMLSchema',
+          xsd: 'http://www.w3.org/2001/XMLSchema',
+          tns: 'urn:broken',
+        },
         element: [
           {
             name: 'broken',

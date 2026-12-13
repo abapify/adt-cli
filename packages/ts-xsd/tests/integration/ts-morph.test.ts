@@ -4,7 +4,7 @@
  * Tests schema to ts-morph SourceFile conversion with real XSD schemas
  * and verifies generated TypeScript output.
  *
- * Output files: tests/integration/generated/ts-morph/
+ * Output files: tmp/ts-xsd/integration/ts-morph/
  */
 
 import { describe, test as it, before } from 'node:test';
@@ -14,7 +14,11 @@ import { join } from 'node:path';
 import { schemaToSourceFile, flattenType } from '../../src/codegen/ts-morph';
 import type { Schema } from '../../src/xsd/types';
 
-const OUTPUT_DIR = join(import.meta.dirname, 'generated/ts-morph');
+const OUTPUT_DIR = join(
+  import.meta.dirname,
+  '../../../..',
+  'tmp/ts-xsd/integration/ts-morph',
+);
 
 function writeOutput(filename: string, content: string): void {
   if (!existsSync(OUTPUT_DIR)) {
@@ -425,6 +429,39 @@ describe('ts-morph integration', () => {
       assert.ok(flatCode.includes('address:'), 'Should have address property');
       assert.ok(flatCode.includes('street:'), 'Should have street property');
       assert.ok(flatCode.includes('city:'), 'Should have city property');
+    });
+
+    it('parenthesizes union element types before array suffixes', () => {
+      const unionArraySchema: Schema = {
+        $filename: 'array.xsd',
+        simpleType: [
+          {
+            name: 'Status',
+            restriction: {
+              base: 'xs:string',
+              enumeration: [{ value: 'alpha' }, { value: 'beta' }],
+            },
+          },
+        ],
+        complexType: [
+          {
+            name: 'Root',
+            sequence: {
+              element: [
+                { name: 'statuses', type: 'Status', maxOccurs: 'unbounded' },
+              ],
+            },
+          },
+        ],
+        element: [{ name: 'root', type: 'Root' }],
+      };
+
+      const { sourceFile, rootTypeName } = schemaToSourceFile(unionArraySchema);
+      assert.ok(rootTypeName, 'Should have root type name');
+
+      const flatCode = flattenType(sourceFile, rootTypeName).getFullText();
+
+      assert.ok(flatCode.includes('statuses: ("alpha" | "beta")[]'), flatCode);
     });
   });
 });

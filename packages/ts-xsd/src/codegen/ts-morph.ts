@@ -10,23 +10,29 @@
  * - flattenType: Flatten a type from a SourceFile into a new file with inline types
  */
 
-import {
-  Project,
-  SourceFile,
-  Type,
-  TypeChecker,
-  Node,
-  Symbol as TsSymbol,
-} from 'ts-morph';
+import { Project, SourceFile } from 'ts-morph';
 import { resolveElementReference } from './element-ref-resolver';
-import { mergeIncludedDeclarations } from './include-merger';
+import { mergedSchemaView } from './include-merger';
 import {
   createTypeNameRegistry,
   toInterfaceName,
   type TypeNameRegistry,
 } from './type-name-registry';
-import { XSD_BUILT_IN_TYPES } from './xsd-built-in-types';
 import { collectSimpleContentProperties } from './simple-content';
+import { propertyName } from './property-name';
+import {
+  trackSchemaImports,
+  type SchemaLocationResolver,
+  type TypeImportTrackerContext,
+} from './type-import-tracker';
+import {
+  copyDeclarationProvenance,
+  createTypeReferenceResolver,
+  registerSchemaProvenance,
+  type DeclarationResolutionContext,
+  type ImportedTypeInfo,
+  type TypeReferenceResolver,
+} from './type-reference-resolver';
 import type {
   Schema,
   TopLevelComplexType,
@@ -44,16 +50,13 @@ import type {
 // Public Types
 // =============================================================================
 
-/**
- * Resolver function for loading schemas by schemaLocation.
- * @param schemaLocation - The schemaLocation path from the import element
- * @param basePath - Optional base path for resolving relative paths
- * @returns The resolved Schema, or undefined if not found
- */
-export type SchemaLocationResolver = (
-  schemaLocation: string,
-  basePath?: string,
-) => Schema | undefined;
+export type { SchemaLocationResolver } from './type-import-tracker';
+export type { FlattenTypeOptions } from './type-flattener';
+export {
+  expandTypeToString,
+  flattenType,
+  isPrimitiveType,
+} from './type-flattener';
 
 export interface SchemaToSourceFileOptions {
   /** Custom root type name. Pass null to disable root type generation. */
@@ -84,12 +87,6 @@ export interface SchemaSourceFileResult {
 // =============================================================================
 // Helpers
 // =============================================================================
-
-function propertyName(name: string): string {
-  return /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(name)
-    ? name
-    : JSON.stringify(name);
-}
 
 function deriveRootTypeName(filename: string | undefined): string | undefined {
   if (!filename) return undefined;
@@ -127,7 +124,8 @@ export function schemaToSourceFile(
     overwrite: true,
   });
 
-  const effectiveSchema = mergeIncludedDeclarations(schema);
+  const mergedSchemas = new WeakMap<Schema, Schema>();
+  const effectiveSchema = mergedSchemaView(schema, mergedSchemas);
   const ctx: GeneratorContext = {
     schema: effectiveSchema,
     sourceFile,
@@ -135,13 +133,33 @@ export function schemaToSourceFile(
     generatedTypes: new Set<string>(),
     addJsDoc: options.addJsDoc,
     basePath: options.basePath,
-    importedTypes: new Map<string, ImportedTypeInfo>(),
+    importedTypes: new Map<string, ImportedTypeInfo[]>(),
+    importedTypesByLocalName: new Map<string, ImportedTypeInfo[]>(),
     usedImportedTypes: new Map<string, UsedImportedType>(),
     typeNames: createTypeNameRegistry(effectiveSchema),
+    declarationProvenance: new WeakMap<object, DeclarationResolutionContext>(),
+    provenanceSchemas: new Set<Schema>(),
+    mergedSchemas,
+    rootContext: {
+      lexicalSchema: schema,
+      lookupSchema: effectiveSchema,
+      targetNamespace: effectiveSchema.targetNamespace || undefined,
+    },
   };
-
-  // Track types from schemaLocation imports and linked $imports
+  // Track types from schemaLocation imports and linked $imports before root
+  // provenance. Pre-resolved composite schemas object-share foreign
+  // declarations in root arrays; first-write object provenance must preserve
+  // the foreign lexical document for those shared objects rather than
+  // reinterpret their QNames with root bindings.
   trackSchemaImports(effectiveSchema, options, ctx);
+
+  registerSchemaProvenance({
+    schema,
+    lookupSchema: effectiveSchema,
+    targetNamespace: effectiveSchema.targetNamespace,
+    provenance: ctx.declarationProvenance,
+    seenSchemas: ctx.provenanceSchemas,
+  });
 
   // Generate interfaces and type aliases for all schema declarations
   generateSchemaTypes(effectiveSchema, ctx);
@@ -161,47 +179,6 @@ export function schemaToSourceFile(
     sourceFile,
     rootTypeName: rootTypeName ?? undefined,
   };
-}
-
-/** Track types referenced from schemaLocation imports and linked $imports. */
-function trackSchemaImports(
-  schema: Schema,
-  options: SchemaToSourceFileOptions,
-  ctx: GeneratorContext,
-): void {
-  // Process schemaLocation imports via resolver
-  if (options.schemaLocationResolver && schema.import) {
-    for (const imp of schema.import) {
-      trackSchemaLocationImport(
-        imp,
-        options.schemaLocationResolver,
-        options.basePath,
-        ctx,
-      );
-    }
-  }
-
-  // Process $imports - track types from already-linked schemas
-  if (schema.$imports) {
-    for (const importedSchema of schema.$imports) {
-      trackImportedTypes(importedSchema, ctx);
-    }
-  }
-}
-
-/** Resolve one schemaLocation import and track its types. */
-function trackSchemaLocationImport(
-  imp: { schemaLocation?: string },
-  resolver: SchemaLocationResolver,
-  basePath: string | undefined,
-  ctx: GeneratorContext,
-): void {
-  if (!imp.schemaLocation) return;
-
-  const resolvedSchema = resolver(imp.schemaLocation, basePath);
-  if (resolvedSchema) {
-    trackImportedTypes(resolvedSchema, ctx);
-  }
 }
 
 /** Generate interfaces and type aliases for all schema declarations. */
@@ -235,403 +212,25 @@ function generateSchemaTypes(schema: Schema, ctx: GeneratorContext): void {
 }
 
 // =============================================================================
-// flattenType - Flatten a type into a new file
-// =============================================================================
-
-export interface FlattenTypeOptions {
-  /** Output filename */
-  filename?: string;
-  /** Additional source files to include for resolving imports (e.g., base type files) */
-  additionalSourceFiles?: SourceFile[];
-}
-
-/**
- * Flatten a type from a SourceFile into a new file with all nested types inlined.
- *
- * @param sourceFile - The source file containing the type
- * @param typeName - Name of the type to flatten
- * @param options - Options
- * @returns New SourceFile with the flattened type
- */
-export function flattenType(
-  sourceFile: SourceFile,
-  typeName: string,
-  options: FlattenTypeOptions = {},
-): SourceFile {
-  const project = sourceFile.getProject();
-
-  // Add additional source files to the project for cross-file type resolution
-  if (options.additionalSourceFiles) {
-    for (const additionalFile of options.additionalSourceFiles) {
-      // Copy the content to the same project so types can be resolved
-      const existingFile = project.getSourceFile(additionalFile.getFilePath());
-      if (!existingFile) {
-        project.createSourceFile(
-          additionalFile.getFilePath(),
-          additionalFile.getFullText(),
-          { overwrite: true },
-        );
-      }
-    }
-  }
-
-  const checker = project.getTypeChecker();
-
-  // Find the type alias or interface
-  const typeAlias = sourceFile.getTypeAlias(typeName);
-  const iface = sourceFile.getInterface(typeName);
-  const node = typeAlias ?? iface;
-
-  if (!node) {
-    throw new Error(`Type "${typeName}" not found in source file`);
-  }
-
-  const type = node.getType();
-  const flattened = expandTypeToString(type, checker, node);
-
-  const outputFilename =
-    options.filename ?? `${typeName.toLowerCase()}.flattened.ts`;
-  const flatFile = project.createSourceFile(outputFilename, '', {
-    overwrite: true,
-  });
-
-  flatFile.addTypeAlias({
-    name: typeName,
-    isExported: true,
-    type: flattened,
-  });
-
-  flatFile.formatText();
-  return flatFile;
-}
-
-// =============================================================================
-// Type Expansion (for flattenType)
-// =============================================================================
-
-/**
- * Check if a type is a primitive that shouldn't be expanded.
- */
-export function isPrimitiveType(type: Type): boolean {
-  return (
-    type.isString() ||
-    type.isNumber() ||
-    type.isBoolean() ||
-    type.isUndefined() ||
-    type.isNull() ||
-    type.isUnknown() ||
-    type.isStringLiteral() ||
-    type.isNumberLiteral() ||
-    type.isBooleanLiteral() ||
-    type.isAny() ||
-    type.isNever() ||
-    type.isVoid()
-  );
-}
-
-/**
- * Expand a type's string index signature (e.g. from xs:any wildcards)
- * to a `[key: string]: T;` line, or null when absent.
- */
-function expandIndexSignature(
-  type: Type,
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string | null {
-  const stringIndexType = type.getStringIndexType();
-  if (!stringIndexType) return null;
-  const expandedIndex = expandTypeToString(
-    stringIndexType,
-    checker,
-    context,
-    indent + '  ',
-    visited,
-  );
-  return `${indent}  [key: string]: ${expandedIndex};`;
-}
-
-/**
- * Expand a type's named properties (and any index signature) into an
- * object-literal string. Caller handles cycle detection via `visited`.
- */
-function expandObjectLiteral(
-  type: Type,
-  props: TsSymbol[],
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string {
-  const lines: string[] = ['{'];
-  for (const prop of props) {
-    let name = prop.getName();
-
-    // Handle namespaced property names like "xml: base" -> "base"
-    // These come from XSD attribute references like xml:base
-    if (name.includes(': ')) {
-      name = name.split(': ').pop() ?? name;
-    }
-
-    const declarations = prop.getDeclarations();
-    const declNode = declarations[0] ?? context;
-    const propType = checker.getTypeOfSymbolAtLocation(prop, declNode);
-    const optional = prop.isOptional() ? '?' : '';
-    const expanded = expandTypeToString(
-      propType,
-      checker,
-      context,
-      indent + '  ',
-      visited,
-    );
-    lines.push(`${indent}  ${propertyName(name)}${optional}: ${expanded};`);
-  }
-
-  // Preserve index signatures (e.g. [key: string]: unknown from xs:any)
-  const indexLine = expandIndexSignature(
-    type,
-    checker,
-    context,
-    indent,
-    visited,
-  );
-  if (indexLine) lines.push(indexLine);
-
-  lines.push(`${indent}}`);
-  return lines.join('\n');
-}
-
-/**
- * Recursively expand a type to an inline string representation.
- * Fully inlines all types - no import() statements in output.
- */
-export function expandTypeToString(
-  type: Type,
-  checker: TypeChecker,
-  context: Node,
-  indent = '',
-  visited = new Set<string>(),
-): string {
-  if (isPrimitiveType(type)) {
-    return type.getText();
-  }
-
-  if (type.isArray()) {
-    const elementType = type.getArrayElementType();
-    if (elementType) {
-      return `${expandTypeToString(
-        elementType,
-        checker,
-        context,
-        indent,
-        visited,
-      )}[]`;
-    }
-    return 'unknown[]';
-  }
-
-  if (type.isUnion()) {
-    return expandUnionType(type, checker, context, indent, visited);
-  }
-
-  if (type.isIntersection()) {
-    return type
-      .getIntersectionTypes()
-      .map((t) => expandTypeToString(t, checker, context, indent, visited))
-      .join(' & ');
-  }
-
-  // Get properties and expand them
-  const props = type.getProperties();
-  if (props.length > 0) {
-    return expandPropsObject(type, props, checker, context, indent, visited);
-  }
-
-  // Type with only an index signature (no named properties)
-  const indexLine = expandIndexSignature(
-    type,
-    checker,
-    context,
-    indent,
-    visited,
-  );
-  if (indexLine) {
-    return `{\n${indexLine}\n${indent}}`;
-  }
-
-  // For types without properties, check if getText() returns an import() - if so, try to expand
-  const textRepr = type.getText();
-  if (textRepr.includes('import(')) {
-    return expandImportType(type, textRepr, checker, context, indent, visited);
-  }
-
-  return textRepr;
-}
-
-/** Expand a union type to a `A | B | ...` string. */
-function expandUnionType(
-  type: Type,
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string {
-  const unionTypes = type.getUnionTypes();
-  if (unionTypes.every((t) => isPrimitiveType(t))) {
-    // All primitives - but check if getText() returns import() reference
-    const textRepr = type.getText();
-    if (textRepr.includes('import(')) {
-      // Expand each union member individually to avoid import() in output
-      return unionTypes.map((t) => t.getText()).join(' | ');
-    }
-    return textRepr;
-  }
-  return unionTypes
-    .map((t) => expandTypeToString(t, checker, context, indent, visited))
-    .join(' | ');
-}
-
-/** Expand a type's properties into an object literal with cycle detection. */
-function expandPropsObject(
-  type: Type,
-  props: TsSymbol[],
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string {
-  // Get a stable type identifier for cycle detection
-  const symbol = type.getSymbol() ?? type.getAliasSymbol();
-  const typeId = symbol?.getName() ?? type.getText();
-
-  // Check for cycles ONLY when we're about to expand properties
-  // This prevents infinite recursion on self-referential types
-  if (visited.has(typeId)) {
-    return 'unknown';
-  }
-
-  // Clone visited set and add current type for this expansion branch
-  const newVisited = new Set(visited);
-  newVisited.add(typeId);
-
-  return expandObjectLiteral(type, props, checker, context, indent, newVisited);
-}
-
-/**
- * Try to expand a type whose text form is an import() reference:
- * look up the named type in the project, else expand base types,
- * else return unknown to avoid import() in output.
- */
-function expandImportType(
-  type: Type,
-  textRepr: string,
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string {
-  // Extract the type name from import("...").TypeName
-  const match = /import\([^)]+\)\.(\w+)/.exec(textRepr);
-  if (match) {
-    const expanded = expandNamedTypeReference(
-      match[1],
-      checker,
-      context,
-      indent,
-      visited,
-    );
-    if (expanded) return expanded;
-  }
-
-  // Try base types as fallback - but track the type text to prevent cycles
-  const baseTypes = type.getBaseTypes();
-  if (baseTypes.length > 0) {
-    const newVisited = new Set(visited);
-    newVisited.add(textRepr); // Use textRepr as cycle key
-    return expandTypeToString(
-      baseTypes[0],
-      checker,
-      context,
-      indent,
-      newVisited,
-    );
-  }
-  // If still no properties, return unknown to avoid import() in output
-  return 'unknown';
-}
-
-/**
- * Look up a named type reference in all source files of the project and
- * expand it, or return undefined when it cannot be found.
- */
-function expandNamedTypeReference(
-  typeName: string,
-  checker: TypeChecker,
-  context: Node,
-  indent: string,
-  visited: Set<string>,
-): string | undefined {
-  // Look up the type alias in all source files in the project
-  const project = context.getSourceFile().getProject();
-  for (const sf of project.getSourceFiles()) {
-    const typeAlias = sf.getTypeAlias(typeName);
-    if (typeAlias) {
-      const typeNode = typeAlias.getTypeNode();
-      if (typeNode) {
-        // Return the raw type text (e.g., "'active' | 'inactive' | 'pending'")
-        return typeNode.getText();
-      }
-    }
-    // Also check interfaces
-    const iface = sf.getInterface(typeName);
-    if (iface) {
-      // Check for cycles before expanding interface
-      if (visited.has(typeName)) {
-        return 'unknown';
-      }
-      // For interfaces, expand their properties with cycle tracking
-      const ifaceType = iface.getType();
-      const newVisited = new Set(visited);
-      newVisited.add(typeName);
-      return expandTypeToString(
-        ifaceType,
-        checker,
-        context,
-        indent,
-        newVisited,
-      );
-    }
-  }
-  return undefined;
-}
-
-// =============================================================================
 // Internal Types
 // =============================================================================
-
-interface ImportedTypeInfo {
-  schemaName: string;
-  interfaceName: string;
-  schema: Schema;
-  kind: 'complex' | 'simple';
-}
 
 interface UsedImportedType {
   imported: ImportedTypeInfo;
   bindingName: string;
 }
 
-interface GeneratorContext {
+interface GeneratorContext extends TypeImportTrackerContext {
   schema: Schema;
   sourceFile: SourceFile;
   project: Project;
   generatedTypes: Set<string>;
   addJsDoc?: boolean;
   basePath?: string;
-  importedTypes: Map<string, ImportedTypeInfo>; // XSD typeName -> import metadata
   usedImportedTypes: Map<string, UsedImportedType>;
   typeNames: TypeNameRegistry;
+  rootContext: DeclarationResolutionContext;
+  typeResolver?: TypeReferenceResolver;
 }
 
 function stripNsPrefix(name: string): string {
@@ -651,79 +250,6 @@ function inlineTypeTsName(name: string, ctx: GeneratorContext): string {
   return ctx.typeNames.inlineTypes.get(name) ?? toInterfaceName(name);
 }
 
-// =============================================================================
-// Internal: Import Tracking
-// =============================================================================
-
-interface TypeDeclarationTracking {
-  declarations: readonly { name?: string }[];
-  generatedNames: ReadonlyMap<string, string>;
-  schemaName: string;
-  schema: Schema;
-  kind: 'complex' | 'simple';
-  ctx: GeneratorContext;
-}
-
-function trackTypeDeclarations(input: TypeDeclarationTracking): void {
-  for (const declaration of input.declarations) {
-    if (!declaration.name) continue;
-    input.ctx.importedTypes.set(declaration.name, {
-      schemaName: input.schemaName,
-      interfaceName:
-        input.generatedNames.get(declaration.name) ??
-        toInterfaceName(declaration.name),
-      schema: input.schema,
-      kind: input.kind,
-    });
-  }
-}
-
-function trackDeclaredTypeNames(
-  importedSchema: Schema,
-  schemaName: string,
-  ctx: GeneratorContext,
-): void {
-  const registry = createTypeNameRegistry(importedSchema);
-  trackTypeDeclarations({
-    declarations: importedSchema.simpleType ?? [],
-    generatedNames: registry.simpleTypes,
-    schemaName,
-    schema: importedSchema,
-    kind: 'simple',
-    ctx,
-  });
-  trackTypeDeclarations({
-    declarations: importedSchema.complexType ?? [],
-    generatedNames: registry.complexTypes,
-    schemaName,
-    schema: importedSchema,
-    kind: 'complex',
-    ctx,
-  });
-}
-
-function trackImportedTypes(
-  importedSchema: Schema,
-  ctx: GeneratorContext,
-  seen = new Set<Schema>(),
-): void {
-  if (seen.has(importedSchema)) return;
-  seen.add(importedSchema);
-
-  const schemaName = importedSchema.$filename?.replace('.xsd', '') ?? 'unknown';
-  trackDeclaredTypeNames(
-    mergeIncludedDeclarations(importedSchema),
-    schemaName,
-    ctx,
-  );
-
-  // Cyclic XSD imports are invalid for many validators but occur in loose
-  // fixtures; type tracking must not recurse forever.
-  for (const nested of importedSchema.$imports ?? []) {
-    trackImportedTypes(nested, ctx, seen);
-  }
-}
-
 function localGeneratedTypeNames(ctx: GeneratorContext): Set<string> {
   return new Set([
     ...ctx.typeNames.simpleTypes.values(),
@@ -731,16 +257,12 @@ function localGeneratedTypeNames(ctx: GeneratorContext): Set<string> {
   ]);
 }
 
-function useImportedType(typeName: string, ctx: GeneratorContext): string {
-  const existing = ctx.usedImportedTypes.get(typeName);
+function useImportedType(
+  imported: ImportedTypeInfo,
+  ctx: GeneratorContext,
+): string {
+  const existing = ctx.usedImportedTypes.get(imported.identityKey);
   if (existing) return existing.bindingName;
-
-  const imported = ctx.importedTypes.get(typeName);
-  if (!imported) {
-    throw new Error(
-      `Imported type "${typeName}" was referenced before tracking`,
-    );
-  }
 
   const unavailableNames = localGeneratedTypeNames(ctx);
   for (const used of ctx.usedImportedTypes.values()) {
@@ -758,7 +280,7 @@ function useImportedType(typeName: string, ctx: GeneratorContext): string {
     }
   }
 
-  ctx.usedImportedTypes.set(typeName, { imported, bindingName });
+  ctx.usedImportedTypes.set(imported.identityKey, { imported, bindingName });
   return bindingName;
 }
 
@@ -796,34 +318,34 @@ function addImportStatements(ctx: GeneratorContext): void {
 // Internal: Type Resolution
 // =============================================================================
 
-function resolveTypeName(typeName: string, ctx: GeneratorContext): string {
-  const stripped = stripNsPrefix(typeName);
+function typeReferenceResolver(ctx: GeneratorContext): TypeReferenceResolver {
+  ctx.typeResolver ??= createTypeReferenceResolver({
+    rootSchema: ctx.schema,
+    rootContext: ctx.rootContext,
+    provenance: ctx.declarationProvenance,
+    importedTypes: ctx.importedTypes,
+    importedTypesByLocalName: ctx.importedTypesByLocalName,
+    simpleTypeTsName: (localName) => simpleTypeTsName(localName, ctx),
+    complexTypeTsName: (localName) => complexTypeTsName(localName, ctx),
+    useImportedType: (imported) => useImportedType(imported, ctx),
+  });
+  return ctx.typeResolver;
+}
 
-  // Built-in XSD type?
-  if (XSD_BUILT_IN_TYPES[stripped]) {
-    return XSD_BUILT_IN_TYPES[stripped];
-  }
+function resolveTypeReference(
+  typeName: string,
+  ctx: GeneratorContext,
+  owner?: object,
+) {
+  return typeReferenceResolver(ctx).resolve(typeName, owner);
+}
 
-  // Simple type in current schema? Return the type alias name
-  const st = ctx.schema.simpleType?.find((s) => s.name === stripped);
-  if (st) {
-    return simpleTypeTsName(stripped, ctx);
-  }
-
-  // Complex type in current schema?
-  const ct = ctx.schema.complexType?.find((c) => c.name === stripped);
-  if (ct) {
-    return complexTypeTsName(stripped, ctx);
-  }
-
-  // Imported type?
-  if (ctx.importedTypes.has(stripped)) {
-    return useImportedType(stripped, ctx);
-  }
-
-  throw new Error(
-    `Cannot generate TypeScript interfaces: type reference "${typeName}" could not be resolved in the schema or its transitive import/include closure. Import the declaring schema or correct the reference.`,
-  );
+function resolveTypeName(
+  typeName: string,
+  ctx: GeneratorContext,
+  owner?: object,
+): string {
+  return resolveTypeReference(typeName, ctx, owner).tsTypeName();
 }
 
 // =============================================================================
@@ -935,23 +457,24 @@ function addExtensionBaseType(
   extendsTypes: string[],
   ctx: GeneratorContext,
 ): void {
-  const baseName = stripNsPrefix(ext.base ?? '');
-
-  if (ctx.importedTypes.has(baseName)) {
-    extendsTypes.push(useImportedType(baseName, ctx));
+  const resolution = resolveTypeReference(ext.base, ctx, ext);
+  if (resolution.kind === 'builtin' && resolution.localName === 'anyType') {
     return;
   }
-  if (baseName === 'anyType') return;
-
-  const baseInterfaceName = complexTypeTsName(baseName, ctx);
-  const baseCt = ctx.schema.complexType?.find((c) => c.name === baseName);
-  if (!baseCt) {
+  if (resolution.kind !== 'complex') {
     throw new Error(
-      `Cannot generate TypeScript interfaces: base type reference "${ext.base}" could not be resolved in the schema or its transitive import/include closure. Import the declaring schema or correct the reference.`,
+      `Cannot generate TypeScript interfaces: base type reference "${ext.base}" does not resolve to a complex type.`,
     );
   }
-  generateInterface(baseName, baseCt, ctx);
-  extendsTypes.push(baseInterfaceName);
+
+  if (!resolution.imported) {
+    generateInterface(
+      resolution.localName,
+      resolution.declaration as TopLevelComplexType,
+      ctx,
+    );
+  }
+  extendsTypes.push(resolution.tsTypeName());
 }
 
 /** Collect properties from a complexContent extension (inheritance). */
@@ -980,10 +503,8 @@ function collectSimpleContent(
   ctx: GeneratorContext,
 ): void {
   collectSimpleContentProperties(ext, properties, {
-    schema: ctx.schema,
-    importedTypes: ctx.importedTypes,
-    useImportedType: (typeName) => useImportedType(typeName, ctx),
-    simpleTypeTsName: (typeName) => simpleTypeTsName(typeName, ctx),
+    resolveTypeReference: (reference, owner) =>
+      resolveTypeReference(reference, ctx, owner),
     collectAttributes: (attributes, target) =>
       collectAttributes(attributes, target, ctx),
   });
@@ -1128,8 +649,11 @@ function resolveInlineSimpleType(
 ): string {
   const base = simpleType.restriction?.base;
   if (base) {
-    const baseType =
-      XSD_BUILT_IN_TYPES[stripNsPrefix(base)] ?? resolveTypeName(base, ctx);
+    const baseType = resolveTypeName(
+      base,
+      ctx,
+      simpleType.restriction ?? simpleType,
+    );
     return enumerationTypeUnion(simpleType) ?? baseType;
   }
   return enumerationTypeUnion(simpleType) ?? 'string';
@@ -1143,7 +667,7 @@ function resolveElementType(
   ctx: GeneratorContext,
 ): string {
   if (element.type) {
-    return resolveTypeName(element.type, ctx);
+    return resolveTypeName(element.type, ctx, element);
   }
   if (element.complexType) {
     // Inline complex type - generate anonymous interface
@@ -1190,17 +714,25 @@ function addReferencedElementProperty(
   forceOptional: boolean,
 ): void {
   if (!element.ref) return;
-  const refElement = resolveElementReference(element.ref, ctx.schema);
-  addElementProperty(
-    {
-      ...refElement,
-      minOccurs: element.minOccurs,
-      maxOccurs: element.maxOccurs,
-    },
-    properties,
-    ctx,
-    forceOptional,
+  const declarationContext =
+    ctx.declarationProvenance.get(element) ?? ctx.rootContext;
+  const refElement = resolveElementReference(
+    element.ref,
+    declarationContext.lexicalSchema,
+    declarationContext.lookupSchema,
+    declarationContext.unprefixedNamespaceOverride,
   );
+  const occurrenceElement = {
+    ...refElement,
+    minOccurs: element.minOccurs,
+    maxOccurs: element.maxOccurs,
+  };
+  copyDeclarationProvenance(
+    ctx.declarationProvenance,
+    occurrenceElement,
+    refElement,
+  );
+  addElementProperty(occurrenceElement, properties, ctx, forceOptional);
 }
 
 function addElementProperty(
@@ -1234,8 +766,7 @@ function attributePropertyName(attr: LocalAttribute): string | undefined {
 
 function attributeTsType(attr: LocalAttribute, ctx: GeneratorContext): string {
   if (attr.ref || !attr.type) return 'string';
-  const typeName = stripNsPrefix(attr.type);
-  return XSD_BUILT_IN_TYPES[typeName] ?? resolveTypeName(attr.type, ctx);
+  return resolveTypeName(attr.type, ctx, attr);
 }
 
 function collectAttributes(
@@ -1277,9 +808,7 @@ function generateSimpleType(
   let tsType = 'string';
 
   if (st.restriction?.base) {
-    tsType =
-      XSD_BUILT_IN_TYPES[stripNsPrefix(st.restriction.base)] ??
-      resolveTypeName(st.restriction.base, ctx);
+    tsType = resolveTypeName(st.restriction.base, ctx, st.restriction ?? st);
   }
   tsType = enumerationTypeUnion(st) ?? tsType;
 
@@ -1312,7 +841,7 @@ function generateRootType(rootTypeName: string, ctx: GeneratorContext): void {
   for (const el of concreteElements) {
     let elementType: string;
     if (el.type) {
-      elementType = resolveTypeName(el.type, ctx);
+      elementType = resolveTypeName(el.type, ctx, el);
     } else if (el.complexType) {
       // For inline complexType, use the generated interface name
       const interfaceName = inlineTypeTsName(el.name!, ctx);

@@ -35,7 +35,11 @@ import { resolveSchema } from '../../src/xsd/resolve.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(__dirname, '../fixtures/abapgit-doma');
-const generatedDir = join(__dirname, 'generated/abapgit-doma');
+const generatedDir = join(
+  __dirname,
+  '../../../..',
+  'tmp/ts-xsd/integration/abapgit-doma',
+);
 
 // Output directories for each variant
 const outputDirs = {
@@ -548,7 +552,7 @@ describe('abapGit DOMA schema integration', () => {
 
     // Use resolveSchema to include ALL elements (including referenced ones)
     // This is needed for resolving element refs in interface generation
-    const mergedSchema = resolveSchema(linkedSchema);
+    const mergedSchema = resolveSchema(linkedSchema, { keepImportsRef: true });
 
     console.log('\n=== MERGED Interface Generation (using resolveSchema) ===');
     console.log(
@@ -614,7 +618,7 @@ describe('abapGit DOMA schema integration', () => {
     const { code: linkedInterfaces } = generateInterfaces(linkedSchema);
 
     // MERGED approach - uses resolveSchema + simple generator
-    const mergedSchema = resolveSchema(linkedSchema);
+    const mergedSchema = resolveSchema(linkedSchema, { keepImportsRef: true });
     const { code: mergedInterfaces } = generateInterfaces(mergedSchema);
 
     console.log('\n=== Interface Generation Comparison ===');

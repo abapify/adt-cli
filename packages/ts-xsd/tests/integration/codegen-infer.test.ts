@@ -3,11 +3,11 @@
  *
  * This test demonstrates the full flow:
  * 1. Generate TypeScript literals from XSD fixtures using codegen CLI
- * 2. Write to a reviewable output folder (tests/fixtures/generated/)
+ * 2. Write to a reviewable output folder (tmp/ts-xsd/codegen-infer/)
  * 3. Verify type inference works with the generated schemas
  *
  * Input fixtures:  tests/fixtures/xsd/*.xsd
- * Output schemas:  tests/fixtures/generated/*.ts
+ * Output schemas:  tmp/ts-xsd/codegen-infer/*.ts
  */
 
 import { describe, test as it, before } from 'node:test';
@@ -25,7 +25,11 @@ import { generateSchemaFile } from '../../src/codegen';
 import type { InferSchema, SchemaLike } from '../../src/infer';
 
 const FIXTURES_DIR = join(import.meta.dirname, '../fixtures/xsd');
-const OUTPUT_DIR = join(import.meta.dirname, '../fixtures/generated');
+const OUTPUT_DIR = join(
+  import.meta.dirname,
+  '../../../..',
+  'tmp/ts-xsd/codegen-infer',
+);
 const CLI_PATH = join(import.meta.dirname, '../../src/codegen/cli.ts');
 
 describe('Codegen CLI Integration', () => {
