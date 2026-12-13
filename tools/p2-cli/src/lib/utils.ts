@@ -61,7 +61,7 @@ export function findFiles(dir: string, pattern: string): string[] {
     }
   }
 
-  return files;
+  return files.sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 /**

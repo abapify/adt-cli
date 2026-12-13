@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { execOutput, ensureDir, findFiles, pathArg } from '../lib/utils';
 
@@ -6,6 +6,34 @@ interface ExtractOptions {
   output: string;
   patterns?: string[];
   verbose?: boolean;
+  /** Exact JARs selected by the caller; input directory scanning is only a fallback. */
+  jarFiles?: string[];
+}
+
+function isJarFile(input: string): boolean {
+  if (!input.endsWith('.jar')) return false;
+  if (!existsSync(input)) return false;
+  return statSync(input).isFile();
+}
+
+function resolveJarFiles(input: string, explicitJarFiles?: string[]): string[] {
+  if (explicitJarFiles) {
+    return [...explicitJarFiles].sort((a, b) => a.localeCompare(b, 'en'));
+  }
+  if (isJarFile(input)) {
+    return [input];
+  }
+  return findFiles(input, '*.jar');
+}
+
+function assertValidJar(jar: string): void {
+  try {
+    execOutput('unzip', ['-t', '-qq', pathArg(jar)]);
+  } catch (error) {
+    throw new Error(`Invalid or incomplete JAR artifact: ${jar}`, {
+      cause: error,
+    });
+  }
 }
 
 /**
@@ -23,17 +51,13 @@ export function extractJars(
   console.log(`   Patterns: ${patterns ? patterns.join(', ') : 'all files'}`);
   console.log('');
 
-  // Find JAR files
-  const jars = findFiles(input, '*.jar');
-
+  // An explicit artifact list is authoritative: cache directories are additive,
+  // while extraction must reflect the metadata selected by the current download
+  // rather than stale sibling JARs.
+  const jars = resolveJarFiles(input, options.jarFiles);
   if (jars.length === 0) {
-    // Maybe input is a single JAR file
-    if (input.endsWith('.jar') && existsSync(input)) {
-      jars.push(input);
-    } else {
-      console.log('❌ No JAR files found');
-      return Promise.resolve();
-    }
+    console.log('❌ No JAR files found');
+    return Promise.resolve();
   }
 
   console.log(`📦 Found ${jars.length} JAR files`);
@@ -54,6 +78,8 @@ export function extractJars(
     if (verbose) {
       console.log(`   📦 ${jarName}`);
     }
+
+    assertValidJar(jar);
 
     try {
       // Just unzip, preserving directory structure

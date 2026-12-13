@@ -213,12 +213,72 @@ export function resolveSchema(
     resolved.attributeGroup = Array.from(collector.attributeGroups.values());
   }
 
-  // Optionally keep imports reference
-  if (keepImportsRef && schema.$imports) {
-    resolved.$imports = schema.$imports;
+  // Optionally keep imports reference. Include transitive imports reached
+  // through includes as well: included content is merged into the resolved
+  // schema, and references inside that content still need their original
+  // cross-namespace import closure for accurate type generation.
+  if (keepImportsRef) {
+    const transitiveImports = collectTransitiveImports(schema);
+    if (transitiveImports.length > 0) {
+      resolved.$imports = transitiveImports;
+    }
   }
 
   return resolved as Schema;
+}
+
+interface TransitiveImportState {
+  imports: Schema[];
+  emitted: Set<Schema>;
+  visited: Set<Schema>;
+}
+
+function emitTransitiveImport(
+  imported: Schema,
+  state: TransitiveImportState,
+): void {
+  if (state.emitted.has(imported)) return;
+  state.emitted.add(imported);
+  state.imports.push(imported);
+}
+
+function visitTransitiveSchema(
+  schema: Schema,
+  state: TransitiveImportState,
+): void {
+  if (state.visited.has(schema)) return;
+  state.visited.add(schema);
+  visitLinkedSchemas(schema, state);
+}
+
+function visitLinkedSchemas(
+  current: Schema,
+  state: TransitiveImportState,
+): void {
+  for (const imported of current.$imports ?? []) {
+    emitTransitiveImport(imported, state);
+    visitTransitiveSchema(imported, state);
+  }
+
+  for (const included of current.$includes ?? []) {
+    visitTransitiveSchema(included, state);
+  }
+}
+
+/**
+ * Collect the deterministic transitive import closure of a schema.
+ * Includes are traversed because their merged content can contain references
+ * to namespaces imported by the included schema. Included schemas themselves
+ * are not emitted as imports; only xs:import-linked schemas are.
+ */
+function collectTransitiveImports(schema: Schema): Schema[] {
+  const state: TransitiveImportState = {
+    imports: [],
+    emitted: new Set<Schema>(),
+    visited: new Set<Schema>([schema]),
+  };
+  visitLinkedSchemas(schema, state);
+  return state.imports;
 }
 
 /**

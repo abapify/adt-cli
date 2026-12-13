@@ -138,7 +138,7 @@ export type ComplexTypeLike = {
   };
   readonly simpleContent?: {
     readonly extension?: SimpleExtensionLike;
-    readonly restriction?: unknown;
+    readonly restriction?: SimpleRestrictionLike;
   };
   readonly annotation?: AnnotationLike;
 };
@@ -206,6 +206,10 @@ export type SimpleExtensionLike = {
   readonly attribute?: readonly AttributeLike[];
   readonly attributeGroup?: readonly unknown[];
   readonly anyAttribute?: AnyAttributeLike;
+};
+
+export type SimpleRestrictionLike = SimpleExtensionLike & {
+  readonly simpleType?: SimpleTypeLike;
 };
 
 // =============================================================================

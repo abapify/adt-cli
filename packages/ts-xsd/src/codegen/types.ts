@@ -162,6 +162,8 @@ export interface HookContext {
   sources: Record<string, SourceInfo>;
   /** Root directory (where config file is located) */
   rootDir: string;
+  /** True when generation must not write or delete files */
+  dryRun: boolean;
 }
 
 /**

@@ -4,7 +4,8 @@
 /.nx/cache
 /.nx/workspace-data
 /git_modules
-**/schemas/generated
+packages/adt-plugin-gcts/**/schemas/generated
+packages/adt-plugin-abapgit/**/schemas/generated
 .nx/self-healing
 .agents/workflows/lint.md
 .agents/workflows/opsx-archive.md

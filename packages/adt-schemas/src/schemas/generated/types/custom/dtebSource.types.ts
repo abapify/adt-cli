@@ -22,6 +22,18 @@ export type DtebSourceSchema = {
           packageName?: string | undefined;
           description?: string | undefined;
         };
+    link?:
+      | undefined
+      | {
+          href: string;
+          rel?: string | undefined;
+          type?: string | undefined;
+          hreflang?: string | undefined;
+          title?: string | undefined;
+          length?: number | undefined;
+          etag?: string | undefined;
+          _text?: string | undefined;
+        }[];
     adtTemplate?:
       | undefined
       | {
@@ -67,10 +79,34 @@ export type DtebSourceSchema = {
             | {
                 version?: string | undefined;
                 description?: string | undefined;
+                link?:
+                  | undefined
+                  | {
+                      href: string;
+                      rel?: string | undefined;
+                      type?: string | undefined;
+                      hreflang?: string | undefined;
+                      title?: string | undefined;
+                      length?: number | undefined;
+                      etag?: string | undefined;
+                      _text?: string | undefined;
+                    }[];
               };
           objectUsage?:
             | undefined
             | {
+                link?:
+                  | undefined
+                  | {
+                      href: string;
+                      rel?: string | undefined;
+                      type?: string | undefined;
+                      hreflang?: string | undefined;
+                      title?: string | undefined;
+                      length?: number | undefined;
+                      etag?: string | undefined;
+                      _text?: string | undefined;
+                    }[];
                 restricted?: boolean | undefined;
               };
         };

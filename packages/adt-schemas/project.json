@@ -2,11 +2,11 @@
   "name": "adt-schemas",
   "targets": {
     "download": {
-      "command": "rm -f .cache/plugins/com.sap.adt.conn.ucon.httpservices.http_*.jar && npx p2 download https://tools.hana.ondemand.com/latest -o .cache -f 'com.sap.adt.*' --extract --extract-output .xsd/sap --extract-patterns 'model/*.xsd' && unzip -p .cache/plugins/com.sap.adt.conn.ucon.httpservices.http_*.jar model/contentData.xsd > .xsd/sap/httpServiceContentData.xsd && npx tsx scripts/normalize-xsd.ts .xsd/sap && cp .xsd/custom/Ecore.xsd .xsd/sap/",
+      "command": "rm -f .cache/2026-12/plugins/com.sap.adt.conn.ucon.httpservices.http_*.jar && node ../../tools/p2-cli/dist/cli.mjs download https://tools.hana.ondemand.com/2026-12 -o .cache/2026-12 -f 'com.sap.adt.*' --extract --extract-output .xsd/sap --extract-patterns 'model/*.xsd' && unzip -p .cache/2026-12/plugins/com.sap.adt.conn.ucon.httpservices.http_*.jar model/contentData.xsd > .xsd/sap/httpServiceContentData.xsd && npx tsx scripts/normalize-xsd.ts .xsd/sap && cp .xsd/custom/Ecore.xsd .xsd/sap/",
       "options": {
         "cwd": "{projectRoot}"
       },
-      "dependsOn": [],
+      "dependsOn": ["p2-cli:build"],
       "inputs": [],
       "outputs": ["{projectRoot}/.cache", "{projectRoot}/.xsd/sap"],
       "cache": false
@@ -21,7 +21,22 @@
         "{projectRoot}/.xsd/**/*.xsd",
         "{projectRoot}/ts-xsd.config.ts"
       ],
-      "outputs": ["{projectRoot}/src/schemas/generated"]
+      "outputs": ["{projectRoot}/src/schemas/generated"],
+      "cache": false
+    },
+    "codegen:check": {
+      "command": "npx tsx scripts/check-codegen-freshness.ts",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["ts-xsd:build"],
+      "inputs": [
+        "{projectRoot}/.xsd/**/*.xsd",
+        "{projectRoot}/ts-xsd.config.ts",
+        "{projectRoot}/src/schemas/generated/**/*"
+      ],
+      "outputs": [],
+      "cache": false
     },
     "typecheck:test": {
       "executor": "nx:run-commands",

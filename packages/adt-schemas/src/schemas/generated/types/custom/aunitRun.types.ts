@@ -55,6 +55,24 @@ export type AunitRunSchema = {
       objectSet?:
         | undefined
         | {
+            objectReferences?:
+              | undefined
+              | {
+                  objectReference: {
+                    extension?:
+                      | undefined
+                      | {
+                          [key: string]: unknown;
+                        };
+                    uri?: string | undefined;
+                    parentUri?: string | undefined;
+                    type?: string | undefined;
+                    name?: string | undefined;
+                    packageName?: string | undefined;
+                    description?: string | undefined;
+                  }[];
+                  name?: string | undefined;
+                };
             kind?: string | undefined;
           }[];
     };

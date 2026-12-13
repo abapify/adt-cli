@@ -7,12 +7,13 @@
  * No intermediate JSON - direct XSD to typed objects.
  */
 
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import {
   getLocalName,
   getAllChildElements,
   getTextContent,
 } from '../xml/dom-utils';
+import { assertLegalXmlCharacters } from '../xml/chars';
 import type {
   Schema,
   Annotation,
@@ -73,7 +74,11 @@ type Mutable<T> = { -readonly [P in keyof T]: T[P] };
  * Parse an XSD string to a typed Schema object
  */
 export function parseXsd(xml: string): Schema {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  assertLegalXmlCharacters(xml);
+  const doc = new DOMParser({ onError: onWarningStopParsing }).parseFromString(
+    xml,
+    'text/xml',
+  );
   const root = doc.documentElement;
 
   if (!root || getLocalName(root) !== 'schema') {

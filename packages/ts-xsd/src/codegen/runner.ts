@@ -66,14 +66,14 @@ export async function runCodegen(
   const setupCtx: SetupContext = { sources, rootDir };
 
   // Clean output directories if requested
-  if (config.clean) {
+  if (config.clean && !dryRun) {
     cleanOutputDirs(sources, rootDir, log);
   }
 
   // Run beforeAll hook
   if (config.beforeAll) {
     log(`\n🔧 Running beforeAll hook...`);
-    await config.beforeAll({ sources, rootDir });
+    await config.beforeAll({ sources, rootDir, dryRun });
   }
 
   // Run setup for all generators
@@ -92,39 +92,22 @@ export async function runCodegen(
     log,
   );
 
-  // Second pass: run transforms with global schema map
-  await runTransforms({
-    config,
-    sources,
-    processedSchemas,
-    globalAllSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  });
-
-  // Run finalize for all generators
-  await runFinalize(
-    config,
-    sources,
-    processedSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  );
-
-  // Run afterAll hook
-  await runAfterAll(
-    config,
-    sources,
-    processedSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  );
+  // Input parse/link failures are fail-closed: do not emit partial successful
+  // output from the remaining schemas when the target closure is incomplete.
+  if (result.errors.length === 0) {
+    await runGenerationPhases({
+      config,
+      sources,
+      processedSchemas,
+      globalAllSchemas,
+      rootDir,
+      dryRun,
+      result,
+      log,
+    });
+  } else {
+    log('\n❌ Skipping generation because schema input parsing failed');
+  }
 
   return result;
 }
@@ -244,7 +227,7 @@ function parseSchemaInfo(
     // Link schema - populates $imports/$includes from schemaLocation references
     // This is done once here so generators receive pre-linked schemas
     const basePath = dirname(xsdPath);
-    linkSchema(schema, { basePath, throwOnMissing: false });
+    linkSchema(schema, { basePath, throwOnMissing: true });
 
     const schemaInfo: SchemaInfo = {
       name: schemaName,
@@ -301,7 +284,7 @@ function discoverReferencedSchemas(
   currentXsdPath: string,
   discovery: DiscoveryContext,
 ): void {
-  const { discovered, globalAllSchemas, log } = discovery;
+  const { discovered, globalAllSchemas } = discovery;
   // Get includes and redefines from schema
   const includes = schema.include as
     Array<{ schemaLocation?: string }> | undefined;
@@ -328,10 +311,9 @@ function discoverReferencedSchemas(
     const currentXsdDir = dirname(currentXsdPath);
     const refXsdPath = join(currentXsdDir, ref.schemaLocation);
     if (!existsSync(refXsdPath)) {
-      log(
-        `    ⚠️  Referenced schema not found: ${ref.schemaLocation} (resolved from ${currentXsdDir})`,
+      throw new Error(
+        `Referenced schema not found: ${ref.schemaLocation} (resolved from ${currentXsdDir})`,
       );
-      continue;
     }
 
     loadReferencedSchema(
@@ -381,14 +363,15 @@ function loadReferencedSchema(
     );
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    log(
-      `    ⚠️  Failed to parse referenced schema ${schemaLocation}: ${err.message}`,
+    throw new Error(
+      `Failed to parse referenced schema ${schemaLocation}: ${err.message}`,
+      { cause: error },
     );
   }
 }
 
-/** Inputs and run settings for the second (transform) pass. */
-interface TransformPassContext {
+/** Inputs and run settings for the transform/finalize generation phases. */
+interface GenerationPhaseContext {
   config: CodegenConfig;
   sources: Record<string, SourceInfo>;
   processedSchemas: Map<string, SchemaInfo[]>;
@@ -399,8 +382,35 @@ interface TransformPassContext {
   log: (...args: unknown[]) => void;
 }
 
+/** Run generation phases only while the schema input remains error-free. */
+async function runGenerationPhases(ctx: GenerationPhaseContext): Promise<void> {
+  await runTransforms(ctx);
+  if (ctx.result.errors.length > 0) return;
+
+  await runFinalize(
+    ctx.config,
+    ctx.sources,
+    ctx.processedSchemas,
+    ctx.rootDir,
+    ctx.dryRun,
+    ctx.result,
+    ctx.log,
+  );
+  if (ctx.result.errors.length > 0) return;
+
+  await runAfterAll(
+    ctx.config,
+    ctx.sources,
+    ctx.processedSchemas,
+    ctx.rootDir,
+    ctx.dryRun,
+    ctx.result,
+    ctx.log,
+  );
+}
+
 /** Second pass: run transforms with the global schema map. */
-async function runTransforms(ctx: TransformPassContext): Promise<void> {
+async function runTransforms(ctx: GenerationPhaseContext): Promise<void> {
   const {
     config,
     sources,
@@ -557,6 +567,7 @@ async function runAfterAll(
   const afterAllCtx: AfterAllContext = {
     sources,
     rootDir,
+    dryRun,
     processedSchemas,
     generatedFiles: result.files.map((f) => ({ path: f.path, content: '' })), // Content not tracked
   };
@@ -735,6 +746,54 @@ function resolveInOtherSources(
 // Schema Discovery
 // ============================================================================
 
+interface DependencyDiscoveryContext {
+  xsdDir: string;
+  discovered: Set<string>;
+  queue: string[];
+  log: (...args: unknown[]) => void;
+}
+
+function readDiscoverySchema(
+  schemaName: string,
+  discovery: DependencyDiscoveryContext,
+) {
+  const xsdPath = join(discovery.xsdDir, `${schemaName}.xsd`);
+  if (!existsSync(xsdPath)) {
+    throw new Error(
+      `Schema not found: ${schemaName}.xsd (resolved: ${xsdPath})`,
+    );
+  }
+
+  try {
+    return parseXsd(readFileSync(xsdPath, 'utf-8'));
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    throw new Error(
+      `Failed to parse ${schemaName} for dependency discovery: ${err.message}`,
+      { cause: error },
+    );
+  }
+}
+
+function enqueueSchemaDependencies(
+  schemaName: string,
+  schema: Record<string, unknown>,
+  discovery: DependencyDiscoveryContext,
+): void {
+  const dependencies = extractSchemaLocations(
+    schema,
+    discovery.xsdDir,
+    schemaName,
+  );
+  for (const dependency of dependencies) {
+    if (discovery.discovered.has(dependency)) continue;
+    discovery.queue.push(dependency);
+    discovery.log(
+      `  🔗 Discovered dependency: ${dependency} (from ${schemaName})`,
+    );
+  }
+}
+
 /**
  * Discover all dependent schemas by recursively parsing XSD files
  * and extracting schemaLocation from xs:import, xs:include, xs:redefine
@@ -744,45 +803,27 @@ function discoverDependentSchemas(
   xsdDir: string,
   log: (...args: unknown[]) => void,
 ): string[] {
-  const discovered = new Set<string>();
-  const queue = [...entrySchemas];
+  const discovery: DependencyDiscoveryContext = {
+    xsdDir,
+    discovered: new Set<string>(),
+    queue: [...entrySchemas],
+    log,
+  };
 
-  while (queue.length > 0) {
-    const schemaName = queue.shift();
-    if (!schemaName) continue;
+  while (discovery.queue.length > 0) {
+    const schemaName = discovery.queue.shift();
+    if (!schemaName || discovery.discovered.has(schemaName)) continue;
 
-    // Skip if already processed
-    if (discovered.has(schemaName)) continue;
-
-    // Try to find and parse the XSD file
-    const xsdPath = join(xsdDir, `${schemaName}.xsd`);
-    if (!existsSync(xsdPath)) {
-      throw new Error(
-        `Schema not found: ${schemaName}.xsd (resolved: ${xsdPath})`,
-      );
-    }
-
-    discovered.add(schemaName);
-
-    try {
-      const xsdContent = readFileSync(xsdPath, 'utf-8');
-      const schema = parseXsd(xsdContent);
-
-      // Extract schemaLocation from import, include, redefine
-      const deps = extractSchemaLocations(schema, xsdDir, schemaName);
-
-      for (const dep of deps) {
-        if (!discovered.has(dep)) {
-          queue.push(dep);
-          log(`  🔗 Discovered dependency: ${dep} (from ${schemaName})`);
-        }
-      }
-    } catch {
-      log(`  ❌ Failed to parse ${schemaName} for dependency discovery`);
-    }
+    discovery.discovered.add(schemaName);
+    const schema = readDiscoverySchema(schemaName, discovery);
+    enqueueSchemaDependencies(
+      schemaName,
+      schema as Record<string, unknown>,
+      discovery,
+    );
   }
 
-  return Array.from(discovered);
+  return Array.from(discovery.discovered);
 }
 
 /**

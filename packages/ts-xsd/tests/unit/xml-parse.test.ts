@@ -558,6 +558,28 @@ describe('parseXml', () => {
       }, /Extra content at the end of the document|onErrorStopParsing/);
     });
 
+    it('should throw for warning-level malformed attributes', () => {
+      const schema = {
+        element: [{ name: 'Person', type: 'PersonType' }],
+        complexType: [{ name: 'PersonType' }],
+      } as const satisfies SchemaLike;
+
+      assert.throws(() => {
+        parseXml(schema, '<Person name=Bob/>');
+      }, /missed quot/);
+    });
+
+    it('should throw for illegal XML characters', () => {
+      const schema = {
+        element: [{ name: 'Person', type: 'PersonType' }],
+        complexType: [{ name: 'PersonType' }],
+      } as const satisfies SchemaLike;
+
+      assert.throws(() => {
+        parseXml(schema, '<Person>\u0001</Person>');
+      }, /illegal XML character/i);
+    });
+
     it('should throw on missing element declaration', () => {
       const schema = {
         element: [{ name: 'Other', type: 'OtherType' }],
@@ -913,6 +935,198 @@ describe('parseXml', () => {
           $value: 'Hello World',
           lang: 'en',
         },
+      });
+    });
+
+    it('should parse inherited simpleContent scalar and attributes', () => {
+      const schema = {
+        element: [{ name: 'Price', type: 'DerivedPrice' }],
+        complexType: [
+          {
+            name: 'BasePrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'BasePrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const result = parseXml(
+        schema,
+        '<Price unit="kg" currency="USD">99.99</Price>',
+      );
+
+      assert.deepStrictEqual(result, {
+        Price: {
+          $value: 99.99,
+          unit: 'kg',
+          currency: 'USD',
+        },
+      });
+    });
+
+    it('should parse restriction-derived simpleContent scalar and attributes', () => {
+      const schema = {
+        element: [{ name: 'Price', type: 'DerivedPrice' }],
+        complexType: [
+          {
+            name: 'OriginalPrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'RestrictedPrice',
+            simpleContent: {
+              restriction: {
+                base: 'OriginalPrice',
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'RestrictedPrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const result = parseXml(
+        schema,
+        '<Price unit="kg" currency="USD">99.99</Price>',
+      );
+
+      assert.deepStrictEqual(result, {
+        Price: {
+          $value: 99.99,
+          unit: 'kg',
+          currency: 'USD',
+        },
+      });
+    });
+
+    it('should honor prohibited attributes in restriction-derived simpleContent', () => {
+      const schema = {
+        element: [{ name: 'Price', type: 'DerivedPrice' }],
+        complexType: [
+          {
+            name: 'OriginalPrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'RestrictedPrice',
+            simpleContent: {
+              restriction: {
+                base: 'OriginalPrice',
+                attribute: [{ name: 'unit', use: 'prohibited' }],
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'RestrictedPrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const result = parseXml(
+        schema,
+        '<Price unit="kg" currency="USD">99.99</Price>',
+      );
+
+      assert.deepStrictEqual(result, {
+        Price: {
+          $value: 99.99,
+          currency: 'USD',
+        },
+      });
+    });
+
+    it('should keep the declaring schema during scalar resolution', () => {
+      const amountC = {
+        simpleType: [{ name: 'Amount', restriction: { base: 'xs:decimal' } }],
+      } as const satisfies SchemaLike;
+      const schemaB = {
+        $imports: [amountC],
+        complexType: [
+          {
+            name: 'Base',
+            simpleContent: {
+              extension: { base: 'Amount' },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+      const root = {
+        $imports: [schemaB],
+        element: [{ name: 'Price', type: 'Derived' }],
+        simpleType: [{ name: 'Amount', restriction: { base: 'xs:boolean' } }],
+        complexType: [
+          {
+            name: 'Derived',
+            simpleContent: {
+              extension: { base: 'Base' },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const result = parseXml(root, '<Price>99.99</Price>');
+
+      assert.deepStrictEqual(result, {
+        Price: { $value: 99.99 },
+      });
+    });
+
+    it('should not recurse indefinitely for scalar bases with cyclic imports', () => {
+      const schemaA: SchemaLike = {
+        element: [{ name: 'Price', type: 'PriceType' }],
+        complexType: [
+          {
+            name: 'PriceType',
+            simpleContent: {
+              extension: { base: 'xs:string' },
+            },
+          },
+        ],
+      };
+      const schemaB: SchemaLike = {};
+      Object.assign(schemaA, { $imports: [schemaB] });
+      Object.assign(schemaB, { $imports: [schemaA] });
+
+      const result = parseXml(schemaA, '<Price>abc</Price>');
+
+      assert.deepStrictEqual(result, {
+        Price: { $value: 'abc' },
       });
     });
   });

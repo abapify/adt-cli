@@ -47,24 +47,19 @@
   <xsd:import namespace="http://www.sap.com/wbobj/atc/chkc" schemaLocation="chkc.xsd"/>
   <xsd:import namespace="http://www.sap.com/wbobj/atc/chko" schemaLocation="chko.xsd"/>
   <xsd:import namespace="http://www.sap.com/wbobj/atc/chkvCheck" schemaLocation="chkvcheck.xsd"/>
-  <!-- Direct import of chkoParameter: chko's content references its elements,
-       and interface generation resolves element refs only against direct
-       imports. Without this, the check parameters are dropped from the
-       generated form template types. -->
-  <xsd:import namespace="http://www.sap.com/wbobj/atc/chkoParameter" schemaLocation="chkoParameter.xsd"/>
 
   <!-- Root element: the check variant form template -->
   <xsd:element name="formTemplate" type="chkvFormTemplate:FormTemplate"/>
 
   <xsd:complexType name="FormTemplate">
     <xsd:sequence>
-      <xsd:element name="availableCheckCategories" type="chkvFormTemplate:AvailableCheckCategories" minOccurs="1" maxOccurs="1""/>
+      <xsd:element name="availableCheckCategories" type="chkvFormTemplate:AvailableCheckCategories" minOccurs="1" maxOccurs="1"/>
     </xsd:sequence>
   </xsd:complexType>
 
   <xsd:complexType name="AvailableCheckCategories">
     <xsd:sequence>
-      <xsd:element name="availableCheckCategory" type="chkvFormTemplate:AvailableCheckCategory" minOccurs="1" maxOccurs="unbounded""/>
+      <xsd:element name="availableCheckCategory" type="chkvFormTemplate:AvailableCheckCategory" minOccurs="1" maxOccurs="unbounded"/>
     </xsd:sequence>
   </xsd:complexType>
 

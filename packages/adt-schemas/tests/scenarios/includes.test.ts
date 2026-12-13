@@ -21,8 +21,7 @@ class IncludesScenario extends Scenario<typeof includes> {
 
   validateParsed(data: SchemaType<typeof includes>): void {
     // parse() returns wrapped format: { elementName: content }
-    const abapInclude = (data as { abapInclude?: Record<string, unknown> })
-      .abapInclude;
+    const abapInclude = data.abapInclude;
     expect(abapInclude).toBeDefined();
 
     // Inherited adtcore: attributes
@@ -38,12 +37,10 @@ class IncludesScenario extends Scenario<typeof includes> {
     expect(abapInclude?.fixPointArithmetic).toBe(true);
     expect(abapInclude?.activeUnicodeCheck).toBe(true);
 
-    // Atom links (source, versions, objectstructure). The generated
-    // IncludesSchema type does not declare the link property yet, so the
-    // parsed value is read through a structural cast. The runtime parser
-    // retains atom:link children of the extended AbapSourceMainObject.
-    const links = abapInclude?.link as
-      { href?: string; rel?: string; type?: string }[] | undefined;
+    // Atom links (source, versions, objectstructure) inherited through
+    // AbapSourceMainObject. The generated IncludesSchema type declares these
+    // entries with the same shape the runtime parser returns.
+    const links = abapInclude?.link;
     expect(links).toBeDefined();
     expect(links).toHaveLength(3);
     const versionsLink = links?.find((link) => link.rel === VERSIONS_RELATION);

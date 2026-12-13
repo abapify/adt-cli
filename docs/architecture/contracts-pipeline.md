@@ -35,11 +35,35 @@ Sources:
 
 Rules:
 
-- Must be valid W3C XSD (`xmllint` clean).
+- Must be valid W3C XSD (`xmllint` clean). Malformed XML is a hard input
+  error, never something the generator may recover from by dropping nodes.
 - `xs:include` for same-namespace composition, `xs:import` for a
   different namespace.
+- Every required imported/included schema, element reference, and named type
+  reference in the target closure must resolve. Invalid references fail
+  generation rather than silently disappearing or degrading to accidental
+  `unknown` output. Recursive object graphs are the documented exception at
+  the recursive edge because fully flattened inline expansion cannot represent
+  infinite recursion.
 - See the [ts-xsd `AGENTS.md`](https://github.com/abapify/adt-cli/blob/main/packages/ts-xsd/AGENTS.md)
   for the "Pure W3C — no inventions" rule.
+
+Reproducibility boundary:
+
+- `adt-schemas:download` pins the SAP tools repository to
+  `https://tools.hana.ondemand.com/2026-12` and stores plugin jars in the
+  version-scoped cache `.cache/2026-12`. Do not replace this with moving
+  `latest` input when regenerating committed output.
+- The extracted `.xsd/sap` tree remains an external, non-committed input. CI
+  caches the pinned plugin cache and explicitly runs the download target before
+  freshness verification; it does not claim reproducibility if SAP mutates the
+  versioned repository or serves different bytes.
+- Some unused extracted basenames collide across plugin jars. Extraction order
+  is deterministic, and the current target closure does not consume the generic
+  collision-prone `contentData.xsd`/`facets.xsd` inputs. The UCON-backed
+  `httpServiceContentData.xsd` is extracted directly from its intended jar.
+  Broad ownership resolution for unused collision-prone inputs is outside this
+  pipeline contract.
 
 ### Stage 2 — ts-xsd
 
@@ -59,6 +83,13 @@ critical for cross-schema resolution:
 - `$filename` — original XSD filename (lets `build` emit correct `schemaLocation`).
 
 ### Stage 3 — adt-schemas
+
+Generated `adt-schemas` output is formatter-owned: the canonical codegen
+command's Prettier step must really format `src/schemas/generated`, and the
+freshness check compares the formatted tree byte-for-byte. The unrelated
+`adt-plugin-gcts` and `adt-plugin-abapgit` generated trees remain excluded
+from repository formatting so correcting this contract does not sweep in
+pre-existing plugin formatting debt.
 
 [`@abapify/adt-schemas`](../../packages/adt-schemas) re-exports every
 generated schema wrapped in `typed<Interface>(literal)`. Additionally,

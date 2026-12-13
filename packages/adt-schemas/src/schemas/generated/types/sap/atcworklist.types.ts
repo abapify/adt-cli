@@ -35,6 +35,18 @@ export type AtcworklistSchema =
                           | {
                               [key: string]: unknown;
                             };
+                        link?:
+                          | undefined
+                          | {
+                              href: string;
+                              rel?: string | undefined;
+                              type?: string | undefined;
+                              hreflang?: string | undefined;
+                              title?: string | undefined;
+                              length?: number | undefined;
+                              etag?: string | undefined;
+                              _text?: string | undefined;
+                            }[];
                         quickfixes: {
                           manual?: boolean | undefined;
                           automatic?: boolean | undefined;

@@ -10,14 +10,13 @@ import atom from '../sap/atom';
 import chkc from './chkc';
 import chko from './chko';
 import chkvcheck from './chkvcheck';
-import chkoParameter from './chkoParameter';
 
 export default {
   $xmlns: {
     xsd: 'http://www.w3.org/2001/XMLSchema',
     chkvFormTemplate: 'http://www.sap.com/wbobj/atc/chkvFormTemplate',
   },
-  $imports: [adtcore, atom, chkc, chko, chkvcheck, chkoParameter],
+  $imports: [adtcore, atom, chkc, chko, chkvcheck],
   targetNamespace: 'http://www.sap.com/wbobj/atc/chkvFormTemplate',
   attributeFormDefault: 'unqualified',
   elementFormDefault: 'qualified',

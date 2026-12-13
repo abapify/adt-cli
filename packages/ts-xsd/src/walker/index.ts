@@ -31,6 +31,7 @@ import type {
   GroupLike,
   SimpleTypeLike,
 } from '../xsd/schema-like';
+import { XSD_SCALAR_TYPE_NAMES } from '../xsd/simple-content';
 
 // =============================================================================
 // Types
@@ -82,9 +83,38 @@ export type WalkOptions = {
   readonly includesOnly?: boolean;
 };
 
+type InternalWalkOptions = WalkOptions & {
+  readonly seenSchemas: Set<SchemaLike>;
+};
+
+function internalWalkOptions(options: WalkOptions): InternalWalkOptions {
+  return { ...options, seenSchemas: new Set<SchemaLike>() };
+}
+
+function enterSchemaOnce(
+  schema: SchemaLike,
+  options: InternalWalkOptions,
+): boolean {
+  if (options.seenSchemas.has(schema)) return false;
+  options.seenSchemas.add(schema);
+  return true;
+}
+
 // =============================================================================
 // Schema-level Walkers (traverse $imports and $includes)
 // =============================================================================
+
+function* walkSchemaEntries<T>(
+  schema: SchemaLike,
+  options: InternalWalkOptions,
+  walkOwn: (schema: SchemaLike) => Generator<T>,
+): Generator<T> {
+  if (!enterSchemaOnce(schema, options)) return;
+  yield* walkOwn(schema);
+  yield* walkNestedSchemas(schema, options, (nested, nestedOptions) =>
+    walkSchemaEntries(nested, nestedOptions, walkOwn),
+  );
+}
 
 /**
  * Walk all complexTypes in a schema and its $imports/$includes (depth-first).
@@ -106,19 +136,22 @@ export function* walkComplexTypes(
   schema: SchemaLike,
   options: WalkOptions = {},
 ): Generator<ComplexTypeEntry> {
-  // Current schema's complexTypes
+  yield* walkComplexTypesInternal(schema, internalWalkOptions(options));
+}
+
+function* walkComplexTypesInternal(
+  schema: SchemaLike,
+  options: InternalWalkOptions,
+): Generator<ComplexTypeEntry> {
+  yield* walkSchemaEntries(schema, options, declaredComplexTypes);
+}
+
+function* declaredComplexTypes(
+  schema: SchemaLike,
+): Generator<ComplexTypeEntry> {
   yield* ownComplexTypes(schema);
-
-  // Yield complexTypes from redefine blocks (these override types from included schemas)
-  // Redefine types are yielded FIRST so findComplexType finds them before the original
   yield* redefineComplexTypes(schema);
-
-  // Yield complexTypes from override blocks (XSD 1.1)
   yield* overrideComplexTypes(schema);
-
-  // Recurse into $includes (same namespace - content is merged),
-  // then into $imports (different namespace)
-  yield* walkNestedSchemas(schema, options, walkComplexTypes);
 }
 
 /** Yield complexTypes declared directly in the schema. */
@@ -165,8 +198,8 @@ function* overrideComplexTypes(
  */
 function* walkNestedSchemas<T>(
   schema: SchemaLike,
-  options: WalkOptions,
-  walker: (schema: SchemaLike, options: WalkOptions) => Generator<T>,
+  options: InternalWalkOptions,
+  walker: (schema: SchemaLike, options: InternalWalkOptions) => Generator<T>,
 ): Generator<T> {
   // Recurse into $includes (same namespace - content is merged)
   if (schema.$includes) {
@@ -190,17 +223,20 @@ export function* walkSimpleTypes(
   schema: SchemaLike,
   options: WalkOptions = {},
 ): Generator<SimpleTypeEntry> {
-  // Current schema's simpleTypes
+  yield* walkSimpleTypesInternal(schema, internalWalkOptions(options));
+}
+
+function* walkSimpleTypesInternal(
+  schema: SchemaLike,
+  options: InternalWalkOptions,
+): Generator<SimpleTypeEntry> {
+  yield* walkSchemaEntries(schema, options, declaredSimpleTypes);
+}
+
+function* declaredSimpleTypes(schema: SchemaLike): Generator<SimpleTypeEntry> {
   yield* ownSimpleTypes(schema);
-
-  // Yield simpleTypes from redefine blocks (these override types from included schemas)
   yield* redefineSimpleTypes(schema);
-
-  // Yield simpleTypes from override blocks (XSD 1.1)
   yield* overrideSimpleTypes(schema);
-
-  // Recurse into $includes (same namespace), then $imports (different namespace)
-  yield* walkNestedSchemas(schema, options, walkSimpleTypes);
 }
 
 /** Yield simpleTypes declared directly in the schema. */
@@ -244,24 +280,21 @@ export function* walkTopLevelElements(
   schema: SchemaLike,
   options: WalkOptions = {},
 ): Generator<TopLevelElementEntry> {
-  if (schema.element) {
-    for (const element of schema.element) {
-      yield { element, schema };
-    }
-  }
+  yield* walkTopLevelElementsInternal(schema, internalWalkOptions(options));
+}
 
-  // Recurse into $includes (same namespace)
-  if (schema.$includes) {
-    for (const included of schema.$includes) {
-      yield* walkTopLevelElements(included, options);
-    }
-  }
+function* walkTopLevelElementsInternal(
+  schema: SchemaLike,
+  options: InternalWalkOptions,
+): Generator<TopLevelElementEntry> {
+  yield* walkSchemaEntries(schema, options, ownTopLevelElements);
+}
 
-  // Recurse into $imports (different namespace) - skip if includesOnly
-  if (!options.includesOnly && schema.$imports) {
-    for (const imported of schema.$imports) {
-      yield* walkTopLevelElements(imported, options);
-    }
+function* ownTopLevelElements(
+  schema: SchemaLike,
+): Generator<TopLevelElementEntry> {
+  for (const element of schema.element ?? []) {
+    yield { element, schema };
   }
 }
 
@@ -555,10 +588,23 @@ export function* walkAttributes(
   if (ct.simpleContent?.extension) {
     const ext = ct.simpleContent.extension;
 
+    // Inherited attributes from a complex simple-content base
+    yield* walkBaseAttributes(ext.base, schema);
+
     // Extension's own attributes (resolve refs)
     yield* resolvedAttributes(ext.attribute, schema);
 
     yield* walkAttributeGroupRefs(ext.attributeGroup, schema);
+    return;
+  }
+
+  // Handle simpleContent/restriction
+  if (ct.simpleContent?.restriction) {
+    const restriction = ct.simpleContent.restriction;
+
+    yield* walkBaseAttributes(restriction.base, schema);
+    yield* resolvedAttributes(restriction.attribute, schema);
+    yield* walkAttributeGroupRefs(restriction.attributeGroup, schema);
     return;
   }
 
@@ -577,6 +623,8 @@ function* walkBaseAttributes(
   if (!base) return;
 
   const baseName = stripNsPrefix(base);
+  if (XSD_SCALAR_TYPE_NAMES.has(baseName)) return;
+
   const baseEntry = findComplexType(baseName, schema);
   if (baseEntry) {
     yield* walkAttributes(baseEntry.ct, baseEntry.schema);

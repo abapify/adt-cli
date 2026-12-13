@@ -181,7 +181,8 @@ export type ProgramsSchema = {
       | 'test';
     fixPointArithmetic?: boolean | undefined;
     activeUnicodeCheck?: boolean | undefined;
-    programType?: undefined | unknown;
+    programType?:
+      undefined | 'executableProgram' | 'modulePool' | 'subroutinePool';
     startUsingVariant?: boolean | undefined;
     lockedByEditor?: boolean | undefined;
   };

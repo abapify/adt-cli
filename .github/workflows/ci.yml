@@ -121,6 +121,21 @@ jobs:
           [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
           ./node_modules/.bin/nx run docs-gen:docs:check --verbose=false
           ./node_modules/.bin/tsx packages/adt-server/scripts/export-openapi.ts --check
+      - name: Cache pinned SAP ADT tools repository
+        uses: actions/cache@v4
+        with:
+          path: packages/adt-schemas/.cache/2026-12
+          key: sap-adt-tools-2026-12-v1
+      - name: Check generated ADT schemas are fresh and byte-idempotent
+        # The XSD input is pinned to the versioned 2026-12 SAP tools repository.
+        # Plugin jars are cacheable because the pin is version-scoped; metadata
+        # is still refreshed by the download target. The freshness check itself
+        # compares complete generated trees byte-for-byte and fails if the
+        # pinned input is absent.
+        run: |
+          [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
+          ./node_modules/.bin/nx run adt-schemas:download --verbose=false
+          ./node_modules/.bin/nx run adt-schemas:codegen:check --verbose=false
       - name: Check MCP ergonomics benchmark, coverage, and schema budgets
         # Ungated with the generated-docs check: benchmark artifacts are
         # generated public documentation, while facade coverage and schema
