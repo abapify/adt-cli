@@ -10,13 +10,9 @@ import type {
   SupportState,
 } from './compatibility-model';
 import { SURFACES } from './compatibility-model';
-import {
-  code,
-  escapeCell,
-  frontmatter,
-  generatedNote,
-  table,
-} from './markdown';
+import { frontmatter, generatedNote, table } from './markdown';
+import { code } from './inline-code';
+import { escapeCell } from './escape';
 
 function glyph(state: SupportState): string {
   switch (state) {

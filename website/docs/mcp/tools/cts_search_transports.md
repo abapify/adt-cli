@@ -27,7 +27,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `trfunction`  | `string` | no               | Transport function filter – K=workbench, W=customizing, T=copies, * for all (default: *) Length: 0–∞. Items: 0–∞. |
 | `status`      | `string` | no               | Optional client-side filter on TRSTATUS (e.g. D=Modifiable, R=Released) Length: 0–∞. Items: 0–∞.                  |
 | `maxResults`  | `number` | no               | Maximum number of results (default: 50) Length: 0–∞. Items: 0–∞.                                                  |
-| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.    |
+| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.      |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

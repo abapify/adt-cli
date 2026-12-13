@@ -27,7 +27,7 @@
       "dependsOn": ["^build"],
       "cache": false,
       "options": {
-        "command": "bun test src/compatibility-matrix.test.ts",
+        "command": "bun test src",
         "cwd": "tools/docs-gen"
       }
     }

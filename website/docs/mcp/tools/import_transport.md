@@ -30,7 +30,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `applyDeletions`       | `boolean`  | no               | Whether to remove local files for objects marked with obj_func=D and pgmid=R3TR (default: true) Length: 0–∞. Items: 0–∞.                           |
 | `saveTrMetadata`       | `boolean`  | no               | Write a JSON sidecar for each transport to &lt;outputDir&gt;/.adt/tr/&lt;TRKORR&gt;.json (default: false) Length: 0–∞. Items: 0–∞.                 |
 | `removeMissingObjects` | `boolean`  | no               | Remove local files only for confirmed HTTP 404/not-found objects; other read errors fail without cleanup (default: false) Length: 0–∞. Items: 0–∞. |
-| `destination`          | `string`   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                                     |
+| `destination`          | `string`   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                                       |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

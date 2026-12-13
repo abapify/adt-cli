@@ -31,7 +31,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `grep`        | `string`                   | no               | Regex pattern; returns only matching source lines with context instead of full source. Length: 0–∞. Items: 0–∞.                                                        |
 | `maxBytes`    | `integer`                  | no               | Maximum UTF-8 response size in bytes (default 1048576, hard cap 2097152). Oversized source is rejected, never truncated. Range: [1, 2097152]. Length: 0–∞. Items: 0–∞. |
 | `format`      | `"raw"` \| `"structured"`  | no               | Output format: raw source text, or structured JSON with class includes and method boundaries. Length: 0–∞. Items: 0–∞. Default: `"raw"`.                               |
-| `destination` | `string`                   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                                                         |
+| `destination` | `string`                   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                                                           |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

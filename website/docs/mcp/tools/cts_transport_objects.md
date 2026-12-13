@@ -28,7 +28,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `pgmid`          | `string`   | no               | Filter by program ID (comma-separated, e.g. 'R3TR' or 'R3TR,LIMU'). '*' = any non-empty value; omit the filter to include objects with no program ID. Length: 0–∞. Items: 0–∞. |
 | `type`           | `string`   | no               | Filter by object type (comma-separated, e.g. 'CLAS,TABL'). '*' = any non-empty value; omit the filter to include objects with no type. Length: 0–∞. Items: 0–∞.                |
 | `alsoTransports` | `string[]` | no               | Additional transport numbers to merge (deduplicated by pgmid/type/name) Length: 0–∞. Items: 0–∞.                                                                               |
-| `destination`    | `string`   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                                                                 |
+| `destination`    | `string`   | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                                                                   |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

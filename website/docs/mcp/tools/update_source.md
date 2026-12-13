@@ -31,7 +31,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `lintBeforeWrite` | `boolean`                    | no               | When true, run local abaplint pre-check and block write on parser/cloud violations Length: 0–∞. Items: 0–∞. Default: `false`.           |
 | `lintPreset`      | `"btp"` \| `"onpremise"`     | no               | Lint preset for lintBeforeWrite gate (btp enables cloud_types checking) Length: 0–∞. Items: 0–∞.                                        |
 | `transport`       | `string`                     | no               | Transport request number (required for transportable objects) Length: 0–∞. Items: 0–∞.                                                  |
-| `destination`     | `string`                     | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                          |
+| `destination`     | `string`                     | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                            |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

@@ -27,7 +27,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `objectType`       | `string` | no               | Object type to narrow the search (e.g. CLAS, PROG, DTEL, TABL) Length: 0–∞. Items: 0–∞.                                        |
 | `parentObjectName` | `string` | no               | Parent object name (e.g. class name when looking for a method) — currently used as a hint for scoping Length: 0–∞. Items: 0–∞. |
 | `parentObjectType` | `string` | no               | Parent object type (e.g. CLAS) Length: 0–∞. Items: 0–∞.                                                                        |
-| `destination`      | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                 |
+| `destination`      | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                   |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

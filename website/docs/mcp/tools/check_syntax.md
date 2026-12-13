@@ -16,17 +16,17 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 
 ## Input schema
 
-| Parameter     | Type                                  | Required         | Description                                                                                                    |
-| ------------- | ------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| `baseUrl`     | `string`                              | no               | SAP system base URL (e.g. https://host:8000) Length: 0–∞. Items: 0–∞.                                          |
-| `client`      | `string`                              | no               | SAP client number Length: 0–∞. Items: 0–∞.                                                                     |
-| `username`    | `string`                              | no               | Username for basic auth Length: 0–∞. Items: 0–∞.                                                               |
-| `password`    | `string`                              | no               | Password for basic auth Length: 0–∞. Items: 0–∞.                                                               |
-| `systemId`    | `string`                              | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.                |
-| `objectName`  | `string`                              | yes              | ABAP object name to check Length: 0–∞. Items: 0–∞.                                                             |
-| `objectType`  | `string`                              | no               | Object type hint (e.g. CLAS, PROG). Speeds up URI resolution. Length: 0–∞. Items: 0–∞.                         |
-| `version`     | `"active"` \| `"inactive"` \| `"new"` | no               | Version to check: active, inactive, or new (default: active) Length: 0–∞. Items: 0–∞.                          |
-| `destination` | `string`                              | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
+| Parameter     | Type                                  | Required         | Description                                                                                                  |
+| ------------- | ------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `baseUrl`     | `string`                              | no               | SAP system base URL (e.g. https://host:8000) Length: 0–∞. Items: 0–∞.                                        |
+| `client`      | `string`                              | no               | SAP client number Length: 0–∞. Items: 0–∞.                                                                   |
+| `username`    | `string`                              | no               | Username for basic auth Length: 0–∞. Items: 0–∞.                                                             |
+| `password`    | `string`                              | no               | Password for basic auth Length: 0–∞. Items: 0–∞.                                                             |
+| `systemId`    | `string`                              | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.              |
+| `objectName`  | `string`                              | yes              | ABAP object name to check Length: 0–∞. Items: 0–∞.                                                           |
+| `objectType`  | `string`                              | no               | Object type hint (e.g. CLAS, PROG). Speeds up URI resolution. Length: 0–∞. Items: 0–∞.                       |
+| `version`     | `"active"` \| `"inactive"` \| `"new"` | no               | Version to check: active, inactive, or new (default: active) Length: 0–∞. Items: 0–∞.                        |
+| `destination` | `string`                              | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`. |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

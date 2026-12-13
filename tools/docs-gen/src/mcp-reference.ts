@@ -2,15 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { registerTools, type McpToolSurface } from '@abapify/adt-mcp';
 import { z } from 'zod';
-import {
-  code,
-  escapeCell,
-  escapeText,
-  frontmatter,
-  generatedNote,
-  summary,
-  table,
-} from './markdown';
+import { frontmatter, generatedNote, summary, table } from './markdown';
+import { code } from './inline-code';
+import { escapeCell, escapeText } from './escape';
 
 const GITHUB_BLOB = 'https://github.com/abapify/adt-cli/blob/main/';
 

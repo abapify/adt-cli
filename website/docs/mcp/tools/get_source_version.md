@@ -26,7 +26,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `sourceCapability` | `string`  | no               | Opaque capability returned by cts_transport_source_manifest Length: 1–256. Items: 0–∞.                                 |
 | `uri`              | `string`  | no               | Direct server-relative ADT URI (must start with /sap/bc/adt/); prefer sourceCapability Length: 1–∞. Items: 0–∞.        |
 | `maxBytes`         | `integer` | no               | Maximum UTF-8 response size in bytes (default 1048576, hard cap 2097152) Range: [1, 2097152]. Length: 0–∞. Items: 0–∞. |
-| `destination`      | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.         |
+| `destination`      | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.           |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

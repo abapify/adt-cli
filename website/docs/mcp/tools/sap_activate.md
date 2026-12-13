@@ -30,7 +30,7 @@ _Surface: canonical facade tool — available in the default facade surface and 
 | `objects[].objectName` | `string`                                 | yes              | ABAP object name Length: 1–∞. Items: 0–∞.                                                                                                  |
 | `objects[].objectType` | `string`                                 | yes              | Object type (e.g. PROG, CLAS, INTF) Length: 1–∞. Items: 0–∞.                                                                               |
 | `packageName`          | `string`                                 | no               | ABAP package name for the package action Length: 0–∞. Items: 0–∞.                                                                          |
-| `destination`          | `string`                                 | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                             |
+| `destination`          | `string`                                 | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                               |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

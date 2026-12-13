@@ -28,7 +28,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `description` | `string` | yes              | Short description of the object Length: 0–∞. Items: 0–∞.                                                             |
 | `packageName` | `string` | no               | Package to assign the object to (required for non-local objects) Length: 0–∞. Items: 0–∞.                            |
 | `transport`   | `string` | no               | Transport request number (required for transportable objects) Length: 0–∞. Items: 0–∞.                               |
-| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.       |
+| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.         |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

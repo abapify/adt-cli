@@ -16,9 +16,9 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 
 ## Input schema
 
-| Parameter     | Type     | Required         | Description                                                                                                    |
-| ------------- | -------- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
+| Parameter     | Type     | Required         | Description                                                                                                  |
+| ------------- | -------- | ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `destination` | `string` | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`. |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

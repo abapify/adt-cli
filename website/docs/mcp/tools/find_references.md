@@ -26,7 +26,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `objectName`  | `string`  | yes              | Name of the ABAP object to find references for Length: 0–∞. Items: 0–∞.                                           |
 | `objectType`  | `string`  | no               | Object type (e.g. CLAS, PROG, DTEL, TABL) Length: 0–∞. Items: 0–∞.                                                |
 | `maxResults`  | `integer` | no               | Maximum number of results (positive integer, default: 100) Range: [1, 9007199254740991]. Length: 0–∞. Items: 0–∞. |
-| `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.    |
+| `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.      |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

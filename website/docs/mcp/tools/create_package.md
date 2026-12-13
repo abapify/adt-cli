@@ -28,7 +28,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `parentPackage` | `string`                                     | no               | Parent package name (e.g. ZROOT). If omitted the package is created at the top level. Length: 0–∞. Items: 0–∞. |
 | `packageType`   | `"development"` \| `"structure"` \| `"main"` | no               | Package type (default: development) Length: 0–∞. Items: 0–∞.                                                   |
 | `transport`     | `string`                                     | no               | Transport request number. Omit for local packages (e.g. $-prefixed names). Length: 0–∞. Items: 0–∞.            |
-| `destination`   | `string`                                     | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`. |
+| `destination`   | `string`                                     | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.   |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

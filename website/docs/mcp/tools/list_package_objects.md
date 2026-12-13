@@ -26,7 +26,7 @@ _Surface: advanced fine-grained tool — absent from the default facade surface;
 | `packageName` | `string`  | yes              | Package name (e.g. ZPACKAGE) Length: 0–∞. Items: 0–∞.                                                                                       |
 | `objectType`  | `string`  | no               | Filter by object type (e.g. CLAS, PROG, INTF) Length: 0–∞. Items: 0–∞.                                                                      |
 | `maxResults`  | `integer` | no               | Maximum returned objects (default: 200); display limit, not a total-count guarantee. Range: [1, 9007199254740990]. Length: 0–∞. Items: 0–∞. |
-| `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]\{1,62\}$`.                              |
+| `destination` | `string`  | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                                |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 
