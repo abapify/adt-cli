@@ -6,6 +6,22 @@ interface ExtractOptions {
   output: string;
   patterns?: string[];
   verbose?: boolean;
+  /** Exact JARs selected by the caller; input directory scanning is only a fallback. */
+  jarFiles?: string[];
+}
+
+function resolveJarFiles(input: string, explicitJarFiles?: string[]): string[] {
+  if (explicitJarFiles) {
+    return [...explicitJarFiles].sort();
+  }
+
+  const jars = findFiles(input, '*.jar');
+  if (jars.length > 0) return jars;
+  if (!input.endsWith('.jar')) return jars;
+  if (existsSync(input)) {
+    jars.push(input);
+  }
+  return jars;
 }
 
 /**
@@ -23,17 +39,13 @@ export function extractJars(
   console.log(`   Patterns: ${patterns ? patterns.join(', ') : 'all files'}`);
   console.log('');
 
-  // Find JAR files
-  const jars = findFiles(input, '*.jar');
-
+  // An explicit artifact list is authoritative: cache directories are additive,
+  // while extraction must reflect the metadata selected by the current download
+  // rather than stale sibling JARs.
+  const jars = resolveJarFiles(input, options.jarFiles);
   if (jars.length === 0) {
-    // Maybe input is a single JAR file
-    if (input.endsWith('.jar') && existsSync(input)) {
-      jars.push(input);
-    } else {
-      console.log('❌ No JAR files found');
-      return Promise.resolve();
-    }
+    console.log('❌ No JAR files found');
+    return Promise.resolve();
   }
 
   console.log(`📦 Found ${jars.length} JAR files`);

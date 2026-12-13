@@ -31,7 +31,7 @@ describe('schemaToSourceFile element reference namespace regressions', () => {
     );
   });
 
-  it('does not bind a same-named element from a foreign namespace', () => {
+  it('throws instead of binding a same-named element from a foreign namespace', () => {
     const foreignSchema: Schema = {
       $filename: 'foreign.xsd',
       targetNamespace: 'urn:foreign',
@@ -61,10 +61,9 @@ describe('schemaToSourceFile element reference namespace regressions', () => {
       element: [{ name: 'document', type: 'doc:Document' }],
     };
 
-    const { sourceFile } = schemaToSourceFile(schema);
-    const code = sourceFile.getFullText();
-
-    assert.ok(!code.includes('link?:'), code);
-    assert.ok(!code.includes('foreignOnlyHref'), code);
+    assert.throws(
+      () => schemaToSourceFile(schema),
+      /element reference "doc:link" could not be resolved in namespace "urn:document"/,
+    );
   });
 });

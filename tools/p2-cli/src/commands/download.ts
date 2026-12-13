@@ -21,11 +21,18 @@ interface DownloadOptions {
  * Validate that an artifact id/version is safe to use in file names and URLs.
  * Prevents command/path injection from attacker-controlled P2 metadata.
  */
-function safeArtifactPart(value: string, field: string): string {
-  if (!/^[A-Za-z0-9_.-]+$/.test(value) || /[\r\n]/.test(value)) {
-    throw new Error(`Unsafe P2 artifact ${field}: contains invalid characters`);
+interface ArtifactPart {
+  value: string;
+  field: string;
+}
+
+function safeArtifactPart(part: ArtifactPart): string {
+  if (!/^[A-Za-z0-9_.-]+$/.test(part.value) || /[\r\n]/.test(part.value)) {
+    throw new Error(
+      `Unsafe P2 artifact ${part.field}: contains invalid characters`,
+    );
   }
-  return value;
+  return part.value;
 }
 
 /**
@@ -46,6 +53,119 @@ function parseArtifacts(xml: string): Artifact[] {
   }
 
   return artifacts;
+}
+
+interface ArtifactFilterMatch {
+  id: string;
+  pattern: string;
+}
+
+function artifactMatchesFilter(match: ArtifactFilterMatch): boolean {
+  if (!match.pattern.includes('*')) {
+    return match.id.startsWith(match.pattern);
+  }
+
+  // Escape regex metacharacters in user-supplied filter before expanding the
+  // glob wildcard. Prevents regex-injection when the filter contains characters
+  // like '.', '+', '(' etc.
+  const escaped = match.pattern.replaceAll(
+    /[.+?^${}()|[\]\\/]/g,
+    String.raw`\$&`,
+  );
+  const regex = new RegExp('^' + escaped.replaceAll('*', '.*') + '$');
+  return regex.test(match.id);
+}
+
+interface ArtifactSelection {
+  bundles: Artifact[];
+  filter?: string;
+}
+
+function filterArtifactBundles(selection: ArtifactSelection): Artifact[] {
+  if (!selection.filter) return selection.bundles;
+
+  const patterns = selection.filter.split(',').map((p) => p.trim());
+  const filtered = selection.bundles.filter((artifact) =>
+    patterns.some((pattern) =>
+      artifactMatchesFilter({ id: artifact.id, pattern }),
+    ),
+  );
+  console.log(
+    `🎯 Filtered to ${filtered.length} plugins matching: ${selection.filter}`,
+  );
+  return filtered;
+}
+
+type ArtifactDownloadStatus = 'downloaded' | 'skipped' | 'failed';
+
+interface ArtifactDownloadResult {
+  status: ArtifactDownloadStatus;
+  jarFile?: string;
+}
+
+interface ArtifactDownloadContext {
+  repoUrl: string;
+  pluginsDir: string;
+}
+
+function downloadArtifact(
+  artifact: Artifact,
+  context: ArtifactDownloadContext,
+): ArtifactDownloadResult {
+  try {
+    safeArtifactPart({ value: artifact.classifier, field: 'classifier' });
+    const id = safeArtifactPart({ value: artifact.id, field: 'id' });
+    const version = safeArtifactPart({
+      value: artifact.version,
+      field: 'version',
+    });
+    const fileName = `${id}_${version}.jar`;
+    const targetPath = join(context.pluginsDir, fileName);
+
+    if (existsSync(targetPath)) {
+      return { status: 'skipped', jarFile: targetPath };
+    }
+
+    const url = `${context.repoUrl}/plugins/${fileName}`;
+    execOutput('wget', ['-q', urlArg(url), '-O', pathArg(targetPath)]);
+    return { status: 'downloaded', jarFile: targetPath };
+  } catch {
+    console.error(`\n   ❌ Failed: ${artifact.id}`);
+    return { status: 'failed' };
+  }
+}
+
+interface ArtifactDownloadSummary {
+  downloaded: number;
+  skipped: number;
+  failed: number;
+  selectedJarFiles: string[];
+}
+
+function downloadArtifacts(
+  artifacts: Artifact[],
+  context: ArtifactDownloadContext,
+): ArtifactDownloadSummary {
+  const summary: ArtifactDownloadSummary = {
+    downloaded: 0,
+    skipped: 0,
+    failed: 0,
+    selectedJarFiles: [],
+  };
+
+  for (let i = 0; i < artifacts.length; i++) {
+    const artifact = artifacts[i];
+    process.stdout.write(
+      `\r   Downloading ${i + 1}/${artifacts.length}: ${artifact.id.slice(0, 50).padEnd(50)}`,
+    );
+    const result = downloadArtifact(artifact, context);
+    summary[result.status] += 1;
+    if (result.jarFile) {
+      summary.selectedJarFiles.push(result.jarFile);
+    }
+  }
+
+  return summary;
 }
 
 /**
@@ -94,28 +214,7 @@ export async function download(
 
   console.log(`📋 Found ${bundles.length} plugins`);
 
-  // Filter if specified
-  let toDownload = bundles;
-  if (filter) {
-    const patterns = filter.split(',').map((p) => p.trim());
-    toDownload = bundles.filter((a) =>
-      patterns.some((p) => {
-        if (p.includes('*')) {
-          // Escape regex metacharacters in user-supplied filter before
-          // expanding the glob wildcard. Prevents regex-injection when
-          // the filter contains characters like '.', '+', '(' etc.
-          const escaped = p.replaceAll(/[.+?^${}()|[\]\\/]/g, String.raw`\$&`);
-          const regex = new RegExp('^' + escaped.replaceAll('*', '.*') + '$');
-          return regex.test(a.id);
-        }
-        return a.id.startsWith(p);
-      }),
-    );
-    console.log(
-      `🎯 Filtered to ${toDownload.length} plugins matching: ${filter}`,
-    );
-  }
-
+  const toDownload = filterArtifactBundles({ bundles, filter });
   if (toDownload.length === 0) {
     console.log('⚠️  No plugins to download');
     return;
@@ -124,45 +223,21 @@ export async function download(
   // Download plugins
   const pluginsDir = join(output, 'plugins');
   ensureDir(pluginsDir);
-
-  let downloaded = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  for (let i = 0; i < toDownload.length; i++) {
-    const artifact = toDownload[i];
-
-    try {
-      safeArtifactPart(artifact.classifier, 'classifier');
-      const id = safeArtifactPart(artifact.id, 'id');
-      const version = safeArtifactPart(artifact.version, 'version');
-      const fileName = `${id}_${version}.jar`;
-      const targetPath = join(pluginsDir, fileName);
-
-      process.stdout.write(
-        `\r   Downloading ${i + 1}/${toDownload.length}: ${artifact.id.slice(0, 50).padEnd(50)}`,
-      );
-
-      if (existsSync(targetPath)) {
-        skipped++;
-        continue;
-      }
-
-      const url = `${repoUrl}/plugins/${fileName}`;
-      execOutput('wget', ['-q', urlArg(url), '-O', pathArg(targetPath)]);
-      downloaded++;
-    } catch {
-      failed++;
-      console.error(`\n   ❌ Failed: ${artifact.id}`);
-    }
-  }
+  const summary = downloadArtifacts(toDownload, { repoUrl, pluginsDir });
+  const { downloaded, skipped, failed, selectedJarFiles } = summary;
 
   console.log('\n');
-  console.log('✅ Download complete!');
   console.log(`   Downloaded: ${downloaded}`);
   console.log(`   Skipped: ${skipped}`);
   console.log(`   Failed: ${failed}`);
   console.log(`   Location: ${pluginsDir}`);
+
+  if (failed > 0) {
+    throw new Error(
+      `Failed to download ${failed} P2 plugin artifact(s); refusing to extract an incomplete repository snapshot`,
+    );
+  }
+  console.log('✅ Download complete!');
 
   // Extract if requested
   if (extract) {
@@ -170,6 +245,7 @@ export async function download(
     await extractJars(pluginsDir, {
       output: extractOutput || join(output, 'extracted'),
       patterns: extractPatterns, // undefined = extract all
+      jarFiles: selectedJarFiles,
     });
   }
 }

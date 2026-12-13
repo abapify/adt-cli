@@ -23,6 +23,18 @@ export type TablesettingsSchema =
               packageName?: string | undefined;
               description?: string | undefined;
             };
+        link?:
+          | undefined
+          | {
+              href: string;
+              rel?: string | undefined;
+              type?: string | undefined;
+              hreflang?: string | undefined;
+              title?: string | undefined;
+              length?: number | undefined;
+              etag?: string | undefined;
+              _text?: string | undefined;
+            }[];
         adtTemplate?:
           | undefined
           | {
@@ -38,7 +50,7 @@ export type TablesettingsSchema =
         sizeCategory: string;
         buffering: {
           allowed: 'N' | 'X' | 'A';
-          type: unknown;
+          type: '' | 'X' | 'P' | 'G';
           areaKeyFields: string;
         };
         storageType: '' | 'R' | 'C';

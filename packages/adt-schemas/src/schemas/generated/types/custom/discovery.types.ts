@@ -23,7 +23,22 @@ export type DiscoverySchema = {
                       scheme?: string | undefined;
                       label?: string | undefined;
                     }[];
-                templateLinks?: undefined | unknown;
+                templateLinks?:
+                  | undefined
+                  | {
+                      templateLink?:
+                        | undefined
+                        | {
+                            href: string;
+                            rel?: string | undefined;
+                            type?: string | undefined;
+                            hreflang?: string | undefined;
+                            title?: string | undefined;
+                            length?: number | undefined;
+                            etag?: string | undefined;
+                            _text?: string | undefined;
+                          }[];
+                    };
                 href: string;
               }[];
         }[];

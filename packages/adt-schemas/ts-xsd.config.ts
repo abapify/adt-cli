@@ -20,6 +20,8 @@
  *   npx nx run adt-schemas:codegen
  */
 
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   defineConfig,
   rawSchema,
@@ -112,8 +114,16 @@ const targetSchemas = [
 export default defineConfig({
   // Use extensionless imports for bundler compatibility
   importExtension: '',
-  // Clean output directory before generating
-  clean: true,
+  // Remove the complete generated tree before generating. The raw-schema
+  // output directory alone cannot clean sibling types/ or stale aggregate files.
+  clean: false,
+  beforeAll({ rootDir, dryRun }) {
+    if (dryRun) return;
+    rmSync(join(rootDir, 'src/schemas/generated'), {
+      recursive: true,
+      force: true,
+    });
+  },
   sources: {
     // Single source with path-based schema names
     xsd: {

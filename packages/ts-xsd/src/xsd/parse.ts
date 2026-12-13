@@ -7,7 +7,7 @@
  * No intermediate JSON - direct XSD to typed objects.
  */
 
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
 import {
   getLocalName,
   getAllChildElements,
@@ -73,7 +73,10 @@ type Mutable<T> = { -readonly [P in keyof T]: T[P] };
  * Parse an XSD string to a typed Schema object
  */
 export function parseXsd(xml: string): Schema {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(
+    xml,
+    'text/xml',
+  );
   const root = doc.documentElement;
 
   if (!root || getLocalName(root) !== 'schema') {

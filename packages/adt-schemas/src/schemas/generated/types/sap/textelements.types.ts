@@ -6,59 +6,81 @@
  */
 
 export type TextelementsSchema = {
-    textElement: {
-        containerRef?: undefined | {
-            extension?: undefined | {
+  textElement: {
+    containerRef?:
+      | undefined
+      | {
+          extension?:
+            | undefined
+            | {
                 [key: string]: unknown;
-            };
-            uri?: string | undefined;
-            parentUri?: string | undefined;
-            type?: string | undefined;
-            name?: string | undefined;
-            packageName?: string | undefined;
-            description?: string | undefined;
+              };
+          uri?: string | undefined;
+          parentUri?: string | undefined;
+          type?: string | undefined;
+          name?: string | undefined;
+          packageName?: string | undefined;
+          description?: string | undefined;
         };
-        link?: undefined | {
-            href: string;
-            rel?: string | undefined;
-            type?: string | undefined;
-            hreflang?: string | undefined;
-            title?: string | undefined;
-            length?: number | undefined;
-            etag?: string | undefined;
-            _text?: string | undefined;
+    link?:
+      | undefined
+      | {
+          href: string;
+          rel?: string | undefined;
+          type?: string | undefined;
+          hreflang?: string | undefined;
+          title?: string | undefined;
+          length?: number | undefined;
+          etag?: string | undefined;
+          _text?: string | undefined;
         }[];
-        adtTemplate?: undefined | {
-            adtProperty?: undefined | {
+    adtTemplate?:
+      | undefined
+      | {
+          adtProperty?:
+            | undefined
+            | {
                 $value?: string | undefined;
                 key?: string | undefined;
-            }[];
-            name?: string | undefined;
+              }[];
+          name?: string | undefined;
         };
-        packageRef?: undefined | {
-            extension?: undefined | {
+    packageRef?:
+      | undefined
+      | {
+          extension?:
+            | undefined
+            | {
                 [key: string]: unknown;
-            };
-            uri?: string | undefined;
-            parentUri?: string | undefined;
-            type?: string | undefined;
-            name?: string | undefined;
-            packageName?: string | undefined;
-            description?: string | undefined;
+              };
+          uri?: string | undefined;
+          parentUri?: string | undefined;
+          type?: string | undefined;
+          name?: string | undefined;
+          packageName?: string | undefined;
+          description?: string | undefined;
         };
-        subobject?: undefined | {
-            containerRef?: undefined | {
-                extension?: undefined | {
-                    [key: string]: unknown;
-                };
+    subobject?:
+      | undefined
+      | {
+          containerRef?:
+            | undefined
+            | {
+                extension?:
+                  | undefined
+                  | {
+                      [key: string]: unknown;
+                    };
                 uri?: string | undefined;
                 parentUri?: string | undefined;
                 type?: string | undefined;
                 name?: string | undefined;
                 packageName?: string | undefined;
                 description?: string | undefined;
-            };
-            link?: undefined | {
+              };
+          link?:
+            | undefined
+            | {
                 href: string;
                 rel?: string | undefined;
                 type?: string | undefined;
@@ -67,38 +89,58 @@ export type TextelementsSchema = {
                 length?: number | undefined;
                 etag?: string | undefined;
                 _text?: string | undefined;
-            }[];
-            adtTemplate?: undefined | {
-                adtProperty?: undefined | {
-                    $value?: string | undefined;
-                    key?: string | undefined;
-                }[];
+              }[];
+          adtTemplate?:
+            | undefined
+            | {
+                adtProperty?:
+                  | undefined
+                  | {
+                      $value?: string | undefined;
+                      key?: string | undefined;
+                    }[];
                 name?: string | undefined;
-            };
-            name: string;
-            type: string;
-            changedBy?: string | undefined;
-            changedAt?: string | undefined;
-            createdAt?: string | undefined;
-            createdBy?: string | undefined;
-            version?: undefined | "" | "active" | "inactive" | "workingArea" | "new" | "partlyActive" | "activeWithInactiveVersion";
-            description?: string | undefined;
-            descriptionTextLimit?: number | undefined;
-            language?: string | undefined;
+              };
+          name: string;
+          type: string;
+          changedBy?: string | undefined;
+          changedAt?: string | undefined;
+          createdAt?: string | undefined;
+          createdBy?: string | undefined;
+          version?:
+            | undefined
+            | ''
+            | 'active'
+            | 'inactive'
+            | 'workingArea'
+            | 'new'
+            | 'partlyActive'
+            | 'activeWithInactiveVersion';
+          description?: string | undefined;
+          descriptionTextLimit?: number | undefined;
+          language?: string | undefined;
         }[];
-        name: string;
-        type: string;
-        changedBy?: string | undefined;
-        changedAt?: string | undefined;
-        createdAt?: string | undefined;
-        createdBy?: string | undefined;
-        version?: undefined | "" | "active" | "inactive" | "workingArea" | "new" | "partlyActive" | "activeWithInactiveVersion";
-        description?: string | undefined;
-        descriptionTextLimit?: number | undefined;
-        language?: string | undefined;
-        masterSystem?: string | undefined;
-        masterLanguage?: string | undefined;
-        responsible?: string | undefined;
-        abapLanguageVersion?: string | undefined;
-    };
+    name: string;
+    type: string;
+    changedBy?: string | undefined;
+    changedAt?: string | undefined;
+    createdAt?: string | undefined;
+    createdBy?: string | undefined;
+    version?:
+      | undefined
+      | ''
+      | 'active'
+      | 'inactive'
+      | 'workingArea'
+      | 'new'
+      | 'partlyActive'
+      | 'activeWithInactiveVersion';
+    description?: string | undefined;
+    descriptionTextLimit?: number | undefined;
+    language?: string | undefined;
+    masterSystem?: string | undefined;
+    masterLanguage?: string | undefined;
+    responsible?: string | undefined;
+    abapLanguageVersion?: string | undefined;
+  };
 };

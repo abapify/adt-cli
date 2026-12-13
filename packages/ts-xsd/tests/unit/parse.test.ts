@@ -85,6 +85,17 @@ describe('Schema type validation', () => {
   });
 });
 
+describe('malformed XML input', () => {
+  it('should throw instead of parsing a partial document', () => {
+    const malformed = `<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="broken" type="xs:string" maxOccurs="1""/>
+</xs:schema>`;
+
+    assert.throws(() => parseXsd(malformed));
+  });
+});
+
 describe('$xmlns declarations', () => {
   it('should extract $xmlns declarations from schema root', () => {
     const schema = parseXsd(xsdContent);

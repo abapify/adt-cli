@@ -50,7 +50,7 @@ export type ChecklistSchema = {
                 _text?: string | undefined;
               }[];
           objDescr: string;
-          type: unknown;
+          type: string;
           line?: number | undefined;
           offset?: number | undefined;
           href?: string | undefined;

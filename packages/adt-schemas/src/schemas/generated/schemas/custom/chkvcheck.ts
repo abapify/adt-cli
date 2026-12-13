@@ -6,7 +6,6 @@
  */
 
 import chko from './chko';
-import chkoParameter from './chkoParameter';
 import atom from '../sap/atom';
 
 export default {
@@ -16,7 +15,7 @@ export default {
     chko: 'http://www.sap.com/wbobj/atc/chko',
     atom: 'http://www.w3.org/2005/Atom',
   },
-  $imports: [chko, chkoParameter, atom],
+  $imports: [chko, atom],
   targetNamespace: 'http://www.sap.com/wbobj/atc/chkvCheck',
   attributeFormDefault: 'unqualified',
   elementFormDefault: 'qualified',

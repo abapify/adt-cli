@@ -23,6 +23,18 @@ export type ClassesSchema =
               packageName?: string | undefined;
               description?: string | undefined;
             };
+        link?:
+          | undefined
+          | {
+              href: string;
+              rel?: string | undefined;
+              type?: string | undefined;
+              hreflang?: string | undefined;
+              title?: string | undefined;
+              length?: number | undefined;
+              etag?: string | undefined;
+              _text?: string | undefined;
+            }[];
         adtTemplate?:
           | undefined
           | {
@@ -68,10 +80,34 @@ export type ClassesSchema =
                 | {
                     version?: string | undefined;
                     description?: string | undefined;
+                    link?:
+                      | undefined
+                      | {
+                          href: string;
+                          rel?: string | undefined;
+                          type?: string | undefined;
+                          hreflang?: string | undefined;
+                          title?: string | undefined;
+                          length?: number | undefined;
+                          etag?: string | undefined;
+                          _text?: string | undefined;
+                        }[];
                   };
               objectUsage?:
                 | undefined
                 | {
+                    link?:
+                      | undefined
+                      | {
+                          href: string;
+                          rel?: string | undefined;
+                          type?: string | undefined;
+                          hreflang?: string | undefined;
+                          title?: string | undefined;
+                          length?: number | undefined;
+                          etag?: string | undefined;
+                          _text?: string | undefined;
+                        }[];
                     restricted?: boolean | undefined;
                   };
             };
@@ -108,6 +144,18 @@ export type ClassesSchema =
                     packageName?: string | undefined;
                     description?: string | undefined;
                   };
+              link?:
+                | undefined
+                | {
+                    href: string;
+                    rel?: string | undefined;
+                    type?: string | undefined;
+                    hreflang?: string | undefined;
+                    title?: string | undefined;
+                    length?: number | undefined;
+                    etag?: string | undefined;
+                    _text?: string | undefined;
+                  }[];
               adtTemplate?:
                 | undefined
                 | {
@@ -138,7 +186,14 @@ export type ClassesSchema =
               descriptionTextLimit?: number | undefined;
               language?: string | undefined;
               sourceUri?: string | undefined;
-              includeType?: undefined | unknown;
+              includeType?:
+                | undefined
+                | 'main'
+                | 'definitions'
+                | 'implementations'
+                | 'macros'
+                | 'testclasses'
+                | 'localtypes';
             }[];
         superClassRef?:
           | undefined
@@ -244,6 +299,18 @@ export type ClassesSchema =
               packageName?: string | undefined;
               description?: string | undefined;
             };
+        link?:
+          | undefined
+          | {
+              href: string;
+              rel?: string | undefined;
+              type?: string | undefined;
+              hreflang?: string | undefined;
+              title?: string | undefined;
+              length?: number | undefined;
+              etag?: string | undefined;
+              _text?: string | undefined;
+            }[];
         adtTemplate?:
           | undefined
           | {
@@ -274,6 +341,13 @@ export type ClassesSchema =
         descriptionTextLimit?: number | undefined;
         language?: string | undefined;
         sourceUri?: string | undefined;
-        includeType?: undefined | unknown;
+        includeType?:
+          | undefined
+          | 'main'
+          | 'definitions'
+          | 'implementations'
+          | 'macros'
+          | 'testclasses'
+          | 'localtypes';
       };
     };

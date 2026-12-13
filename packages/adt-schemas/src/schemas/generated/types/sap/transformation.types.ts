@@ -141,7 +141,7 @@ export type TransformationSchema = {
       | 'test';
     fixPointArithmetic?: boolean | undefined;
     activeUnicodeCheck?: boolean | undefined;
-    transformationType?: undefined | unknown;
+    transformationType?: undefined | 'XSLTProgram' | 'SimpleTransformation';
     isGenerated?: boolean | undefined;
   };
 };

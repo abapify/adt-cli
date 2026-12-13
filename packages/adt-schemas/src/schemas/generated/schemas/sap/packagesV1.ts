@@ -451,13 +451,13 @@ export default {
         base: 'xsd:string',
         enumeration: [
           {
+            value: '',
+          },
+          {
             value: '2',
           },
           {
             value: '5',
-          },
-          {
-            value: '',
           },
         ],
       },

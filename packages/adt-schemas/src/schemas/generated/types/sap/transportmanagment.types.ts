@@ -895,7 +895,16 @@ export type TransportmanagmentSchema = {
                               _text?: string | undefined;
                             }[];
                         uri?: string | undefined;
-                        type?: undefined | unknown;
+                        type?:
+                          | undefined
+                          | 'S'
+                          | 'I'
+                          | 'W'
+                          | 'B'
+                          | 'E'
+                          | 'C'
+                          | '-'
+                          | ' ';
                         shortText?: string | undefined;
                         category?: string | undefined;
                         code?: string | undefined;

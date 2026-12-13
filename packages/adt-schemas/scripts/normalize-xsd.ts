@@ -47,7 +47,9 @@ function flattenModelDir(baseDir: string): number {
 
   console.log(`📦 Flattening ${modelDir} → ${baseDir}`);
 
-  const entries = readdirSync(modelDir, { withFileTypes: true }); // lgtm[js/path-injection]
+  const entries = readdirSync(modelDir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  ); // lgtm[js/path-injection]
   let moved = 0;
 
   for (const entry of entries) {

@@ -23,6 +23,18 @@ export type PackagesV1Schema =
               packageName?: string | undefined;
               description?: string | undefined;
             };
+        link?:
+          | undefined
+          | {
+              href: string;
+              rel?: string | undefined;
+              type?: string | undefined;
+              hreflang?: string | undefined;
+              title?: string | undefined;
+              length?: number | undefined;
+              etag?: string | undefined;
+              _text?: string | undefined;
+            }[];
         adtTemplate?:
           | undefined
           | {
@@ -50,7 +62,7 @@ export type PackagesV1Schema =
               description?: string | undefined;
             };
         attributes: {
-          packageType: unknown;
+          packageType: '' | 'structure' | 'main' | 'development';
           isPackageTypeEditable?: boolean | undefined;
           isAddingObjectsAllowed?: boolean | undefined;
           isAddingObjectsAllowedEditable?: boolean | undefined;
