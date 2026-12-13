@@ -19,7 +19,7 @@ export type ChkvcheckSchema = {
             implementingClass?:
               | undefined
               | {
-                  name?: string | undefined;
+                  name: string;
                 };
             remoteEnabled?: boolean | undefined;
             parameters?:
@@ -35,7 +35,7 @@ export type ChkvcheckSchema = {
                       }[];
                 };
           };
-      name?: string | undefined;
+      name: string;
       description?: string | undefined;
     };
     parameterValueXml?: string | undefined;

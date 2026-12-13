@@ -16,7 +16,7 @@ export type ChkcSchema = {
                 type?: string | undefined;
               };
         };
-    name?: string | undefined;
+    name: string;
     description?: string | undefined;
   };
 };

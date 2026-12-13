@@ -19,7 +19,7 @@ export type ChkvFormTemplateSchema = {
                       type?: string | undefined;
                     };
               };
-          name?: string | undefined;
+          name: string;
           description?: string | undefined;
         };
         check: {
@@ -35,7 +35,7 @@ export type ChkvFormTemplateSchema = {
                   implementingClass?:
                     | undefined
                     | {
-                        name?: string | undefined;
+                        name: string;
                       };
                   remoteEnabled?: boolean | undefined;
                   parameters?:
@@ -51,7 +51,7 @@ export type ChkvFormTemplateSchema = {
                             }[];
                       };
                 };
-            name?: string | undefined;
+            name: string;
             description?: string | undefined;
           };
           parameterValueXml?: string | undefined;
