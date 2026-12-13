@@ -1256,7 +1256,7 @@ function collectAttributes(
     upsertAttributeProperty(properties, {
       name,
       type: attributeTsType(attr, ctx),
-      hasQuestionToken: attr.ref ? true : attr.use !== 'required',
+      hasQuestionToken: attr.use !== 'required',
     });
   }
 }

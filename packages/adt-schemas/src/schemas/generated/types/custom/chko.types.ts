@@ -18,7 +18,7 @@ export type ChkoSchema = {
           implementingClass?:
             | undefined
             | {
-                name?: string | undefined;
+                name: string;
               };
           remoteEnabled?: boolean | undefined;
           parameters?:
@@ -34,7 +34,7 @@ export type ChkoSchema = {
                     }[];
               };
         };
-    name?: string | undefined;
+    name: string;
     description?: string | undefined;
   };
 };
