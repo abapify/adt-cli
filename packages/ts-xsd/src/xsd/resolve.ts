@@ -28,6 +28,7 @@ import type {
 } from './types';
 import {
   expandedQNameKey,
+  isDocumentedNoNamespaceQName,
   parseSchemaQName,
   type ParsedSchemaQName,
 } from './qname';
@@ -320,7 +321,12 @@ export function resolveSchema(
   // Determine which elements to include
   const elements = selectElements(collector, filterToRootElements);
 
-  const declarationOrigins = new WeakMap<object, object>();
+  // A resolved schema can be resolved again (for example by layered generator
+  // pipelines). WeakMap keys cannot be enumerated, so reuse the existing
+  // provenance map as the mutable accumulation target: existing clone-origin
+  // links then carry forward while this pass adds any newly cloned wrappers.
+  const declarationOrigins =
+    resolvedDeclarationOrigins.get(schema) ?? new WeakMap<object, object>();
   const resolvedComplexTypes = expandCollectedComplexTypes(collector, {
     expandExtensions,
     expandSubstitutions,
@@ -584,7 +590,10 @@ function findExtensionBaseType(
   if (qname.prefix && !qname.namespaceKnown) {
     return { type: collector.complexTypes.get(qname.localName), expand: true };
   }
-  if (qname.explicitlyNamespaced) {
+  if (
+    qname.explicitlyNamespaced ||
+    isDocumentedNoNamespaceQName(qname, lexicalSchema)
+  ) {
     return exactBaseTypeLookup(qname, collector);
   }
   return legacyUnqualifiedBaseTypeLookup(qname, ownerNamespace, collector);

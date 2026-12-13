@@ -78,6 +78,18 @@ function mergeImportDeclarations(
   return imports.length > 0 ? imports : undefined;
 }
 
+/** Return the include-merged view for a schema, memoized for one generation pass. */
+export function mergedSchemaView(
+  schema: Schema,
+  cache: WeakMap<Schema, Schema>,
+): Schema {
+  const cached = cache.get(schema);
+  if (cached) return cached;
+  const merged = mergeIncludedDeclarations(schema);
+  cache.set(schema, merged);
+  return merged;
+}
+
 /**
  * xs:include declarations share the including schema's symbol space. Direct
  * generation APIs therefore need the same effective declaration view that the

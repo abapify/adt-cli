@@ -25,12 +25,14 @@ appears, and type references resolve to a component by the pair
   so references inside included declarations are interpreted with the included
   schema document's bindings.
 - Fail closed for unbound prefixed type references and for exact namespace
-  matches that have no declaration. Preserve the existing permissive fallback
-  only for legacy unqualified references whose namespace cannot be inferred
-  from incomplete in-memory schema fixtures. Exact foreign QNames do not fall
-  back to distinct root-local declarations; pre-merged schemas need retained
-  import provenance to establish that a copied declaration is the referenced
-  foreign declaration.
+  matches that have no declaration. In a schema document with `$xmlns` but no
+  default namespace, unprefixed type references are strict no-namespace
+  references. Preserve the existing permissive fallback only for legacy
+  unqualified references whose namespace cannot be inferred from incomplete
+  in-memory schema fixtures with no `$xmlns` map. Exact foreign QNames do not
+  fall back to distinct root-local declarations; pre-merged schemas need
+  retained import provenance to establish that a copied declaration is the
+  referenced foreign declaration.
 - Keep generated import aliases deterministic and collision-free.
 - Add focused regression coverage for colliding imported type names across
   restriction bases, element/attribute references, simpleContent,

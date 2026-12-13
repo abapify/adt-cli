@@ -20,16 +20,19 @@ or adding nested namespace-scope capture is explicitly out of scope.
 Unprefixed QName compatibility is deliberately conservative in this slice.
 Strict XSD interpretation depends on in-scope default namespace declarations:
 an unprefixed QName uses the default namespace when one is bound and is a
-no-namespace QName otherwise. A non-XSD default namespace therefore never
-selects an XML Schema built-in merely because the local name is `string` or
-another built-in local name. Legacy built-in shorthand remains only for the
-XSD namespace or for incomplete inputs where an unprefixed built-in has no
-namespace binding at all.
+no-namespace QName otherwise. A present `$xmlns` map is therefore decisive
+even when it contains no default binding: the reference is a no-namespace
+reference, not a target-namespace or same-local foreign reference. A non-XSD
+default namespace never selects an XML Schema built-in merely because the
+local name is `string` or another built-in local name, and a documented
+no-namespace QName does not select an unprefixed built-in shorthand either.
 
 For other unqualified references, many existing in-memory fixtures omit
 `$xmlns` and use unprefixed local or no-namespace references. The resolver
-uses exact namespace lookup when a namespace is known and retains the prior
-local/import compatibility path only when no exact namespace is established.
+uses exact namespace lookup when a namespace is known (including the known
+no-namespace case above) and retains the prior local/import compatibility
+path only when the namespace cannot be inferred because the schema object has
+no `$xmlns` map at all.
 
 ## Resolution seam and identity
 
@@ -116,14 +119,31 @@ declarations can then be matched by object identity; codegen uses the composite
 local representation without emitting a spurious duplicate import.
 `resolveSchema` also keeps a process-local WeakMap from clones created by
 inheritance/substitution expansion back to their source declarations, so that
-identity survives the clones the resolver itself must create. When provenance
+identity survives the clones the resolver itself must create. Re-resolving an
+already resolved schema accumulates into that existing provenance map rather
+than replacing it with only the newest wrapper links. When provenance
 is dropped, a foreign QName cannot be proven to identify root-array
 declarations; it therefore fails closed rather than treating a distinct
 root-local declaration as namespace-equivalent. Composite-array copying does
 not change namespace membership: when provenance identifies a copied
 declaration as foreign, an exact reference to the root namespace must not use
-that declaration as a root component. Consumers that intentionally use the
+that declaration as a root component. Before selecting a local simple or
+complex candidate, codegen filters composite-array candidates by that expanded
+namespace so first-copy order cannot hide a root declaration behind a foreign
+same-local declaration of the other kind. Consumers that intentionally use the
 legacy pre-merged pipeline need to retain linked schema metadata for foreign
 QName references. Internal generator shallow copies of a resolved schema carry
 the same process-local clone provenance; this is not part of the W3C schema
 shape or serialized schema literals.
+
+Import tracking uses the same effective include-merged view that declaration
+generation uses. Include-only transitive imports are therefore part of the
+tracked closure. Merged views are cached per original schema object for one
+generation pass, preventing two shallow wrappers around the same original
+schema from becoming false ambiguity while preserving ambiguity for distinct
+declaration objects. Loader filenames are lexical to their importing document
+rather than canonical module identities, so flattening copies only the
+linked-schema shell graph and assigns collision-free root-level module names
+inside the in-memory type-checking project. Declaration objects remain shared
+for provenance identity, and this internal module layout does not change the
+emitted non-flattened file contract.

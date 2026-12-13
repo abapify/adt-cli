@@ -963,4 +963,354 @@ describe('schemaToSourceFile QName type resolution', () => {
     assert.match(code, /first: ValueType/, code);
     assert.match(code, /second: ValueType/, code);
   });
+
+  it('treats an unprefixed type as no-namespace in a documented schema without a default namespace', () => {
+    const foreign: Schema = {
+      $filename: 'foreign.xsd',
+      targetNamespace: 'urn:foreign',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const rootDocumented = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        root: 'urn:root',
+        foreign: 'urn:foreign',
+      },
+      $imports: [foreign],
+      element: [{ name: 'root', type: 'Value' }],
+    } satisfies Omit<Schema, 'complexType'>;
+
+    assert.throws(
+      () =>
+        generatedText({
+          ...rootDocumented,
+          complexType: [{ name: 'Value' }],
+        }),
+      /type reference "Value" could not be resolved/,
+      'a root-namespace declaration must not satisfy a no-namespace QName',
+    );
+    assert.throws(
+      () => generatedText(rootDocumented),
+      /type reference "Value" could not be resolved/,
+      'a foreign same-local declaration must not satisfy a no-namespace QName',
+    );
+  });
+
+  it('keeps legacy unqualified local-name fallback for incomplete schemas without xmlns bindings', () => {
+    const localOnly: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      complexType: [{ name: 'Value' }],
+      element: [{ name: 'root', type: 'Value' }],
+    };
+    assert.match(generatedText(localOnly), /\{ root: ValueType \}/);
+
+    const foreign: Schema = {
+      $filename: 'foreign.xsd',
+      targetNamespace: 'urn:foreign',
+      complexType: [{ name: 'ImportedValue' }],
+    };
+    const foreignOnly: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $imports: [foreign],
+      element: [{ name: 'root', type: 'ImportedValue' }],
+    };
+    const code = generatedText(foreignOnly);
+    assert.match(
+      code,
+      /import \{ ImportedValueType \} from "\.\/foreign\.types";/,
+      code,
+    );
+    assert.match(code, /\{ root: ImportedValueType \}/, code);
+  });
+
+  it('does not expand an unprefixed complexContent base as root or foreign in a documented schema without a default namespace', () => {
+    const xs = 'http://www.w3.org/2001/XMLSchema';
+    const foreign: Schema = {
+      $filename: 'foreign.xsd',
+      targetNamespace: 'urn:foreign',
+      $xmlns: { xs },
+      complexType: [
+        {
+          name: 'Base',
+          sequence: { element: [{ name: 'foreignField', type: 'xs:string' }] },
+        },
+      ],
+    };
+    const makeRoot = (includeRootBase: boolean): Schema => ({
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: { xs, root: 'urn:root', foreign: 'urn:foreign' },
+      $imports: [foreign],
+      complexType: [
+        ...(includeRootBase
+          ? [
+              {
+                name: 'Base',
+                sequence: {
+                  element: [{ name: 'rootField', type: 'xs:string' }],
+                },
+              },
+            ]
+          : []),
+        {
+          name: 'Derived',
+          complexContent: {
+            extension: {
+              base: 'Base',
+              sequence: { element: [{ name: 'own', type: 'xs:string' }] },
+            },
+          },
+        },
+      ],
+    });
+
+    for (const includeRootBase of [true, false]) {
+      const resolved = resolveSchema(makeRoot(includeRootBase), {
+        keepImportsRef: true,
+      });
+      const derived = resolved.complexType?.find(
+        (type) => type.name === 'Derived',
+      );
+      assert.ok(
+        derived?.complexContent?.extension,
+        `unprefixed no-namespace base must remain unexpanded (root base: ${includeRootBase})`,
+      );
+      const serialized = JSON.stringify(derived);
+      assert.ok(!serialized.includes('rootField'), serialized);
+      assert.ok(!serialized.includes('foreignField'), serialized);
+    }
+  });
+
+  it('tracks transitive imports introduced only through an imported schema include', () => {
+    const schemaC: Schema = {
+      $filename: 'c.xsd',
+      targetNamespace: 'urn:c',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const includedInA: Schema = {
+      $filename: 'a-included.xsd',
+      $imports: [schemaC],
+    };
+    const schemaA: Schema = {
+      $filename: 'a.xsd',
+      targetNamespace: 'urn:a',
+      $includes: [includedInA],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        c: 'urn:c',
+      },
+      $imports: [schemaA],
+      element: [{ name: 'root', type: 'c:Value' }],
+    };
+
+    const code = generatedText(root);
+
+    assert.match(code, /import \{ ValueType \} from "\.\/c\.types";/, code);
+    assert.match(code, /\{ root: ValueType \}/, code);
+  });
+
+  it('deduplicates one original imported schema reached through separate include merges', () => {
+    const sharedInclude: Schema = { $filename: 'c-included.xsd' };
+    const schemaC: Schema = {
+      $filename: 'c.xsd',
+      targetNamespace: 'urn:c',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      $includes: [sharedInclude],
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const schemaA: Schema = {
+      $filename: 'a.xsd',
+      targetNamespace: 'urn:a',
+      $imports: [schemaC],
+    };
+    const schemaB: Schema = {
+      $filename: 'b.xsd',
+      targetNamespace: 'urn:b',
+      $imports: [schemaC],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        c: 'urn:c',
+      },
+      $imports: [schemaA, schemaB],
+      element: [{ name: 'root', type: 'c:Value' }],
+    };
+
+    const code = generatedText(root);
+
+    assert.match(code, /import \{ ValueType \} from "\.\/c\.types";/, code);
+    assert.match(code, /\{ root: ValueType \}/, code);
+  });
+
+  it('preserves ambiguity for genuinely distinct declarations in one namespace', () => {
+    const first: Schema = {
+      $filename: 'first-c.xsd',
+      targetNamespace: 'urn:c',
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const second: Schema = {
+      $filename: 'second-c.xsd',
+      targetNamespace: 'urn:c',
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: { c: 'urn:c' },
+      $imports: [first, second],
+      element: [{ name: 'root', type: 'c:Value' }],
+    };
+
+    assert.throws(() => generatedText(root), /ambiguous/);
+  });
+
+  it('selects a root-namespace complex type before a foreign simple type in a resolved composite', () => {
+    const foreign: Schema = {
+      $filename: 'foreign.xsd',
+      targetNamespace: 'urn:a',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        root: 'urn:root',
+        a: 'urn:a',
+      },
+      $imports: [foreign],
+      complexType: [
+        {
+          name: 'Value',
+          sequence: { element: [{ name: 'payload', type: 'xs:string' }] },
+        },
+      ],
+      element: [{ name: 'root', type: 'root:Value' }],
+    };
+    const resolved = resolveSchema(root, { keepImportsRef: true });
+
+    const code = generatedText(resolved);
+
+    assert.match(code, /export interface ValueComplexType/, code);
+    assert.match(code, /\{ root: ValueComplexType \}/, code);
+  });
+
+  it('resolves nested in-memory dependency modules while flattening', () => {
+    const leaf: Schema = {
+      // linkSchema records the schemaLocation lexical to the importing
+      // document, so a sibling of sub/base.xsd is only leaf.xsd here.
+      $filename: 'leaf.xsd',
+      targetNamespace: 'urn:leaf',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [
+        {
+          name: 'Value',
+          restriction: {
+            base: 'xs:string',
+            enumeration: [{ value: 'leaf' }],
+          },
+        },
+      ],
+    };
+    const base: Schema = {
+      $filename: 'sub/base.xsd',
+      targetNamespace: 'urn:base',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        leaf: 'urn:leaf',
+      },
+      $imports: [leaf],
+      complexType: [
+        {
+          name: 'Holder',
+          sequence: { element: [{ name: 'value', type: 'leaf:Value' }] },
+        },
+      ],
+    };
+    const root: Schema = {
+      $filename: 'types/root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        base: 'urn:base',
+      },
+      $imports: [base],
+      // Force generation through the imported base module instead of the
+      // resolved composite's same-named root declarations. The root simple
+      // type also hides the leaf declaration in the pre-merged composite, so
+      // correct flattening must resolve the leaf module in base.types.ts.
+      complexType: [{ name: 'Holder' }],
+      simpleType: [
+        {
+          name: 'Value',
+          restriction: {
+            base: 'xs:string',
+            enumeration: [{ value: 'wrong' }],
+          },
+        },
+      ],
+      element: [{ name: 'root', type: 'base:Holder' }],
+    };
+
+    const output = flattenedPluginOutput(root);
+
+    assert.match(output, /value: "leaf"/, output);
+    assert.doesNotMatch(output, /wrong/, output);
+    assert.doesNotMatch(output, /ValueType/, output);
+  });
+
+  it('preserves foreign lexical bindings when resolveSchema is applied twice', () => {
+    const foreign: Schema = {
+      $filename: 'foreign.xsd',
+      targetNamespace: 'urn:foreign',
+      $xmlns: {
+        x: 'http://www.w3.org/2001/XMLSchema',
+        f: 'urn:foreign',
+      },
+      element: [
+        { name: 'abstractItem', abstract: true, type: 'x:string' },
+        {
+          name: 'item',
+          substitutionGroup: 'f:abstractItem',
+          type: 'x:string',
+        },
+      ],
+      complexType: [
+        {
+          name: 'Holder',
+          sequence: { element: [{ ref: 'f:abstractItem' }] },
+        },
+      ],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: {
+        x: 'urn:not-xsd',
+        foreign: 'urn:foreign',
+      },
+      $imports: [foreign],
+      element: [{ name: 'root', type: 'foreign:Holder' }],
+    };
+    const once = resolveSchema(root, { keepImportsRef: true });
+    const twice = resolveSchema(once, { keepImportsRef: true });
+
+    const { code } = generateInterfaces(twice);
+
+    assert.match(code, /item\?: string/, code);
+  });
 });

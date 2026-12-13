@@ -5,6 +5,7 @@ import type {
 } from '../xsd/types';
 import {
   expandedQNameKey,
+  isDocumentedNoNamespaceQName,
   parseSchemaQName,
   type ParsedSchemaQName,
 } from '../xsd/qname';
@@ -227,39 +228,89 @@ function builtInTypeName(qname: ParsedTypeQName): string | undefined {
     : unprefixedBuiltInTypeName(qname);
 }
 
+function localDeclarationResolution(
+  kind: 'simple' | 'complex',
+  declaration: TopLevelSimpleType | TopLevelComplexType,
+  qname: ParsedTypeQName,
+  input: TypeReferenceResolverInput,
+  lookupSchema: Schema,
+): TypeReferenceResolution {
+  return {
+    kind,
+    localName: qname.localName,
+    namespaceUri: qname.namespaceUri,
+    identity: expandedQNameKey(qname.namespaceUri, qname.localName),
+    declaration,
+    declarationSchema: lookupSchema,
+    tsTypeName: () =>
+      kind === 'simple'
+        ? input.simpleTypeTsName(qname.localName)
+        : input.complexTypeTsName(qname.localName),
+  };
+}
+
+function findLocalTypeDeclaration<T extends { readonly name?: string }>(
+  declarations: readonly T[] | undefined,
+  qname: ParsedTypeQName,
+  input: TypeReferenceResolverInput,
+  requireExpandedNamespace: boolean,
+): T | undefined {
+  return declarations?.find(
+    (declaration) =>
+      declaration.name === qname.localName &&
+      (!requireExpandedNamespace ||
+        declarationMatchesExpandedNamespace(declaration, qname, input)),
+  );
+}
+
 function localTypeResolution(
   qname: ParsedTypeQName,
   input: TypeReferenceResolverInput,
   lookupSchema: Schema,
+  requireExpandedNamespace = false,
 ): TypeReferenceResolution | undefined {
-  const simple = lookupSchema.simpleType?.find(
-    (declaration) => declaration.name === qname.localName,
+  const simple = findLocalTypeDeclaration(
+    lookupSchema.simpleType,
+    qname,
+    input,
+    requireExpandedNamespace,
   );
   if (simple) {
-    return {
-      kind: 'simple',
-      localName: qname.localName,
-      namespaceUri: qname.namespaceUri,
-      identity: expandedQNameKey(qname.namespaceUri, qname.localName),
-      declaration: simple,
-      declarationSchema: lookupSchema,
-      tsTypeName: () => input.simpleTypeTsName(qname.localName),
-    };
+    return localDeclarationResolution(
+      'simple',
+      simple,
+      qname,
+      input,
+      lookupSchema,
+    );
   }
 
-  const complex = lookupSchema.complexType?.find(
-    (declaration) => declaration.name === qname.localName,
+  const complex = findLocalTypeDeclaration(
+    lookupSchema.complexType,
+    qname,
+    input,
+    requireExpandedNamespace,
   );
   if (!complex) return undefined;
-  return {
-    kind: 'complex',
-    localName: qname.localName,
-    namespaceUri: qname.namespaceUri,
-    identity: expandedQNameKey(qname.namespaceUri, qname.localName),
-    declaration: complex,
-    declarationSchema: lookupSchema,
-    tsTypeName: () => input.complexTypeTsName(qname.localName),
-  };
+  return localDeclarationResolution(
+    'complex',
+    complex,
+    qname,
+    input,
+    lookupSchema,
+  );
+}
+
+function declarationMatchesExpandedNamespace(
+  declaration: object,
+  qname: ParsedTypeQName,
+  input: TypeReferenceResolverInput,
+): boolean {
+  const context = provenanceContextForObject(declaration, input);
+  // Manually constructed schema objects predate provenance capture. Preserve
+  // their legacy local lookup; provenance-bearing composite schemas are strict.
+  if (!context) return true;
+  return context.targetNamespace === qname.namespaceUri;
 }
 
 function singleImportedCandidate(
@@ -322,27 +373,12 @@ function contextForOwner(
   return provenanceContextForObject(owner, input) ?? input.rootContext;
 }
 
-function localDeclarationMatchesNamespace(
-  local: TypeReferenceResolution,
-  qname: ParsedTypeQName,
-  input: TypeReferenceResolverInput,
-): boolean {
-  const declaration = local.declaration;
-  if (!declaration) return false;
-  const context = provenanceContextForObject(declaration, input);
-
-  // Manually constructed schema objects predate provenance capture. Preserve
-  // their legacy local lookup; provenance-bearing composite schemas are strict.
-  if (!context) return true;
-  return context.targetNamespace === qname.namespaceUri;
-}
-
 function preMergedLocalTypeResolution(
   qname: ParsedTypeQName,
   input: TypeReferenceResolverInput,
   imported: ImportedTypeInfo | undefined,
 ): TypeReferenceResolution | undefined {
-  const local = localTypeResolution(qname, input, input.rootSchema);
+  const local = localTypeResolution(qname, input, input.rootSchema, true);
   if (!local) return undefined;
 
   // resolveSchema historically produces a composite effective schema in which
@@ -384,10 +420,8 @@ function resolveExactTypeReference(
     context.lookupSchema === input.rootSchema &&
     context.targetNamespace === qname.namespaceUri
   ) {
-    const local = localTypeResolution(qname, input, context.lookupSchema);
-    if (local && localDeclarationMatchesNamespace(local, qname, input)) {
-      return local;
-    }
+    const local = localTypeResolution(qname, input, context.lookupSchema, true);
+    if (local) return local;
   }
 
   const imported = singleImportedCandidate(
@@ -512,12 +546,19 @@ function resolveNamespaceQName(
   resolution: NamespaceTypeResolutionInput,
 ): TypeReferenceResolution {
   const { reference, qname, context, input, builtIn } = resolution;
-  const initialBuiltIn = allowedBuiltIn(qname, builtIn);
+  const documentedNoNamespace = isDocumentedNoNamespaceQName(
+    qname,
+    context.lexicalSchema,
+  );
+  const initialBuiltIn = documentedNoNamespace
+    ? undefined
+    : allowedBuiltIn(qname, builtIn);
   if (initialBuiltIn) return builtinResolution(qname, initialBuiltIn);
 
-  const resolved = qname.explicitlyNamespaced
-    ? resolveExactTypeReference(qname, context, input)
-    : resolveUnqualifiedTypeReference(qname, context, input);
+  const resolved =
+    qname.explicitlyNamespaced || documentedNoNamespace
+      ? resolveExactTypeReference(qname, context, input)
+      : resolveUnqualifiedTypeReference(qname, context, input);
   if (resolved) return resolved;
   return unresolved(reference);
 }

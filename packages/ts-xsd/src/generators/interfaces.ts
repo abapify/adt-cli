@@ -93,33 +93,73 @@ interface InterfaceCodeOptions {
   addJsDoc: boolean;
 }
 
+interface MutableSchemaModuleFields {
+  $filename?: string;
+  $imports?: readonly Schema[];
+  $includes?: readonly Schema[];
+}
+
+/**
+ * Copy only the linked-schema shell graph for flattening and give every schema
+ * object one collision-free root-level module name. Loader `$filename` values
+ * are lexical to the importing document (a sibling imported from `sub/base.xsd`
+ * can be just `leaf.xsd`), so they are not canonical module identities. The
+ * flattened type is self-contained; these synthetic names exist only inside
+ * the in-memory type-checking project. Declaration objects are intentionally
+ * shared so QName provenance and resolver clone identity are unchanged.
+ */
+function canonicalFlatteningModuleGraph(schema: Schema): Schema {
+  const copies = new Map<Schema, Schema>();
+  let nextModuleIndex = 0;
+
+  function copySchema(current: Schema): Schema {
+    const existing = copies.get(current);
+    if (existing) return existing;
+
+    const copy: Schema = { ...current };
+    copies.set(current, copy);
+    copyResolvedDeclarationOrigins(current, copy);
+
+    const mutable = copy as MutableSchemaModuleFields;
+    mutable.$filename = `module${nextModuleIndex}.xsd`;
+    nextModuleIndex += 1;
+    if (current.$imports) {
+      mutable.$imports = current.$imports.map((imported) =>
+        copySchema(imported),
+      );
+    }
+    if (current.$includes) {
+      mutable.$includes = current.$includes.map((included) =>
+        copySchema(included),
+      );
+    }
+    return copy;
+  }
+
+  return copySchema(schema);
+}
+
 function flattenedGenerationSchema(input: {
   schema: Schema;
   flatten: boolean;
 }): Schema {
   const { schema, flatten } = input;
   if (!flatten) return schema;
-  if (!schema.$filename?.includes('/')) return schema;
-  const copied = {
-    ...schema,
-    $filename: `${getBaseName(schema.$filename.replace(/\.xsd$/, ''))}.xsd`,
-  };
-  copyResolvedDeclarationOrigins(schema, copied);
-  return copied;
+  return canonicalFlatteningModuleGraph(schema);
 }
 
 function generateInterfaceCode(options: InterfaceCodeOptions): string {
   const project = options.flatten
     ? new Project({ useInMemoryFileSystem: true })
     : undefined;
-  const additionalSourceFiles =
-    options.flatten && project
-      ? dependencySourceFiles(options.targetSchema, project)
-      : [];
   const generationSchema = flattenedGenerationSchema({
     schema: options.targetSchema,
     flatten: options.flatten,
   });
+  const additionalSourceFiles =
+    options.flatten && project
+      ? dependencySourceFiles(generationSchema, project)
+      : [];
   return generateInterfacesFromSchema(generationSchema, {
     rootTypeName:
       options.flatten && options.hasRootElements ? options.rootTypeName : null,

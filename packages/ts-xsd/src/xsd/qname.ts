@@ -10,6 +10,24 @@ export interface ParsedSchemaQName {
   chameleonAdjusted: boolean;
 }
 
+/**
+ * True when schema-document namespace metadata proves that an unprefixed QName
+ * is a no-namespace reference: there is no default binding and no chameleon
+ * include transformation assigned a namespace.
+ */
+export function isDocumentedNoNamespaceQName(
+  qname: Pick<
+    ParsedSchemaQName,
+    'prefix' | 'namespaceUri' | 'chameleonAdjusted'
+  >,
+  lexicalSchema: Schema | undefined,
+): boolean {
+  if (qname.prefix) return false;
+  if (qname.namespaceUri !== undefined) return false;
+  if (qname.chameleonAdjusted) return false;
+  return lexicalSchema?.$xmlns !== undefined;
+}
+
 function normalizedNamespace(
   namespace: string | undefined,
 ): string | undefined {

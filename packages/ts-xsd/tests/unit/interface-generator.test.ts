@@ -129,7 +129,7 @@ describe('Interface Generator', () => {
         name: 'Employee',
         complexContent: {
           extension: {
-            base: 'Person',
+            base: 'ns:Person',
             attribute: [{ name: 'role', type: 'xsd:string' }],
           },
         },
