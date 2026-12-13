@@ -47,24 +47,26 @@ const scorecardRows: ScorecardRowData[] = [
         enforced before allows and are also projected into static startup MCP
         tools/list discovery by omitting denied operations or enum actions. The
         CLI evaluates the same policy in one central pre-action boundary when
-        explicitly configured, and optional local JSONL audit events are
-        available.
+        explicitly configured. Trusted programmatic callers can explicitly opt
+        into the shared SDK/service enforcement helper, and optional local JSONL
+        audit events are available.
       </>
     ),
     boundary: (
       <>
         CLI enforcement is opt-in, plugin sandboxing is incomplete, direct
-        SDK/service calls and future REST writes are outside the CLI boundary,
-        and local audit is not a centralized audit pipeline. Destination-aware
-        scoped invocation already provides narrower operation/tool filtering;
-        abapify still lacks ARC-1-style hosted multi-user governance, centrally
-        governed per-user quota policy, dynamic per-request identity- and
-        feature-driven schema pruning across the general MCP surface, and
-        validated BTP operation evidence. The explicit hyperfocused MCP surface
-        exists, but it does not support destination/scoped execution in this
-        slice. Its optional local HTTP per-principal tool-call quota is disabled
-        by default and scoped in memory to each HTTP handler, not hosted
-        governance.
+        SDK/service calls are outside enforcement unless callers explicitly use
+        the SDK/service helper, arbitrary plugin internals are not contained,
+        future REST writes are unimplemented, and local audit is not a
+        centralized audit pipeline. Destination-aware scoped invocation already
+        provides narrower operation/tool filtering; abapify still lacks
+        ARC-1-style hosted multi-user governance, centrally governed per-user
+        quota policy, dynamic per-request identity- and feature-driven schema
+        pruning across the general MCP surface, and validated BTP operation
+        evidence. The explicit hyperfocused MCP surface exists, but it does not
+        support destination/scoped execution in this slice. Its optional local
+        HTTP per-principal tool-call quota is disabled by default and scoped in
+        memory to each HTTP handler, not hosted governance.
       </>
     ),
     links: (
@@ -556,8 +558,9 @@ function WriteSafetyRow(): React.JSX.Element {
         projection exists, but dynamic schema pruning and destination/scoped
         hyperfocused execution are still absent. The remaining boundary is
         material: CLI enforcement is opt-in, plugin sandboxing is incomplete,
-        direct SDK/service calls and future REST writes are outside that CLI
-        boundary, and local audit is not a centralized audit pipeline.
+        direct SDK/service calls are outside enforcement unless callers
+        explicitly use the SDK/service helper, future REST writes are
+        unimplemented, and local audit is not a centralized audit pipeline.
         <EvidenceLine>
           <Evidence href="/security#shared-write-safety-policy-enforcement">
             write-safety posture

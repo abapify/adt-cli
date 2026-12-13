@@ -596,8 +596,62 @@ is controlled only to the extent that the executing canonical command path has
 an exact inventory binding; otherwise shared unknown-operation semantics apply.
 Generic `fetch`, `repl`, and `proxy` commands remain dynamic/external-risk
 operations and are not downgraded by parsing URLs, methods, or interactive
-input. Direct SDK/service calls outside the CLI and future REST writes do not
-automatically pass through this CLI boundary.
+input. Direct SDK/service calls outside the CLI do not automatically pass
+through this CLI boundary.
+
+### Explicit SDK/service enforcement boundary
+
+`@abapify/adt-services` exposes `runWriteSafetySdkOperation` as an explicit
+opt-in boundary for trusted programmatic callers. The caller supplies a
+write-safety policy and exact `sdk` invocation metadata for real public
+service/SDK operations, plus optional audit runtime metadata. The helper uses
+the same shared evaluator and audit loop as the adapters. A denied mutation is
+rejected before the protected callback is invoked; an audit failure for a
+selected allow also prevents invocation. Allowed work runs inside the shared
+AsyncLocalStorage runtime scope, so a mutation request using the shared ADT
+HTTP path is still re-evaluated with its effective `corrNr` immediately before
+dispatch.
+
+This is deliberately not ambient SDK protection. Importing
+`@abapify/adt-services`, constructing a client directly, or calling a service
+outside the helper does not activate a policy. The exact invocation metadata is
+part of the trusted-caller contract, and code using embedding-supplied clients
+or transports that bypass the shared ADT hook remains outside the effective
+transport seam. Non-HTTP in-process mutations are likewise outside the
+pre-dispatch hook even when they occur inside a callback.
+
+Nested activation is fail-loud. If CLI or MCP has already activated a
+write-safety runtime context, calling the SDK helper inside that execution is
+rejected rather than replacing the operator-selected adapter policy with a
+more permissive embedding policy. The implementation does not claim an
+automatic conjunctive merge of unrelated policy, invocation, and audit
+contexts. Code composing operations inside an adapter-enforced execution must
+rely on the outer boundary or move explicit enforcement outside it.
+
+Plugin behavior follows the same honest boundary model. First-party or
+configuration-loaded plugin operations reached through CLI/MCP remain governed
+by those adapter boundaries. Direct programmatic plugin or embedding code may
+use `runWriteSafetySdkOperation` around exact shared service invocations.
+Unwrapped plugin internals are not sandboxed merely because the same plugin can
+also expose an enforced CLI command or MCP tool.
+
+The inventory now binds verified public SDK members for the object operations
+in this slice, including `createAdtObject`, `deleteAdtObjectTyped`,
+`deleteAdtObjectByUri`, and `cloneAdtObject`, alongside already bound service
+members such as `CheckinService.checkin`, `ImportService.importObject`, and
+`CtsTransportLifecycleService.delete`. Unverified public members are not
+claimed as covered; they remain subject to unknown-operation semantics until
+exact source-backed bindings are added.
+
+Future REST writes are contractually predefined but intentionally not
+implemented here. Before any REST object write, activation, lock, unlock, or
+transport-mutation endpoint is added, that endpoint must have exact
+`surface: 'rest'` operation metadata and inventory evidence, server-owned
+write-policy resolution, initial audit/enforcement before SAP mutation
+dispatch, runtime activation for effective-correlation re-evaluation, and
+bounded denial/audit-failure responses. REST bearer authentication proves
+caller authentication only; it is not write authorization, and future REST
+write posture must not accidentally inherit CLI opt-in environment variables.
 
 ### Local write-safety audit events
 
@@ -611,12 +665,14 @@ itself activate the opt-in CLI write-policy evaluator; CLI policy still comes
 from the documented CLI write-safety policy configuration.
 
 Events contain the schema version, timestamp, per-invocation UUID correlation
-id, surface (`cli` or `mcp` today, with `sdk`/`rest` retained in the contract
-for future surfaces), operation, optional action, allow/deny decision, reason
-code/reason, policy version, evaluation point (`surface` or
-`effective-transport`), exact object/package/transport metadata when known,
-inventory entry id, effective risk classes, unknown/input-dependent/mutation
-suppression flags, and truthful principal metadata when genuinely known. MCP
+id, surface (`cli` or `mcp` through the adapters, and `sdk` when the explicit
+programmatic helper supplies audit metadata; `rest` is retained in the contract
+for the future contract-defined surface), operation, optional action,
+allow/deny decision, reason code/reason, policy version, evaluation point
+(`surface` or `effective-transport`), exact object/package/transport metadata
+when known, inventory entry id, effective risk classes,
+unknown/input-dependent/mutation suppression flags, and truthful principal
+metadata when genuinely known. MCP
 records trusted transport identity only when the existing request-identity
 hook provides it. A connection username is labeled as `connection-username`
 only when that input actually establishes the connection used by the
@@ -662,6 +718,8 @@ Evidence:
 
 - [shared policy contract and evaluator](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy.ts)
 - [write-safety inventory matching](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/policy-inventory.ts)
+- [explicit SDK/service enforcement boundary](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/enforcement.ts)
+- [SDK/service enforcement tests](https://github.com/abapify/adt-cli/blob/main/packages/adt-services/src/write-safety/enforcement.test.ts)
 - [MCP write-safety configuration](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/write-safety-config.ts)
 - [MCP invocation adapter](https://github.com/abapify/adt-cli/blob/main/packages/adt-mcp/src/lib/tools/write-safety.ts)
 - [CLI write-safety boundary and adapter](https://github.com/abapify/adt-cli/blob/main/packages/adt-cli/src/lib/write-safety.ts)
@@ -740,10 +798,11 @@ around them today rather than assuming undocumented controls exist.
 
 1. **No complete cross-surface write-policy control plane yet.** A centralized
    shared write-policy evaluator exists, MCP tool registration enforces it by
-   default, and the CLI enforces it when explicitly configured. Direct
-   SDK/service callers outside those adapters, arbitrary plugin internals, and
-   future REST write behavior do not yet flow through one universal control
-   plane.
+   default, the CLI enforces it when explicitly configured, and trusted
+   programmatic callers can explicitly opt into the SDK/service helper. Direct
+   SDK/service callers that do not opt in, arbitrary unwrapped plugin internals,
+   embedding-supplied bypass transports, non-HTTP in-process mutations, and
+   future REST write behavior do not flow through one universal control plane.
 2. **No ARC-style hosted operator control plane yet.** The shared evaluator
    can express write/risk gates plus object, package, and transport scopes, and
    MCP tool registration applies it across the registered tool surface. There
@@ -773,8 +832,11 @@ around them today rather than assuming undocumented controls exist.
    the pre-action hook is not a sandbox for dynamic plugin module loading or
    arbitrary downstream plugin behavior.
 6. **No full REST write gateway or complete TUI claim.** REST object writes
-   are intentionally absent today, and the TUI remains an emerging read-only
-   exploration surface.
+   are intentionally absent today. Their future contract is predefined above —
+   exact `rest` inventory identities, server-owned policy enforcement, audit,
+   effective-correlation runtime activation, and authentication separate from
+   write authorization — but no REST write endpoint exists yet. The TUI remains
+   an emerging read-only exploration surface.
 
 The public [comparison page](/comparison) tracks these product-parity themes
 against ARC-1 conceptually. Follow repository changelog entries, tests, and

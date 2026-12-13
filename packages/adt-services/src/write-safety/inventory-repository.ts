@@ -30,6 +30,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'create_srvd',
         ]),
         ...cli(OBJECT_CREATE_CLI_COMMANDS),
+        ...sdk(['createAdtObject']),
       ],
       objectRelevance: 'direct-input',
       packageRelevance: 'optional-input',
@@ -202,6 +203,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
       surfaceBindings: [
         ...mcp(['clone_object']),
         ...mcp(['sap_write'], 'clone_object'),
+        ...sdk(['cloneAdtObject']),
       ],
       objectRelevance: 'direct-input',
       packageRelevance: 'optional-input',
@@ -490,6 +492,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'delete_srvd',
         ]),
         ...cli(OBJECT_DELETE_CLI_COMMANDS),
+        ...sdk(['deleteAdtObjectTyped', 'deleteAdtObjectByUri']),
       ],
       objectRelevance: 'direct-input',
       packageRelevance: 'derived',
@@ -534,6 +537,11 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
           'adt-services',
           'packages/adt-services/src/services/object-deletion/service.ts',
           'deleteAdtObjectTyped',
+        ),
+        ev(
+          'adt-services',
+          'packages/adt-services/src/services/object-deletion/service.ts',
+          'deleteAdtObjectByUri',
         ),
         ev(
           'cli',
