@@ -1,14 +1,8 @@
 import type { Argument, Command, Option } from 'commander';
 import { createCLI } from '@abapify/adt-cli';
-import {
-  code,
-  escapeCell,
-  escapeText,
-  frontmatter,
-  generatedNote,
-  summary,
-  table,
-} from './markdown';
+import { frontmatter, generatedNote, summary, table } from './markdown';
+import { code } from './inline-code';
+import { escapeCell, escapeText } from './escape';
 
 type CliCommandPlugin = NonNullable<
   NonNullable<Parameters<typeof createCLI>[0]>['preloadedPlugins']

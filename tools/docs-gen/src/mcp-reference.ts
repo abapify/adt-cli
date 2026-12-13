@@ -2,15 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { registerTools, type McpToolSurface } from '@abapify/adt-mcp';
 import { z } from 'zod';
-import {
-  code,
-  escapeCell,
-  escapeText,
-  frontmatter,
-  generatedNote,
-  summary,
-  table,
-} from './markdown';
+import { frontmatter, generatedNote, summary, table } from './markdown';
+import { code } from './inline-code';
+import { escapeCell, escapeText } from './escape';
 
 const GITHUB_BLOB = 'https://github.com/abapify/adt-cli/blob/main/';
 
@@ -206,14 +200,14 @@ function numericRangeNote(s: JsonSchema): string | undefined {
 
 function constraintNotes(s: JsonSchema): string[] {
   const ranges: [string, number | undefined, number | undefined][] = [
-    ['Length', s.minLength ?? 0, s.maxLength],
-    ['Items', s.minItems ?? 0, s.maxItems],
+    ['Length', s.minLength, s.maxLength],
+    ['Items', s.minItems, s.maxItems],
   ];
   const notes = [numericRangeNote(s)];
   notes.push(
     ...ranges
       .filter(([, lo, hi]) => lo !== undefined || hi !== undefined)
-      .map(([label, lo, hi]) => `${label}: ${lo ?? '∞'}–${hi ?? '∞'}.`),
+      .map(([label, lo, hi]) => `${label}: ${lo ?? 0}–${hi ?? '∞'}.`),
   );
   if (s.pattern !== undefined) notes.push(`Pattern: \`${s.pattern}\`.`);
   return notes.filter((note): note is string => note !== undefined);
