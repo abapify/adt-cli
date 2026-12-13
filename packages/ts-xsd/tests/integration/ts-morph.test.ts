@@ -4,7 +4,7 @@
  * Tests schema to ts-morph SourceFile conversion with real XSD schemas
  * and verifies generated TypeScript output.
  *
- * Output files: tests/integration/generated/ts-morph/
+ * Output files: tmp/ts-xsd/integration/ts-morph/
  */
 
 import { describe, test as it, before } from 'node:test';
@@ -14,7 +14,11 @@ import { join } from 'node:path';
 import { schemaToSourceFile, flattenType } from '../../src/codegen/ts-morph';
 import type { Schema } from '../../src/xsd/types';
 
-const OUTPUT_DIR = join(import.meta.dirname, 'generated/ts-morph');
+const OUTPUT_DIR = join(
+  import.meta.dirname,
+  '../../../..',
+  'tmp/ts-xsd/integration/ts-morph',
+);
 
 function writeOutput(filename: string, content: string): void {
   if (!existsSync(OUTPUT_DIR)) {

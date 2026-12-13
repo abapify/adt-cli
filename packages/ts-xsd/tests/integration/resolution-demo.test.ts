@@ -39,7 +39,11 @@ import type { CodegenConfig } from '../../src/codegen/types';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = join(__dirname, '../fixtures/resolution-demo');
-const generatedDir = join(__dirname, 'generated/resolution-demo');
+const generatedDir = join(
+  __dirname,
+  '../../../..',
+  'tmp/ts-xsd/integration/resolution-demo',
+);
 
 // Output directories for each variant
 const outputDirs = {
