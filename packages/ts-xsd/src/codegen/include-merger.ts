@@ -36,7 +36,8 @@ function mergeNamespaceBindings(
   schema: Schema,
   includedSchemas: readonly Schema[],
 ): Schema['$xmlns'] {
-  const merged = { ...(schema.$xmlns ?? {}) };
+  const merged: Record<string, string> = {};
+  Object.assign(merged, schema.$xmlns);
   for (const includedSchema of includedSchemas) {
     for (const [prefix, namespace] of Object.entries(
       includedSchema.$xmlns ?? {},

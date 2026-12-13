@@ -2,36 +2,29 @@
  * XML 1.0 character validation.
  */
 
-const XML_WHITESPACE_CODE_UNITS: ReadonlySet<number> = new Set([0x9, 0xa, 0xd]);
+const XML_LEGAL_CODE_POINT_RANGES = [
+  { start: 0x9, end: 0xa },
+  { start: 0xd, end: 0xd },
+  { start: 0x20, end: 0xd7ff },
+  { start: 0xe000, end: 0xfffd },
+  { start: 0x10000, end: 0x10ffff },
+] as const;
 
-function isLegalXmlCodeUnit(input: string, index: number): boolean {
-  const code = input.charCodeAt(index);
-  if (XML_WHITESPACE_CODE_UNITS.has(code)) return true;
-  if (code < 0x20) return false;
-  if (code <= 0xd7ff) return true;
-  if (code < 0xe000) return false;
-  return code <= 0xfffd;
-}
-
-function isSupplementaryPair(input: string, index: number): boolean {
-  const first = input.charCodeAt(index);
-  const second = input.charCodeAt(index + 1);
-  if (first < 0xd800) return false;
-  if (first > 0xdbff) return false;
-  if (second < 0xdc00) return false;
-  return second <= 0xdfff;
+function isLegalXmlCodePoint(code: number): boolean {
+  for (const range of XML_LEGAL_CODE_POINT_RANGES) {
+    if (code < range.start) return false;
+    if (code <= range.end) return true;
+  }
+  return false;
 }
 
 /** Reject code points outside the XML 1.0 character range. */
 export function assertLegalXmlCharacters(xml: string): void {
-  for (let index = 0; index < xml.length; index += 1) {
-    if (isSupplementaryPair(xml, index)) {
-      index += 1;
-      continue;
-    }
-    if (!isLegalXmlCodeUnit(xml, index)) {
-      const hex = xml.charCodeAt(index).toString(16).padStart(4, '0');
-      throw new Error(`Invalid XML: illegal XML character U+${hex}`);
-    }
+  for (const character of xml) {
+    const code = character.codePointAt(0);
+    if (code === undefined || isLegalXmlCodePoint(code)) continue;
+
+    const hex = code.toString(16).padStart(4, '0');
+    throw new Error(`Invalid XML: illegal XML character U+${hex}`);
   }
 }
