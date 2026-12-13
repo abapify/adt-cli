@@ -1175,8 +1175,8 @@ function collectNamedGroup(
 function tsStringLiteral(value: string): string {
   const jsonEncoded = JSON.stringify(value).slice(1, -1);
   const singleQuoted = jsonEncoded
-    .replaceAll('\\"', '"')
-    .replaceAll("'", "\\'");
+    .replaceAll(String.raw`\"`, '"')
+    .replaceAll("'", String.raw`\'`);
   return `'${singleQuoted}'`;
 }
 
