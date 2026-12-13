@@ -82,7 +82,11 @@ describe('XML property names', () => {
 describe('Interface Generator', () => {
   // Simple schema with one complex type
   const simpleSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'person', type: 'ns:Person' }],
     complexType: [
@@ -109,7 +113,11 @@ describe('Interface Generator', () => {
 
   // Schema with inheritance
   const inheritanceSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'employee', type: 'ns:Employee' }],
     complexType: [
@@ -151,7 +159,11 @@ describe('Interface Generator', () => {
 
   // Schema with nested elements
   const nestedSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'order', type: 'ns:Order' }],
     complexType: [
@@ -211,6 +223,8 @@ describe('Interface Generator', () => {
     // This test now uses a merged schema with all types flattened.
     const mergedDeepSchema = {
       $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        xsd: 'http://www.w3.org/2001/XMLSchema',
         l1: 'http://l1',
         l2: 'http://l2',
         l3: 'http://l3',
@@ -260,8 +274,45 @@ describe('Interface Generator', () => {
       ],
     } as const;
 
+    const linkedMergedDeepSchema = {
+      ...mergedDeepSchema,
+      $imports: [
+        {
+          $filename: 'l1.xsd',
+          targetNamespace: 'http://l1',
+          $xmlns: {
+            xsd: 'http://www.w3.org/2001/XMLSchema',
+            l1: 'http://l1',
+          },
+          complexType: [mergedDeepSchema.complexType[0]],
+        },
+        {
+          $filename: 'l2.xsd',
+          targetNamespace: 'http://l2',
+          $xmlns: {
+            xsd: 'http://www.w3.org/2001/XMLSchema',
+            l1: 'http://l1',
+            l2: 'http://l2',
+          },
+          complexType: [mergedDeepSchema.complexType[1]],
+        },
+        {
+          $filename: 'l3.xsd',
+          targetNamespace: 'http://l3',
+          $xmlns: {
+            xsd: 'http://www.w3.org/2001/XMLSchema',
+            l2: 'http://l2',
+            l3: 'http://l3',
+          },
+          complexType: [
+            mergedDeepSchema.complexType[2],
+            mergedDeepSchema.complexType[3],
+          ],
+        },
+      ],
+    };
     const { code: output } = generateInterfaces(
-      mergedDeepSchema as unknown as Schema,
+      linkedMergedDeepSchema as unknown as Schema,
     );
 
     // The simplified generator flattens inheritance
@@ -300,7 +351,11 @@ describe('Interface Generator', () => {
 
   // Schema with simpleType enum
   const enumSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'status', type: 'ns:StatusType' }],
     simpleType: [
@@ -345,7 +400,11 @@ describe('Interface Generator', () => {
 
   // Schema with simpleContent (text with attributes)
   const simpleContentSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'price', type: 'ns:PriceType' }],
     complexType: [
@@ -386,7 +445,12 @@ describe('Interface Generator', () => {
   // Schema with include - for the new generator, we merge schemas first
   // NOTE: The new generator expects pre-merged schemas (via resolveSchema)
   const mergedIncludeSchema = {
-    $xmlns: { base: 'http://base', main: 'http://main' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      base: 'http://base',
+      main: 'http://main',
+    },
     targetNamespace: 'http://main',
     element: [{ name: 'item', type: 'main:ItemType' }],
     complexType: [
@@ -408,8 +472,22 @@ describe('Interface Generator', () => {
   it('should resolve types from include schemas', () => {
     // NOTE: The simplified generator flattens inheritance instead of using extends.
     // This is by design - it produces simpler, self-contained interfaces.
+    const schemaWithImportProvenance = {
+      ...mergedIncludeSchema,
+      $imports: [
+        {
+          $filename: 'base.xsd',
+          targetNamespace: 'http://base',
+          $xmlns: {
+            xsd: 'http://www.w3.org/2001/XMLSchema',
+            base: 'http://base',
+          },
+          complexType: [mergedIncludeSchema.complexType[0]],
+        },
+      ],
+    };
     const { code: output } = generateInterfaces(
-      mergedIncludeSchema as unknown as Schema,
+      schemaWithImportProvenance as unknown as Schema,
     );
 
     // ItemType should have all properties (flattened from BaseType)
@@ -426,7 +504,11 @@ describe('Interface Generator', () => {
 
   // Schema with group reference
   const groupSchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     group: [
       {
@@ -473,7 +555,11 @@ describe('Interface Generator', () => {
 
   // Schema with any element
   const anySchema = {
-    $xmlns: { ns: 'http://example.com' },
+    $xmlns: {
+      xs: 'http://www.w3.org/2001/XMLSchema',
+      xsd: 'http://www.w3.org/2001/XMLSchema',
+      ns: 'http://example.com',
+    },
     targetNamespace: 'http://example.com',
     element: [{ name: 'container', type: 'ns:ContainerType' }],
     complexType: [
@@ -512,6 +598,8 @@ describe('Interface Generator', () => {
     // the referenced namespace instead of flattening away its provenance.
     const baseSchema = {
       $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        xsd: 'http://www.w3.org/2001/XMLSchema',
         base: 'http://base.example.com',
       },
       targetNamespace: 'http://base.example.com',
@@ -528,6 +616,8 @@ describe('Interface Generator', () => {
     } as const;
     const mergedSchema = {
       $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        xsd: 'http://www.w3.org/2001/XMLSchema',
         base: 'http://base.example.com',
         container: 'http://container.example.com',
       },
@@ -580,6 +670,8 @@ describe('Interface Generator', () => {
     // Additional test: non-W3C attributes like ecore:name should be ignored
     const schemaWithEcoreName = {
       $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        xsd: 'http://www.w3.org/2001/XMLSchema',
         ns: 'http://example.com',
         ecore: 'http://www.eclipse.org/emf/2002/Ecore',
       },

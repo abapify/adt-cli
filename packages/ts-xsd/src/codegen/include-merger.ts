@@ -1,4 +1,5 @@
 import type { Import as XsdImport, Schema } from '../xsd/types';
+import { copyResolvedDeclarationOrigins } from '../xsd/resolve';
 
 function collectIncludedSchemas(
   schema: Schema,
@@ -92,7 +93,7 @@ export function mergeIncludedDeclarations(schema: Schema): Schema {
   const linkedImports = mergeLinkedImports(schemas);
   const importDeclarations = mergeImportDeclarations(schemas);
 
-  return {
+  const merged: Schema = {
     ...schema,
     ...(xmlns ? { $xmlns: xmlns } : {}),
     ...(linkedImports ? { $imports: linkedImports } : {}),
@@ -123,4 +124,6 @@ export function mergeIncludedDeclarations(schema: Schema): Schema {
       (included) => included.attributeGroup,
     ),
   };
+  copyResolvedDeclarationOrigins(schema, merged);
+  return merged;
 }

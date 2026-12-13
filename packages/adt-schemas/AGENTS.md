@@ -153,8 +153,12 @@ export default {
 ### Type Resolution
 
 - `$imports` links schemas for cross-schema type resolution
-- `base: "abapoo:AbapOoObject"` resolves to `AbapOoObject` interface
-- Namespace prefixes are stripped during resolution
+- `base: "abapoo:AbapOoObject"` resolves to the `AbapOoObject` declaration in
+  the namespace bound to `abapoo` in the declaring schema document
+- Type identity is `(namespace name, local name)`; namespace prefixes are not
+  stripped into a single local-name namespace during interface generation
+- Legacy unqualified local-name fallback is retained only for incomplete
+  in-memory fixtures whose namespace cannot be inferred
 
 ## Common Tasks
 

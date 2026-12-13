@@ -133,17 +133,32 @@ function findRefElementInSchema(
  * document schema. Namespace-unresolvable references fail closed rather than
  * binding a same-named element from a foreign namespace.
  */
+function applyUnprefixedNamespaceOverride(
+  ref: ElementRefName,
+  override: string | undefined,
+): ElementRefName {
+  if (ref.prefix) return ref;
+  if (ref.namespace !== undefined) return ref;
+  if (override === undefined) return ref;
+  return { ...ref, namespace: override };
+}
+
 export function resolveElementReference(
   ref: string,
-  schema: Schema,
+  lexicalSchema: Schema,
+  lookupSchema: Schema = lexicalSchema,
+  unprefixedNamespaceOverride?: string,
 ): LocalElement {
-  const parsedRef = parseElementRefName(ref, schema);
+  const parsedRef = applyUnprefixedNamespaceOverride(
+    parseElementRefName(ref, lexicalSchema),
+    unprefixedNamespaceOverride,
+  );
   if (!parsedRef.namespaceKnown) {
     throw new Error(
       `Cannot generate TypeScript interfaces: element reference "${ref}" uses unbound namespace prefix "${parsedRef.prefix}". Declare the prefix in schema $xmlns.`,
     );
   }
-  const element = findRefElementInSchema(parsedRef, schema, new Map());
+  const element = findRefElementInSchema(parsedRef, lookupSchema, new Map());
   if (!element) {
     const namespaceDescription = parsedRef.namespace
       ? `namespace "${parsedRef.namespace}"`

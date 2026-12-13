@@ -9,13 +9,20 @@
  * 2. flatten: true - Generates a single flattened type with all nested types inlined
  */
 
+import { Project, type SourceFile } from 'ts-morph';
 import type {
   GeneratorPlugin,
   TransformContext,
   GeneratedFile,
 } from '../codegen/types';
 import { generateInterfaces as generateInterfacesFromSchema } from '../codegen/interface-generator';
-import { resolveSchema } from '../xsd/resolve';
+import { schemaToSourceFile } from '../codegen/ts-morph';
+import {
+  collectTransitiveImports,
+  copyResolvedDeclarationOrigins,
+  resolveSchema,
+} from '../xsd/resolve';
+import type { Schema } from '../xsd/types';
 
 // ============================================================================
 // Options
@@ -49,10 +56,78 @@ function getBaseName(schemaName: string): string {
   return parts.at(-1) ?? schemaName;
 }
 
-function deriveRootTypeName(schemaName: string, pattern: string): string {
-  const baseName = getBaseName(schemaName);
+function deriveRootTypeName(input: {
+  schemaName: string;
+  pattern: string;
+}): string {
+  const baseName = getBaseName(input.schemaName);
   const capitalized = baseName.charAt(0).toUpperCase() + baseName.slice(1);
-  return pattern.replace('{name}', baseName).replace('{Name}', capitalized);
+  return input.pattern
+    .replace('{name}', baseName)
+    .replace('{Name}', capitalized);
+}
+
+/**
+ * Flattened output is self-contained, but intermediate interface generation
+ * intentionally uses imports for foreign namespace declarations. Generate those
+ * dependencies into the same in-memory project so the TypeScript type checker
+ * can expand imported aliases instead of degrading them to `any` or preserving
+ * an unresolvable `*Import` type name.
+ */
+function dependencySourceFiles(schema: Schema, project: Project): SourceFile[] {
+  return collectTransitiveImports(schema).map(
+    (imported) =>
+      schemaToSourceFile(imported, {
+        project,
+        rootTypeName: null,
+        addJsDoc: false,
+      }).sourceFile,
+  );
+}
+
+interface InterfaceCodeOptions {
+  targetSchema: Schema;
+  rootTypeName: string;
+  flatten: boolean;
+  hasRootElements: boolean;
+  addJsDoc: boolean;
+}
+
+function flattenedGenerationSchema(input: {
+  schema: Schema;
+  flatten: boolean;
+}): Schema {
+  const { schema, flatten } = input;
+  if (!flatten) return schema;
+  if (!schema.$filename?.includes('/')) return schema;
+  const copied = {
+    ...schema,
+    $filename: `${getBaseName(schema.$filename.replace(/\.xsd$/, ''))}.xsd`,
+  };
+  copyResolvedDeclarationOrigins(schema, copied);
+  return copied;
+}
+
+function generateInterfaceCode(options: InterfaceCodeOptions): string {
+  const project = options.flatten
+    ? new Project({ useInMemoryFileSystem: true })
+    : undefined;
+  const additionalSourceFiles =
+    options.flatten && project
+      ? dependencySourceFiles(options.targetSchema, project)
+      : [];
+  const generationSchema = flattenedGenerationSchema({
+    schema: options.targetSchema,
+    flatten: options.flatten,
+  });
+  return generateInterfacesFromSchema(generationSchema, {
+    rootTypeName:
+      options.flatten && options.hasRootElements ? options.rootTypeName : null,
+    addJsDoc: options.addJsDoc,
+    flatten: options.flatten,
+    project,
+    additionalSourceFiles,
+  }).code;
 }
 
 // ============================================================================
@@ -88,59 +163,47 @@ export function interfaces(options: InterfacesOptions = {}): GeneratorPlugin {
 
     transform(ctx: TransformContext): GeneratedFile[] {
       const { schema, source } = ctx;
+      const rootTypeName = deriveRootTypeName({
+        schemaName: schema.name,
+        pattern: rootTypePattern,
+      });
 
-      const rootTypeName = deriveRootTypeName(schema.name, rootTypePattern);
-
-      // Always resolve the schema to merge all imports into one flat schema
-      // This ensures all types are available in a single source file
-      // keepImportsRef preserves $imports so element refs from imported schemas can be resolved
+      // Always resolve the schema to merge all imports into one flat schema.
+      // keepImportsRef preserves lexical provenance inputs for foreign declarations.
       const targetSchema = resolveSchema(schema.schema, {
         keepImportsRef: true,
       });
+      const hasRootElements = Boolean(targetSchema.element?.length);
 
-      // Check if resolved schema has root elements (check AFTER resolution for imported elements)
-      const hasRootElements =
-        targetSchema.element && targetSchema.element.length > 0;
+      // Flattened output is self-contained; dependency schemas without root
+      // elements do not need their own output file.
+      if (flatten && !hasRootElements) return [];
 
-      // When flatten=true, skip dependency schemas (no root elements)
-      // Their types are already inlined into the schemas that use them
-      if (flatten && !hasRootElements) {
-        return []; // Skip - no file generated
-      }
-
-      // Generate interfaces
-      // When flatten=false, disable root type generation (just interfaces)
-      // When flatten=true, generate root type for the primary element
-      const { code } = generateInterfacesFromSchema(targetSchema, {
-        rootTypeName: flatten && hasRootElements ? rootTypeName : null,
-        addJsDoc,
+      const code = generateInterfaceCode({
+        targetSchema,
+        rootTypeName,
         flatten,
+        hasRootElements,
+        addJsDoc,
       });
-
-      // Build output
-      const lines: string[] = [];
-
-      if (header) {
-        lines.push(
-          '/**',
-          ' * Auto-generated TypeScript interfaces from XSD',
-          ' * DO NOT EDIT - Generated by ts-xsd codegen',
-          ` * Source: ${source.name}/${schema.name}.xsd`,
-          flatten ? ' * Mode: Flattened' : ' * Mode: Interfaces',
-          ' */',
-          '',
-        );
-      }
-
-      lines.push(code);
-
-      const fileName = filePattern
-        .replace('{name}', schema.name)
-        .replace('{source}', source.name);
+      const lines = header
+        ? [
+            '/**',
+            ' * Auto-generated TypeScript interfaces from XSD',
+            ' * DO NOT EDIT - Generated by ts-xsd codegen',
+            ` * Source: ${source.name}/${schema.name}.xsd`,
+            flatten ? ' * Mode: Flattened' : ' * Mode: Interfaces',
+            ' */',
+            '',
+            code,
+          ]
+        : [code];
 
       return [
         {
-          path: fileName,
+          path: filePattern
+            .replace('{name}', schema.name)
+            .replace('{source}', source.name),
           content: lines.join('\n'),
         },
       ];

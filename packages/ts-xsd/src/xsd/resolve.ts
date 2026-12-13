@@ -26,7 +26,86 @@ import type {
   All,
   Any,
 } from './types';
+import {
+  expandedQNameKey,
+  parseSchemaQName,
+  type ParsedSchemaQName,
+} from './qname';
 import { SchemaTraverser, stripNsPrefix } from './traverser';
+
+function normalizedNamespace(
+  namespace: string | undefined,
+): string | undefined {
+  return namespace || undefined;
+}
+
+/**
+ * Assign the effective target namespace for every linked schema document.
+ * xs:include is the only edge that inherits a namespace: a no-namespace
+ * included schema becomes part of the including namespace (chameleon include).
+ * xs:import never inherits the importer's namespace.
+ */
+function collectEffectiveSchemaNamespaces(
+  schema: Schema,
+): WeakMap<Schema, string | undefined> {
+  const namespaces = new WeakMap<Schema, string | undefined>();
+  const visiting = new Set<Schema>();
+
+  function walk(current: Schema, inherited: string | undefined): void {
+    if (namespaces.has(current) || visiting.has(current)) return;
+    visiting.add(current);
+    const effective = normalizedNamespace(current.targetNamespace) ?? inherited;
+    namespaces.set(current, effective);
+    for (const included of current.$includes ?? []) {
+      walk(included, effective);
+    }
+    for (const imported of current.$imports ?? []) {
+      walk(imported, undefined);
+    }
+    visiting.delete(current);
+  }
+
+  walk(schema, normalizedNamespace(schema.targetNamespace));
+  return namespaces;
+}
+
+/**
+ * Object-identity provenance for declarations cloned while resolveSchema
+ * expands inheritance or substitution groups. The WeakMap is keyed by the
+ * returned schema object, so it does not alter the W3C schema shape or appear
+ * in serialized schema literals.
+ */
+const resolvedDeclarationOrigins = new WeakMap<
+  Schema,
+  WeakMap<object, object>
+>();
+
+/** Preserve clone provenance when a resolved schema object is shallow-copied. */
+export function copyResolvedDeclarationOrigins(
+  sourceSchema: Schema,
+  targetSchema: Schema,
+): void {
+  const origins = resolvedDeclarationOrigins.get(sourceSchema);
+  if (origins) resolvedDeclarationOrigins.set(targetSchema, origins);
+}
+
+/** Return the original imported declaration for a clone in a resolved schema. */
+export function resolvedDeclarationOrigin(
+  resolvedSchema: Schema,
+  declaration: object,
+): object | undefined {
+  const origins = resolvedDeclarationOrigins.get(resolvedSchema);
+  let current = declaration;
+  const seen = new Set<object>();
+  for (;;) {
+    if (seen.has(current)) return undefined;
+    seen.add(current);
+    const origin = origins?.get(current);
+    if (!origin) return current === declaration ? undefined : current;
+    if (!origins?.has(origin)) return origin;
+    current = origin;
+  }
+}
 
 /** Options for schema resolution */
 export interface ResolveOptions {
@@ -40,7 +119,7 @@ export interface ResolveOptions {
   expandSubstitutions?: boolean;
   /** Filter to root elements only - exclude abstract and referenced elements (default: false) */
   filterToRootElements?: boolean;
-  /** Keep original $imports array for reference (default: false) */
+  /** Keep linked schema references and lexical root bindings (default: false) */
   keepImportsRef?: boolean;
 }
 
@@ -57,12 +136,27 @@ export interface ResolveOptions {
  */
 class SchemaCollector extends SchemaTraverser {
   readonly complexTypes = new Map<string, TopLevelComplexType>();
+  readonly complexTypesByNamespace = new Map<string, TopLevelComplexType>();
+  readonly complexTypeNamespaces = new WeakMap<
+    TopLevelComplexType,
+    string | undefined
+  >();
+  readonly complexTypeLexicalSchemas = new WeakMap<
+    TopLevelComplexType,
+    Schema
+  >();
   readonly simpleTypes = new Map<string, TopLevelSimpleType>();
   readonly elements = new Map<string, TopLevelElement>();
   readonly groups = new Map<string, NamedGroup>();
   readonly attributeGroups = new Map<string, NamedAttributeGroup>();
   readonly substitutionGroups = new Map<string, TopLevelElement[]>();
   readonly xmlns = new Map<string, string>();
+
+  constructor(
+    private readonly schemaNamespaces: WeakMap<Schema, string | undefined>,
+  ) {
+    super();
+  }
 
   protected override onEnterSchema(schema: Schema): void {
     if (schema.$xmlns) {
@@ -75,10 +169,18 @@ class SchemaCollector extends SchemaTraverser {
   }
 
   protected override onComplexType(ct: TopLevelComplexType): void {
-    // Types are collected from all schemas (needed for extension resolution)
-    // First one wins (root schema takes precedence)
+    // Types are collected from all schemas (needed for extension resolution).
+    // The legacy local-name index remains for incomplete in-memory inputs;
+    // namespace-aware extension resolution uses the expanded-QName index.
     if (!this.complexTypes.has(ct.name)) {
       this.complexTypes.set(ct.name, ct);
+    }
+    const namespaceUri = this.schemaNamespaces.get(this.currentSchema);
+    this.complexTypeNamespaces.set(ct, namespaceUri);
+    this.complexTypeLexicalSchemas.set(ct, this.currentSchema);
+    const key = expandedQNameKey(namespaceUri, ct.name);
+    if (!this.complexTypesByNamespace.has(key)) {
+      this.complexTypesByNamespace.set(key, ct);
     }
   }
 
@@ -139,6 +241,56 @@ class SchemaCollector extends SchemaTraverser {
 // Main Resolution Function
 // =============================================================================
 
+function resolvedSchemaXmlns(
+  schema: Schema,
+  collector: SchemaCollector,
+  keepImportsRef: boolean,
+): Schema['$xmlns'] {
+  // Namespace bindings are lexical to each schema document. When linked
+  // provenance is retained, keep the root document's bindings instead of
+  // leaking prefixes from imported or included documents into root QNames.
+  if (keepImportsRef) return schema.$xmlns;
+  if (collector.xmlns.size > 0) return Object.fromEntries(collector.xmlns);
+  return schema.$xmlns;
+}
+
+function addCollectedDeclarations(
+  resolved: Record<string, unknown>,
+  collector: SchemaCollector,
+  elements: readonly TopLevelElement[],
+  complexTypes: readonly TopLevelComplexType[],
+): void {
+  if (elements.length > 0) resolved.element = elements;
+  if (complexTypes.length > 0) resolved.complexType = complexTypes;
+  if (collector.simpleTypes.size > 0) {
+    resolved.simpleType = Array.from(collector.simpleTypes.values());
+  }
+  if (collector.groups.size > 0) {
+    resolved.group = Array.from(collector.groups.values());
+  }
+  if (collector.attributeGroups.size > 0) {
+    resolved.attributeGroup = Array.from(collector.attributeGroups.values());
+  }
+}
+
+function addLinkedSchemaReferences(
+  resolved: Record<string, unknown>,
+  schema: Schema,
+  resolveIncludes: boolean,
+): void {
+  // Include transitive imports reached through includes as well: included
+  // content is merged into the resolved schema, and references inside that
+  // content still need their original cross-namespace import closure.
+  const transitiveImports = collectTransitiveImports(schema);
+  if (transitiveImports.length > 0) resolved.$imports = transitiveImports;
+
+  // Included declarations are already merged into the resolved arrays, but
+  // their lexical namespace bindings belong to the original include documents.
+  const includedSchemas = resolveIncludes ? schema.$includes : undefined;
+  if (!includedSchemas?.length) return;
+  resolved.$includes = [...includedSchemas];
+}
+
 /**
  * Resolve a schema by merging all imports/includes and expanding all references.
  * Returns a new self-contained schema with no external dependencies.
@@ -157,7 +309,9 @@ export function resolveSchema(
   } = options;
 
   // Use traverser to collect all types
-  const collector = new SchemaCollector();
+  const collector = new SchemaCollector(
+    collectEffectiveSchemaNamespaces(schema),
+  );
   collector.traverse(schema, {
     includeImports: resolveImports,
     includeIncludes: resolveIncludes,
@@ -166,65 +320,73 @@ export function resolveSchema(
   // Determine which elements to include
   const elements = selectElements(collector, filterToRootElements);
 
-  // Expand extensions if requested
-  let resolvedComplexTypes = Array.from(collector.complexTypes.values());
-  if (expandExtensions) {
-    resolvedComplexTypes = resolvedComplexTypes.map((ct) =>
-      expandComplexTypeExtension(ct, collector.complexTypes),
-    );
-  }
+  const declarationOrigins = new WeakMap<object, object>();
+  const resolvedComplexTypes = expandCollectedComplexTypes(collector, {
+    expandExtensions,
+    expandSubstitutions,
+    declarationOrigins,
+  });
 
-  // Expand substitution groups in complex types if requested
-  if (expandSubstitutions) {
-    resolvedComplexTypes = resolvedComplexTypes.map((ct) =>
-      expandSubstitutionGroupsInType(
-        ct,
-        collector.elements,
-        collector.substitutionGroups,
-      ),
-    );
-  }
-
-  // Build resolved schema
   const resolved: Record<string, unknown> = {
     targetNamespace: schema.targetNamespace,
     elementFormDefault: schema.elementFormDefault,
     $filename: schema.$filename,
-    $xmlns:
-      collector.xmlns.size > 0
-        ? Object.fromEntries(collector.xmlns)
-        : schema.$xmlns,
+    $xmlns: resolvedSchemaXmlns(schema, collector, keepImportsRef),
   };
-
-  // Add elements
-  if (elements.length > 0) {
-    resolved.element = elements;
-  }
-  if (resolvedComplexTypes.length > 0) {
-    resolved.complexType = resolvedComplexTypes;
-  }
-  if (collector.simpleTypes.size > 0) {
-    resolved.simpleType = Array.from(collector.simpleTypes.values());
-  }
-  if (collector.groups.size > 0) {
-    resolved.group = Array.from(collector.groups.values());
-  }
-  if (collector.attributeGroups.size > 0) {
-    resolved.attributeGroup = Array.from(collector.attributeGroups.values());
-  }
-
-  // Optionally keep imports reference. Include transitive imports reached
-  // through includes as well: included content is merged into the resolved
-  // schema, and references inside that content still need their original
-  // cross-namespace import closure for accurate type generation.
+  addCollectedDeclarations(resolved, collector, elements, resolvedComplexTypes);
   if (keepImportsRef) {
-    const transitiveImports = collectTransitiveImports(schema);
-    if (transitiveImports.length > 0) {
-      resolved.$imports = transitiveImports;
-    }
+    addLinkedSchemaReferences(resolved, schema, resolveIncludes);
   }
 
-  return resolved as Schema;
+  const resolvedSchema = resolved as Schema;
+  resolvedDeclarationOrigins.set(resolvedSchema, declarationOrigins);
+  return resolvedSchema;
+}
+
+interface ComplexTypeExpansionOptions {
+  expandExtensions: boolean;
+  expandSubstitutions: boolean;
+  declarationOrigins: WeakMap<object, object>;
+}
+
+function recordTypeExpansion(
+  types: readonly TopLevelComplexType[],
+  expand: (type: TopLevelComplexType) => TopLevelComplexType,
+  declarationOrigins: WeakMap<object, object>,
+): TopLevelComplexType[] {
+  return types.map((type) => {
+    const expanded = expand(type);
+    if (expanded !== type) declarationOrigins.set(expanded, type);
+    return expanded;
+  });
+}
+
+function expandCollectedComplexTypes(
+  collector: SchemaCollector,
+  options: ComplexTypeExpansionOptions,
+): TopLevelComplexType[] {
+  let resolved = Array.from(collector.complexTypes.values());
+  if (options.expandExtensions) {
+    resolved = recordTypeExpansion(
+      resolved,
+      (type) => expandComplexTypeExtension(type, collector),
+      options.declarationOrigins,
+    );
+  }
+  if (options.expandSubstitutions) {
+    resolved = recordTypeExpansion(
+      resolved,
+      (type) =>
+        expandSubstitutionGroupsInType(
+          type,
+          collector.elements,
+          collector.substitutionGroups,
+          options.declarationOrigins,
+        ),
+      options.declarationOrigins,
+    );
+  }
+  return resolved;
 }
 
 interface TransitiveImportState {
@@ -271,7 +433,7 @@ function visitLinkedSchemas(
  * to namespaces imported by the included schema. Included schemas themselves
  * are not emitted as imports; only xs:import-linked schemas are.
  */
-function collectTransitiveImports(schema: Schema): Schema[] {
+export function collectTransitiveImports(schema: Schema): Schema[] {
   const state: TransitiveImportState = {
     imports: [],
     emitted: new Set<Schema>(),
@@ -320,23 +482,134 @@ function isRootElement(
 // Extension Expansion
 // =============================================================================
 
+type ExtensionBaseQName = ParsedSchemaQName;
+
+interface BaseTypeLookup {
+  type?: TopLevelComplexType;
+  expand: boolean;
+}
+
+function isXmlSchemaAnyType(qname: ExtensionBaseQName): boolean {
+  if (qname.localName !== 'anyType') return false;
+  if (qname.namespaceUri === 'http://www.w3.org/2001/XMLSchema') return true;
+  if (qname.namespaceKnown) return false;
+  return qname.prefix === 'xs' || qname.prefix === 'xsd';
+}
+
+function shouldAdjustChameleonBaseQName(
+  qname: ExtensionBaseQName,
+  lexicalSchema: Schema | undefined,
+  ownerNamespace: string | undefined,
+): boolean {
+  if (qname.prefix) return false;
+  if (qname.namespaceUri !== undefined) return false;
+  if (normalizedNamespace(lexicalSchema?.targetNamespace) !== undefined) {
+    return false;
+  }
+  return ownerNamespace !== undefined;
+}
+
+function adjustChameleonBaseQName(
+  qname: ExtensionBaseQName,
+  lexicalSchema: Schema | undefined,
+  ownerNamespace: string | undefined,
+): ExtensionBaseQName {
+  if (!shouldAdjustChameleonBaseQName(qname, lexicalSchema, ownerNamespace)) {
+    return qname;
+  }
+  return {
+    ...qname,
+    namespaceUri: ownerNamespace,
+    explicitlyNamespaced: true,
+    chameleonAdjusted: true,
+  };
+}
+
+function hasUnboundPrefixInDocumentedSchema(
+  qname: ExtensionBaseQName,
+  lexicalSchema: Schema | undefined,
+): boolean {
+  if (!qname.prefix) return false;
+  if (qname.namespaceKnown) return false;
+  return lexicalSchema?.$xmlns !== undefined;
+}
+
+function exactBaseTypeLookup(
+  qname: ExtensionBaseQName,
+  collector: SchemaCollector,
+): BaseTypeLookup {
+  const key = expandedQNameKey(qname.namespaceUri, qname.localName);
+  return {
+    type: collector.complexTypesByNamespace.get(key),
+    expand: collector.complexTypesByNamespace.has(key),
+  };
+}
+
+function legacyUnqualifiedBaseTypeLookup(
+  qname: ExtensionBaseQName,
+  ownerNamespace: string | undefined,
+  collector: SchemaCollector,
+): BaseTypeLookup {
+  const sameNamespace = collector.complexTypesByNamespace.get(
+    expandedQNameKey(ownerNamespace, qname.localName),
+  );
+  return {
+    type: sameNamespace ?? collector.complexTypes.get(qname.localName),
+    expand: true,
+  };
+}
+
+/**
+ * Resolve a complexContent base in the lexical document that declared the
+ * derived type, then look it up by expanded QName. Local-name fallback remains
+ * only for the package's legacy incomplete in-memory schema objects.
+ */
+function findExtensionBaseType(
+  reference: string,
+  owner: TopLevelComplexType,
+  collector: SchemaCollector,
+): BaseTypeLookup {
+  const lexicalSchema = collector.complexTypeLexicalSchemas.get(owner);
+  const ownerNamespace = collector.complexTypeNamespaces.get(owner);
+  const qname = adjustChameleonBaseQName(
+    parseSchemaQName(reference, lexicalSchema),
+    lexicalSchema,
+    ownerNamespace,
+  );
+
+  if (hasUnboundPrefixInDocumentedSchema(qname, lexicalSchema)) {
+    return { expand: false };
+  }
+  if (isXmlSchemaAnyType(qname)) return { expand: true };
+  if (qname.prefix && !qname.namespaceKnown) {
+    return { type: collector.complexTypes.get(qname.localName), expand: true };
+  }
+  if (qname.explicitlyNamespaced) {
+    return exactBaseTypeLookup(qname, collector);
+  }
+  return legacyUnqualifiedBaseTypeLookup(qname, ownerNamespace, collector);
+}
+
 /**
  * Expand complexContent/extension by merging base type properties.
  * Uses a visited set to prevent infinite recursion on circular inheritance.
  */
 function expandComplexTypeExtension(
   ct: TopLevelComplexType,
-  allTypes: Map<string, TopLevelComplexType>,
-  visited: Set<string> = new Set(),
+  collector: SchemaCollector,
+  visited: Set<TopLevelComplexType> = new Set(),
 ): TopLevelComplexType {
   const extension = ct.complexContent?.extension;
   if (!extension?.base) return ct;
 
   // Prevent circular inheritance
-  if (visited.has(ct.name)) {
+  if (visited.has(ct)) {
     return ct;
   }
-  visited.add(ct.name);
+  visited.add(ct);
+
+  const baseLookup = findExtensionBaseType(extension.base, ct, collector);
+  if (!baseLookup.expand) return ct;
 
   // Collect elements from base type and extension
   const mergedElements: LocalElement[] = [];
@@ -344,12 +617,11 @@ function expandComplexTypeExtension(
   const mergedAttributes: LocalAttribute[] = [];
 
   // Get base type elements
-  const baseName = stripNsPrefix(extension.base);
-  const baseType = allTypes.get(baseName);
-  if (baseType && !visited.has(baseName)) {
+  const baseType = baseLookup.type;
+  if (baseType && !visited.has(baseType)) {
     mergeBaseTypeContent(
       baseType,
-      allTypes,
+      collector,
       visited,
       mergedElements,
       mergedAnys,
@@ -378,14 +650,14 @@ function expandComplexTypeExtension(
  */
 function mergeBaseTypeContent(
   baseType: TopLevelComplexType,
-  allTypes: Map<string, TopLevelComplexType>,
-  visited: Set<string>,
+  collector: SchemaCollector,
+  visited: Set<TopLevelComplexType>,
   mergedElements: LocalElement[],
   mergedAnys: Any[],
   mergedAttributes: LocalAttribute[],
 ): void {
   // Recursively expand base type first
-  const expandedBase = expandComplexTypeExtension(baseType, allTypes, visited);
+  const expandedBase = expandComplexTypeExtension(baseType, collector, visited);
 
   // Collect elements from base
   collectElementsFromType(expandedBase, mergedElements);
@@ -521,6 +793,7 @@ function expandSubstitutionGroupsInType(
   ct: TopLevelComplexType,
   allElements: Map<string, TopLevelElement>,
   substitutionGroups: Map<string, TopLevelElement[]>,
+  declarationOrigins: WeakMap<object, object>,
 ): TopLevelComplexType {
   let changed = false;
   const result = { ...ct } as Record<string, unknown>;
@@ -531,6 +804,7 @@ function expandSubstitutionGroupsInType(
       ct.sequence,
       allElements,
       substitutionGroups,
+      declarationOrigins,
     );
     if (expanded !== ct.sequence) {
       result.sequence = expanded;
@@ -544,6 +818,7 @@ function expandSubstitutionGroupsInType(
       ct.all,
       allElements,
       substitutionGroups,
+      declarationOrigins,
     );
     if (expanded !== ct.all) {
       result.all = expanded;
@@ -557,6 +832,7 @@ function expandSubstitutionGroupsInType(
       ct.choice,
       allElements,
       substitutionGroups,
+      declarationOrigins,
     );
     if (expanded !== ct.choice) {
       result.choice = expanded;
@@ -574,6 +850,7 @@ function expandSubstitutionGroupsInGroup(
   group: ExplicitGroup | All,
   allElements: Map<string, TopLevelElement>,
   substitutionGroups: Map<string, TopLevelElement[]>,
+  declarationOrigins: WeakMap<object, object>,
 ): ExplicitGroup | All {
   if (!group.element) return group;
 
@@ -585,6 +862,7 @@ function expandSubstitutionGroupsInGroup(
       el,
       allElements,
       substitutionGroups,
+      declarationOrigins,
     );
     if (substitutes) {
       // Add each substitute as a separate optional element
@@ -612,6 +890,7 @@ function expandAbstractElementRef(
   el: LocalElement,
   allElements: Map<string, TopLevelElement>,
   substitutionGroups: Map<string, TopLevelElement[]>,
+  declarationOrigins: WeakMap<object, object>,
 ): LocalElement[] | undefined {
   // Check if this is a ref to an abstract element
   if (!el.ref) return undefined;
@@ -624,12 +903,16 @@ function expandAbstractElementRef(
   if (!substitutes?.length) return undefined;
 
   // Expand to substitutes: each substitute becomes a separate optional element
-  return substitutes.map((sub) => ({
-    name: sub.name,
-    type: sub.type,
-    minOccurs: el.minOccurs ?? 0,
-    maxOccurs: el.maxOccurs,
-  }));
+  return substitutes.map((sub) => {
+    const expanded = {
+      name: sub.name,
+      type: sub.type,
+      minOccurs: el.minOccurs ?? 0,
+      maxOccurs: el.maxOccurs,
+    };
+    declarationOrigins.set(expanded, sub);
+    return expanded;
+  });
 }
 
 // =============================================================================
@@ -643,7 +926,9 @@ export function getSubstitutes(
   abstractElementName: string,
   schema: Schema,
 ): TopLevelElement[] {
-  const collector = new SchemaCollector();
+  const collector = new SchemaCollector(
+    collectEffectiveSchemaNamespaces(schema),
+  );
   collector.traverse(schema);
   return collector.substitutionGroups.get(abstractElementName) ?? [];
 }
