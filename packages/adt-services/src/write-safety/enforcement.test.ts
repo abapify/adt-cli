@@ -229,7 +229,7 @@ describe('explicit SDK write-safety enforcement', () => {
   it('fails closed before callback dispatch when a selected allow audit event cannot be written', () => {
     let invoked = false;
 
-    expect(() =>
+    expect(() => {
       runWriteSafetySdkOperation(
         {
           policy: writePolicy(),
@@ -242,8 +242,8 @@ describe('explicit SDK write-safety enforcement', () => {
         () => {
           invoked = true;
         },
-      ),
-    ).toThrowError(WriteSafetyAuditError);
+      );
+    }).toThrowError(WriteSafetyAuditError);
     expect(invoked).toBe(false);
   });
 
@@ -327,7 +327,7 @@ describe('explicit SDK write-safety enforcement', () => {
       });
       const before = currentWriteSafetyRuntimeContext();
 
-      expect(() =>
+      expect(() => {
         runWriteSafetySdkOperation(
           {
             policy: writePolicy(),
@@ -336,8 +336,8 @@ describe('explicit SDK write-safety enforcement', () => {
           () => {
             invoked = true;
           },
-        ),
-      ).toThrowError(WriteSafetySdkActivationError);
+        );
+      }).toThrowError(WriteSafetySdkActivationError);
 
       expect(currentWriteSafetyRuntimeContext()).toBe(before);
       expect(currentWriteSafetyRuntimeContext()?.policy).toBe(outerPolicy);
