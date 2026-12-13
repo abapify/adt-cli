@@ -101,6 +101,11 @@ export {
   type TransactionSourceReadResult,
   type TransactionUnsupportedErrorCode,
 } from './transactions';
+export {
+  TransactionConsistencyError,
+  type TransactionConsistencyErrorCode,
+  type TransactionConsistencyErrorKind,
+} from './transaction-consistency';
 
 export {
   UsageReferencesService,

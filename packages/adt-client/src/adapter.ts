@@ -11,6 +11,7 @@ import type { ResponsePlugin, ResponseContext } from './plugins/types';
 import { SessionManager } from './utils/session';
 import { createAdtError } from './errors';
 import { activeAdtAbortSignal } from './cancellation';
+import { captureAdtResponseEvidence } from './response-evidence';
 import { applyAdtBeforeRequestHooks } from './before-request';
 import type { SapRequestSemaphore } from './utils/semaphore';
 import {
@@ -1083,6 +1084,10 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
         });
       }
 
+      // Only the terminal successful non-SAML response is evidence. Error
+      // responses consumed by transient retry and SAML challenge bodies above
+      // never reach this capture point.
+      captureAdtResponseEvidence(response);
       return { contentType, rawText };
     }
   }

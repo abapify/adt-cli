@@ -10,6 +10,8 @@ import {
   resolveDiscoveryObjectCollectionUri,
   validateDiscoveryObjectCollectionHref,
 } from './discovery-object';
+import { runWithAdtResponseEvidenceCapture } from '../response-evidence';
+import { verifyTransactionSnapshotConsistency } from './transaction-consistency';
 
 const TRANSACTION_CATEGORY_SCHEME = 'http://www.sap.com/wbobj/trant';
 const TRANSACTION_CATEGORY_TERM = 'trant';
@@ -113,17 +115,32 @@ export class TransactionsService {
     };
   }
 
+  /**
+   * Read metadata and AFF source in parallel, then require the narrow
+   * Eclipse-evidenced ETag consistency token before returning them together.
+   * Equal ETags are consistency evidence only: two independent GETs cannot
+   * prove transactional atomicity or exclude every ABA race.
+   */
   async getWithSource(name: string): Promise<TransactionSourceReadResult> {
     const params = await this.params(name);
-    const [response, source] = await Promise.all([
+    const objectUri = transactionObjectPath(params);
+    const [response, sourceRead] = await Promise.all([
       this.adt.transactions.get(params),
-      this.adt.transactions.getSource(params),
+      runWithAdtResponseEvidenceCapture(() =>
+        this.adt.transactions.getSource(params),
+      ),
     ]);
+    const source = validateTransactionAffV1(sourceRead.result);
+    verifyTransactionSnapshotConsistency({
+      response,
+      objectUri,
+      sourceEvidence: sourceRead.evidence,
+    });
     return {
       response,
-      source: validateTransactionAffV1(source),
+      source,
       collectionUri: params.collectionUri,
-      objectUri: transactionObjectPath(params),
+      objectUri,
     };
   }
 }
