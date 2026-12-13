@@ -522,7 +522,6 @@ test('optional AFF fields are omitted rather than invented', async () => {
     header: { description: 'Sparse dialog', originalLanguage: 'EN' },
     generalInformation: {
       transactionType: 'dialogTransaction',
-      dialogTransaction: {},
     },
   };
   const frame = await renderContent(
@@ -597,6 +596,23 @@ test('invalid AFF shape and invalid enum values do not render as typed evidence'
   } as unknown as VerifiedTransactionSnapshot;
   assert.equal(
     transactionPage(propsFor(OBJECT_URI, undefined, invalidEnum)),
+    null,
+  );
+
+  const invalidMissingMaintenanceMode = {
+    ...evidence({ source: dialogAff() }),
+    source: {
+      ...dialogAff(),
+      generalInformation: {
+        ...dialogAff().generalInformation,
+        dialogTransaction: { programName: 'ZTRAN_PROGRAM' },
+      },
+    },
+  } as unknown as VerifiedTransactionSnapshot;
+  assert.equal(
+    transactionPage(
+      propsFor(OBJECT_URI, undefined, invalidMissingMaintenanceMode),
+    ),
     null,
   );
 });

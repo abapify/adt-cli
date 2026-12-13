@@ -26,7 +26,11 @@ const dialogSource = {
   header: { description: 'Dialog transaction', originalLanguage: 'en' },
   generalInformation: {
     transactionType: 'dialogTransaction',
-    dialogTransaction: { programName: 'ZPROGRAM', programDynnr: '0100' },
+    dialogTransaction: {
+      programName: 'ZPROGRAM',
+      programDynnr: '0100',
+      stvMaintenanceMode: 'allowed',
+    },
   },
 };
 
@@ -63,7 +67,10 @@ describe('AdkTransaction', () => {
       ...dialogSource,
       generalInformation: {
         transactionType: 'dialogTransaction',
-        dialogTransaction: { programName: 'ZPROGRAM' },
+        dialogTransaction: {
+          programName: 'ZPROGRAM',
+          stvMaintenanceMode: 'allowed',
+        },
       },
     });
     await expect(new AdkTransaction(ctx, 'ZTRAN_TEST').load()).rejects.toThrow(
@@ -76,7 +83,11 @@ describe('AdkTransaction', () => {
       ...dialogSource,
       generalInformation: {
         transactionType: 'dialogTransaction',
-        dialogTransaction: { programName: 'ZPROGRAM', programDynnr: 'ABCD' },
+        dialogTransaction: {
+          programName: 'ZPROGRAM',
+          programDynnr: 'ABCD',
+          stvMaintenanceMode: 'allowed',
+        },
       },
     });
     await expect(new AdkTransaction(ctx, 'ZTRAN_TEST').load()).rejects.toThrow(
