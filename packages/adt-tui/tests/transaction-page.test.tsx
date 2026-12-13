@@ -237,6 +237,15 @@ test('transaction metadata hint accepts only a canonical TRAN/T blueSource root'
   }
 });
 
+test('transaction metadata hint resolves ADT core attributes by namespace URI across aliases', () => {
+  const aliased = transactionMetadataXml().replace(
+    'xmlns:adtcore="http://www.sap.com/adt/core"',
+    'xmlns:unused="http://www.sap.com/adt/core"\n  xmlns:adtcore="http://www.sap.com/adt/core"',
+  );
+
+  assert.equal(transactionMetadataNameHint(aliased), 'ZTRAN_TEST');
+});
+
 test('transaction object URI matching preserves namespace encoding and rejects control paths', () => {
   assert.equal(
     transactionUrlMatchesObjectUri({
@@ -273,6 +282,15 @@ test('transaction object URI matching preserves namespace encoding and rejects c
     }),
     false,
   );
+  for (const suffix of ['?', '#']) {
+    assert.equal(
+      transactionUrlMatchesObjectUri({
+        url: `${OBJECT_URI}${suffix}`,
+        objectUri: OBJECT_URI,
+      }),
+      false,
+    );
+  }
   assert.equal(
     transactionUrlMatchesObjectUri({
       url: '/sap/bc/adt/discovered/transactions/other_transaction',
@@ -405,6 +423,25 @@ test('verified evidence reader fails closed without a port, on port errors, and 
     }),
     undefined,
   );
+});
+
+test('verified evidence reader bounds the optional service wait without dropping fast evidence', async () => {
+  const slow = await readVerifiedTransactionEvidence({
+    url: OBJECT_URI,
+    xml: transactionMetadataXml(),
+    timeoutMs: 5,
+    readVerifiedTransaction: () =>
+      new Promise((resolve) => setTimeout(() => resolve(evidence()), 50)),
+  });
+  assert.equal(slow, undefined);
+
+  const fast = await readVerifiedTransactionEvidence({
+    url: OBJECT_URI,
+    xml: transactionMetadataXml(),
+    timeoutMs: 100,
+    readVerifiedTransaction: async () => evidence(),
+  });
+  assert.equal(fast?.objectUri, OBJECT_URI);
 });
 
 test('dialog transaction renders validated metadata, AFF fields, UI attributes, and narrow trust language', async () => {

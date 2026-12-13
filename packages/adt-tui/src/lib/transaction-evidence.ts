@@ -48,10 +48,22 @@ function rootHasNamespace(input: RootNameNamespaceInput): boolean {
   return input.rootValue[attribute] === input.namespace;
 }
 
-function prefixForNamespace(input: RootNamespaceInput): string | undefined {
+interface NamespacedAttributeInput extends RootNamespaceInput {
+  readonly localName: string;
+}
+
+function namespacedAttributeValue(input: NamespacedAttributeInput): unknown {
   for (const [key, value] of Object.entries(input.rootValue)) {
-    if (key.startsWith('@_xmlns:') && value === input.namespace) {
-      return key.slice('@_xmlns:'.length);
+    if (!key.startsWith('@_')) continue;
+    const attributeName = key.slice('@_'.length);
+    const separator = attributeName.indexOf(':');
+    if (separator === -1) continue;
+    const prefix = attributeName.slice(0, separator);
+    if (
+      attributeName.slice(separator + 1) === input.localName &&
+      input.rootValue[`@_xmlns:${prefix}`] === input.namespace
+    ) {
+      return value;
     }
   }
   return undefined;
@@ -76,19 +88,25 @@ export function transactionMetadataNameHint(xml: string): string | undefined {
     return undefined;
   }
 
-  const corePrefix = prefixForNamespace({
+  const attributeInput = {
     rootValue: root.value,
     namespace: ADT_CORE_NAMESPACE,
+  };
+  const name = namespacedAttributeValue({
+    ...attributeInput,
+    localName: 'name',
   });
-  if (!corePrefix) return undefined;
-  const name = root.value[`@_${corePrefix}:name`];
-  const type = root.value[`@_${corePrefix}:type`];
+  const type = namespacedAttributeValue({
+    ...attributeInput,
+    localName: 'type',
+  });
   if (!nonEmptyString(name) || type !== TRANSACTION_TYPE) return undefined;
   return name;
 }
 
 function serverRelativeUrl(input: string): URL | undefined {
   if (!input.startsWith('/') || input.startsWith('//')) return undefined;
+  if (input.includes('?') || input.includes('#')) return undefined;
   try {
     return new URL(input, 'https://adt.invalid');
   } catch {
@@ -288,10 +306,29 @@ export function verifiedTransactionSnapshotOf(
   }
 }
 
+const TRANSACTION_EVIDENCE_TIMEOUT_MS = 5000;
+
+async function bounded<T>(
+  work: () => Promise<T>,
+  timeoutMs: number,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([work(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ReadVerifiedTransactionEvidenceInput {
   url: string;
   xml: string;
   readVerifiedTransaction: ReadVerifiedTransactionFn | undefined;
+  timeoutMs?: number;
 }
 
 /**
@@ -303,6 +340,7 @@ export async function readVerifiedTransactionEvidence({
   url,
   xml,
   readVerifiedTransaction,
+  timeoutMs = TRANSACTION_EVIDENCE_TIMEOUT_MS,
 }: ReadVerifiedTransactionEvidenceInput): Promise<
   VerifiedTransactionSnapshot | undefined
 > {
@@ -312,7 +350,10 @@ export async function readVerifiedTransactionEvidence({
 
   let candidate: unknown;
   try {
-    candidate = await readVerifiedTransaction(hintedName);
+    candidate = await bounded(
+      () => readVerifiedTransaction(hintedName),
+      timeoutMs,
+    );
   } catch {
     return undefined;
   }

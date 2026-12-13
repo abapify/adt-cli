@@ -24,6 +24,12 @@ The TUI host API SHALL accept an optional narrow transaction read port equivalen
 - **THEN** navigation retains the ordinary raw response
 - **AND** centralized selection uses the generic page rather than partial typed rendering
 
+#### Scenario: pending service verification is bounded
+
+- **WHEN** the transaction read port remains pending beyond the bounded enrichment wait
+- **THEN** navigation retains the ordinary raw response rather than remaining blocked
+- **AND** verified evidence that completes within the bound is still used for typed rendering
+
 #### Scenario: source consistency link shape is required at the evidence boundary
 
 - **WHEN** host-provided transaction evidence lacks an exact source-relation metadata link with non-empty href and ETag evidence

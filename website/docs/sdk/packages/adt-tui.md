@@ -113,9 +113,11 @@ Transactions are intentionally not a static filesystem route because their
 collection path is discovery-mediated. When the host wires the optional
 `readVerifiedTransaction` port to `TransactionsService.getWithSource()`, the
 TUI can render a typed read-only transaction page from service-verified
-metadata/AFF evidence. Typed rendering is currently limited to dialog and report payloads accepted
-by the narrow AFF v1 contract; OO, parameter, variant, malformed, or
-unverifiable evidence falls back generically. Without that port, transaction
+metadata/AFF evidence. The port result is an untrusted host boundary value
+that the TUI runtime-validates, and the enrichment read is bounded so a
+pending service read cannot block ordinary navigation. Typed rendering is currently limited to dialog and report payloads accepted
+by the narrow AFF v1 contract; OO, parameter, variant, malformed,
+timed-out, or unverifiable evidence falls back generically. Without that port, transaction
 URLs keep the same generic read-only behavior as other unsupported families.
 
 ## Bounded content windows

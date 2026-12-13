@@ -56,10 +56,12 @@ export interface VerifiedTransactionSnapshot {
   objectUri: string;
 }
 
-/** Narrow host-provided transaction read port used only for TRAN enrichment. */
-export type ReadVerifiedTransactionFn = (
-  name: string,
-) => Promise<VerifiedTransactionSnapshot>;
+/**
+ * Narrow host-provided transaction read port used only for TRAN enrichment.
+ * The result is intentionally untyped at the TUI trust boundary and is
+ * runtime-validated before use.
+ */
+export type ReadVerifiedTransactionFn = (name: string) => Promise<unknown>;
 
 /**
  * Fetch function type - abstracted from client

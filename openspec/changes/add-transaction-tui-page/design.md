@@ -23,7 +23,7 @@ A metadata page and an independent AFF JSON source page would be individually tr
 
 ### (c) Narrow optional service-backed enrichment seam — chosen
 
-The TUI host API gains an optional `readVerifiedTransaction` port. The CLI REPL wires it directly to `client.services.transactions.getWithSource()`. This is truthful because that service performs discovery resolution, AFF validation, source-link validation, and fail-closed ETag consistency verification internally. The seam is narrow: it applies only when the current raw response looks like a `TRAN/T` blueSource object and the service result can be matched back to the navigated object URL. All other object types and all consumers without the port keep the existing synchronous generic behavior.
+The TUI host API gains an optional `readVerifiedTransaction` port typed as returning `unknown`; the TUI validates that boundary at runtime instead of trusting host-provided static types. The CLI REPL wires it directly to `client.services.transactions.getWithSource()`. This is truthful because that service performs discovery resolution, AFF validation, source-link validation, and fail-closed ETag consistency verification internally. The seam is narrow: it applies only when the current raw response looks like a `TRAN/T` blueSource object and the service result can be matched back to the navigated object URL. All other object types and all consumers without the port keep the existing synchronous generic behavior.
 
 The navigation flow remains:
 
@@ -31,8 +31,8 @@ The navigation flow remains:
 2. parse it exactly as before;
 3. if no transaction port exists, finish with the ordinary entry;
 4. if the raw payload is not a plausible canonical transaction metadata document, finish with the ordinary entry;
-5. otherwise call the transaction port using the metadata object-name hint;
-6. accept the result only when its discovery-mediated canonical `objectUri` identifies the same object resource as the navigated URL and its metadata carries the necessary exact source-relation link shape (non-empty href plus ETag evidence) that a real `getWithSource()` consistency-verified result must have;
+5. otherwise call the transaction port using the metadata object-name hint, bounded so a permanently pending enrichment read cannot block the already available raw navigation result;
+6. accept the result only when it completes within that bound and its discovery-mediated canonical `objectUri` identifies the same object resource as the navigated URL and its metadata carries the necessary exact source-relation link shape (non-empty href plus ETag evidence) that a real `getWithSource()` consistency-verified result must have;
 7. store that verified service result as optional navigation-entry evidence for synchronous page selection.
 
 The initial metadata payload supplies only an untrusted hint. It is never rendered as verified AFF evidence. If the service read throws for discovery, AFF, consistency, network, or shape reasons, the helper returns no evidence and central selection falls back generically. This deliberately converts unverifiable or inconsistent evidence into the raw generic boundary rather than rendering partial typed trust.
@@ -49,7 +49,7 @@ Typed activation is evidence-based rather than filesystem-route based because di
 
 The seam uses these rules:
 
-- the current response must be XML whose root local name is `blueSource`, whose root prefix is bound to `http://www.sap.com/wbobj/blue`, and whose ADT core attributes provide a nonblank name and exact type `TRAN/T`;
+- the current response must be XML whose root local name is `blueSource`, whose root prefix is bound to `http://www.sap.com/wbobj/blue`, and whose ADT core attributes provide a nonblank name and exact type `TRAN/T`; namespace-prefixed attributes are resolved by namespace URI/local name rather than by selecting the first declared alias, so an unused alias for the same URI cannot suppress activation;
 - the current URL must have no query or fragment because query-selected representations cannot be equated with the service's canonical object GET;
 - the last raw path segment is not assumed by itself to be an object name; the service result is authoritative;
 - percent-encoded object segments are compared as exactly one raw segment. `%2F` inside a namespace object name is decoded only after segment splitting, so it cannot become extra path structure;
@@ -92,7 +92,7 @@ No destination, authentication, session, CSRF, lock, or write behavior changes. 
 Red-before coverage is required for:
 
 - service-enriched dialog and report rendering, including metadata, AFF target fields, UI attributes, links, and consistency language that does not claim atomicity;
-- absence of the port and service/port failures producing generic fallback rather than partial typed rendering;
+- absence of the port, service/port failures, and an enrichment read exceeding its bounded wait producing generic fallback rather than partial typed rendering, while evidence completing within the bound still activates;
 - OO/parameter/variant fallback even when AFF is otherwise valid; the parameter case must use the exact upstream `SAP/abap-file-formats` TRAN v1 example copied into the centralized fixture package as authoritative AFF shape evidence (not live SAP capture evidence);
 - malformed XML/JSON, wrong blue root/type/name, missing required AFF fields, and invalid enum values;
 - slash-bearing namespace object names encoded as `%2F` in one segment;
