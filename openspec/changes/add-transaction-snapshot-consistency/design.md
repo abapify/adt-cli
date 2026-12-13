@@ -108,7 +108,7 @@ Red-before regression coverage is required for:
 - absent or malformed source response ETag;
 - missing exact relation, missing href, missing link etag, and malformed link etag;
 - external/network-path/malformed/traversal/query/fragment/backslash hrefs and wrong-target hrefs;
-- concurrent service reads and adapter capture scopes whose evidence cannot cross-contaminate, including an awaited response plugin issuing an auxiliary ADT request;
+- concurrent service reads and adapter capture scopes whose evidence cannot cross-contaminate, including a pre-dispatch hook or awaited response plugin issuing an auxiliary ADT request;
 - malformed metadata envelopes yielding typed missing-link evidence rather than `TypeError`;
 - internal empty discovery path segments, extra slashes after `./`, and C1 control characters in entity-tag evidence;
 - capture corresponding to the final successful response after an automatic transient retry and after SAML re-authentication;

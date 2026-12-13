@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAdtAdapter } from '../src/adapter';
+import { registerAdtBeforeRequestHook } from '../src/before-request';
 import { runWithAdtResponseEvidenceCapture } from '../src/response-evidence';
 
 function adapter() {
@@ -114,6 +115,38 @@ describe('ADT response evidence capture', () => {
       result: 'final',
       evidence: { etag: '"final-saml-etag"' },
     });
+  });
+
+  it('does not let an auxiliary pre-dispatch hook request claim source evidence', async () => {
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/auxiliary')) {
+        return Promise.resolve(textResponse('auxiliary', '"auxiliary-etag"'));
+      }
+      return Promise.resolve(textResponse('source', '"source-etag"'));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adt = adapter();
+    let auxiliaryStarted = false;
+    const releaseHook = registerAdtBeforeRequestHook(async (options) => {
+      if (!options.url.endsWith('/source') || auxiliaryStarted) return;
+      auxiliaryStarted = true;
+      await adt.request({ method: 'GET', url: '/auxiliary' });
+    });
+
+    try {
+      const outcome = await runWithAdtResponseEvidenceCapture(() =>
+        adt.request<string>({ method: 'GET', url: '/source' }),
+      );
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(outcome).toMatchObject({
+        result: 'source',
+        evidence: { etag: '"source-etag"' },
+      });
+    } finally {
+      releaseHook();
+    }
   });
 
   it('does not let an auxiliary plugin request replace source evidence', async () => {
