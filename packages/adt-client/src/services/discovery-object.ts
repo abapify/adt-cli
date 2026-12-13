@@ -35,7 +35,7 @@ export function hasWhitespaceOrControl(value: string): boolean {
     const codePoint = character.codePointAt(0);
     if (codePoint === undefined) continue;
     if (codePoint <= 0x1f) return true;
-    if (codePoint === 0x7f) return true;
+    if (codePoint >= 0x7f && codePoint <= 0x9f) return true;
     if (/\s/u.test(character)) return true;
   }
   return false;

@@ -5,7 +5,10 @@ import type {
 } from '@abapify/adt-contracts';
 import { createTransactionsService } from '../src/services/transactions';
 import { createAdtClient } from '../src/client';
-import { captureAdtResponseEvidence } from '../src/response-evidence';
+import {
+  beginAdtResponseEvidenceCapture,
+  captureAdtResponseEvidence,
+} from '../src/response-evidence';
 
 const SOURCE_REL = 'http://www.sap.com/adt/relations/source';
 
@@ -52,7 +55,10 @@ function responseWithEtag(etag: string | null): Response {
 }
 
 function captureResponseEvidence(etag: string | null): void {
-  captureAdtResponseEvidence(responseWithEtag(etag));
+  captureAdtResponseEvidence(
+    responseWithEtag(etag),
+    beginAdtResponseEvidenceCapture(),
+  );
 }
 
 interface ClientDoubleOptions {
@@ -60,12 +66,15 @@ interface ClientDoubleOptions {
   sourceEtag?: string | null;
   captureSource?: boolean;
   sourceBody?: unknown;
+  metadata?: unknown;
   discoveryHref?: string;
 }
 
 function clientDouble(options: ClientDoubleOptions = {}) {
   const href = options.discoveryHref ?? '/sap/bc/adt/discovered/transactions/';
-  const metadata = transactionMetadata(options.links ?? [sourceLink()]);
+  const metadata = Object.prototype.hasOwnProperty.call(options, 'metadata')
+    ? options.metadata
+    : transactionMetadata(options.links ?? [sourceLink()]);
   const get = vi.fn().mockResolvedValue(metadata);
   const getSource = vi.fn().mockImplementation(async () => {
     if (options.captureSource !== false) {
@@ -283,6 +292,78 @@ describe('transactions service', () => {
       name: 'TransactionConsistencyError',
       kind: 'snapshot-mismatch',
       code: 'TRAN_SNAPSHOT_MISMATCH',
+    });
+  });
+
+  it('returns a typed missing-link error instead of TypeError for malformed metadata shape', async () => {
+    const { adt } = clientDouble({ metadata: {} });
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).rejects.toMatchObject({
+      name: 'TransactionConsistencyError',
+      kind: 'missing-evidence',
+      code: 'TRAN_SOURCE_LINK_MISSING',
+    });
+  });
+
+  it('preserves internal empty discovery path segments in href identity', async () => {
+    const discoveryHref = '/sap/bc/adt/discovered//transactions/';
+    const { adt } = clientDouble({
+      discoveryHref,
+      links: [
+        sourceLink({
+          href: '/sap/bc/adt/discovered//transactions/ztran_test/source/main',
+        }),
+      ],
+    });
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).resolves.toMatchObject({
+      objectUri: '/sap/bc/adt/discovered//transactions/ztran_test',
+      source: validAff,
+    });
+  });
+
+  it('rejects single-slash href evidence when the requested path has an empty segment', async () => {
+    const { adt } = clientDouble({
+      discoveryHref: '/sap/bc/adt/discovered//transactions/',
+      links: [
+        sourceLink({
+          href: '/sap/bc/adt/discovered/transactions/ztran_test/source/main',
+        }),
+      ],
+    });
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).rejects.toMatchObject({
+      kind: 'invalid-source-link',
+      code: 'TRAN_SOURCE_LINK_TARGET_MISMATCH',
+    });
+  });
+
+  it('rejects an extra slash after the relative href prefix', async () => {
+    const { adt } = clientDouble({
+      links: [sourceLink({ href: './/source/main' })],
+    });
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).rejects.toMatchObject({
+      kind: 'invalid-source-link',
+      code: 'TRAN_SOURCE_LINK_HREF_UNSAFE',
+    });
+  });
+
+  it('rejects C1 control characters in matching entity-tag evidence', async () => {
+    const token = `snapshot${String.fromCharCode(0x85)}token`;
+    const { adt } = clientDouble({
+      links: [sourceLink({ etag: token })],
+      sourceEtag: token,
+    });
+    await expect(
+      createTransactionsService(adt).getWithSource('ZTRAN_TEST'),
+    ).rejects.toMatchObject({
+      kind: 'missing-evidence',
+      code: 'TRAN_SOURCE_LINK_ETAG_MALFORMED',
     });
   });
 

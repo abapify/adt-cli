@@ -116,6 +116,41 @@ describe('ADT response evidence capture', () => {
     });
   });
 
+  it('does not let an auxiliary plugin request replace source evidence', async () => {
+    const fetch = vi.fn().mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/auxiliary')) {
+        return Promise.resolve(textResponse('auxiliary', '"auxiliary-etag"'));
+      }
+      return Promise.resolve(textResponse('source', '"source-etag"'));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const adt = createAdtAdapter({
+      baseUrl: 'https://sap.example.test',
+      username: 'test',
+      password: 'test',
+      plugins: [
+        {
+          name: 'auxiliary-read',
+          process: async (context) => {
+            if (!context.url.endsWith('/source')) return undefined;
+            await adt.request({ method: 'GET', url: '/auxiliary' });
+            return undefined;
+          },
+        },
+      ],
+    });
+
+    const outcome = await runWithAdtResponseEvidenceCapture(() =>
+      adt.request<string>({ method: 'GET', url: '/source' }),
+    );
+
+    expect(outcome).toMatchObject({
+      result: 'source',
+      evidence: { etag: '"source-etag"' },
+    });
+  });
+
   it('does not capture secrets or unrelated response headers', async () => {
     vi.stubGlobal(
       'fetch',

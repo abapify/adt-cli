@@ -22,6 +22,8 @@ A small internal capture scope is already consistent with the client's execution
 
 No status, URL, body, cookie, authorization, or unrelated headers are captured. `null` inside a capture is distinguishable from no capture at all. AsyncLocalStorage gives concurrent invocations independent stores, so parallel metadata/source reads and unrelated concurrent operations cannot overwrite one another.
 
+The first adapter request entering a capture scope claims it before pre-dispatch hooks run. Only the terminal response correlated to that claim can record evidence. Nested ADT requests made by pre-dispatch hooks or awaited response plugins therefore cannot replace the source response evidence, while SAML/transient retries inside the claiming logical request retain the same claim.
+
 This is the smallest truthful design because it changes no contract definitions, no public parsed-body return types, and no speci API. Its known limitation is intentional: evidence capture works only when contract calls execute through this adapter implementation. A mocked or foreign adapter produces no capture and `getWithSource()` fails closed rather than fabricating trust.
 
 ### (b) Explicit speci/adapter response-metadata redesign — rejected for this slice
@@ -61,7 +63,7 @@ The href policy is deliberately narrower than general ADT navigation:
 - accepted absolute form: a server-relative path beginning `/sap/bc/adt/`;
 - accepted object-relative forms: `source/main` and `./source/main` relative to the metadata object resource, treating the object resource as the resource root even without a trailing slash (ADT object-relative semantics evidenced in the repository);
 - accepted collection-relative form: `./<object>/source/main`, where `<object>` is the same object segment after percent-decoding and case-insensitive comparison; this avoids duplicating the object segment;
-- equivalent percent-encoding is compared semantically by decoding path segments before comparison. The fixed collection segments must match exactly; the object segment comparison is case-insensitive because the contract canonicalizes object names to lowercase URI segments while SAP hypermedia may preserve object-name case;
+- equivalent percent-encoding is compared semantically by decoding path segments before comparison. The fixed collection segments must match exactly; the object segment comparison is case-insensitive because the contract canonicalizes object names to lowercase URI segments while SAP hypermedia may preserve object-name case. Internal empty path segments are preserved rather than silently deleted, so href identity cannot collapse `//` to a different single-slash path; trailing empty segments remain malformed;
 - rejected as malformed/unsafe: empty or non-string values, schemes, network-path references, whitespace/control characters, backslashes, query or fragment components, malformed percent escapes, decoded dot segments, and resolution failures;
 - rejected as contradictory: a well-formed safe href whose resolved path is not the expected `/source/main` object resource.
 
@@ -106,7 +108,9 @@ Red-before regression coverage is required for:
 - absent or malformed source response ETag;
 - missing exact relation, missing href, missing link etag, and malformed link etag;
 - external/network-path/malformed/traversal/query/fragment/backslash hrefs and wrong-target hrefs;
-- concurrent service reads and adapter capture scopes whose evidence cannot cross-contaminate;
+- concurrent service reads and adapter capture scopes whose evidence cannot cross-contaminate, including an awaited response plugin issuing an auxiliary ADT request;
+- malformed metadata envelopes yielding typed missing-link evidence rather than `TypeError`;
+- internal empty discovery path segments, extra slashes after `./`, and C1 control characters in entity-tag evidence;
 - capture corresponding to the final successful response after an automatic transient retry and after SAML re-authentication;
 - preservation of existing discovery and AFF validation failures.
 

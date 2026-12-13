@@ -102,7 +102,10 @@ interface SourceLinkEvidence {
 }
 
 function metadataLinks(response: TransactionMetadataResponse): unknown[] {
-  const links: unknown = response.blueSource.link;
+  if (typeof response !== 'object' || response === null) return [];
+  const blueSource = (response as { blueSource?: unknown }).blueSource;
+  if (typeof blueSource !== 'object' || blueSource === null) return [];
+  const links = (blueSource as { link?: unknown }).link;
   return Array.isArray(links) ? links : [];
 }
 
@@ -135,8 +138,10 @@ function decodePathSegments(segments: string[]): string[] | undefined {
 }
 
 function decodedObjectSegments(objectUri: string): string[] | undefined {
-  const raw = objectUri.split('/').filter(Boolean);
-  return decodePathSegments(raw);
+  const withoutLeadingSlash = objectUri.startsWith('/')
+    ? objectUri.slice(1)
+    : objectUri;
+  return decodePathSegments(withoutLeadingSlash.split('/'));
 }
 
 function hasUnsafeHrefShape(href: string): boolean {
@@ -173,13 +178,15 @@ function objectPathParts(objectUri: string): ObjectPathParts | undefined {
 function decodeHrefPath(path: string): string[] | undefined {
   const withoutLeadingSlash = path.startsWith('/') ? path.slice(1) : path;
   const rawSegments = withoutLeadingSlash.split('/');
-  if (rawSegments.some((segment) => segment.length === 0)) return undefined;
+  if (rawSegments.at(-1)?.length === 0) return undefined;
   return decodePathSegments(rawSegments);
 }
 
 function decodedRelativeHrefSegments(href: string): string[] | undefined {
   const relativeHref = href.startsWith('./') ? href.slice(2) : href;
-  if (relativeHref.length === 0) return undefined;
+  if (relativeHref.length === 0 || relativeHref.startsWith('/')) {
+    return undefined;
+  }
   return decodeHrefPath(relativeHref);
 }
 

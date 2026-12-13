@@ -10,6 +10,12 @@ The ADT client SHALL provide an internal AsyncLocalStorage-scoped mechanism for 
 - **WHEN** their successful responses complete in either order with different ETag headers
 - **THEN** each scope contains only its own response evidence
 
+#### Scenario: Nested plugin requests cannot overwrite source evidence
+
+- **GIVEN** a source request whose awaited response plugin starts an auxiliary ADT request in the same async scope
+- **WHEN** the auxiliary response carries a different ETag
+- **THEN** the capture remains correlated to the original source request rather than the auxiliary request
+
 #### Scenario: Absent capture is distinguishable from an absent ETag
 
 - **GIVEN** a contract operation not executed through the ADT adapter capture seam

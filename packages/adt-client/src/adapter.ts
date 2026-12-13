@@ -11,7 +11,11 @@ import type { ResponsePlugin, ResponseContext } from './plugins/types';
 import { SessionManager } from './utils/session';
 import { createAdtError } from './errors';
 import { activeAdtAbortSignal } from './cancellation';
-import { captureAdtResponseEvidence } from './response-evidence';
+import {
+  beginAdtResponseEvidenceCapture,
+  captureAdtResponseEvidence,
+  type AdtResponseEvidenceClaim,
+} from './response-evidence';
 import { applyAdtBeforeRequestHooks } from './before-request';
 import type { SapRequestSemaphore } from './utils/semaphore';
 import {
@@ -348,11 +352,19 @@ interface SapNetworkExecution {
   method: string;
   requestBody: () => string | undefined;
   executionSignal: AbortSignal | undefined;
+  evidenceClaim: AdtResponseEvidenceClaim | undefined;
   /**
    * Retry budget shared across SAML re-authentication recursion inside one
    * logical request. Recursion must not reset the bounded retry contract.
    */
   transientReadRetryState?: TransientReadRetryState;
+}
+
+interface SapNetworkDispatch {
+  url: URL;
+  method: string;
+  requestBody: () => string | undefined;
+  executionSignal: AbortSignal | undefined;
 }
 
 interface SapOperationRunner {
@@ -978,7 +990,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
 
   /** Dispatch one network attempt and retain SAP session/ETag response state. */
   async function dispatchNetworkRequest(
-    execution: SapNetworkExecution,
+    execution: SapNetworkDispatch,
     headers: Record<string, string>,
   ): Promise<Response> {
     const { url, method, executionSignal } = execution;
@@ -1013,6 +1025,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
     method,
     requestBody,
     executionSignal,
+    evidenceClaim,
     transientReadRetryState,
   }: SapNetworkExecution): Promise<SapNetworkResponse> {
     logNetworkRequestStart(options, method);
@@ -1044,7 +1057,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       const headers = buildNetworkHeaders(method, url, options);
       logNetworkRequest(method, url, headers);
       const response = await dispatchNetworkRequest(
-        { options, url, method, requestBody, executionSignal },
+        { url, method, requestBody, executionSignal },
         headers,
       );
 
@@ -1080,6 +1093,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
             requestBody,
             executionSignal,
             transientReadRetryState: retryState,
+            evidenceClaim,
           });
         });
       }
@@ -1087,7 +1101,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       // Only the terminal successful non-SAML response is evidence. Error
       // responses consumed by transient retry and SAML challenge bodies above
       // never reach this capture point.
-      captureAdtResponseEvidence(response);
+      captureAdtResponseEvidence(response, evidenceClaim);
       return { contentType, rawText };
     }
   }
@@ -1107,6 +1121,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
       options: HttpRequestOptions,
     ): Promise<TResponse> {
       const { url, method, hookOptions } = materializeRequestOptions(options);
+      const evidenceClaim = beginAdtResponseEvidenceCapture();
       await applyAdtBeforeRequestHooks(hookOptions);
       const executionSignal = activeAdtAbortSignal();
       executionSignal?.throwIfAborted();
@@ -1130,6 +1145,7 @@ export function createAdtAdapter(config: AdtAdapterConfig): AdtHttpAdapter {
         method,
         requestBody,
         executionSignal,
+        evidenceClaim,
       });
 
       const data = parseResponseBody(contentType, rawText, serializableSchema);
