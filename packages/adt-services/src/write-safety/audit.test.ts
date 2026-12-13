@@ -472,6 +472,26 @@ describe('write-safety audit effective-transport correlation', () => {
     expect(events[0]?.evaluationPoint).toBe('effective-transport');
   });
 
+  it('records the same effective evaluation again in a separate activation', () => {
+    const events: WriteSafetyAuditEvent[] = [];
+    const audit = { correlationId: CORRELATION_ID, sink: memorySink(events) };
+    const invocations = [mutationInvocation()];
+    const policy = writePolicy();
+
+    for (let activation = 0; activation < 2; activation++) {
+      runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+        setCurrentWriteSafetyRuntimeContext({ policy, invocations, audit });
+        writeSafetyEffectiveTransportRequestInterceptor(mutationRequest());
+      });
+    }
+
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.evaluationPoint)).toEqual([
+      'effective-transport',
+      'effective-transport',
+    ]);
+  });
+
   it('fails closed before dispatch when the effective allow audit write fails', () => {
     let writes = 0;
     const sink: WriteSafetyAuditSink = {

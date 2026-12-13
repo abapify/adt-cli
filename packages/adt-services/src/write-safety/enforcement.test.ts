@@ -340,7 +340,9 @@ describe('explicit SDK write-safety enforcement', () => {
       }).toThrowError(WriteSafetySdkActivationError);
 
       expect(currentWriteSafetyRuntimeContext()).toBe(before);
-      expect(currentWriteSafetyRuntimeContext()?.policy).toBe(outerPolicy);
+      expect(currentWriteSafetyRuntimeContext()?.policy).toMatchObject(
+        outerPolicy,
+      );
     });
     expect(invoked).toBe(false);
   });

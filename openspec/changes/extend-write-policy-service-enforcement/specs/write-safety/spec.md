@@ -48,6 +48,16 @@ The explicit SDK/service boundary SHALL reuse the shared audited evaluation loop
 - **WHEN** an allowed SDK/service operation uses the shared ADT HTTP path and a mutation request carries an effective `corrNr` denied by the active policy
 - **THEN** the mutation request is denied before dispatch through the existing effective-transport runtime seam
 
+#### Scenario: Runtime activation snapshots enforcement metadata
+
+- **WHEN** a caller mutates a policy array, invocation list, invocation input, correlation id, or audit principal object after activation was populated
+- **THEN** effective-transport evaluation continues to use the exact immutable activation snapshot rather than the mutated live references
+
+#### Scenario: Effective audit de-duplication is activation-scoped
+
+- **WHEN** two separate operations reuse one audit sink/correlation configuration and perform the same effective-correlation evaluation
+- **THEN** each activation records its own effective decision before dispatch, while repeated identical checks inside one activation remain de-duplicated
+
 ### Requirement: Nested enforcement activation fails closed
 
 When a write-safety runtime context is already active, the explicit SDK/service boundary SHALL reject nested activation before evaluating or invoking protected work rather than replacing the outer policy, silently merging unrelated contexts, or delegating invisibly to different metadata. The outer CLI/MCP adapter boundary remains authoritative inside its execution.
@@ -94,6 +104,11 @@ SDK surface bindings SHALL name real public SDK/service members only. Repository
 
 - **WHEN** the inventory is queried for `surface: 'sdk'` and operation `cloneAdtObject`
 - **THEN** it resolves to the canonical repository object-clone entry backed by the real public service export
+
+#### Scenario: DEVC package scope names the created package
+
+- **WHEN** a generic object-create invocation creates `objectType: 'DEVC'` with `objectName` naming the new package and an ancillary or ignored parent-package input is present
+- **THEN** package allow/deny evaluation uses the created package object identity rather than the unrelated parent input
 
 #### Scenario: Unbound SDK surface remains truthful
 

@@ -42,6 +42,7 @@ export const WRITE_SAFETY_REPOSITORY_ENTRIES: readonly WriteSafetyInventoryEntry
         'INCL',
         'FUGR',
         'FUNC',
+        'DEVC',
         'DOMA',
         'DTEL',
         'TABL',

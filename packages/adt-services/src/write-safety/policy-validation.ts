@@ -167,7 +167,7 @@ function validatePolicy(policy: WriteSafetyPolicy): void {
 }
 
 const normalizeValues = (values: readonly string[]): readonly string[] =>
-  values.map(normalizeSapIdentifier);
+  Object.freeze(values.map(normalizeSapIdentifier));
 
 const resolveBooleanField = (
   policy: WriteSafetyPolicy,
@@ -186,7 +186,7 @@ export function resolveWriteSafetyPolicy(
 ): ResolvedWriteSafetyPolicy {
   validatePolicyDocument(policy);
   validatePolicy(policy);
-  return {
+  return Object.freeze({
     schemaVersion: WRITE_SAFETY_POLICY_SCHEMA_VERSION,
     readOnly: resolveBooleanField(policy, 'readOnly'),
     allowWrites: resolveBooleanField(policy, 'allowWrites'),
@@ -209,12 +209,14 @@ export function resolveWriteSafetyPolicy(
     denyPackagePatterns: resolveArrayField(policy, 'denyPackagePatterns'),
     allowTransports: resolveArrayField(policy, 'allowTransports'),
     denyTransports: resolveArrayField(policy, 'denyTransports'),
-    denyActions: (
-      policy.denyActions ?? DEFAULT_WRITE_SAFETY_POLICY.denyActions
-    ).map((rule) => rule.trim()),
+    denyActions: Object.freeze(
+      (policy.denyActions ?? DEFAULT_WRITE_SAFETY_POLICY.denyActions).map(
+        (rule) => rule.trim(),
+      ),
+    ),
     unknownOperations:
       policy.unknownOperations ?? DEFAULT_WRITE_SAFETY_POLICY.unknownOperations,
-  };
+  });
 }
 
 /**

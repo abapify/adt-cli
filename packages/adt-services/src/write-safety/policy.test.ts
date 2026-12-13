@@ -316,6 +316,28 @@ describe('write-safety policy evaluator', () => {
     expect(outside.reasonCode).toBe('WRITE_SAFETY_PACKAGE_NOT_ALLOWED');
   });
 
+  it('evaluates DEVC package scope as the created object, not an ignored parent input', () => {
+    const parentOnlyAllow = evaluateWriteSafetyPolicy(
+      invocation('create_object', {
+        objectType: 'DEVC',
+        objectName: 'ZNEW',
+        packageName: 'ZPARENT',
+      }),
+      { ...writesEnabled, allowPackagePatterns: ['ZPARENT'] },
+    );
+    expect(parentOnlyAllow.reasonCode).toBe('WRITE_SAFETY_PACKAGE_NOT_ALLOWED');
+
+    const createdPackageAllow = evaluateWriteSafetyPolicy(
+      invocation('create_object', {
+        objectType: 'DEVC',
+        objectName: 'ZNEW',
+        packageName: 'ZPARENT',
+      }),
+      { ...writesEnabled, allowPackagePatterns: ['ZNEW'] },
+    );
+    expect(createdPackageAllow.decision).toBe('allow');
+  });
+
   it('makes package deny beat package allow', () => {
     const decision = evaluateWriteSafetyPolicy(
       invocation('create_package', {

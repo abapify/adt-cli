@@ -42,6 +42,10 @@ The chosen semantics are therefore fail-loud rejection: when a write-safety runt
 
 Once the callback is allowed, the existing runtime hook remains active for mutation-shaped shared-ADT-HTTP requests carrying `corrNr`. This means selector-time and effective-transport-time evaluations are conjunctive inside the explicit SDK/service scope, exactly as in CLI/MCP. The helper does not duplicate correlation extraction, matching, or decision logic.
 
+Runtime activation snapshots the exact enforcement metadata before the callback runs. Policy arrays are resolved into immutable normalized lists, invocation lists/records and scalar input flags are shallow-frozen, and audit correlation/principal metadata is copied without freezing the stateful sink. This closes the live-reference gap where post-admission mutation of a caller-owned array or object could change an effective `corrNr` decision. Effective audit de-duplication is keyed by the activation context rather than by a reusable audit object: repeated identical wire checks inside one activation remain de-duplicated, but a later activation using the same sink/correlation configuration still records and fail-closed-checks its own effective decision.
+
+For `DEVC`, the repository object is itself a package. Generic object-create evidence shows that `objectName` is the created package while the optional `packageName` input is not the created package identity (and is ignored by the current DEVC creation payload). Package scope evaluation therefore uses `objectName` for DEVC invocations, falling back to `packageName` only when no object name exists; non-DEVC objects continue to use `packageName`.
+
 ## Plugin boundary semantics
 
 There are three distinct cases:
