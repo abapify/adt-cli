@@ -447,16 +447,39 @@ function validateRequiredStringContent(
   if (!value.trim()) invalidAff(context);
 }
 
+function codePointLengthBelow(value: string, minimum: number): boolean {
+  let length = 0;
+  for (const _codePoint of value) {
+    length += 1;
+    if (length >= minimum) return false;
+  }
+  return true;
+}
+
+function codePointLengthAbove(value: string, maximum: number): boolean {
+  let length = 0;
+  for (const _codePoint of value) {
+    length += 1;
+    if (length > maximum) return true;
+  }
+  return false;
+}
+
 function validateStringLength(
   value: string,
   rule: StringRule,
   context: ValidationContext,
 ): void {
-  const length = Array.from(value).length;
-  if (rule.minLength !== undefined && length < rule.minLength) {
+  if (
+    rule.minLength !== undefined &&
+    codePointLengthBelow(value, rule.minLength)
+  ) {
     invalidAff(context);
   }
-  if (rule.maxLength !== undefined && length > rule.maxLength) {
+  if (
+    rule.maxLength !== undefined &&
+    codePointLengthAbove(value, rule.maxLength)
+  ) {
     invalidAff(context);
   }
 }

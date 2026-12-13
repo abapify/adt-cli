@@ -39,7 +39,8 @@
         "{projectRoot}/tests/**/*",
         "{projectRoot}/vitest.config.ts",
         "{projectRoot}/package.json",
-        "{workspaceRoot}/vitest.config.ts"
+        "{workspaceRoot}/vitest.config.ts",
+        { "dependentTasksOutputFiles": "**/*", "transitive": true }
       ],
       "dependsOn": ["^build"]
     },

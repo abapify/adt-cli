@@ -58,6 +58,18 @@ describe('transaction discovery contract', () => {
     );
   });
 
+  it('counts string bounds as Unicode code points', () => {
+    const valid = {
+      formatVersion: '1',
+      header: {
+        description: '😀'.repeat(80),
+        originalLanguage: 'en',
+      },
+      generalInformation: { transactionType: 'dialogTransaction' },
+    };
+    expect(transactionAffV1Schema.parse(JSON.stringify(valid))).toEqual(valid);
+  });
+
   it('does not invent family consistency rules beyond the upstream schema', () => {
     const valid = {
       formatVersion: '1',
@@ -137,6 +149,31 @@ describe('transaction discovery contract', () => {
             stvMaintenanceMode: 'allowed',
           },
         },
+      },
+    ],
+    [
+      'numeric dialog dynpro over upstream maximum length',
+      {
+        formatVersion: '1',
+        header: { description: 'Transaction', originalLanguage: 'en' },
+        generalInformation: {
+          transactionType: 'dialogTransaction',
+          dialogTransaction: {
+            programDynnr: '10000',
+            stvMaintenanceMode: 'allowed',
+          },
+        },
+      },
+    ],
+    [
+      'unicode description over upstream maximum code-point length',
+      {
+        formatVersion: '1',
+        header: {
+          description: `${'😀'.repeat(80)}x`,
+          originalLanguage: 'en',
+        },
+        generalInformation: { transactionType: 'dialogTransaction' },
       },
     ],
     [
