@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-schemas",
-  "version": "0.4.187",
+  "version": "0.4.188",
   "description": "ADT XML schemas generated from SAP XSD definitions",
   "license": "MIT",
   "publishConfig": {
@@ -13,11 +13,11 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@abapify/ts-xsd": "0.4.187",
+    "@abapify/ts-xsd": "0.4.188",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@abapify/adt-fixtures": "0.4.187"
+    "@abapify/adt-fixtures": "0.4.188"
   },
   "files": [
     "dist"

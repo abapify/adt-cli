@@ -1,3 +1,14 @@
+## 0.4.188 (2026-12-13)
+
+### 🩹 Fixes
+
+- **contracts:** align transaction AFF validation ([#564](https://github.com/abapify/adt-cli/pull/564))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.187 (2026-12-13)
 
 ### 🚀 Features
