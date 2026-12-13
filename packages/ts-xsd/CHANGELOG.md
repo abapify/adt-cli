@@ -1,3 +1,14 @@
+## 0.4.190 (2026-12-13)
+
+### 🩹 Fixes
+
+- **ts-xsd:** centralize strict XML BOM handling ([#566](https://github.com/abapify/adt-cli/pull/566))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.189 (2026-12-13)
 
 ### 🩹 Fixes

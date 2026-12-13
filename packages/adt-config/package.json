@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-config",
-  "version": "0.4.189",
+  "version": "0.4.190",
   "description": "Configuration loader for ADT CLI",
   "license": "MIT",
   "publishConfig": {
