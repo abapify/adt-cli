@@ -21,6 +21,13 @@ schemas discovered through includes, imports, or redefines.
 - **THEN** the failure is recorded as a codegen error and the command fails
   rather than silently omitting the dependency
 
+#### Scenario: Input errors prevent partial generation
+
+- **WHEN** any target or dependency schema fails parsing or linking before the
+  transform phase
+- **THEN** schema generators are not invoked for the remaining input and the
+  command fails instead of emitting partial successful output
+
 ### Requirement: Generated schema output is deterministic under unchanged inputs
 
 Schema code generation SHALL produce byte-identical output when run repeatedly

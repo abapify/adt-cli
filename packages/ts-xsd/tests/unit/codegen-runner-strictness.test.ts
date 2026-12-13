@@ -61,7 +61,7 @@ describe('runCodegen input strictness', () => {
     }
   });
 
-  it('rejects a missing imported schema instead of silently unlinking it', async () => {
+  it('records a missing imported schema and skips partial output', async () => {
     const root = fixtureRoot({
       'main.xsd': `<?xml version="1.0"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:test">
@@ -70,8 +70,21 @@ describe('runCodegen input strictness', () => {
     });
 
     try {
-      const result = await runCodegen(config(), { rootDir: root });
+      const result = await runCodegen(
+        {
+          ...config(),
+          generators: [
+            {
+              name: 'probe',
+              transform: () => [{ path: 'generated.txt', content: 'output' }],
+            },
+          ],
+        },
+        { rootDir: root },
+      );
       assert.equal(result.errors.length, 1);
+      assert.equal(result.files.length, 0);
+      assert.equal(existsSync(join(root, 'out', 'generated.txt')), false);
       assert.match(
         result.errors[0]?.error.message ?? '',
         /Failed to load schema: missing\.xsd/,

@@ -159,7 +159,13 @@ function downloadArtifacts(
       `\r   Downloading ${i + 1}/${artifacts.length}: ${artifact.id.slice(0, 50).padEnd(50)}`,
     );
     const result = downloadArtifact(artifact, context);
-    summary[result.status] += 1;
+    if (result.status === 'downloaded') {
+      summary.downloaded += 1;
+    } else if (result.status === 'skipped') {
+      summary.skipped += 1;
+    } else {
+      summary.failed += 1;
+    }
     if (result.jarFile) {
       summary.selectedJarFiles.push(result.jarFile);
     }

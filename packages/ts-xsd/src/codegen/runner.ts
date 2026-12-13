@@ -92,39 +92,22 @@ export async function runCodegen(
     log,
   );
 
-  // Second pass: run transforms with global schema map
-  await runTransforms({
-    config,
-    sources,
-    processedSchemas,
-    globalAllSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  });
-
-  // Run finalize for all generators
-  await runFinalize(
-    config,
-    sources,
-    processedSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  );
-
-  // Run afterAll hook
-  await runAfterAll(
-    config,
-    sources,
-    processedSchemas,
-    rootDir,
-    dryRun,
-    result,
-    log,
-  );
+  // Input parse/link failures are fail-closed: do not emit partial successful
+  // output from the remaining schemas when the target closure is incomplete.
+  if (result.errors.length === 0) {
+    await runGenerationPhases({
+      config,
+      sources,
+      processedSchemas,
+      globalAllSchemas,
+      rootDir,
+      dryRun,
+      result,
+      log,
+    });
+  } else {
+    log('\n❌ Skipping generation because schema input parsing failed');
+  }
 
   return result;
 }
@@ -387,8 +370,8 @@ function loadReferencedSchema(
   }
 }
 
-/** Inputs and run settings for the second (transform) pass. */
-interface TransformPassContext {
+/** Inputs and run settings for the transform/finalize generation phases. */
+interface GenerationPhaseContext {
   config: CodegenConfig;
   sources: Record<string, SourceInfo>;
   processedSchemas: Map<string, SchemaInfo[]>;
@@ -399,8 +382,35 @@ interface TransformPassContext {
   log: (...args: unknown[]) => void;
 }
 
+/** Run generation phases only while the schema input remains error-free. */
+async function runGenerationPhases(ctx: GenerationPhaseContext): Promise<void> {
+  await runTransforms(ctx);
+  if (ctx.result.errors.length > 0) return;
+
+  await runFinalize(
+    ctx.config,
+    ctx.sources,
+    ctx.processedSchemas,
+    ctx.rootDir,
+    ctx.dryRun,
+    ctx.result,
+    ctx.log,
+  );
+  if (ctx.result.errors.length > 0) return;
+
+  await runAfterAll(
+    ctx.config,
+    ctx.sources,
+    ctx.processedSchemas,
+    ctx.rootDir,
+    ctx.dryRun,
+    ctx.result,
+    ctx.log,
+  );
+}
+
 /** Second pass: run transforms with the global schema map. */
-async function runTransforms(ctx: TransformPassContext): Promise<void> {
+async function runTransforms(ctx: GenerationPhaseContext): Promise<void> {
   const {
     config,
     sources,

@@ -160,7 +160,7 @@ function compareTrees(roots: TreeRoots): string[] {
       label: 'unexpected in actual',
     }),
     ...contentDifferences(comparison),
-  ].sort();
+  ].sort((a, b) => a.localeCompare(b, 'en'));
 }
 
 function printDifferences(report: DifferenceReport): void {
