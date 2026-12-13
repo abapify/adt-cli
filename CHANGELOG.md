@@ -1,3 +1,14 @@
+## 0.4.186 (2026-12-13)
+
+### 🩹 Fixes
+
+- **client:** verify transaction snapshot consistency ([#562](https://github.com/abapify/adt-cli/pull/562))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.185 (2026-12-13)
 
 ### 🩹 Fixes
