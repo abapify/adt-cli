@@ -4,6 +4,11 @@
 
 // ComponentType not needed - pages return PageResult, not React components
 
+import type {
+  TransactionAffV1,
+  TransactionMetadataResponse,
+} from '@abapify/adt-contracts';
+
 /**
  * Hypermedia link extracted from ADT responses
  */
@@ -35,7 +40,28 @@ export interface NavigationEntry {
   url: string;
   response: ParsedResponse;
   timestamp: Date;
+  /** Optional service-verified transaction evidence for this exact object URL. */
+  transaction?: VerifiedTransactionSnapshot;
 }
+
+/**
+ * Service-verified transaction evidence. This is the structural result of
+ * `TransactionsService.getWithSource()` and must not be fabricated from the
+ * body-only generic fetch response.
+ */
+export interface VerifiedTransactionSnapshot {
+  response: TransactionMetadataResponse;
+  source: TransactionAffV1;
+  collectionUri: string;
+  objectUri: string;
+}
+
+/**
+ * Narrow host-provided transaction read port used only for TRAN enrichment.
+ * The result is intentionally untyped at the TUI trust boundary and is
+ * runtime-validated before use.
+ */
+export type ReadVerifiedTransactionFn = (name: string) => Promise<unknown>;
 
 /**
  * Fetch function type - abstracted from client
@@ -97,6 +123,8 @@ export interface PageProps {
   url: string;
   /** Parsed response data */
   response: ParsedResponse;
+  /** Optional service-verified transaction evidence for this exact object URL. */
+  transaction?: VerifiedTransactionSnapshot;
 }
 
 /**

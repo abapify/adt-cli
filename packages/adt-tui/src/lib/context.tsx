@@ -12,7 +12,13 @@ import React, {
   useMemo,
   type ReactNode,
 } from 'react';
-import type { NavigationEntry, ParsedResponse, FetchFn } from './types';
+import type {
+  NavigationEntry,
+  ParsedResponse,
+  FetchFn,
+  ReadVerifiedTransactionFn,
+} from './types';
+import { readVerifiedTransactionEvidence } from './transaction-evidence';
 
 interface NavigationContextValue {
   /** Current navigation entry */
@@ -39,6 +45,8 @@ interface NavigationProviderProps {
   fetch: FetchFn;
   /** Parse response function */
   parseResponse: (xml: string) => ParsedResponse;
+  /** Optional service-backed transaction reader for narrow TRAN enrichment. */
+  readVerifiedTransaction?: ReadVerifiedTransactionFn;
   /** Initial URL to load */
   initialUrl?: string;
 }
@@ -47,6 +55,7 @@ export function NavigationProvider({
   children,
   fetch,
   parseResponse,
+  readVerifiedTransaction,
   initialUrl,
 }: Readonly<NavigationProviderProps>): React.ReactNode {
   const [current, setCurrent] = useState<NavigationEntry | null>(null);
@@ -66,10 +75,16 @@ export function NavigationProvider({
         });
 
         const parsed = parseResponse(response);
+        const transaction = await readVerifiedTransactionEvidence({
+          url,
+          xml: response,
+          readVerifiedTransaction,
+        });
         const entry: NavigationEntry = {
           url,
           response: parsed,
           timestamp: new Date(),
+          ...(transaction ? { transaction } : {}),
         };
 
         // Push current to history if exists
@@ -84,7 +99,7 @@ export function NavigationProvider({
         setLoading(false);
       }
     },
-    [current, fetch, parseResponse],
+    [current, fetch, parseResponse, readVerifiedTransaction],
   );
 
   const back = useCallback(() => {

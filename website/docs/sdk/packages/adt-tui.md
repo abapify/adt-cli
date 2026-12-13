@@ -100,12 +100,25 @@ care of history, rendering, and back-navigation.
 ## Typed read-only object pages
 
 The packaged filesystem routes include typed read-only object pages for CLAS,
-INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, and BDEF. Source-centric
-pages expose source navigation in addition to metadata. These pages parse
-canonical contract schemas and are covered by checked-in fixture-based tests.
-They do not implement writes, activation, locking, or object-specific editing,
-and they do not claim live SAP validation. Other registered object families
-continue to use the generic read-only XML/JSON/text fallback.
+INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, BDEF, SRVB, DOMA,
+DTEL, TABL, TABL/DS, TTYP, XSLT, DEVC, and ENHO/XHH.
+Source-centric pages expose source navigation in addition to metadata. These
+pages parse canonical contract schemas and are covered by checked-in
+fixture-based tests. They do not implement writes, activation, locking, or
+object-specific editing, and they do not claim live SAP validation. Other
+registered object families continue to use the generic read-only XML/JSON/text
+fallback.
+
+Transactions are intentionally not a static filesystem route because their
+collection path is discovery-mediated. When the host wires the optional
+`readVerifiedTransaction` port to `TransactionsService.getWithSource()`, the
+TUI can render a typed read-only transaction page from service-verified
+metadata/AFF evidence. The port result is an untrusted host boundary value
+that the TUI runtime-validates, and the enrichment read is bounded so a
+pending service read cannot block ordinary navigation. Typed rendering is currently limited to dialog and report payloads accepted
+by the narrow AFF v1 contract; OO, parameter, variant, malformed,
+timed-out, or unverifiable evidence falls back generically. Without that port, transaction
+URLs keep the same generic read-only behavior as other unsupported families.
 
 ## Bounded content windows
 

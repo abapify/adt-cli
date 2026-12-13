@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `9cb080fc897c6c120ee55164f22bd5c2cad0c3f56f252f698317c4f60cae01ce`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `21956aacf4d784f2c21c2dd811bae274abb889174f8b9455faf7aa4fae09da56`.
 
 ## Legend
 
@@ -37,7 +37,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | Rows with ADK registration             | 37                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 228                    |
+| Native operation/surface cells         | 229                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -140,7 +140,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `SXTG`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `TABL`     | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
 | `TABL/DS`  | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `TRAN`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
+| `TRAN`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ●———— |
 | `TTYP`     | —                 | ◐◐——— | ◐◐—◐◐ | ●○○—○   | ◐———— | ●———— |
 | `UIAD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `UIPG`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |

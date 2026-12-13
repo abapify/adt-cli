@@ -5,10 +5,14 @@
 
 import { genericPage } from '../pages/GenericPage';
 import { objectStructurePage } from '../pages/_ObjectStructurePage';
+import { transactionPage } from '../pages/_TransactionPage';
 import { matchRoute } from '../pages/_routes';
 import type { PageProps, PageResult } from './types';
 
 export function selectPageResult(props: PageProps): PageResult {
+  const transaction = transactionPage(props);
+  if (transaction) return transaction;
+
   const objectStructure = objectStructurePage(props);
   if (objectStructure) return objectStructure;
 

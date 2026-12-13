@@ -46,6 +46,8 @@ export type {
   ParsedResponse,
   NavigationEntry,
   FetchFn,
+  ReadVerifiedTransactionFn,
+  VerifiedTransactionSnapshot,
   PageProps,
   PageResult,
   MenuItem,

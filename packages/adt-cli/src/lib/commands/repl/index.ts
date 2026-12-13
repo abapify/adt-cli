@@ -11,9 +11,9 @@ import { getAdtClientV2 } from '../../utils/adt-client-v2';
 /**
  * Create fetch function for adt-tui from ADT client
  */
-async function createFetchFn() {
-  const adtClient = await getAdtClientV2();
+type ReplAdtClient = Awaited<ReturnType<typeof getAdtClientV2>>;
 
+function createFetchFn(adtClient: ReplAdtClient) {
   return async (
     url: string,
     options?: { method?: string; headers?: Record<string, string> },
@@ -31,9 +31,10 @@ async function createFetchFn() {
 /**
  * Get system ID for ADT links
  */
-async function getSystemId(): Promise<string | undefined> {
+async function getSystemId(
+  adtClient: ReplAdtClient,
+): Promise<string | undefined> {
   try {
-    const adtClient = await getAdtClientV2();
     const info =
       await adtClient.adt.core.http.systeminformation.getSystemInfo();
     // Response is parsed data with systemID property
@@ -53,11 +54,18 @@ export function createReplCommand(): Command {
     .argument('[url]', 'Optional starting URL path')
     .action(async (url?: string) => {
       try {
-        const [fetch, systemName] = await Promise.all([
-          createFetchFn(),
-          getSystemId(),
-        ]);
-        await run({ startUrl: url, fetch, systemName });
+        const adtClient = await getAdtClientV2();
+        const fetch = createFetchFn(adtClient);
+        const systemName = await getSystemId(adtClient);
+        await run({
+          startUrl: url,
+          fetch,
+          systemName,
+          readVerifiedTransaction:
+            adtClient.services.transactions.getWithSource.bind(
+              adtClient.services.transactions,
+            ),
+        });
       } catch (error) {
         console.error(
           '❌ Failed to start REPL:',

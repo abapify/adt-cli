@@ -38,8 +38,12 @@ function rootElementEntry(
 ): XmlRootElement | undefined {
   const parsed = xmlParser.parse(xml) as unknown;
   if (!isRecord(parsed)) return undefined;
-  const entry = Object.entries(parsed).find(([key]) => !key.startsWith('?'));
-  if (!entry || !isRecord(entry[1])) return undefined;
+  const entries = Object.entries(parsed).filter(
+    ([key]) => !key.startsWith('?'),
+  );
+  if (entries.length !== 1) return undefined;
+  const entry = entries[0];
+  if (!isRecord(entry[1])) return undefined;
   return { name: entry[0], value: entry[1] };
 }
 

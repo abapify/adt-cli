@@ -18,7 +18,7 @@
     },
     "operations": ["read", "write", "create", "delete", "activate"],
     "surfaces": ["cli", "mcp", "sdk", "rest", "tui"],
-    "rowUniverse": "Union of ADK-registered ADT types, official AFF file-format type directories, and object types with typed TUI routes. Surface-specific aliases are mapped only when explicit metadata says so.",
+    "rowUniverse": "Union of ADK-registered ADT types, official AFF file-format type directories, and object types with typed TUI routes or explicitly detected evidence-activated typed TUI pages. Surface-specific aliases are mapped only when explicit metadata says so.",
     "evidenceBoundary": [
       "No live SAP validation was performed and no live compatibility is claimed.",
       "AFF round-trip evidence is file-format evidence only and never proves ADT lifecycle reachability.",
@@ -25289,13 +25289,21 @@
         },
         "tui": {
           "read": {
-            "state": "generic-fallback",
+            "state": "native",
             "evidence": ["source"],
-            "summary": "The generic TUI object page can render reachable metadata/source read-only, without typed object UX.",
+            "summary": "An evidence-activated typed TUI transaction page exists for service-verified metadata/AFF snapshots. Typed rendering is limited to dialog/report payloads accepted by the narrow AFF v1 contract; unsupported families or missing verification use generic fallback.",
             "refs": [
               {
-                "file": "packages/adt-tui/src/pages/GenericPage.tsx",
-                "symbol": "genericPage"
+                "file": "packages/adt-tui/src/pages/_TransactionPage.tsx",
+                "symbol": "transactionPage"
+              },
+              {
+                "file": "packages/adt-tui/src/lib/transaction-evidence.ts",
+                "symbol": "readVerifiedTransactionEvidence"
+              },
+              {
+                "file": "packages/adt-cli/src/lib/commands/repl/index.ts",
+                "symbol": "createReplCommand"
               }
             ]
           },
@@ -26520,5 +26528,5 @@
       "fileFormat": {}
     }
   ],
-  "contentDigest": "9cb080fc897c6c120ee55164f22bd5c2cad0c3f56f252f698317c4f60cae01ce"
+  "contentDigest": "21956aacf4d784f2c21c2dd811bae274abb889174f8b9455faf7aa4fae09da56"
 }
