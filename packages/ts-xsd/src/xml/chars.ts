@@ -30,8 +30,12 @@ export function assertLegalXmlCharacters(xml: string): void {
 }
 
 export function isXmlWhitespace(character: string): boolean {
-  const code = character.charCodeAt(0);
-  return code === 0x20 || code === 0x9 || code === 0xa || code === 0xd;
+  return (
+    character === ' ' ||
+    character === '\t' ||
+    character === '\n' ||
+    character === '\r'
+  );
 }
 
 /** Trim only XML 1.0 whitespace, preserving legal characters such as U+FEFF. */
