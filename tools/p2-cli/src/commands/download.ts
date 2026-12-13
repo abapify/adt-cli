@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { execOutput, ensureDir, pathArg, urlArg } from '../lib/utils';
 import { extractJars } from './extract';
@@ -84,7 +84,10 @@ interface ArtifactSelection {
 function filterArtifactBundles(selection: ArtifactSelection): Artifact[] {
   if (!selection.filter) return selection.bundles;
 
-  const patterns = selection.filter.split(',').map((p) => p.trim());
+  const patterns = selection.filter
+    .split(',')
+    .map((pattern) => pattern.trim())
+    .filter((pattern) => pattern.length > 0);
   const filtered = selection.bundles.filter((artifact) =>
     patterns.some((pattern) =>
       artifactMatchesFilter({ id: artifact.id, pattern }),
@@ -127,7 +130,15 @@ function downloadArtifact(
     }
 
     const url = `${context.repoUrl}/plugins/${fileName}`;
-    execOutput('wget', ['-q', urlArg(url), '-O', pathArg(targetPath)]);
+    const tempPath = `${targetPath}.${process.pid}.download`;
+    rmSync(tempPath, { force: true });
+    try {
+      execOutput('wget', ['-q', urlArg(url), '-O', pathArg(tempPath)]);
+      renameSync(tempPath, targetPath);
+    } catch (error) {
+      rmSync(tempPath, { force: true });
+      throw error;
+    }
     return { status: 'downloaded', jarFile: targetPath };
   } catch {
     console.error(`\n   ❌ Failed: ${artifact.id}`);

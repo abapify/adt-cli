@@ -6,6 +6,7 @@
 
 import { describe, test as it } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { Project } from 'ts-morph';
 import { schemaToSourceFile } from '../../src/codegen/ts-morph';
 import {
   deriveRootTypeName,
@@ -93,6 +94,32 @@ describe('codegen/ts-morph', () => {
       assert.ok(code.includes('export type StatusType'));
       assert.ok(code.includes("'active'"));
       assert.ok(code.includes("'inactive'"));
+    });
+
+    it('escapes enumeration values in generated TypeScript literals', () => {
+      const schema: Schema = {
+        $filename: 'test.xsd',
+        simpleType: [
+          {
+            name: 'Status',
+            restriction: {
+              base: 'xs:string',
+              enumeration: [
+                { value: "O'Brien" },
+                { value: 'say "hi"' },
+                { value: 'back\\slash' },
+                { value: 'line\nbreak' },
+              ],
+            },
+          },
+        ],
+      };
+
+      const { project } = schemaToSourceFile(schema);
+      assert.deepStrictEqual(
+        project.getPreEmitDiagnostics().map((d) => d.getMessageText()),
+        [],
+      );
     });
 
     it('generates root schema type from elements', () => {
@@ -232,6 +259,112 @@ describe('codegen/ts-morph', () => {
       assert.ok(code.includes('import { BaseType } from "./base.types"'));
       // Should extend imported type
       assert.ok(code.includes('extends BaseType'));
+    });
+
+    it('imports collision-renamed complex types by their declaring-schema export name', () => {
+      const importedSchema: Schema = {
+        $filename: 'base.xsd',
+        simpleType: [
+          {
+            name: 'PackageType',
+            restriction: { base: 'xs:string' },
+          },
+        ],
+        complexType: [
+          {
+            name: 'Package',
+            sequence: {
+              element: [{ name: 'id', type: 'xs:string' }],
+            },
+          },
+        ],
+      };
+      const schema: Schema = {
+        $filename: 'main.xsd',
+        $imports: [importedSchema],
+        complexType: [
+          {
+            name: 'Child',
+            complexContent: {
+              extension: {
+                base: 'Package',
+                sequence: {
+                  element: [{ name: 'extra', type: 'xs:string' }],
+                },
+              },
+            },
+          },
+        ],
+      };
+
+      const project = new Project({ useInMemoryFileSystem: true });
+      schemaToSourceFile(importedSchema, { project });
+      const { sourceFile } = schemaToSourceFile(schema, { project });
+      const code = sourceFile.getFullText();
+
+      assert.ok(
+        code.includes('import { PackageComplexType } from "./base.types"'),
+        code,
+      );
+      assert.ok(code.includes('extends PackageComplexType'), code);
+      assert.deepStrictEqual(
+        project.getPreEmitDiagnostics().map((d) => d.getMessageText()),
+        [],
+      );
+    });
+
+    it('aliases an imported type when it collides with a local generated name', () => {
+      const importedSchema: Schema = {
+        $filename: 'base.xsd',
+        complexType: [
+          {
+            name: 'Package',
+            sequence: {
+              element: [{ name: 'id', type: 'xs:string' }],
+            },
+          },
+        ],
+      };
+      const schema: Schema = {
+        $filename: 'main.xsd',
+        $imports: [importedSchema],
+        simpleType: [
+          {
+            name: 'PackageType',
+            restriction: { base: 'xs:string' },
+          },
+        ],
+        complexType: [
+          {
+            name: 'Child',
+            complexContent: {
+              extension: {
+                base: 'Package',
+                sequence: {
+                  element: [{ name: 'extra', type: 'xs:string' }],
+                },
+              },
+            },
+          },
+        ],
+      };
+
+      const project = new Project({ useInMemoryFileSystem: true });
+      schemaToSourceFile(importedSchema, { project });
+      const { sourceFile } = schemaToSourceFile(schema, { project });
+      const code = sourceFile.getFullText();
+
+      assert.ok(
+        code.includes(
+          'import { PackageType as PackageTypeImport } from "./base.types"',
+        ),
+        code,
+      );
+      assert.ok(code.includes('extends PackageTypeImport'), code);
+      assert.deepStrictEqual(
+        project.getPreEmitDiagnostics().map((d) => d.getMessageText()),
+        [],
+      );
     });
 
     it('uses custom rootTypeName when provided', () => {
@@ -766,6 +899,32 @@ describe('codegen/ts-morph', () => {
       assert.ok(code.includes('extra: string'), code);
     });
 
+    it('resolves chameleon includes in the including schema namespace', () => {
+      const includedSchema: Schema = {
+        $filename: 'included.xsd',
+        element: [{ name: 'includedPayload', type: 'xs:string' }],
+      };
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $xmlns: { doc: 'urn:doc' },
+        $includes: [includedSchema],
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'doc:includedPayload', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      assert.ok(code.includes('includedPayload?: string'), code);
+    });
+
     it('continues resolving an unprefixed no-namespace element ref', () => {
       const schema: Schema = {
         $filename: 'document.xsd',
@@ -836,8 +995,8 @@ describe('codegen/ts-morph', () => {
           },
         ],
       };
-      rootSchema.$imports = [importedSchema];
-      importedSchema.$imports = [rootSchema];
+      Object.assign(rootSchema, { $imports: [importedSchema] });
+      Object.assign(importedSchema, { $imports: [rootSchema] });
 
       const { sourceFile } = schemaToSourceFile(rootSchema);
 

@@ -18,6 +18,7 @@ import {
   Node,
   Symbol as TsSymbol,
 } from 'ts-morph';
+import { resolveElementReference } from './element-ref-resolver';
 import type {
   Schema,
   TopLevelComplexType,
@@ -124,7 +125,8 @@ export function schemaToSourceFile(
     generatedTypes: new Set<string>(),
     addJsDoc: options.addJsDoc,
     basePath: options.basePath,
-    importedTypes: new Map<string, string>(), // typeName -> importPath
+    importedTypes: new Map<string, ImportedTypeInfo>(),
+    usedImportedTypes: new Map<string, UsedImportedType>(),
     typeNames: createTypeNameRegistry(schema),
   };
 
@@ -594,6 +596,16 @@ function expandNamedTypeReference(
 // Internal Types
 // =============================================================================
 
+interface ImportedTypeInfo {
+  schemaName: string;
+  interfaceName: string;
+}
+
+interface UsedImportedType {
+  imported: ImportedTypeInfo;
+  bindingName: string;
+}
+
 interface GeneratorContext {
   schema: Schema;
   sourceFile: SourceFile;
@@ -601,7 +613,8 @@ interface GeneratorContext {
   generatedTypes: Set<string>;
   addJsDoc?: boolean;
   basePath?: string;
-  importedTypes: Map<string, string>; // typeName -> schemaFilename (for imports)
+  importedTypes: Map<string, ImportedTypeInfo>; // XSD typeName -> import metadata
+  usedImportedTypes: Map<string, UsedImportedType>;
   typeNames: TypeNameRegistry;
 }
 
@@ -753,19 +766,43 @@ function complexTypeTsName(name: string, ctx: GeneratorContext): string {
 // Internal: Import Tracking
 // =============================================================================
 
+interface TypeDeclarationTracking {
+  declarations: readonly { name?: string }[];
+  generatedNames: ReadonlyMap<string, string>;
+  schemaName: string;
+  ctx: GeneratorContext;
+}
+
+function trackTypeDeclarations(input: TypeDeclarationTracking): void {
+  for (const declaration of input.declarations) {
+    if (!declaration.name) continue;
+    input.ctx.importedTypes.set(declaration.name, {
+      schemaName: input.schemaName,
+      interfaceName:
+        input.generatedNames.get(declaration.name) ??
+        toInterfaceName(declaration.name),
+    });
+  }
+}
+
 function trackDeclaredTypeNames(
   importedSchema: Schema,
   schemaName: string,
   ctx: GeneratorContext,
 ): void {
-  const declarations = [
-    ...(importedSchema.complexType ?? []),
-    ...(importedSchema.simpleType ?? []),
-  ];
-  for (const declaration of declarations) {
-    if (!declaration.name) continue;
-    ctx.importedTypes.set(declaration.name, schemaName);
-  }
+  const registry = createTypeNameRegistry(importedSchema);
+  trackTypeDeclarations({
+    declarations: importedSchema.simpleType ?? [],
+    generatedNames: registry.simpleTypes,
+    schemaName,
+    ctx,
+  });
+  trackTypeDeclarations({
+    declarations: importedSchema.complexType ?? [],
+    generatedNames: registry.complexTypes,
+    schemaName,
+    ctx,
+  });
 }
 
 function trackImportedTypes(
@@ -786,28 +823,70 @@ function trackImportedTypes(
   }
 }
 
-function addImportStatements(ctx: GeneratorContext): void {
-  // Group imports by schema
-  const importsBySchema = new Map<string, Set<string>>();
+function localGeneratedTypeNames(ctx: GeneratorContext): Set<string> {
+  return new Set([
+    ...ctx.typeNames.simpleTypes.values(),
+    ...ctx.typeNames.complexTypes.values(),
+  ]);
+}
 
-  for (const [typeName, schemaName] of ctx.importedTypes) {
-    const interfaceName = toInterfaceName(typeName);
-    // Only add import if we actually reference this type
-    if (ctx.generatedTypes.has(`import:${interfaceName}`)) {
-      let types = importsBySchema.get(schemaName);
-      if (!types) {
-        types = new Set();
-        importsBySchema.set(schemaName, types);
-      }
-      types.add(interfaceName);
+function useImportedType(typeName: string, ctx: GeneratorContext): string {
+  const existing = ctx.usedImportedTypes.get(typeName);
+  if (existing) return existing.bindingName;
+
+  const imported = ctx.importedTypes.get(typeName);
+  if (!imported) {
+    throw new Error(
+      `Imported type "${typeName}" was referenced before tracking`,
+    );
+  }
+
+  const unavailableNames = localGeneratedTypeNames(ctx);
+  for (const used of ctx.usedImportedTypes.values()) {
+    unavailableNames.add(used.bindingName);
+  }
+
+  let bindingName = imported.interfaceName;
+  if (unavailableNames.has(bindingName)) {
+    const baseName = `${imported.interfaceName}Import`;
+    bindingName = baseName;
+    let suffix = 2;
+    while (unavailableNames.has(bindingName)) {
+      bindingName = `${baseName}${suffix}`;
+      suffix += 1;
     }
   }
 
-  // Add import declarations at the top
+  ctx.usedImportedTypes.set(typeName, { imported, bindingName });
+  return bindingName;
+}
+
+function addImportStatements(ctx: GeneratorContext): void {
+  const importsBySchema = new Map<string, Map<string, UsedImportedType>>();
+
+  for (const [typeName, used] of ctx.usedImportedTypes) {
+    let types = importsBySchema.get(used.imported.schemaName);
+    if (!types) {
+      types = new Map();
+      importsBySchema.set(used.imported.schemaName, types);
+    }
+    types.set(typeName, used);
+  }
+
   for (const [schemaName, types] of importsBySchema) {
+    const specifiers = Array.from(types.values()).sort((a, b) =>
+      a.bindingName.localeCompare(b.bindingName, 'en'),
+    );
     ctx.sourceFile.addImportDeclaration({
       moduleSpecifier: `./${schemaName}.types`,
-      namedImports: Array.from(types).sort((a, b) => a.localeCompare(b)),
+      namedImports: specifiers.map((used) =>
+        used.bindingName === used.imported.interfaceName
+          ? used.imported.interfaceName
+          : {
+              name: used.imported.interfaceName,
+              alias: used.bindingName,
+            },
+      ),
     });
   }
 }
@@ -838,9 +917,7 @@ function resolveTypeName(typeName: string, ctx: GeneratorContext): string {
 
   // Imported type?
   if (ctx.importedTypes.has(stripped)) {
-    const interfaceName = toInterfaceName(stripped);
-    ctx.generatedTypes.add(`import:${interfaceName}`); // Mark as used
-    return interfaceName;
+    return useImportedType(stripped, ctx);
   }
 
   throw new Error(
@@ -924,15 +1001,14 @@ function addExtensionBaseType(
   ctx: GeneratorContext,
 ): void {
   const baseName = stripNsPrefix(ext.base ?? '');
-  const baseInterfaceName = complexTypeTsName(baseName, ctx);
 
   if (ctx.importedTypes.has(baseName)) {
-    ctx.generatedTypes.add(`import:${baseInterfaceName}`);
-    extendsTypes.push(baseInterfaceName);
+    extendsTypes.push(useImportedType(baseName, ctx));
     return;
   }
   if (baseName === 'anyType') return;
 
+  const baseInterfaceName = complexTypeTsName(baseName, ctx);
   const baseCt = ctx.schema.complexType?.find((c) => c.name === baseName);
   if (!baseCt) {
     throw new Error(
@@ -1096,10 +1172,18 @@ function collectNamedGroup(
   return hasAny;
 }
 
+function tsStringLiteral(value: string): string {
+  const jsonEncoded = JSON.stringify(value).slice(1, -1);
+  const singleQuoted = jsonEncoded
+    .replaceAll('\\"', '"')
+    .replaceAll("'", "\\'");
+  return `'${singleQuoted}'`;
+}
+
 function enumerationTypeUnion(simpleType: LocalSimpleType): string | undefined {
   const enumeration = simpleType.restriction?.enumeration;
   if (!enumeration || enumeration.length === 0) return undefined;
-  return enumeration.map((e) => `'${e.value}'`).join(' | ');
+  return enumeration.map((e) => tsStringLiteral(e.value)).join(' | ');
 }
 
 function resolveInlineSimpleType(
@@ -1133,129 +1217,6 @@ function resolveElementType(
     return resolveInlineSimpleType(element.simpleType, ctx);
   }
   return 'string';
-}
-
-function findLocalElement(
-  schema: Schema,
-  refName: string,
-): LocalElement | undefined {
-  return schema.element?.find((element) => element.name === refName);
-}
-
-interface ElementRefName {
-  localName: string;
-  prefix?: string;
-  /** Undefined namespace means the XSD no-namespace, not an unknown binding. */
-  namespace?: string;
-  namespaceKnown: boolean;
-}
-
-function parseElementRefName(ref: string, schema: Schema): ElementRefName {
-  const separator = ref.indexOf(':');
-  if (separator < 0) {
-    const defaultNamespace = schema.$xmlns?.[''];
-    return {
-      localName: ref,
-      namespace: defaultNamespace || undefined,
-      namespaceKnown: true,
-    };
-  }
-  const prefix = ref.slice(0, separator);
-  const namespace = schema.$xmlns?.[prefix];
-  return {
-    localName: ref.slice(separator + 1),
-    prefix,
-    namespace: namespace || undefined,
-    namespaceKnown: typeof namespace === 'string' && namespace.length > 0,
-  };
-}
-
-function schemaNamespace(schema: Schema): string | undefined {
-  return schema.targetNamespace || undefined;
-}
-
-function refNamespaceMatches(ref: ElementRefName, schema: Schema): boolean {
-  return ref.namespaceKnown && schemaNamespace(schema) === ref.namespace;
-}
-
-function findDirectImportElement(
-  imports: readonly Schema[],
-  ref: ElementRefName,
-): LocalElement | undefined {
-  for (const imported of imports) {
-    if (!refNamespaceMatches(ref, imported)) continue;
-    const direct = findLocalElement(imported, ref.localName);
-    if (direct) return direct;
-  }
-  return undefined;
-}
-
-function findTransitiveImportElement(
-  imports: readonly Schema[],
-  ref: ElementRefName,
-  seen: Set<Schema>,
-): LocalElement | undefined {
-  for (const imported of imports) {
-    const transitive = findRefElementInSchema(ref, imported, seen);
-    if (transitive) return transitive;
-  }
-  return undefined;
-}
-
-function findRefElementInSchema(
-  ref: ElementRefName,
-  schema: Schema,
-  seen: Set<Schema>,
-): LocalElement | undefined {
-  if (seen.has(schema)) return undefined;
-  seen.add(schema);
-
-  // Check every direct import/include before descending transitively, while
-  // accepting only declarations in the namespace named by the element reference.
-  // Included schemas are in scope by XSD semantics even though they are linked
-  // through $includes rather than $imports.
-  const linkedSchemas = [
-    ...(schema.$imports ?? []),
-    ...(schema.$includes ?? []),
-  ];
-  const own = refNamespaceMatches(ref, schema)
-    ? findLocalElement(schema, ref.localName)
-    : undefined;
-  return (
-    own ??
-    findDirectImportElement(linkedSchemas, ref) ??
-    findTransitiveImportElement(linkedSchemas, ref, seen)
-  );
-}
-
-/**
- * Find a referenced element definition by qualified name across the current
- * schema and its transitive imports. XSD imports commonly form a chain (for
- * example a document schema imports a core schema which itself imports
- * atom:link); the reference target is not always a direct import of the
- * document schema. Namespace-unresolvable references fail closed rather than
- * binding a same-named element from a foreign namespace.
- */
-function findRefElement(
-  ref: string,
-  ctx: GeneratorContext,
-): LocalElement | undefined {
-  const parsedRef = parseElementRefName(ref, ctx.schema);
-  if (!parsedRef.namespaceKnown) {
-    throw new Error(
-      `Cannot generate TypeScript interfaces: element reference "${ref}" uses unbound namespace prefix "${parsedRef.prefix}". Declare the prefix in schema $xmlns.`,
-    );
-  }
-  const element = findRefElementInSchema(parsedRef, ctx.schema, new Set());
-  if (!element) {
-    const namespaceDescription = parsedRef.namespace
-      ? `namespace "${parsedRef.namespace}"`
-      : 'the XSD no-namespace';
-    throw new Error(
-      `Cannot generate TypeScript interfaces: element reference "${ref}" could not be resolved in ${namespaceDescription}. Import the declaring schema or correct the reference.`,
-    );
-  }
-  return element;
 }
 
 function isMultiOccurrenceString(maxOccurs: string): boolean {
@@ -1293,8 +1254,7 @@ function addReferencedElementProperty(
   forceOptional: boolean,
 ): void {
   if (!element.ref) return;
-  const refElement = findRefElement(element.ref, ctx);
-  if (!refElement) return;
+  const refElement = resolveElementReference(element.ref, ctx.schema);
   addElementProperty(
     {
       ...refElement,
@@ -1391,9 +1351,7 @@ function generateSimpleType(
       XSD_BUILT_IN_TYPES[stripNsPrefix(st.restriction.base)] ??
       resolveTypeName(st.restriction.base, ctx);
   }
-  if (st.restriction?.enumeration && st.restriction.enumeration.length > 0) {
-    tsType = st.restriction.enumeration.map((e) => `'${e.value}'`).join(' | ');
-  }
+  tsType = enumerationTypeUnion(st) ?? tsType;
 
   ctx.sourceFile.addTypeAlias({
     name: typeName,

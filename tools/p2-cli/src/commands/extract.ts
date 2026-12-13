@@ -14,14 +14,23 @@ function resolveJarFiles(input: string, explicitJarFiles?: string[]): string[] {
   if (explicitJarFiles) {
     return [...explicitJarFiles].sort((a, b) => a.localeCompare(b, 'en'));
   }
-
-  const jars = findFiles(input, '*.jar');
-  if (jars.length > 0) return jars;
-  if (!input.endsWith('.jar')) return jars;
-  if (existsSync(input)) {
-    jars.push(input);
+  if (!input.endsWith('.jar')) {
+    return findFiles(input, '*.jar');
   }
-  return jars;
+  if (existsSync(input)) {
+    return [input];
+  }
+  return findFiles(input, '*.jar');
+}
+
+function assertValidJar(jar: string): void {
+  try {
+    execOutput('unzip', ['-t', '-qq', pathArg(jar)]);
+  } catch (error) {
+    throw new Error(`Invalid or incomplete JAR artifact: ${jar}`, {
+      cause: error,
+    });
+  }
 }
 
 /**
@@ -66,6 +75,8 @@ export function extractJars(
     if (verbose) {
       console.log(`   📦 ${jarName}`);
     }
+
+    assertValidJar(jar);
 
     try {
       // Just unzip, preserving directory structure

@@ -72,6 +72,34 @@ requested target closure.
 - **THEN** the generator reports the unresolved reference and fails instead of
   silently dropping the element or type
 
+#### Scenario: Chameleon includes use the including namespace
+
+- **WHEN** an included schema has no target namespace and is included by a
+  schema with a target namespace
+- **THEN** element lookup treats the included declarations as belonging to the
+  including schema's namespace without applying that inheritance to imports
+
+#### Scenario: Collision-renamed imported types use declaring export names
+
+- **WHEN** an imported schema renames a type to avoid a TypeScript name
+  collision
+- **THEN** consuming generated files reference the export name produced by the
+  declaring schema and alias the import when it conflicts with a local
+  generated name
+
+### Requirement: Generated TypeScript literals are syntactically valid
+
+Generated TypeScript string literals SHALL escape enumeration values and other
+XSD string content so quotes, backslashes, and control characters cannot break
+the generated compilation unit.
+
+#### Scenario: Enumeration values with quotes remain valid TypeScript
+
+- **WHEN** an XSD enumeration value contains a quote, apostrophe, backslash, or
+  control character
+- **THEN** generated TypeScript escapes the literal and remains syntactically
+  valid
+
 ### Requirement: Dry-run generation does not mutate output files
 
 Schema code generation dry-run mode SHALL NOT write or delete generated output

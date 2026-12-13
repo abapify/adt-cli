@@ -14,6 +14,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -27,12 +28,30 @@ const repoRoot = resolve(projectRoot, '../..');
 const generatedDir = join(projectRoot, 'src/schemas/generated');
 const sapXsdDir = join(projectRoot, '.xsd/sap');
 const customXsdDir = join(projectRoot, '.xsd/custom');
-const checkRoot = join(repoRoot, 'tmp/adt-schemas-codegen-freshness');
-const stageRoot = join(checkRoot, 'stage');
-const firstRunSnapshot = join(checkRoot, 'first-run');
-const stageGeneratedDir = join(stageRoot, 'src/schemas/generated');
+const checkBaseDir = join(repoRoot, 'tmp');
 
 const npxCommand = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+
+interface FreshnessWorkspace {
+  checkRoot: string;
+  stageRoot: string;
+  firstRunSnapshot: string;
+  stageGeneratedDir: string;
+}
+
+function createWorkspace(): FreshnessWorkspace {
+  mkdirSync(checkBaseDir, { recursive: true });
+  const checkRoot = mkdtempSync(
+    join(checkBaseDir, 'adt-schemas-codegen-freshness-'),
+  );
+  const stageRoot = join(checkRoot, 'stage');
+  return {
+    checkRoot,
+    stageRoot,
+    firstRunSnapshot: join(checkRoot, 'first-run'),
+    stageGeneratedDir: join(stageRoot, 'src/schemas/generated'),
+  };
+}
 
 interface CommandSpec {
   command: string;
@@ -173,11 +192,11 @@ function printDifferences(report: DifferenceReport): void {
   }
 }
 
-function runCanonicalGeneration(): void {
+function runCanonicalGeneration(workspace: FreshnessWorkspace): void {
   run({
     command: npxCommand,
     args: ['ts-xsd', 'codegen'],
-    cwd: stageRoot,
+    cwd: workspace.stageRoot,
   });
   run({
     command: npxCommand,
@@ -187,7 +206,7 @@ function runCanonicalGeneration(): void {
       'src/schemas/generated/**/*.{ts,js,json}',
       '--ignore-unknown',
     ],
-    cwd: stageRoot,
+    cwd: workspace.stageRoot,
   });
 }
 
@@ -206,23 +225,25 @@ function main(): void {
     throw new Error('Generated output is missing at src/schemas/generated');
   }
 
-  rmSync(checkRoot, { recursive: true, force: true });
-  mkdirSync(stageRoot, { recursive: true });
-  cpSync(join(projectRoot, '.xsd'), join(stageRoot, '.xsd'), {
+  const workspace = createWorkspace();
+  mkdirSync(workspace.stageRoot, { recursive: true });
+  cpSync(join(projectRoot, '.xsd'), join(workspace.stageRoot, '.xsd'), {
     recursive: true,
   });
   cpSync(
     join(projectRoot, 'ts-xsd.config.ts'),
-    join(stageRoot, 'ts-xsd.config.ts'),
+    join(workspace.stageRoot, 'ts-xsd.config.ts'),
   );
 
-  runCanonicalGeneration();
-  cpSync(stageGeneratedDir, firstRunSnapshot, { recursive: true });
+  runCanonicalGeneration(workspace);
+  cpSync(workspace.stageGeneratedDir, workspace.firstRunSnapshot, {
+    recursive: true,
+  });
 
-  runCanonicalGeneration();
+  runCanonicalGeneration(workspace);
   const idempotencyDifferences = compareTrees({
-    expectedRoot: firstRunSnapshot,
-    actualRoot: stageGeneratedDir,
+    expectedRoot: workspace.firstRunSnapshot,
+    actualRoot: workspace.stageGeneratedDir,
   });
   if (idempotencyDifferences.length > 0) {
     printDifferences({
@@ -233,7 +254,7 @@ function main(): void {
   }
 
   const freshnessDifferences = compareTrees({
-    expectedRoot: stageGeneratedDir,
+    expectedRoot: workspace.stageGeneratedDir,
     actualRoot: generatedDir,
   });
   if (freshnessDifferences.length > 0) {
@@ -248,7 +269,7 @@ function main(): void {
     process.exit(1);
   }
 
-  rmSync(checkRoot, { recursive: true, force: true });
+  rmSync(workspace.checkRoot, { recursive: true, force: true });
   console.log(
     `✅ adt-schemas generated output is fresh and byte-idempotent (${listFiles(generatedDir).length} files)`,
   );
