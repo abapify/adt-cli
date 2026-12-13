@@ -6,8 +6,8 @@
  */
 
 import { readFile, stat } from 'node:fs/promises';
-import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import type { Element as XmlElement } from '@xmldom/xmldom';
+import { parseXmlDocument } from '@abapify/ts-xsd';
 import { getNodeValue, parseTree } from 'jsonc-parser';
 import type { Node as JsonNode, ParseError } from 'jsonc-parser';
 import {
@@ -108,19 +108,12 @@ function singleAbapXmlChild(
   };
 }
 
-function parseAbapgitXml(xml: string) {
-  const xmlWithoutBom = xml.startsWith('\ufeff') ? xml.slice(1) : xml;
-  return new DOMParser({
-    onError: onWarningStopParsing,
-  }).parseFromString(xmlWithoutBom, 'text/xml');
-}
-
 function isCanonicalAbapGitRoot(root: XmlElement): boolean {
   return root.tagName === 'abapGit' && root.namespaceURI === null;
 }
 
 function abapGitRoot(xml: string): XmlElement {
-  const root = parseAbapgitXml(xml).documentElement;
+  const root = parseXmlDocument(xml).documentElement;
   if (!root) throw new Error('missing abapGit root element');
   if (!isCanonicalAbapGitRoot(root)) {
     throw new Error('missing abapGit root element');

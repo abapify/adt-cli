@@ -7,6 +7,7 @@
  */
 
 import type { Element, Node } from '@xmldom/xmldom';
+import { trimXmlWhitespace } from './chars';
 
 /**
  * Type guard to check if a Node is an Element
@@ -76,7 +77,7 @@ export function getTextContent(node: Element): string {
       text += child.textContent || '';
     }
   }
-  return text.trim();
+  return trimXmlWhitespace(text);
 }
 
 /**

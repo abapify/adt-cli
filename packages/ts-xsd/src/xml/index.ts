@@ -5,6 +5,7 @@
  */
 
 export { parse as parseXml } from './parse';
+export { parseXmlDocument } from './document';
 export {
   build as buildXml,
   type BuildOptions as XmlBuildOptions,

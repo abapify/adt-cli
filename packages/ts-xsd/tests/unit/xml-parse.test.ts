@@ -535,6 +535,95 @@ describe('parseXml', () => {
     });
   });
 
+  describe('UTF-8 BOM handling', () => {
+    const personSchema = {
+      element: [{ name: 'Person', type: 'PersonType' }],
+      complexType: [
+        {
+          name: 'PersonType',
+          sequence: {
+            element: [{ name: 'name', type: 'xs:string' }],
+          },
+        },
+      ],
+    } as const satisfies SchemaLike;
+
+    it('should accept exactly one leading U+FEFF before a valid document', () => {
+      const xml = '<Person><name>Bob</name></Person>';
+      const result = parseXml(personSchema, `\ufeff${xml}`);
+
+      assert.deepStrictEqual(result, parseXml(personSchema, xml));
+    });
+
+    it('should reject repeated leading U+FEFF', () => {
+      assert.throws(() => {
+        parseXml(personSchema, '\ufeff\ufeff<Person><name>Bob</name></Person>');
+      }, /content outside|Extra content|Invalid XML|onWarningStopParsing/);
+    });
+
+    it('should reject U+FEFF after leading whitespace before the document element', () => {
+      assert.throws(() => {
+        parseXml(personSchema, ' \ufeff<Person><name>Bob</name></Person>');
+      }, /content outside|Extra content|Invalid XML|onWarningStopParsing/);
+    });
+
+    it('should preserve U+FEFF inside element character data', () => {
+      const result = parseXml(
+        personSchema,
+        '<Person><name>Bo\ufeffb</name></Person>',
+      );
+
+      assert.deepStrictEqual(result, { Person: { name: 'Bo\ufeffb' } });
+    });
+
+    it('should reject trailing content after one leading U+FEFF', () => {
+      assert.throws(() => {
+        parseXml(personSchema, '\ufeff<Person/>junk');
+      }, /Extra content at the end of the document|onWarningStopParsing/);
+    });
+
+    it('should reject trailing U+FEFF after the document element', () => {
+      assert.throws(() => {
+        parseXml(personSchema, '\ufeff<Person/>\ufeff');
+      }, /outside|epilog|Invalid XML/);
+
+      assert.throws(() => {
+        parseXml(personSchema, '<Person/>\ufeff');
+      }, /outside|epilog|Invalid XML/);
+
+      assert.throws(() => {
+        parseXml(personSchema, '<Person/><!--ok-->\ufeff');
+      }, /outside|epilog|Invalid XML/);
+    });
+
+    it('should preserve U+FEFF at element character-data boundaries', () => {
+      const result = parseXml(
+        personSchema,
+        '<Person><name>\ufeffBob\ufeff</name></Person>',
+      );
+
+      assert.deepStrictEqual(result, { Person: { name: '\ufeffBob\ufeff' } });
+    });
+
+    it('should reject U+FEFF in the epilog before a trailing comment', () => {
+      assert.throws(() => {
+        parseXml(
+          personSchema,
+          '<Person><name>Bob</name></Person>\ufeff<!--ok-->',
+        );
+      }, /outside|epilog|Invalid XML/);
+    });
+
+    it('should allow U+FEFF inside a trailing comment', () => {
+      const result = parseXml(
+        personSchema,
+        '<Person><name>Bob</name></Person><!--\ufeff-->',
+      );
+
+      assert.deepStrictEqual(result, { Person: { name: 'Bob' } });
+    });
+  });
+
   describe('Error handling', () => {
     it('should throw on invalid XML', () => {
       const schema = {

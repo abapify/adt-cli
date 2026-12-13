@@ -5,7 +5,6 @@
  * Uses the walker module for schema traversal.
  */
 
-import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import type {
   InferParsedSchema,
   SchemaLike,
@@ -33,7 +32,8 @@ import {
   getTextContent,
   getLocalName,
 } from './dom-utils';
-import { assertLegalXmlCharacters } from './chars';
+import { parseXmlDocument } from './document';
+import { trimXmlWhitespace } from './chars';
 
 /**
  * Find all elements that substitute for a given abstract element
@@ -119,11 +119,7 @@ export function parse<T extends SchemaLike>(
   schema: T,
   xml: string,
 ): InferParsedSchema<T> {
-  assertLegalXmlCharacters(xml);
-  const doc = new DOMParser({ onError: onWarningStopParsing }).parseFromString(
-    xml,
-    'text/xml',
-  );
+  const doc = parseXmlDocument(xml);
   const root = doc?.documentElement;
 
   if (!root) {
@@ -570,7 +566,7 @@ function convertValue(value: string, type: string): unknown {
       return Number(value);
 
     case 'boolean': {
-      const collapsed = value.trim();
+      const collapsed = trimXmlWhitespace(value);
       return collapsed === 'true' || collapsed === '1';
     }
 
