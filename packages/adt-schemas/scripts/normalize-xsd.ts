@@ -48,7 +48,7 @@ function flattenModelDir(baseDir: string): number {
   console.log(`📦 Flattening ${modelDir} → ${baseDir}`);
 
   const entries = readdirSync(modelDir, { withFileTypes: true }).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    a.name.localeCompare(b.name, 'en'),
   ); // lgtm[js/path-injection]
   let moved = 0;
 

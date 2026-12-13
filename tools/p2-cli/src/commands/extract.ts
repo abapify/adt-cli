@@ -12,7 +12,7 @@ interface ExtractOptions {
 
 function resolveJarFiles(input: string, explicitJarFiles?: string[]): string[] {
   if (explicitJarFiles) {
-    return [...explicitJarFiles].sort();
+    return [...explicitJarFiles].sort((a, b) => a.localeCompare(b, 'en'));
   }
 
   const jars = findFiles(input, '*.jar');

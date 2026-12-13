@@ -96,7 +96,7 @@ function listFiles(root: string): string[] {
 
   const visit = (dir: string): void => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      a.name.localeCompare(b.name, 'en'),
     );
     for (const entry of entries) {
       const path = join(dir, entry.name);
