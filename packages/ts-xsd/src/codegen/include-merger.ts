@@ -1,4 +1,4 @@
-import type { Schema } from '../xsd/types';
+import type { Import as XsdImport, Schema } from '../xsd/types';
 
 function collectIncludedSchemas(
   schema: Schema,
@@ -18,18 +18,62 @@ function mergeDeclarationArrays<T extends { name?: string }>(
   includedSchemas: readonly Schema[],
   select: (schema: Schema) => readonly T[] | undefined,
 ): T[] | undefined {
-  const merged = [...(local ?? [])];
+  const merged = [...(local ?? [])].filter((declaration) => declaration.name);
   const names = new Set(merged.map((declaration) => declaration.name));
 
   for (const includedSchema of includedSchemas) {
     for (const declaration of select(includedSchema) ?? []) {
-      if (declaration.name && names.has(declaration.name)) continue;
-      if (declaration.name) names.add(declaration.name);
+      if (!declaration.name || names.has(declaration.name)) continue;
+      names.add(declaration.name);
       merged.push(declaration);
     }
   }
 
   return merged.length > 0 || local ? merged : undefined;
+}
+
+function mergeNamespaceBindings(
+  schema: Schema,
+  includedSchemas: readonly Schema[],
+): Schema['$xmlns'] {
+  const merged = { ...(schema.$xmlns ?? {}) };
+  for (const includedSchema of includedSchemas) {
+    for (const [prefix, namespace] of Object.entries(
+      includedSchema.$xmlns ?? {},
+    )) {
+      if (!(prefix in merged)) merged[prefix] = namespace;
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function mergeLinkedImports(schemas: readonly Schema[]): Schema[] | undefined {
+  const imports: Schema[] = [];
+  const seen = new Set<Schema>();
+  for (const schema of schemas) {
+    for (const imported of schema.$imports ?? []) {
+      if (seen.has(imported)) continue;
+      seen.add(imported);
+      imports.push(imported);
+    }
+  }
+  return imports.length > 0 ? imports : undefined;
+}
+
+function mergeImportDeclarations(
+  schemas: readonly Schema[],
+): XsdImport[] | undefined {
+  const imports: XsdImport[] = [];
+  const seen = new Set<string>();
+  for (const schema of schemas) {
+    for (const imported of schema.import ?? []) {
+      const key = `${imported.namespace ?? ''}\0${imported.schemaLocation ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      imports.push(imported);
+    }
+  }
+  return imports.length > 0 ? imports : undefined;
 }
 
 /**
@@ -42,8 +86,16 @@ export function mergeIncludedDeclarations(schema: Schema): Schema {
   const includedSchemas = collectIncludedSchemas(schema);
   if (includedSchemas.length === 0) return schema;
 
+  const schemas = [schema, ...includedSchemas];
+  const xmlns = mergeNamespaceBindings(schema, includedSchemas);
+  const linkedImports = mergeLinkedImports(schemas);
+  const importDeclarations = mergeImportDeclarations(schemas);
+
   return {
     ...schema,
+    ...(xmlns ? { $xmlns: xmlns } : {}),
+    ...(linkedImports ? { $imports: linkedImports } : {}),
+    ...(importDeclarations ? { import: importDeclarations } : {}),
     element: mergeDeclarationArrays(
       schema.element,
       includedSchemas,

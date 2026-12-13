@@ -103,6 +103,15 @@ describe('malformed XML input', () => {
 
     assert.throws(() => parseXsd(malformed), /missed quot/);
   });
+
+  it('should throw for illegal XML characters', () => {
+    const malformed = `<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">\u0001
+  <xs:element name="broken" type="xs:string"/>
+</xs:schema>`;
+
+    assert.throws(() => parseXsd(malformed), /illegal XML character/i);
+  });
 });
 
 describe('$xmlns declarations', () => {

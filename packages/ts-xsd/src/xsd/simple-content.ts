@@ -51,32 +51,66 @@ export const XSD_SCALAR_TYPE_NAMES: ReadonlySet<string> = new Set([
   'anySimpleType',
 ]);
 
-export interface SimpleContentExtensionLike {
+export interface SimpleContentDerivationLike {
   readonly base?: string;
 }
 
 export interface SimpleContentTypeLike<
-  Extension extends SimpleContentExtensionLike,
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike = Extension,
 > {
   readonly simpleContent?: {
     readonly extension?: Extension;
+    readonly restriction?: Restriction;
   };
 }
 
-export interface SimpleContentLookup<
-  Extension extends SimpleContentExtensionLike,
+export interface SimpleContentTypeResolution<
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
 > {
-  isScalarType(typeName: string): boolean;
-  complexType(typeName: string): SimpleContentTypeLike<Extension> | undefined;
+  declaration: SimpleContentTypeLike<Extension, Restriction>;
+  context: Context;
+}
+
+export interface SimpleContentLookup<
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
+> {
+  isScalarType(typeName: string, context: Context): boolean;
+  complexType(
+    typeName: string,
+    context: Context,
+  ): SimpleContentTypeResolution<Extension, Restriction, Context> | undefined;
+}
+
+type RequiredDerivation<Derivation extends SimpleContentDerivationLike> =
+  Derivation & { base: string };
+
+export interface SimpleContentBaseStep<
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
+> {
+  typeName: string;
+  kind: 'extension' | 'restriction';
+  derivation: RequiredDerivation<Extension> | RequiredDerivation<Restriction>;
+  context: Context;
 }
 
 export interface SimpleContentBaseChain<
-  Extension extends SimpleContentExtensionLike,
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
 > {
-  /** Complex simple-content extensions from the direct base toward the scalar base. */
-  extensions: Extension[];
+  /** Complex simple-content derivations from the direct base toward the scalar base. */
+  steps: SimpleContentBaseStep<Extension, Restriction, Context>[];
   /** Terminal built-in or named simple type after all complex bases are resolved. */
   scalarBase: string;
+  /** Schema/context in which the terminal scalar base should be resolved. */
+  scalarContext: Context;
 }
 
 function stripNamespacePrefix(name: string): string {
@@ -84,43 +118,74 @@ function stripNamespacePrefix(name: string): string {
   return index >= 0 ? name.slice(index + 1) : name;
 }
 
-function assertUnvisitedBase(
+interface SeenBase<Context> {
+  typeName: string;
+  context: Context;
+}
+
+function assertUnvisitedBase<Context>(
   typeName: string,
-  seen: ReadonlySet<string>,
+  context: Context,
+  seen: readonly SeenBase<Context>[],
 ): void {
-  if (seen.has(typeName)) {
+  if (
+    seen.some(
+      (entry) => entry.typeName === typeName && entry.context === context,
+    )
+  ) {
     throw new Error(
       `Invalid simpleContent inheritance: circular base reference "${typeName}"`,
     );
   }
 }
 
-function requireComplexType<Extension extends SimpleContentExtensionLike>(
+function requireComplexType<
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
+>(
   typeName: string,
-  lookup: SimpleContentLookup<Extension>,
-): SimpleContentTypeLike<Extension> {
-  const declaration = lookup.complexType(typeName);
-  if (!declaration) {
+  context: Context,
+  lookup: SimpleContentLookup<Extension, Restriction, Context>,
+): SimpleContentTypeResolution<Extension, Restriction, Context> {
+  const resolution = lookup.complexType(typeName, context);
+  if (!resolution) {
     throw new Error(
       `Invalid simpleContent inheritance: base reference "${typeName}" could not be resolved`,
     );
   }
-  return declaration;
+  return resolution;
 }
 
-function requireSimpleContentExtension<
-  Extension extends SimpleContentExtensionLike,
+function requireSimpleContentDerivation<
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
 >(
   typeName: string,
-  declaration: SimpleContentTypeLike<Extension>,
-): Extension & { base: string } {
+  declaration: SimpleContentTypeLike<Extension, Restriction>,
+): Omit<
+  SimpleContentBaseStep<Extension, Restriction, never>,
+  'typeName' | 'context'
+> {
   const extension = declaration.simpleContent?.extension;
-  if (!extension?.base) {
-    throw new Error(
-      `Invalid simpleContent inheritance: base reference "${typeName}" does not provide simple content`,
-    );
+  if (extension?.base) {
+    return {
+      kind: 'extension',
+      derivation: extension as RequiredDerivation<Extension>,
+    };
   }
-  return extension as Extension & { base: string };
+
+  const restriction = declaration.simpleContent?.restriction;
+  if (restriction?.base) {
+    return {
+      kind: 'restriction',
+      derivation: restriction as RequiredDerivation<Restriction>,
+    };
+  }
+
+  throw new Error(
+    `Invalid simpleContent inheritance: base reference "${typeName}" does not provide simple content`,
+  );
 }
 
 /**
@@ -128,26 +193,38 @@ function requireSimpleContentExtension<
  * containing complex interface with the scalar text-content type.
  */
 export function simpleContentBaseChain<
-  Extension extends SimpleContentExtensionLike,
+  Extension extends SimpleContentDerivationLike,
+  Restriction extends SimpleContentDerivationLike,
+  Context,
 >(
   base: string,
-  lookup: SimpleContentLookup<Extension>,
-): SimpleContentBaseChain<Extension> {
-  const extensions: Extension[] = [];
-  const seen = new Set<string>();
+  initialContext: Context,
+  lookup: SimpleContentLookup<Extension, Restriction, Context>,
+): SimpleContentBaseChain<Extension, Restriction, Context> {
+  const steps: SimpleContentBaseStep<Extension, Restriction, Context>[] = [];
+  const seen: SeenBase<Context>[] = [];
   let current = stripNamespacePrefix(base);
+  let context = initialContext;
 
-  while (!lookup.isScalarType(current)) {
-    assertUnvisitedBase(current, seen);
-    seen.add(current);
+  while (!lookup.isScalarType(current, context)) {
+    assertUnvisitedBase(current, context, seen);
+    seen.push({ typeName: current, context });
 
-    const extension = requireSimpleContentExtension(
+    const resolution = requireComplexType(current, context, lookup);
+    const derivation = requireSimpleContentDerivation(
       current,
-      requireComplexType(current, lookup),
+      resolution.declaration,
     );
-    extensions.push(extension);
-    current = stripNamespacePrefix(extension.base);
+    steps.push({
+      typeName: current,
+      kind: derivation.kind,
+      derivation: derivation.derivation,
+      context: resolution.context,
+    });
+
+    context = resolution.context;
+    current = stripNamespacePrefix(derivation.derivation.base);
   }
 
-  return { extensions, scalarBase: current };
+  return { steps, scalarBase: current, scalarContext: context };
 }

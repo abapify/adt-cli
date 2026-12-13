@@ -84,7 +84,7 @@ function findDirectLinkedElement(
 function findTransitiveLinkedElement(
   scopes: readonly LinkedSchemaScope[],
   ref: ElementRefName,
-  seen: Set<Schema>,
+  seen: Map<Schema, Set<string | undefined>>,
 ): LocalElement | undefined {
   for (const scope of scopes) {
     const transitive = findRefElementInSchema(
@@ -101,11 +101,14 @@ function findTransitiveLinkedElement(
 function findRefElementInSchema(
   ref: ElementRefName,
   schema: Schema,
-  seen: Set<Schema>,
+  seen: Map<Schema, Set<string | undefined>>,
   inheritedNamespace?: string,
 ): LocalElement | undefined {
-  if (seen.has(schema)) return undefined;
-  seen.add(schema);
+  const effectiveNamespace = schemaNamespace(schema) ?? inheritedNamespace;
+  const visitedNamespaces = seen.get(schema) ?? new Set<string | undefined>();
+  if (visitedNamespaces.has(effectiveNamespace)) return undefined;
+  visitedNamespaces.add(effectiveNamespace);
+  seen.set(schema, visitedNamespaces);
 
   // Check every direct import/include before descending transitively, while
   // accepting only declarations in the namespace named by the element reference.
@@ -140,7 +143,7 @@ export function resolveElementReference(
       `Cannot generate TypeScript interfaces: element reference "${ref}" uses unbound namespace prefix "${parsedRef.prefix}". Declare the prefix in schema $xmlns.`,
     );
   }
-  const element = findRefElementInSchema(parsedRef, schema, new Set());
+  const element = findRefElementInSchema(parsedRef, schema, new Map());
   if (!element) {
     const namespaceDescription = parsedRef.namespace
       ? `namespace "${parsedRef.namespace}"`

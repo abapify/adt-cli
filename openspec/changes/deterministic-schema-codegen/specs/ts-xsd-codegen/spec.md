@@ -111,6 +111,51 @@ requested target closure.
   inherited simple-content attributes remain represented rather than treating
   the containing complex interface as the scalar value
 
+#### Scenario: Restriction-derived simple content remains valid
+
+- **WHEN** a complex simple-content type derives by restriction from another
+  simple-content type and a derived type extends it
+- **THEN** runtime parsing and generated TypeScript follow the restriction
+  chain to the scalar content type and represent the effective inherited
+  attributes rather than rejecting the base as missing simple content
+
+#### Scenario: Simple-content lookup survives cyclic schema imports
+
+- **WHEN** schema imports form a cycle and a simple-content base is a built-in
+  scalar type or cannot resolve to a complex type
+- **THEN** runtime parsing does not recurse indefinitely while looking for
+  inherited attributes and either continues with no inherited complex-type
+  attributes or reports the unresolved type
+
+#### Scenario: Scalar resolution keeps the declaring schema context
+
+- **WHEN** a simple-content inheritance chain crosses imported schemas and
+  the same local type name exists in more than one schema
+- **THEN** scalar type resolution continues in the schema that declared each
+  base type rather than restarting lookup from the document root
+
+#### Scenario: XML illegal characters fail parsing
+
+- **WHEN** XSD or runtime XML input contains characters outside the legal XML
+  character range, such as U+0001
+- **THEN** parsing rejects the input even if the DOM implementation silently
+  tolerates those characters
+
+#### Scenario: Included declaration dependencies remain available
+
+- **WHEN** an included schema uses namespace prefix bindings or imports needed
+  by its declarations
+- **THEN** direct interface generation preserves enough namespace and import
+  context for those declarations to resolve rather than dropping the include's
+  dependency closure
+
+#### Scenario: Inline root type names do not collide with declared types
+
+- **WHEN** a root element with an inline complex type has a generated name
+  that would collide with a named simple or complex type
+- **THEN** the type-name registry allocates deterministic distinct names and
+  root references use the inline type's allocated name
+
 ### Requirement: Generated TypeScript literals are syntactically valid
 
 Generated TypeScript string literals SHALL escape enumeration values and other

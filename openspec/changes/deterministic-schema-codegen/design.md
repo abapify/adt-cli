@@ -94,10 +94,27 @@ check-variant input chain; the production form-template fixture must still
 parse with the same generated type shape.
 
 Simple-content inheritance is flattened semantically rather than naming the
-containing base interface as the scalar value: a complex simple-content base
-is followed recursively to its scalar simple or built-in XSD base, and inherited
-simple-content attributes are collected before derived attributes. Invalid or
-circular simple-content bases fail loudly.
+containing base interface as the scalar value: extension- and
+restriction-derived complex simple-content bases are followed to their scalar
+simple or built-in XSD base, and inherited simple-content attributes are
+collected before derived attributes. The chain resolution carries the schema
+that declared each base, so imported schemas with colliding local names do not
+restart lookup at the document root. Invalid or circular simple-content bases
+fail loudly, while schema-graph walking itself is cycle-safe so loose cyclic
+import fixtures cannot turn a missing complex-type lookup into unbounded
+recursion.
+
+Direct include merging is intentionally a generation view, not a schema
+rewrite. It preserves deterministic first-declaration precedence while also
+carrying the include closure's namespace bindings and transitive imports into
+that view. This covers included declarations whose references depend on their
+originating include dependency closure without claiming a full namespace-aware
+type-system redesign.
+
+XML well-formedness includes character legality. In addition to parser
+diagnostics, XSD/runtime input is rejected when it contains code points outside
+the XML 1.0 character range because the DOM implementation can otherwise skip
+illegal text without reporting a diagnostic.
 
 ### Narrow formatter ownership
 

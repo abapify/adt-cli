@@ -1033,6 +1033,293 @@ describe('codegen/ts-morph', () => {
       assert.doesNotMatch(derived[1], /\$value\?: BasePriceType/);
     });
 
+    it('resolves restriction-derived simpleContent scalar and attributes', () => {
+      const schema: Schema = {
+        $filename: 'price.xsd',
+        complexType: [
+          {
+            name: 'OriginalPrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'RestrictedPrice',
+            simpleContent: {
+              restriction: {
+                base: 'OriginalPrice',
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'RestrictedPrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+        element: [{ name: 'price', type: 'DerivedPrice' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+      const derived = /export interface DerivedPriceType \{([\s\S]*?)\n\}/.exec(
+        code,
+      );
+
+      assert.ok(derived, code);
+      assert.match(derived[1], /\$value\?: number/);
+      assert.match(derived[1], /unit\?: string/);
+      assert.match(derived[1], /currency\?: string/);
+    });
+
+    it('keeps declaring schema context for imported simpleContent scalars', () => {
+      const amountSchema: Schema = {
+        $filename: 'amount-c.xsd',
+        simpleType: [{ name: 'Amount', restriction: { base: 'xs:decimal' } }],
+      };
+      const baseSchema: Schema = {
+        $filename: 'base-b.xsd',
+        $imports: [amountSchema],
+        complexType: [
+          {
+            name: 'Base',
+            simpleContent: { extension: { base: 'Amount' } },
+          },
+        ],
+      };
+      const schema: Schema = {
+        $filename: 'root.xsd',
+        $imports: [baseSchema],
+        simpleType: [{ name: 'Amount', restriction: { base: 'xs:boolean' } }],
+        complexType: [
+          {
+            name: 'Derived',
+            simpleContent: { extension: { base: 'Base' } },
+          },
+        ],
+        element: [{ name: 'price', type: 'Derived' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+      const derived = /export interface DerivedType \{([\s\S]*?)\n\}/.exec(
+        code,
+      );
+
+      assert.ok(
+        code.includes(
+          'import { AmountType as AmountTypeImport } from "./amount-c.types"',
+        ),
+        code,
+      );
+      assert.ok(derived, code);
+      assert.match(derived[1], /\$value\?: AmountTypeImport/);
+    });
+
+    it('omits attributes prohibited by a simpleContent restriction', () => {
+      const schema: Schema = {
+        $filename: 'price.xsd',
+        complexType: [
+          {
+            name: 'OriginalPrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'RestrictedPrice',
+            simpleContent: {
+              restriction: {
+                base: 'OriginalPrice',
+                attribute: [{ name: 'unit', use: 'prohibited' }],
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'RestrictedPrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+        element: [{ name: 'price', type: 'DerivedPrice' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+      const derived = /export interface DerivedPriceType \{([\s\S]*?)\n\}/.exec(
+        code,
+      );
+
+      assert.ok(derived, code);
+      assert.doesNotMatch(derived[1], /unit\?: string/);
+      assert.match(derived[1], /currency\?: string/);
+    });
+
+    it('keeps include import dependencies available to merged declarations', () => {
+      const foreignSchema: Schema = {
+        $filename: 'foreign.xsd',
+        targetNamespace: 'urn:foreign',
+        simpleType: [{ name: 'ForeignId', restriction: { base: 'xs:string' } }],
+      };
+      const includedSchema: Schema = {
+        $filename: 'included.xsd',
+        $imports: [foreignSchema],
+        complexType: [
+          {
+            name: 'Payload',
+            sequence: {
+              element: [{ name: 'id', type: 'ForeignId' }],
+            },
+          },
+        ],
+        element: [{ name: 'includedPayload', type: 'Payload' }],
+      };
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $xmlns: { doc: 'urn:doc' },
+        $includes: [includedSchema],
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'doc:includedPayload', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      assert.match(
+        code,
+        /import \{ ForeignIdType \} from "\.\/foreign\.types"/,
+      );
+      assert.match(code, /id: ForeignIdType/);
+    });
+
+    it('keeps include namespace bindings available to merged declarations', () => {
+      const includedSchema: Schema = {
+        $filename: 'included.xsd',
+        $xmlns: { p: 'urn:doc' },
+        complexType: [
+          {
+            name: 'Holder',
+            sequence: {
+              element: [{ ref: 'p:thing', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [
+          { name: 'thing', type: 'xs:string' },
+          { name: 'includedPayload', type: 'Holder' },
+        ],
+      };
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $xmlns: { doc: 'urn:doc' },
+        $includes: [includedSchema],
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'doc:includedPayload', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      assert.match(code, /thing\?: string/);
+    });
+
+    it('searches a shared chameleon include separately in each namespace', () => {
+      const sharedD: Schema = {
+        $filename: 'shared-d.xsd',
+        element: [{ name: 'item', type: 'xs:string' }],
+      };
+      const sharedC: Schema = {
+        $filename: 'shared-c.xsd',
+        $includes: [sharedD],
+      };
+      const schemaA: Schema = {
+        $filename: 'a.xsd',
+        targetNamespace: 'urn:a',
+        $includes: [sharedC],
+      };
+      const schemaB: Schema = {
+        $filename: 'b.xsd',
+        targetNamespace: 'urn:b',
+        $includes: [sharedC],
+      };
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        targetNamespace: 'urn:doc',
+        $xmlns: { b: 'urn:b' },
+        $imports: [schemaA, schemaB],
+        complexType: [
+          {
+            name: 'Document',
+            sequence: {
+              element: [{ ref: 'b:item', minOccurs: '0' }],
+            },
+          },
+        ],
+        element: [{ name: 'document', type: 'Document' }],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      assert.match(code, /item\?: string/);
+    });
+
+    it('allocates distinct names for inline root complex types', () => {
+      const schema: Schema = {
+        $filename: 'document.xsd',
+        simpleType: [{ name: 'FooType', restriction: { base: 'xs:string' } }],
+        complexType: [
+          {
+            name: 'Foo',
+            sequence: { element: [{ name: 'named', type: 'xs:string' }] },
+          },
+        ],
+        element: [
+          {
+            name: 'fooComplex',
+            complexType: {
+              sequence: { element: [{ name: 'inline', type: 'xs:string' }] },
+            },
+          },
+        ],
+      };
+
+      const { code } = generateInterfaces(schema);
+
+      const rootReference = /fooComplex: (\w+)/.exec(code);
+      assert.ok(rootReference, code);
+      assert.notEqual(rootReference[1], 'FooComplexType');
+      const declarationStart = code.indexOf(
+        `export interface ${rootReference[1]} {`,
+      );
+      assert.notEqual(declarationStart, -1, code);
+      assert.ok(code.slice(declarationStart).includes('inline: string'), code);
+    });
+
     it('continues resolving an unprefixed no-namespace element ref', () => {
       const schema: Schema = {
         $filename: 'document.xsd',

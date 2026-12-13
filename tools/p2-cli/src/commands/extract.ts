@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { execOutput, ensureDir, findFiles, pathArg } from '../lib/utils';
 
@@ -10,14 +10,17 @@ interface ExtractOptions {
   jarFiles?: string[];
 }
 
+function isJarFile(input: string): boolean {
+  if (!input.endsWith('.jar')) return false;
+  if (!existsSync(input)) return false;
+  return statSync(input).isFile();
+}
+
 function resolveJarFiles(input: string, explicitJarFiles?: string[]): string[] {
   if (explicitJarFiles) {
     return [...explicitJarFiles].sort((a, b) => a.localeCompare(b, 'en'));
   }
-  if (!input.endsWith('.jar')) {
-    return findFiles(input, '*.jar');
-  }
-  if (existsSync(input)) {
+  if (isJarFile(input)) {
     return [input];
   }
   return findFiles(input, '*.jar');

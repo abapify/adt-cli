@@ -22,6 +22,7 @@
 - [x] 3.4 Prove the fresh-checkout download toolchain resolves the explicitly built `p2-cli` entrypoint without relying on a post-install workspace bin link.
 - [x] 3.5 Prove the staged freshness check resolves the workspace `ts-xsd` config imports and built CLI in a fresh isolated install.
 - [x] 3.6 Add regression coverage for warning-level malformed XML, included type declarations in direct generation APIs, and inherited simple-content scalar/attribute semantics.
+- [x] 3.7 Add regression coverage for restriction-derived simple content, declaring-schema scalar context, cyclic schema imports, illegal XML characters, include dependency context, and inline-root name collisions.
 
 ## 4. Regeneration and validation
 
