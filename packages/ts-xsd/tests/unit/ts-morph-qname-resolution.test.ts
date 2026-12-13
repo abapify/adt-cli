@@ -1313,4 +1313,125 @@ describe('schemaToSourceFile QName type resolution', () => {
 
     assert.match(code, /item\?: string/, code);
   });
+
+  it('deduplicates one shared include declaration across different include views', () => {
+    const sharedInclude: Schema = {
+      $filename: 'shared-include.xsd',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const schemaA: Schema = {
+      $filename: 'a.xsd',
+      targetNamespace: 'urn:shared',
+      $includes: [sharedInclude],
+    };
+    const schemaB: Schema = {
+      $filename: 'b.xsd',
+      targetNamespace: 'urn:shared',
+      $includes: [sharedInclude],
+    };
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: { s: 'urn:shared' },
+      $imports: [schemaA, schemaB],
+      element: [{ name: 'root', type: 's:Value' }],
+    };
+
+    const code = generatedText(root);
+
+    assert.match(code, /\{ root: ValueType \}/, code);
+  });
+
+  it('indexes pre-resolved imported composite declarations by declaring namespace', () => {
+    const schemaG: Schema = {
+      $filename: 'g.xsd',
+      targetNamespace: 'urn:g',
+      $xmlns: { xs: 'http://www.w3.org/2001/XMLSchema' },
+      simpleType: [{ name: 'Value', restriction: { base: 'xs:string' } }],
+    };
+    const schemaF: Schema = {
+      $filename: 'f.xsd',
+      targetNamespace: 'urn:f',
+      $xmlns: {
+        xs: 'http://www.w3.org/2001/XMLSchema',
+        g: 'urn:g',
+      },
+      $imports: [schemaG],
+      complexType: [
+        {
+          name: 'Value',
+          sequence: { element: [{ name: 'payload', type: 'xs:string' }] },
+        },
+      ],
+    };
+    const resolvedF = resolveSchema(schemaF, { keepImportsRef: true });
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: { f: 'urn:f' },
+      $imports: [resolvedF],
+      element: [{ name: 'root', type: 'f:Value' }],
+    };
+
+    const code = generatedText(root);
+
+    assert.match(
+      code,
+      /import \{ ValueComplexType \} from "\.\/f\.types";/,
+      code,
+    );
+    assert.match(code, /\{ root: ValueComplexType \}/, code);
+  });
+
+  it('preserves dependency lexical bindings when importing a pre-resolved composite', () => {
+    const schemaG: Schema = {
+      $filename: 'g.xsd',
+      targetNamespace: 'urn:g',
+      $xmlns: { x: 'http://www.w3.org/2001/XMLSchema' },
+      complexType: [
+        {
+          name: 'Scalar',
+          simpleContent: {
+            extension: {
+              base: 'x:string',
+              attribute: [{ name: 'code', type: 'x:string' }],
+            },
+          },
+        },
+      ],
+    };
+    const schemaF: Schema = {
+      $filename: 'f.xsd',
+      targetNamespace: 'urn:f',
+      $xmlns: {
+        x: 'urn:not-xsd',
+        g: 'urn:g',
+      },
+      $imports: [schemaG],
+    };
+    const resolvedF = resolveSchema(schemaF, { keepImportsRef: true });
+    const root: Schema = {
+      $filename: 'root.xsd',
+      targetNamespace: 'urn:root',
+      $xmlns: { g: 'urn:g' },
+      $imports: [resolvedF],
+      complexType: [
+        {
+          name: 'Wrapper',
+          simpleContent: {
+            extension: {
+              base: 'g:Scalar',
+              attribute: [{ name: 'lang', type: 'g:Scalar' }],
+            },
+          },
+        },
+      ],
+    };
+
+    const code = generatedText(root);
+
+    assert.match(code, /\$value\?: string/, code);
+    assert.match(code, /code\?: string/, code);
+  });
 });

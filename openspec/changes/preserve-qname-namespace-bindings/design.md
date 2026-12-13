@@ -147,3 +147,13 @@ linked-schema shell graph and assigns collision-free root-level module names
 inside the in-memory type-checking project. Declaration objects remain shared
 for provenance identity, and this internal module layout does not change the
 emitted non-flattened file contract.
+
+Imported pre-resolved composites are indexed by each declaration's provenance
+namespace rather than unconditionally by the containing composite namespace.
+Resolver clone origins canonicalize candidate identity, so one declaration
+reached through multiple include or composite views is deduplicated while
+genuinely distinct declaration objects remain ambiguous. Dependency lexical
+provenance is registered before the imported composite object graph because
+provenance is first-write. Flattened array rendering parenthesizes union
+element types before applying the TypeScript array suffix, preserving type
+operator precedence.

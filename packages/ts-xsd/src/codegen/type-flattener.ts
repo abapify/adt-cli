@@ -192,7 +192,11 @@ function expandObjectLiteral(
 function expandArrayType(type: Type, state: TypeExpansionState): string {
   const elementType = type.getArrayElementType();
   if (!elementType) return 'unknown[]';
-  return `${expandType(elementType, state)}[]`;
+  const elementText = expandType(elementType, state);
+  if (!isPrimitiveType(elementType) && elementType.isUnion()) {
+    return `(${elementText})[]`;
+  }
+  return `${elementText}[]`;
 }
 
 function expandIntersectionType(type: Type, state: TypeExpansionState): string {

@@ -430,5 +430,38 @@ describe('ts-morph integration', () => {
       assert.ok(flatCode.includes('street:'), 'Should have street property');
       assert.ok(flatCode.includes('city:'), 'Should have city property');
     });
+
+    it('parenthesizes union element types before array suffixes', () => {
+      const unionArraySchema: Schema = {
+        $filename: 'array.xsd',
+        simpleType: [
+          {
+            name: 'Status',
+            restriction: {
+              base: 'xs:string',
+              enumeration: [{ value: 'alpha' }, { value: 'beta' }],
+            },
+          },
+        ],
+        complexType: [
+          {
+            name: 'Root',
+            sequence: {
+              element: [
+                { name: 'statuses', type: 'Status', maxOccurs: 'unbounded' },
+              ],
+            },
+          },
+        ],
+        element: [{ name: 'root', type: 'Root' }],
+      };
+
+      const { sourceFile, rootTypeName } = schemaToSourceFile(unionArraySchema);
+      assert.ok(rootTypeName, 'Should have root type name');
+
+      const flatCode = flattenType(sourceFile, rootTypeName).getFullText();
+
+      assert.ok(flatCode.includes('statuses: ("alpha" | "beta")[]'), flatCode);
+    });
   });
 });

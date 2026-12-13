@@ -1,4 +1,5 @@
 import { expandedQNameKey } from '../xsd/qname';
+import { resolvedDeclarationOrigin } from '../xsd/resolve';
 import type { Schema } from '../xsd/types';
 import { mergedSchemaView } from './include-merger';
 import { createTypeNameRegistry, toInterfaceName } from './type-name-registry';
@@ -43,26 +44,62 @@ interface TypeDeclarationTracking {
   ctx: TypeImportTrackerContext;
 }
 
+function canonicalDeclaration(
+  schema: Schema,
+  declaration: { readonly name?: string },
+): object {
+  return resolvedDeclarationOrigin(schema, declaration) ?? declaration;
+}
+
 function addImportedTypeCandidate(
   map: Map<string, ImportedTypeInfo[]>,
   key: string,
   candidate: ImportedTypeInfo,
 ): void {
   const candidates = map.get(key) ?? [];
-  const alreadyTracked = candidates.some(
-    (existing) =>
-      existing.schema === candidate.schema &&
-      existing.declaration === candidate.declaration &&
-      existing.kind === candidate.kind,
+  const candidateDeclaration = canonicalDeclaration(
+    candidate.schema,
+    candidate.declaration,
   );
+  const alreadyTracked = candidates.some((existing) => {
+    const existingDeclaration = canonicalDeclaration(
+      existing.schema,
+      existing.declaration,
+    );
+    return (
+      existingDeclaration === candidateDeclaration &&
+      existing.kind === candidate.kind &&
+      existing.identityKey === candidate.identityKey
+    );
+  });
   if (!alreadyTracked) candidates.push(candidate);
   map.set(key, candidates);
 }
 
+function declarationNamespace(
+  schema: Schema,
+  declaration: { readonly name?: string },
+  ctx: TypeImportTrackerContext,
+): string | undefined {
+  const origin = resolvedDeclarationOrigin(schema, declaration);
+  if (origin) {
+    const originContext = ctx.declarationProvenance.get(origin);
+    if (originContext) return originContext.targetNamespace;
+  }
+  return (
+    ctx.declarationProvenance.get(declaration)?.targetNamespace ??
+    (schema.targetNamespace || undefined)
+  );
+}
+
 function trackTypeDeclarations(input: TypeDeclarationTracking): void {
-  const namespaceUri = input.schema.targetNamespace || undefined;
   for (const declaration of input.declarations) {
     if (!declaration.name) continue;
+    const namespaceUri = declarationNamespace(
+      input.schema,
+      declaration,
+      input.ctx,
+    );
     const identityKey = expandedQNameKey(namespaceUri, declaration.name);
     const candidate: ImportedTypeInfo = {
       schemaName: input.schemaName,
@@ -122,6 +159,14 @@ function trackImportedTypes(
     importedSchema,
     ctx.mergedSchemas,
   );
+  // Cyclic XSD imports are invalid for many validators but occur in loose
+  // fixtures; type tracking must not recurse forever. Dependencies are
+  // registered before a pre-resolved composite graph so first-write provenance
+  // retains their declaring lexical context.
+  for (const nested of effectiveImportedSchema.$imports ?? []) {
+    trackImportedTypes(nested, ctx, seen);
+  }
+
   registerSchemaProvenance({
     schema: importedSchema,
     lookupSchema: effectiveImportedSchema,
@@ -130,12 +175,6 @@ function trackImportedTypes(
     seenSchemas: ctx.provenanceSchemas,
   });
   trackDeclaredTypeNames(effectiveImportedSchema, schemaName, ctx);
-
-  // Cyclic XSD imports are invalid for many validators but occur in loose
-  // fixtures; type tracking must not recurse forever.
-  for (const nested of effectiveImportedSchema.$imports ?? []) {
-    trackImportedTypes(nested, ctx, seen);
-  }
 }
 
 function trackSchemaLocationImport(
