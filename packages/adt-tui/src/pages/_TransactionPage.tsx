@@ -74,10 +74,14 @@ function reportRows(
 function targetRows(source: TransactionAffV1): Array<[string, unknown]> {
   const general = source.generalInformation;
   if (general.transactionType === 'dialogTransaction') {
-    return dialogRows(general.dialogTransaction ?? {});
+    return general.dialogTransaction
+      ? dialogRows(general.dialogTransaction)
+      : [];
   }
   if (general.transactionType === 'reportTransaction') {
-    return reportRows(general.reportTransaction ?? {});
+    return general.reportTransaction
+      ? reportRows(general.reportTransaction)
+      : [];
   }
   return [];
 }
@@ -187,8 +191,8 @@ function usableSnapshot(
 
 /**
  * Render the narrow supported transaction slice. OO, parameter, and variant
- * families intentionally decline because their family-specific AFF fields are
- * outside the current typed contract.
+ * families intentionally decline because their family-specific rendering is
+ * outside the current typed product slice.
  */
 export function transactionPage(props: PageProps): PageResult | null {
   const snapshot = usableSnapshot(props);

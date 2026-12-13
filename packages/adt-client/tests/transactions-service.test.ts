@@ -17,7 +17,11 @@ const validAff = {
   header: { description: 'Transaction', originalLanguage: 'en' },
   generalInformation: {
     transactionType: 'dialogTransaction',
-    dialogTransaction: { programName: 'ZPROGRAM', programDynnr: '0100' },
+    dialogTransaction: {
+      programName: 'ZPROGRAM',
+      programDynnr: '0100',
+      stvMaintenanceMode: 'allowed',
+    },
   },
 };
 
@@ -617,6 +621,29 @@ describe('transactions service', () => {
         generalInformation: {
           transactionType: 'dialogTransaction',
           lockStatus: 'sometimes',
+        },
+      },
+    ],
+    [
+      'a dialog object missing required maintenance mode',
+      {
+        ...validAff,
+        generalInformation: {
+          transactionType: 'dialogTransaction',
+          dialogTransaction: { programName: 'ZPROGRAM' },
+        },
+      },
+    ],
+    [
+      'a non-numeric dialog dynpro',
+      {
+        ...validAff,
+        generalInformation: {
+          transactionType: 'dialogTransaction',
+          dialogTransaction: {
+            programDynnr: '01A0',
+            stvMaintenanceMode: 'allowed',
+          },
         },
       },
     ],
