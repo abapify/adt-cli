@@ -86,6 +86,9 @@ function flattenedPluginOutput(schema: Schema): string {
     rootDir: '.',
     resolveImport: () => null,
   });
+  if (files instanceof Promise) {
+    throw new Error('flattened interface generation unexpectedly became async');
+  }
   assert.equal(files?.length, 1);
   return files?.[0]?.content ?? '';
 }
