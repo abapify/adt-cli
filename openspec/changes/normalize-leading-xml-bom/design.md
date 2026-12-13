@@ -10,7 +10,7 @@ This repository passes already-decoded JavaScript strings to `@xmldom/xmldom`. N
 2. remove exactly one U+FEFF when it is the first code point;
 3. strict-parse the resulting string with the existing `onWarningStopParsing` behavior.
 
-A second leading U+FEFF is not part of a single UTF-8 encoding signature. After exactly one leading signature is removed, the second U+FEFF appears before the document element and must remain a strict XML error. U+FEFF after the document element start is not a BOM. Inside character data it is a legal XML 1.0 character and must be preserved as data; outside the document element it remains malformed content and must be rejected.
+A second leading U+FEFF is not part of a single UTF-8 encoding signature. After exactly one leading signature is removed, the second U+FEFF appears before the document element and must remain a strict XML error. U+FEFF after the document element start is not a BOM. Inside character data it is a legal XML 1.0 character and must be preserved as data, including at the boundaries of that character data. As text in the prolog or epilog outside markup it is not XML whitespace and must be rejected. U+FEFF inside legal markup constructs such as comments, processing instructions, CDATA, attribute values, or the doctype remains subject to the normal XML rules for that construct rather than being reinterpreted as a BOM.
 
 ## Parser seam
 
@@ -23,3 +23,9 @@ The ENHO evidence parser intentionally performs direct DOM inspection rather tha
 ## Strictness invariants
 
 The helper must not implement general whitespace stripping, repeated BOM stripping, entity recovery, namespace changes, or malformed-XML repair. Existing behavior must continue to reject empty input, trailing content, warning-level malformed attributes, illegal XML characters, missing roots, and schema mismatches.
+
+## XML whitespace boundary
+
+JavaScript `trim()` removes U+FEFF because it is Unicode whitespace, but XML 1.0 whitespace is only `#x20`, `#x9`, `#xD`, and `#xA`. Text extraction and boolean lexical validation therefore use XML-specific whitespace trimming. This is required to preserve U+FEFF at element-text boundaries instead of silently losing data after DOM parsing.
+
+`@xmldom/xmldom` validates epilog text before later markup with XML whitespace, but its end-of-document fast path uses JavaScript `\s`, which also matches U+FEFF. The helper therefore performs one narrow trailing scan after strict parsing succeeds: because a well-formed document element necessarily ends with `>`, trailing U+FEFF/XML-whitespace characters can only be epilog text. Finding U+FEFF there is rejected as invalid XML. This does not scan or reinterpret comments, processing instructions, CDATA, attributes, or the doctype, and it does not repair malformed XML; the DOM parser remains the strict document parser.

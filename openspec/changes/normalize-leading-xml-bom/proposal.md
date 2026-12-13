@@ -8,7 +8,7 @@ Upstream abapGit XML files can begin with a UTF-8 byte order mark. When those fi
 
 - Add one shared strict XML document parsing seam in `ts-xsd` that removes exactly one leading U+FEFF before DOM parsing.
 - Use that seam for typed XML parsing without weakening illegal-character rejection, warning-as-error behavior, trailing-content rejection, or schema fail-closed behavior.
-- Specify exact U+FEFF behavior: one leading encoding signature is accepted; repeated leading U+FEFF is rejected because the second code point is content outside the document element; U+FEFF inside element content remains ordinary legal XML character data and is neither stripped nor interpreted as a BOM.
+- Specify exact U+FEFF behavior: one leading encoding signature is accepted; repeated, misplaced, or epilog U+FEFF outside markup is rejected; U+FEFF inside element content remains ordinary legal XML character data and is neither stripped nor interpreted as a BOM, including at text boundaries.
 - Reuse the seam in the narrow `adt ls` ENHO evidence parser through a direct low-level `ts-xsd` dependency, without routing evidence extraction through typed schema parsing.
 
 ## Impact

@@ -33,6 +33,7 @@ import {
   getLocalName,
 } from './dom-utils';
 import { parseXmlDocument } from './document';
+import { trimXmlWhitespace } from './chars';
 
 /**
  * Find all elements that substitute for a given abstract element
@@ -565,7 +566,7 @@ function convertValue(value: string, type: string): unknown {
       return Number(value);
 
     case 'boolean': {
-      const collapsed = value.trim();
+      const collapsed = trimXmlWhitespace(value);
       return collapsed === 'true' || collapsed === '1';
     }
 

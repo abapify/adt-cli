@@ -4,9 +4,36 @@
 
 import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import type { Document } from '@xmldom/xmldom';
-import { assertLegalXmlCharacters } from './chars';
+import { assertLegalXmlCharacters, isXmlWhitespace } from './chars';
 
 const UTF8_ENCODING_SIGNATURE = '\ufeff';
+
+/**
+ * xmldom validates epilog text before markup with XML whitespace, but its
+ * end-of-document fast path uses JavaScript `\s`, which also matches U+FEFF.
+ * After strict parsing succeeds, text trailing the final root end tag can only
+ * be epilog whitespace; reject U+FEFF there without scanning valid XML markup.
+ */
+function assertNoEncodingSignatureInEpilog(xml: string): void {
+  if (!xml.includes(UTF8_ENCODING_SIGNATURE)) return;
+
+  let index = xml.length;
+  let hasEncodingSignature = false;
+  while (index > 0) {
+    const character = xml[index - 1];
+    if (isXmlWhitespace(character)) {
+      index -= 1;
+    } else if (character === UTF8_ENCODING_SIGNATURE) {
+      hasEncodingSignature = true;
+      index -= 1;
+    } else {
+      break;
+    }
+  }
+  if (hasEncodingSignature) {
+    throw new Error('Invalid XML: U+FEFF outside the document element');
+  }
+}
 
 /**
  * Parse an XML entity as a strict DOM document.
@@ -20,8 +47,9 @@ const UTF8_ENCODING_SIGNATURE = '\ufeff';
 export function parseXmlDocument(xml: string): Document {
   assertLegalXmlCharacters(xml);
   const entity = xml.startsWith(UTF8_ENCODING_SIGNATURE) ? xml.slice(1) : xml;
-  return new DOMParser({ onError: onWarningStopParsing }).parseFromString(
-    entity,
-    'text/xml',
-  );
+  const document = new DOMParser({
+    onError: onWarningStopParsing,
+  }).parseFromString(entity, 'text/xml');
+  assertNoEncodingSignatureInEpilog(entity);
+  return document;
 }

@@ -28,3 +28,21 @@ export function assertLegalXmlCharacters(xml: string): void {
     throw new Error(`Invalid XML: illegal XML character U+${hex}`);
   }
 }
+
+export function isXmlWhitespace(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return code === 0x20 || code === 0x9 || code === 0xa || code === 0xd;
+}
+
+/** Trim only XML 1.0 whitespace, preserving legal characters such as U+FEFF. */
+export function trimXmlWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isXmlWhitespace(value[start])) {
+    start += 1;
+  }
+  while (end > start && isXmlWhitespace(value[end - 1])) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
