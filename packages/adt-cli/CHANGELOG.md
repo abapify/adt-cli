@@ -1,3 +1,14 @@
+## 0.4.187 (2026-12-13)
+
+### 🚀 Features
+
+- **tui:** add typed transaction page ([#563](https://github.com/abapify/adt-cli/pull/563))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.186 (2026-12-13)
 
 This was a version bump only for adt-cli to align it with other projects, there were no code changes.
