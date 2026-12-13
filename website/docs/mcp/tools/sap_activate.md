@@ -16,21 +16,21 @@ _Surface: canonical facade tool — available in the default facade surface and 
 
 ## Input schema
 
-| Parameter              | Type                                     | Required         | Description                                                                                                                                |
-| ---------------------- | ---------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `baseUrl`              | `string`                                 | no               | SAP system base URL (e.g. https://host:8000) Length: 0–∞. Items: 0–∞.                                                                      |
-| `client`               | `string`                                 | no               | SAP client number Length: 0–∞. Items: 0–∞.                                                                                                 |
-| `username`             | `string`                                 | no               | Username for basic auth Length: 0–∞. Items: 0–∞.                                                                                           |
-| `password`             | `string`                                 | no               | Password for basic auth Length: 0–∞. Items: 0–∞.                                                                                           |
-| `systemId`             | `string`                                 | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.                                            |
-| `action`               | `"object"` \| `"objects"` \| `"package"` | yes              | Activation action to execute. Exactly object, objects, and package are implemented; unlisted actions fail closed. Length: 0–∞. Items: 0–∞. |
-| `objectName`           | `string`                                 | no               | ABAP object name for the object action Length: 0–∞. Items: 0–∞.                                                                            |
-| `objectType`           | `string`                                 | no               | Object type (e.g. PROG, CLAS, INTF) for the object action and for every objects array item Length: 0–∞. Items: 0–∞.                        |
-| `objects`              | `object[]`                               | no               | Non-empty array of objects to activate for the objects action; every item requires objectName and objectType Length: 0–∞. Items: 1–∞.      |
-| `objects[].objectName` | `string`                                 | yes              | ABAP object name Length: 1–∞. Items: 0–∞.                                                                                                  |
-| `objects[].objectType` | `string`                                 | yes              | Object type (e.g. PROG, CLAS, INTF) Length: 1–∞. Items: 0–∞.                                                                               |
-| `packageName`          | `string`                                 | no               | ABAP package name for the package action Length: 0–∞. Items: 0–∞.                                                                          |
-| `destination`          | `string`                                 | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.                               |
+| Parameter              | Type                                     | Required         | Description                                                                                                              |
+| ---------------------- | ---------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `baseUrl`              | `string`                                 | no               | SAP system base URL (e.g. https://host:8000)                                                                             |
+| `client`               | `string`                                 | no               | SAP client number                                                                                                        |
+| `username`             | `string`                                 | no               | Username for basic auth                                                                                                  |
+| `password`             | `string`                                 | no               | Password for basic auth                                                                                                  |
+| `systemId`             | `string`                                 | no               | Logical system id (resolved via the server multi-system configuration)                                                   |
+| `action`               | `"object"` \| `"objects"` \| `"package"` | yes              | Activation action to execute. Exactly object, objects, and package are implemented; unlisted actions fail closed.        |
+| `objectName`           | `string`                                 | no               | ABAP object name for the object action                                                                                   |
+| `objectType`           | `string`                                 | no               | Object type (e.g. PROG, CLAS, INTF) for the object action and for every objects array item                               |
+| `objects`              | `object[]`                               | no               | Non-empty array of objects to activate for the objects action; every item requires objectName and objectType Items: 1–∞. |
+| `objects[].objectName` | `string`                                 | yes              | ABAP object name Length: 1–∞.                                                                                            |
+| `objects[].objectType` | `string`                                 | yes              | Object type (e.g. PROG, CLAS, INTF) Length: 1–∞.                                                                         |
+| `packageName`          | `string`                                 | no               | ABAP package name for the package action                                                                                 |
+| `destination`          | `string`                                 | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.             |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 

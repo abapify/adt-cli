@@ -21,4 +21,12 @@ describe('MCP reference generation', () => {
     assert.equal(content.includes('\\{1,62\\}'), false);
     assert.ok(/^[a-z][a-z0-9-]{1,62}$/.test('ab'));
   });
+
+  it('omits unbounded length and item constraints', () => {
+    const content = generateMcpPages(ROOT)
+      .map((page) => page.render(undefined))
+      .join('\n');
+    assert.equal(content.includes('Length: 0–∞'), false);
+    assert.equal(content.includes('Items: 0–∞'), false);
+  });
 });

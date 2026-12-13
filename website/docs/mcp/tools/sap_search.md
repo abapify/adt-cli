@@ -16,23 +16,23 @@ _Surface: canonical facade tool — available in the default facade surface and 
 
 ## Input schema
 
-| Parameter              | Type                                             | Required         | Description                                                                                                        |
-| ---------------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `baseUrl`              | `string`                                         | no               | SAP system base URL (e.g. https://host:8000) Length: 0–∞. Items: 0–∞.                                              |
-| `client`               | `string`                                         | no               | SAP client number Length: 0–∞. Items: 0–∞.                                                                         |
-| `username`             | `string`                                         | no               | Username for basic auth Length: 0–∞. Items: 0–∞.                                                                   |
-| `password`             | `string`                                         | no               | Password for basic auth Length: 0–∞. Items: 0–∞.                                                                   |
-| `systemId`             | `string`                                         | no               | Logical system id (resolved via the server multi-system configuration) Length: 0–∞. Items: 0–∞.                    |
-| `action`               | `"objects"` \| `"object_source"` \| `"packages"` | yes              | Search action to execute. Exactly the search actions listed in the enum are implemented. Length: 0–∞. Items: 0–∞.  |
-| `query`                | `string`                                         | no               | Repository object search query for action=objects Length: 0–∞. Items: 0–∞.                                         |
-| `pattern`              | `string`                                         | no               | Source search pattern for object_source/packages actions Length: 0–∞. Items: 0–∞.                                  |
-| `objects`              | `object[]`                                       | no               | Canonical object name/type pairs for action=object_source. Raw SAP URIs are not accepted. Length: 0–∞. Items: 1–∞. |
-| `objects[].objectName` | `string`                                         | yes              | ABAP object name Length: 0–∞. Items: 0–∞.                                                                          |
-| `objects[].objectType` | `string`                                         | yes              | Object type (e.g. CLAS, PROG) Length: 0–∞. Items: 0–∞.                                                             |
-| `packageName`          | `string`                                         | no               | ABAP package name for action=packages Length: 0–∞. Items: 0–∞.                                                     |
-| `includeSubPackages`   | `boolean`                                        | no               | Also search subpackages for action=packages (default: true) Length: 0–∞. Items: 0–∞.                               |
-| `maxResults`           | `number`                                         | no               | Maximum number of results (default: 50) Length: 0–∞. Items: 0–∞.                                                   |
-| `destination`          | `string`                                         | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`.       |
+| Parameter              | Type                                             | Required         | Description                                                                                                  |
+| ---------------------- | ------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `baseUrl`              | `string`                                         | no               | SAP system base URL (e.g. https://host:8000)                                                                 |
+| `client`               | `string`                                         | no               | SAP client number                                                                                            |
+| `username`             | `string`                                         | no               | Username for basic auth                                                                                      |
+| `password`             | `string`                                         | no               | Password for basic auth                                                                                      |
+| `systemId`             | `string`                                         | no               | Logical system id (resolved via the server multi-system configuration)                                       |
+| `action`               | `"objects"` \| `"object_source"` \| `"packages"` | yes              | Search action to execute. Exactly the search actions listed in the enum are implemented.                     |
+| `query`                | `string`                                         | no               | Repository object search query for action=objects                                                            |
+| `pattern`              | `string`                                         | no               | Source search pattern for object_source/packages actions                                                     |
+| `objects`              | `object[]`                                       | no               | Canonical object name/type pairs for action=object_source. Raw SAP URIs are not accepted. Items: 1–∞.        |
+| `objects[].objectName` | `string`                                         | yes              | ABAP object name                                                                                             |
+| `objects[].objectType` | `string`                                         | yes              | Object type (e.g. CLAS, PROG)                                                                                |
+| `packageName`          | `string`                                         | no               | ABAP package name for action=packages                                                                        |
+| `includeSubPackages`   | `boolean`                                        | no               | Also search subpackages for action=packages (default: true)                                                  |
+| `maxResults`           | `number`                                         | no               | Maximum number of results (default: 50)                                                                      |
+| `destination`          | `string`                                         | destination mode | Required when the server runs in destination mode; an ADT destination key matching `^[a-z][a-z0-9-]{1,62}$`. |
 
 _In destination mode every call additionally requires a `destination` key and rejects the connection fields (`baseUrl`, `client`, `username`, `password`, `systemId`)._
 
