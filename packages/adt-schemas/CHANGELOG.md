@@ -1,3 +1,14 @@
+## 0.4.189 (2026-12-13)
+
+### 🩹 Fixes
+
+- **ts-xsd:** honor required attribute refs ([#565](https://github.com/abapify/adt-cli/pull/565))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.188 (2026-12-13)
 
 This was a version bump only for adt-schemas to align it with other projects, there were no code changes.
