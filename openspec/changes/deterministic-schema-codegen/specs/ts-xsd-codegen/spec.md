@@ -10,9 +10,16 @@ schemas discovered through includes, imports, or redefines.
 #### Scenario: Malformed custom XSD fails generation
 
 - **WHEN** a target or dependency XSD contains malformed XML such as an
-  unterminated or doubled-quote attribute value
+  unterminated, doubled-quote, or unquoted attribute value
 - **THEN** parsing reports an error and schema code generation does not emit
   successful output derived from the partial document
+
+#### Scenario: Warning-level malformed XML fails generation
+
+- **WHEN** the XML parser can repair malformed input while reporting only a
+  warning, such as an unquoted attribute value
+- **THEN** XSD and runtime XML parsing still reject the input rather than
+  treating the repaired document as valid
 
 #### Scenario: Dependency parse errors are not swallowed
 
@@ -79,6 +86,15 @@ requested target closure.
 - **THEN** element lookup treats the included declarations as belonging to the
   including schema's namespace without applying that inheritance to imports
 
+#### Scenario: Included type declarations are generated in the including schema
+
+- **WHEN** a schema directly uses the public interface-generation API with
+  linked `xs:include` content and an included element references a type declared
+  by that included schema
+- **THEN** the included type declaration is generated in the including
+  schema's type output and element references resolve to it rather than
+  failing as missing or degrading to `unknown`
+
 #### Scenario: Collision-renamed imported types use declaring export names
 
 - **WHEN** an imported schema renames a type to avoid a TypeScript name
@@ -86,6 +102,14 @@ requested target closure.
 - **THEN** consuming generated files reference the export name produced by the
   declaring schema and alias the import when it conflicts with a local
   generated name
+
+#### Scenario: Simple-content complex bases resolve to scalar content
+
+- **WHEN** a complex type with simple content extends another complex type
+  whose simple content ultimately restricts a scalar XSD type
+- **THEN** generated TypeScript uses the scalar content type for `$value` and
+  inherited simple-content attributes remain represented rather than treating
+  the containing complex interface as the scalar value
 
 ### Requirement: Generated TypeScript literals are syntactically valid
 

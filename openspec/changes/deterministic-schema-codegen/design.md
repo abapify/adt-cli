@@ -32,8 +32,10 @@ pre-existing unformatted output.
 ### Fail closed for malformed XSD input
 
 `parseXsd` uses the same fail-stop XML parser configuration as runtime XML
-parsing. An XSD that is not well-formed XML is invalid input and rejects the
-codegen run. This is source correctness, not generator leniency.
+parsing. Both parsers stop on warning-level repairable malformed XML as well
+as error-level syntax failures. An XSD or runtime XML payload that is not
+well-formed XML is invalid input and rejects the operation. This is source
+correctness, not generator leniency.
 
 Dependency discovery propagates parse failures instead of converting them to
 warnings. Target-schema parse/link failures are accumulated in the runner
@@ -80,12 +82,22 @@ slice.
 `resolveSchema(..., { keepImportsRef: true })` now retains a deterministic
 transitive `xs:import` closure, including imports reached through `xs:include`.
 Element lookup searches both `$imports` and `$includes`, because included
-schemas are in scope by XSD semantics. This is the root generator fix that
-makes the existing correct reference resolution visible in flattened output;
-regeneration alone was not sufficient for every affected schema. The obsolete
-manual `chkoParameter` workaround imports are removed from the check-variant
-input chain; the production form-template fixture must still parse with the
-same generated type shape.
+schemas are in scope by XSD semantics. Direct interface-generation calls use
+the same semantic boundary by merging linked include declarations into the
+effective generation schema with deterministic first-declaration precedence.
+Included type declarations are therefore generated with the including schema
+rather than being treated as foreign imports. This is the root generator fix
+that makes the existing correct reference resolution visible in flattened
+output; regeneration alone was not sufficient for every affected schema. The
+obsolete manual `chkoParameter` workaround imports are removed from the
+check-variant input chain; the production form-template fixture must still
+parse with the same generated type shape.
+
+Simple-content inheritance is flattened semantically rather than naming the
+containing base interface as the scalar value: a complex simple-content base
+is followed recursively to its scalar simple or built-in XSD base, and inherited
+simple-content attributes are collected before derived attributes. Invalid or
+circular simple-content bases fail loudly.
 
 ### Narrow formatter ownership
 
@@ -153,12 +165,14 @@ contentData ownership redesign.
 `adt-schemas:codegen:check` stages `.xsd` and `ts-xsd.config.ts` in the
 repository-local ignored `tmp/` directory, runs the canonical `ts-xsd` plus
 Prettier pipeline twice, compares complete generated trees byte-for-byte, and
-then compares canonical output with the checked-in tree. It fails if
-`.xsd/sap` is absent rather than silently skipping or downloading implicitly.
-The `adt-schemas:codegen` target is not Nx-cached because generator-source
-changes are outside its declared XSD/config inputs and a cache hit could
-restore stale generated output. This is an exact output comparison, not a
-grep-based proxy.
+then compares canonical output with the checked-in tree. The stage explicitly
+links the workspace `ts-xsd` package and invokes the already built CLI
+entrypoint because fresh isolated installs do not expose that generated bin
+through `npx`. It fails if `.xsd/sap` is absent rather than silently skipping
+or downloading implicitly. The `adt-schemas:codegen` target is not Nx-cached
+because generator-source changes are outside its declared XSD/config inputs
+and a cache hit could restore stale generated output. This is an exact output
+comparison, not a grep-based proxy.
 
 ## Non-goals
 

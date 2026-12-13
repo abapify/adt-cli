@@ -555,6 +555,9 @@ export function* walkAttributes(
   if (ct.simpleContent?.extension) {
     const ext = ct.simpleContent.extension;
 
+    // Inherited attributes from a complex simple-content base
+    yield* walkBaseAttributes(ext.base, schema);
+
     // Extension's own attributes (resolve refs)
     yield* resolvedAttributes(ext.attribute, schema);
 

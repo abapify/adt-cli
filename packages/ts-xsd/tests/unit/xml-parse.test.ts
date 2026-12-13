@@ -558,6 +558,17 @@ describe('parseXml', () => {
       }, /Extra content at the end of the document|onErrorStopParsing/);
     });
 
+    it('should throw for warning-level malformed attributes', () => {
+      const schema = {
+        element: [{ name: 'Person', type: 'PersonType' }],
+        complexType: [{ name: 'PersonType' }],
+      } as const satisfies SchemaLike;
+
+      assert.throws(() => {
+        parseXml(schema, '<Person name=Bob/>');
+      }, /missed quot/);
+    });
+
     it('should throw on missing element declaration', () => {
       const schema = {
         element: [{ name: 'Other', type: 'OtherType' }],
@@ -912,6 +923,45 @@ describe('parseXml', () => {
         Label: {
           $value: 'Hello World',
           lang: 'en',
+        },
+      });
+    });
+
+    it('should parse inherited simpleContent scalar and attributes', () => {
+      const schema = {
+        element: [{ name: 'Price', type: 'DerivedPrice' }],
+        complexType: [
+          {
+            name: 'BasePrice',
+            simpleContent: {
+              extension: {
+                base: 'xs:decimal',
+                attribute: [{ name: 'unit', type: 'xs:string' }],
+              },
+            },
+          },
+          {
+            name: 'DerivedPrice',
+            simpleContent: {
+              extension: {
+                base: 'BasePrice',
+                attribute: [{ name: 'currency', type: 'xs:string' }],
+              },
+            },
+          },
+        ],
+      } as const satisfies SchemaLike;
+
+      const result = parseXml(
+        schema,
+        '<Price unit="kg" currency="USD">99.99</Price>',
+      );
+
+      assert.deepStrictEqual(result, {
+        Price: {
+          $value: 99.99,
+          unit: 'kg',
+          currency: 'USD',
         },
       });
     });

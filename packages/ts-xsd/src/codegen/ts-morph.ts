@@ -19,6 +19,8 @@ import {
   Symbol as TsSymbol,
 } from 'ts-morph';
 import { resolveElementReference } from './element-ref-resolver';
+import { mergeIncludedDeclarations } from './include-merger';
+import { simpleContentBaseChain } from '../xsd/simple-content';
 import type {
   Schema,
   TopLevelComplexType,
@@ -118,8 +120,9 @@ export function schemaToSourceFile(
     overwrite: true,
   });
 
+  const effectiveSchema = mergeIncludedDeclarations(schema);
   const ctx: GeneratorContext = {
-    schema,
+    schema: effectiveSchema,
     sourceFile,
     project,
     generatedTypes: new Set<string>(),
@@ -127,14 +130,14 @@ export function schemaToSourceFile(
     basePath: options.basePath,
     importedTypes: new Map<string, ImportedTypeInfo>(),
     usedImportedTypes: new Map<string, UsedImportedType>(),
-    typeNames: createTypeNameRegistry(schema),
+    typeNames: createTypeNameRegistry(effectiveSchema),
   };
 
   // Track types from schemaLocation imports and linked $imports
-  trackSchemaImports(schema, options, ctx);
+  trackSchemaImports(effectiveSchema, options, ctx);
 
   // Generate interfaces and type aliases for all schema declarations
-  generateSchemaTypes(schema, ctx);
+  generateSchemaTypes(effectiveSchema, ctx);
 
   // Generate root schema type from elements
   if (rootTypeName) {
@@ -599,6 +602,8 @@ function expandNamedTypeReference(
 interface ImportedTypeInfo {
   schemaName: string;
   interfaceName: string;
+  schema: Schema;
+  kind: 'complex' | 'simple';
 }
 
 interface UsedImportedType {
@@ -770,6 +775,8 @@ interface TypeDeclarationTracking {
   declarations: readonly { name?: string }[];
   generatedNames: ReadonlyMap<string, string>;
   schemaName: string;
+  schema: Schema;
+  kind: 'complex' | 'simple';
   ctx: GeneratorContext;
 }
 
@@ -781,6 +788,8 @@ function trackTypeDeclarations(input: TypeDeclarationTracking): void {
       interfaceName:
         input.generatedNames.get(declaration.name) ??
         toInterfaceName(declaration.name),
+      schema: input.schema,
+      kind: input.kind,
     });
   }
 }
@@ -795,12 +804,16 @@ function trackDeclaredTypeNames(
     declarations: importedSchema.simpleType ?? [],
     generatedNames: registry.simpleTypes,
     schemaName,
+    schema: importedSchema,
+    kind: 'simple',
     ctx,
   });
   trackTypeDeclarations({
     declarations: importedSchema.complexType ?? [],
     generatedNames: registry.complexTypes,
     schemaName,
+    schema: importedSchema,
+    kind: 'complex',
     ctx,
   });
 }
@@ -814,7 +827,11 @@ function trackImportedTypes(
   seen.add(importedSchema);
 
   const schemaName = importedSchema.$filename?.replace('.xsd', '') ?? 'unknown';
-  trackDeclaredTypeNames(importedSchema, schemaName, ctx);
+  trackDeclaredTypeNames(
+    mergeIncludedDeclarations(importedSchema),
+    schemaName,
+    ctx,
+  );
 
   // Cyclic XSD imports are invalid for many validators but occur in loose
   // fixtures; type tracking must not recurse forever.
@@ -1039,6 +1056,86 @@ function collectExtensionContent(
   return hasAny;
 }
 
+interface ComplexTypeDeclaration {
+  declaration: TopLevelComplexType | LocalComplexType;
+}
+
+function findComplexTypeDeclaration(
+  typeName: string,
+  ctx: GeneratorContext,
+): ComplexTypeDeclaration | undefined {
+  const local = ctx.schema.complexType?.find((ct) => ct.name === typeName);
+  if (local) return { declaration: local };
+
+  const imported = ctx.importedTypes.get(typeName);
+  if (imported?.kind !== 'complex') return undefined;
+  const declaration = imported.schema.complexType?.find(
+    (ct) => ct.name === typeName,
+  );
+  return declaration ? { declaration } : undefined;
+}
+
+function resolveSimpleTypeReference(
+  typeName: string,
+  ctx: GeneratorContext,
+): string | undefined {
+  if (ctx.schema.simpleType?.some((st) => st.name === typeName)) {
+    return simpleTypeTsName(typeName, ctx);
+  }
+
+  const imported = ctx.importedTypes.get(typeName);
+  return imported?.kind === 'simple'
+    ? useImportedType(typeName, ctx)
+    : undefined;
+}
+
+function hasSimpleTypeDeclaration(
+  typeName: string,
+  ctx: GeneratorContext,
+): boolean {
+  return (
+    ctx.schema.simpleType?.some((st) => st.name === typeName) === true ||
+    ctx.importedTypes.get(typeName)?.kind === 'simple'
+  );
+}
+
+function simpleContentChain(base: string, ctx: GeneratorContext) {
+  return simpleContentBaseChain<SimpleContentExtension>(base, {
+    isScalarType: (typeName) =>
+      Boolean(XSD_BUILT_IN_TYPES[typeName]) ||
+      hasSimpleTypeDeclaration(typeName, ctx),
+    complexType: (typeName) =>
+      findComplexTypeDeclaration(typeName, ctx)?.declaration,
+  });
+}
+
+function resolveSimpleContentScalarType(
+  base: string,
+  ctx: GeneratorContext,
+): string {
+  const { scalarBase } = simpleContentChain(base, ctx);
+  const builtIn = XSD_BUILT_IN_TYPES[scalarBase];
+  if (builtIn) return builtIn;
+
+  const simpleType = resolveSimpleTypeReference(scalarBase, ctx);
+  if (simpleType) return simpleType;
+
+  throw new Error(
+    `Cannot generate TypeScript interfaces: simpleContent scalar base "${scalarBase}" could not be resolved.`,
+  );
+}
+
+function collectInheritedSimpleContentAttributes(
+  base: string,
+  properties: PropertyList,
+  ctx: GeneratorContext,
+): void {
+  const { extensions } = simpleContentChain(base, ctx);
+  for (const extension of [...extensions].reverse()) {
+    collectAttributes(extension.attribute, properties, ctx);
+  }
+}
+
 /** Collect properties from a simpleContent extension ($value + attributes). */
 function collectSimpleContent(
   ext: SimpleContentExtension,
@@ -1046,10 +1143,12 @@ function collectSimpleContent(
   ctx: GeneratorContext,
 ): void {
   const baseType = ext.base
-    ? (XSD_BUILT_IN_TYPES[stripNsPrefix(ext.base)] ??
-      resolveTypeName(ext.base, ctx))
+    ? resolveSimpleContentScalarType(ext.base, ctx)
     : 'string';
   properties.push({ name: '$value', type: baseType, hasQuestionToken: true });
+  if (ext.base) {
+    collectInheritedSimpleContentAttributes(ext.base, properties, ctx);
+  }
   collectAttributes(ext.attribute, properties, ctx);
 }
 

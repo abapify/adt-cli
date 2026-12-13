@@ -94,6 +94,15 @@ describe('malformed XML input', () => {
 
     assert.throws(() => parseXsd(malformed));
   });
+
+  it('should throw for warning-level malformed attributes', () => {
+    const malformed = `<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name=broken type="xs:string"/>
+</xs:schema>`;
+
+    assert.throws(() => parseXsd(malformed), /missed quot/);
+  });
 });
 
 describe('$xmlns declarations', () => {

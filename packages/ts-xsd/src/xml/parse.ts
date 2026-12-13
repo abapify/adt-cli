@@ -5,7 +5,7 @@
  * Uses the walker module for schema traversal.
  */
 
-import { DOMParser, onErrorStopParsing } from '@xmldom/xmldom';
+import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import type {
   InferParsedSchema,
   SchemaLike,
@@ -15,11 +15,16 @@ import type {
 import {
   findComplexType,
   findElement,
+  findSimpleType,
   hasWildcard,
   walkElements,
   walkAttributes,
   stripNsPrefix,
 } from '../walker';
+import {
+  simpleContentBaseChain,
+  XSD_SCALAR_TYPE_NAMES,
+} from '../xsd/simple-content';
 import {
   getAttributeValue,
   getChildElements,
@@ -112,7 +117,7 @@ export function parse<T extends SchemaLike>(
   schema: T,
   xml: string,
 ): InferParsedSchema<T> {
-  const doc = new DOMParser({ onError: onErrorStopParsing }).parseFromString(
+  const doc = new DOMParser({ onError: onWarningStopParsing }).parseFromString(
     xml,
     'text/xml',
   );
@@ -391,13 +396,53 @@ function parseAnyValue(node: XmlElement): unknown {
   return result;
 }
 
+function resolveSimpleTypeScalarBase(
+  typeName: string,
+  schema: SchemaLike,
+): string {
+  let current = stripNsPrefix(typeName);
+  let searchSchema = schema;
+  const seen = new Set<string>();
+
+  while (!XSD_SCALAR_TYPE_NAMES.has(current)) {
+    if (seen.has(current)) {
+      throw new Error(
+        `Invalid XML schema: circular simpleType restriction "${current}"`,
+      );
+    }
+    seen.add(current);
+
+    const simpleType = findSimpleType(current, searchSchema);
+    const nestedBase = simpleType?.st.restriction?.base;
+    if (!simpleType || !nestedBase) return current;
+
+    searchSchema = simpleType.schema;
+    current = stripNsPrefix(nestedBase);
+  }
+
+  return current;
+}
+
+function resolveSimpleContentScalarType(
+  base: string,
+  schema: SchemaLike,
+): string {
+  const { scalarBase } = simpleContentBaseChain(base, {
+    isScalarType: (typeName) =>
+      XSD_SCALAR_TYPE_NAMES.has(typeName) ||
+      findSimpleType(typeName, schema) !== undefined,
+    complexType: (typeName) => findComplexType(typeName, schema)?.ct,
+  });
+  return resolveSimpleTypeScalarBase(scalarBase, schema);
+}
+
 /**
  * Parse simpleContent (text content with attributes)
  */
 function parseSimpleContent(
   node: XmlElement,
   typeDef: ComplexTypeLike,
-  _schema: SchemaLike,
+  schema: SchemaLike,
   _rootSchema: SchemaLike,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -407,26 +452,12 @@ function parseSimpleContent(
   }
   const ext = simpleContent.extension;
 
-  // Get text content as $value
   const textContent = getTextContent(node);
-  const baseType = ext.base ? stripNsPrefix(ext.base) : 'string';
+  const baseType = ext.base
+    ? resolveSimpleContentScalarType(ext.base, schema)
+    : 'string';
   result.$value = convertValue(textContent, baseType);
-
-  // Parse attributes from simpleContent extension
-  if (ext.attribute) {
-    for (const attrDef of ext.attribute) {
-      if (!attrDef.name) continue;
-      const value = getAttributeValue(node, attrDef.name);
-      if (value !== null) {
-        result[attrDef.name] = convertValue(value, attrDef.type || 'string');
-      } else if (attrDef.default !== undefined) {
-        result[attrDef.name] = convertValue(
-          String(attrDef.default),
-          attrDef.type || 'string',
-        );
-      }
-    }
-  }
+  parseAttributes(node, typeDef, schema, result);
 
   return result;
 }

@@ -18,6 +18,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,10 +193,20 @@ function printDifferences(report: DifferenceReport): void {
   }
 }
 
+function linkTsXsdForStage(stageRoot: string): void {
+  const scopeDir = join(stageRoot, 'node_modules/@abapify');
+  mkdirSync(scopeDir, { recursive: true });
+  symlinkSync(
+    join(repoRoot, 'packages/ts-xsd'),
+    join(scopeDir, 'ts-xsd'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+}
+
 function runCanonicalGeneration(workspace: FreshnessWorkspace): void {
   run({
-    command: npxCommand,
-    args: ['ts-xsd', 'codegen'],
+    command: process.execPath,
+    args: [join(repoRoot, 'packages/ts-xsd/dist/codegen/cli.mjs'), 'codegen'],
     cwd: workspace.stageRoot,
   });
   run({
@@ -234,6 +245,7 @@ function main(): void {
     join(projectRoot, 'ts-xsd.config.ts'),
     join(workspace.stageRoot, 'ts-xsd.config.ts'),
   );
+  linkTsXsdForStage(workspace.stageRoot);
 
   runCanonicalGeneration(workspace);
   cpSync(workspace.stageGeneratedDir, workspace.firstRunSnapshot, {
