@@ -157,6 +157,25 @@ describe('compatibility evidence matrix', () => {
     }
     assert.equal(row('ENHO').lifecycle.tui.read.state, 'generic-fallback');
     assert.equal(row('CLAS').lifecycle.tui.write.state, 'unsupported');
+
+    const transaction = row('TRAN').lifecycle.tui.read;
+    assert.equal(transaction.state, 'native');
+    assert.match(transaction.summary, /service-verified metadata\/AFF/u);
+    assert.match(transaction.summary, /dialog\/report/u);
+    assert.ok(
+      transaction.refs.some(
+        (ref) =>
+          ref.file === 'packages/adt-tui/src/pages/_TransactionPage.tsx' &&
+          ref.symbol === 'transactionPage',
+      ),
+    );
+    assert.ok(
+      transaction.refs.some(
+        (ref) =>
+          ref.file === 'packages/adt-tui/src/lib/transaction-evidence.ts' &&
+          ref.symbol === 'readVerifiedTransactionEvidence',
+      ),
+    );
   });
 
   it('detects explicit ADK activation methods outside the standard base classes', () => {

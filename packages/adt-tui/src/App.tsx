@@ -8,7 +8,7 @@ import * as React from 'react';
 import { useState, useEffect, useDebugValue } from 'react';
 import { useStdout } from 'ink';
 import { Navigator } from './Navigator';
-import type { FetchFn } from './lib/types';
+import type { FetchFn, ReadVerifiedTransactionFn } from './lib/types';
 import type { Router } from './lib/router';
 
 export interface AppProps {
@@ -16,6 +16,8 @@ export interface AppProps {
   startUrl?: string;
   /** Fetch function for making HTTP requests */
   fetch: FetchFn;
+  /** Optional service-backed transaction reader for narrow TRAN enrichment. */
+  readVerifiedTransaction?: ReadVerifiedTransactionFn;
   /** Optional custom router */
   router?: Router;
   /** SAP system name for ADT links (e.g., 'TRL', 'NPL') */
@@ -28,6 +30,7 @@ export interface AppProps {
 export function App({
   startUrl,
   fetch,
+  readVerifiedTransaction,
   router: _router,
   systemName,
 }: Readonly<AppProps>): React.ReactNode {
@@ -57,6 +60,7 @@ export function App({
     <Navigator
       startUrl={startUrl}
       fetch={fetch}
+      readVerifiedTransaction={readVerifiedTransaction}
       systemName={systemName}
     />
   );

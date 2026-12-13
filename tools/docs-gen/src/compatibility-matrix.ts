@@ -19,9 +19,12 @@ import {
   mcpBaseLifecycle,
   restLifecycle,
   runAffCoverage,
+} from './compatibility-inputs';
+import {
   typedTuiTypes,
   tuiLifecycle,
-} from './compatibility-inputs';
+  type TypedTuiSupportKind,
+} from './compatibility-tui';
 import { renderCompatibilityMarkdown } from './compatibility-markdown';
 import {
   COMPATIBILITY_MATRIX_SCHEMA_VERSION,
@@ -64,31 +67,36 @@ function registrationFacts(
   }));
 }
 
-function typedTuiRegistrationKeys(input: {
+function typedTuiRegistrationKinds(input: {
   readonly registrations: readonly AdkScanRow[];
-  readonly typedTypes: ReadonlySet<string>;
-}): ReadonlySet<string> {
-  return new Set(
-    input.registrations
-      .filter((row) => input.typedTypes.has(row.type))
-      .map(registrationKey),
-  );
+  readonly typedTypes: ReadonlyMap<string, TypedTuiSupportKind>;
+}): ReadonlyMap<string, TypedTuiSupportKind> {
+  const kinds = new Map<string, TypedTuiSupportKind>();
+  for (const row of input.registrations) {
+    const kind = input.typedTypes.get(row.type);
+    if (kind) kinds.set(registrationKey(row), kind);
+  }
+  return kinds;
 }
 
 function buildCompatibilityRow(input: {
   readonly objectType: string;
   readonly adkByType: ReadonlyMap<string, readonly AdkScanRow[]>;
   readonly affRows: ReadonlyMap<string, AffCoverageRow>;
-  readonly typedTuiObjectTypes: ReadonlySet<string>;
-  readonly typedTuiRegistrationKeys: ReadonlySet<string>;
+  readonly typedTuiObjectTypes: ReadonlyMap<string, TypedTuiSupportKind>;
+  readonly typedTuiRegistrationKinds: ReadonlyMap<string, TypedTuiSupportKind>;
   readonly rest: CompatibilityRow['lifecycle']['rest'];
 }): CompatibilityRow {
   const registrations = input.adkByType.get(input.objectType) ?? [];
-  const hasTypedTuiRoute =
-    input.typedTuiObjectTypes.has(input.objectType) ||
-    registrations.some((registration) =>
-      input.typedTuiRegistrationKeys.has(registrationKey(registration)),
-    );
+  let typedTuiSupport = input.typedTuiObjectTypes.get(input.objectType);
+  if (!typedTuiSupport) {
+    for (const registration of registrations) {
+      typedTuiSupport = input.typedTuiRegistrationKinds.get(
+        registrationKey(registration),
+      );
+      if (typedTuiSupport) break;
+    }
+  }
   const cli = overlayTypedCapabilities({
     support: cliBaseLifecycle(),
     objectType: input.objectType,
@@ -115,7 +123,7 @@ function buildCompatibilityRow(input: {
       mcp,
       sdk: sdkLifecycle(registrations[0]),
       rest: input.rest,
-      tui: tuiLifecycle(hasTypedTuiRoute),
+      tui: tuiLifecycle(typedTuiSupport),
     },
     fileFormat: {
       ...(affRow ? { aff: affEvidence(affRow) } : {}),
@@ -148,7 +156,7 @@ function methodology(): CompatibilityMatrix['methodology'] {
     operations: LIFECYCLE_OPERATIONS,
     surfaces: SURFACES,
     rowUniverse:
-      'Union of ADK-registered ADT types, official AFF file-format type directories, and object types with typed TUI routes. Surface-specific aliases are mapped only when explicit metadata says so.',
+      'Union of ADK-registered ADT types, official AFF file-format type directories, and object types with typed TUI routes or explicitly detected evidence-activated typed TUI pages. Surface-specific aliases are mapped only when explicit metadata says so.',
     evidenceBoundary: [
       'No live SAP validation was performed and no live compatibility is claimed.',
       'AFF round-trip evidence is file-format evidence only and never proves ADT lifecycle reachability.',
@@ -187,7 +195,7 @@ export function collectCompatibilityMatrix(root: string): CompatibilityMatrix {
   const adkRows = scanAdkRegistrations(root);
   const adkByType = groupAdkRegistrations(adkRows);
   const typedTuiObjectTypes = typedTuiTypes(root);
-  const typedTuiKeys = typedTuiRegistrationKeys({
+  const typedTuiKeys = typedTuiRegistrationKinds({
     registrations: adkRows,
     typedTypes: typedTuiObjectTypes,
   });
@@ -195,7 +203,7 @@ export function collectCompatibilityMatrix(root: string): CompatibilityMatrix {
   const universe = new Set<string>([
     ...affRows.keys(),
     ...adkByType.keys(),
-    ...typedTuiObjectTypes,
+    ...typedTuiObjectTypes.keys(),
   ]);
   const rows = [...universe]
     .sort((a, b) => a.localeCompare(b))
@@ -205,7 +213,7 @@ export function collectCompatibilityMatrix(root: string): CompatibilityMatrix {
         adkByType,
         affRows,
         typedTuiObjectTypes,
-        typedTuiRegistrationKeys: typedTuiKeys,
+        typedTuiRegistrationKinds: typedTuiKeys,
         rest,
       }),
     );

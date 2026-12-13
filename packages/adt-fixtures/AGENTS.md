@@ -61,6 +61,7 @@ const xml = await load('transport/single.xml');
 ### Documented exceptions
 
 - `fixtures/xslt/single.xml` is a synthetic/schema-shaped sanitized mock because no real sanitized SAP capture is currently available. Its header must keep that boundary explicit, and it must be replaced when suitable capture evidence becomes available.
+- `fixtures/transactions/z_aff_example_tran.tran.json` is the exact upstream SAP/abap-file-formats TRAN v1 example, not a live SAP `/source/main` capture. It is authoritative AFF shape evidence only and must not be presented as live-system proof.
 
 ## Directory Structure
 

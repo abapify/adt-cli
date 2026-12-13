@@ -54,6 +54,10 @@ export const registry = {
     // Synthetic/schema-shaped sanitized mock, not a live SAP capture.
     single: 'xslt/single.xml',
   },
+  transactions: {
+    // Exact upstream SAP/abap-file-formats TRAN example, not a live SAP capture.
+    officialAffExample: 'transactions/z_aff_example_tran.tran.json',
+  },
   oo: {
     class: 'oo/class.xml',
     interface: 'oo/interface.xml',

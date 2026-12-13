@@ -18,13 +18,21 @@ import { NavigationProvider, useNavigation } from './lib/context';
 import { parseResponse } from './lib/parser';
 import { PageRenderer } from './lib/PageRenderer';
 import { selectPageResult } from './lib/select-page';
-import type { FetchFn, PageResult } from './lib/types';
+import type {
+  FetchFn,
+  NavigationEntry,
+  PageProps,
+  PageResult,
+  ReadVerifiedTransactionFn,
+} from './lib/types';
 
 interface NavigatorProps {
   /** Optional starting URL - if not provided, shows prompt */
   startUrl?: string;
   /** Fetch function */
   fetch: FetchFn;
+  /** Optional service-backed transaction reader for narrow TRAN enrichment. */
+  readVerifiedTransaction?: ReadVerifiedTransactionFn;
   /** SAP system name for ADT links (e.g., 'TRL', 'NPL') */
   systemName?: string;
 }
@@ -91,6 +99,14 @@ function openInAdt(systemName: string, url: string): void {
   });
 }
 
+function pagePropsForEntry(entry: NavigationEntry): PageProps {
+  return {
+    url: entry.url,
+    response: entry.response,
+    ...(entry.transaction ? { transaction: entry.transaction } : {}),
+  };
+}
+
 /**
  * Inner component that uses navigation context
  */
@@ -101,7 +117,7 @@ function NavigatorInner({ systemName }: Readonly<{ systemName?: string }>) {
   const pageResult = useMemo<PageResult | null>(() => {
     if (!current) return null;
 
-    return selectPageResult({ url: current.url, response: current.response });
+    return selectPageResult(pagePropsForEntry(current));
   }, [current]);
 
   // Handle actions
@@ -164,12 +180,14 @@ function NavigatorInner({ systemName }: Readonly<{ systemName?: string }>) {
 export function Navigator({
   startUrl,
   fetch,
+  readVerifiedTransaction,
   systemName,
 }: Readonly<NavigatorProps>): React.ReactNode {
   return (
     <NavigationProvider
       fetch={fetch}
       parseResponse={parseResponse}
+      readVerifiedTransaction={readVerifiedTransaction}
       initialUrl={startUrl ?? '/sap/bc/adt/discovery'}
     >
       <NavigatorInner systemName={systemName} />

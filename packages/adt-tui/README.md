@@ -33,7 +33,8 @@ await run({
 - Generic read-only object inspection for XML, JSON, and plain-text source responses
 - Paginated ABAP source viewer with line numbers
 - Adaptive bounded scrolling windows for long typed content (e.g. message-class message lists) with hidden-row indicators; page content with `n`/`p` while arrow keys stay on menu navigation
-- Typed read-only object pages for CLAS, INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, and BDEF; source-centric pages expose source navigation, all are backed by canonical schemas and fixture-based tests, and no live SAP validation is claimed
+- Typed read-only object pages for CLAS, INTF, PROG, PROG/I, FUGR, MSAG, DDLS, DCLS, SRVD, BDEF, SRVB, DOMA, DTEL, TABL, TABL/DS, TTYP, XSLT, DEVC, and ENHO/XHH; source-centric pages expose source navigation, all are backed by canonical schemas and fixture-based tests, and no live SAP validation is claimed
+- Evidence-activated read-only transaction rendering when the host wires `readVerifiedTransaction` to `TransactionsService.getWithSource()`; dialog/report payloads accepted by the narrow AFF v1 contract render typed evidence, while other families or unverifiable reads fall back generically
 - Page-based navigation with link following
 
 ## Bounded content windows

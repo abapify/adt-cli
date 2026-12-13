@@ -7,7 +7,7 @@
 // React import not needed with JSX transform
 import { render } from 'ink';
 import { App } from './App';
-import type { FetchFn } from './lib/types';
+import type { FetchFn, ReadVerifiedTransactionFn } from './lib/types';
 import type { Router } from './lib/router';
 
 export interface RunOptions {
@@ -15,6 +15,8 @@ export interface RunOptions {
   startUrl?: string;
   /** Fetch function for making HTTP requests */
   fetch: FetchFn;
+  /** Optional service-backed transaction reader for narrow TRAN enrichment. */
+  readVerifiedTransaction?: ReadVerifiedTransactionFn;
   /** Optional custom router */
   router?: Router;
   /** SAP system name for ADT links (e.g., 'TRL', 'NPL') */
