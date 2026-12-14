@@ -3,7 +3,6 @@ import { cliReferenceDocs, mcpToolDocs } from './sidebars.generated';
 
 const cliCommands = [
   'cli/overview',
-  'cli/workflow-demo',
   'cli/abap-run',
   'cli/aunit',
   'cli/auth',
@@ -35,6 +34,7 @@ const cliCommands = [
   'cli/strust',
   'cli/user',
   'cli/wb',
+  'cli/workflow-demo',
 ];
 
 const mcpTools = mcpToolDocs;

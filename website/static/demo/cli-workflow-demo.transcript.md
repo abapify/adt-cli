@@ -10,7 +10,8 @@
 > Dynamic local values are normalized as `<EPHEMERAL_PORT>`,
 > `<DEMO_WORKSPACE>`, `<DEMO_HOME>`, and `<REPO_ROOT>` when this transcript
 > is checked in.
-> Regenerate or verify it with `scripts/demo-cli-workflow.sh --check`.
+> Regenerate it with `scripts/demo-cli-workflow.sh --update` or verify it
+> with `scripts/demo-cli-workflow.sh --check`.
 
 ## 1. Authenticate to the mock system
 

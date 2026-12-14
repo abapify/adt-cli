@@ -211,7 +211,8 @@ ${TRANSCRIPT_FENCE}
 > Dynamic local values are normalized as \`<EPHEMERAL_PORT>\`,
 > \`<DEMO_WORKSPACE>\`, \`<DEMO_HOME>\`, and \`<REPO_ROOT>\` when this transcript
 > is checked in.
-> Regenerate or verify it with \`scripts/demo-cli-workflow.sh --check\`.
+> Regenerate it with \`scripts/demo-cli-workflow.sh --update\` or verify it
+> with \`scripts/demo-cli-workflow.sh --check\`.
 
 ${sections.join('\n')}
 ## Fixture HTTP request trace
@@ -289,6 +290,11 @@ async function writeDemoConfig(input: DemoConfigInput): Promise<void> {
     commands: ['@abapify/adt-diff/commands/diff'],
   };
   await writeFile(
+    path.join(workspace, 'package.json'),
+    `${JSON.stringify({ type: 'module' }, null, 2)}\n`,
+    'utf8',
+  );
+  await writeFile(
     path.join(workspace, 'adt.config.js'),
     `export default ${JSON.stringify(config, null, 2)};\n`,
     'utf8',
@@ -298,13 +304,12 @@ async function writeDemoConfig(input: DemoConfigInput): Promise<void> {
 async function runDemo(): Promise<DemoResult> {
   const mock = createMockAdtServer();
   const { port } = await mock.start();
-  const workspace = await mkdtemp(
-    path.join(tmpdir(), 'adt-cli-workflow-demo-'),
-  );
-  const home = path.join(workspace, 'home');
-  await mkdir(home, { recursive: true, mode: 0o700 });
+  let workspace: string | undefined;
 
   try {
+    workspace = await mkdtemp(path.join(tmpdir(), 'adt-cli-workflow-demo-'));
+    const home = path.join(workspace, 'home');
+    await mkdir(home, { recursive: true, mode: 0o700 });
     await writeDemoConfig({ workspace, port });
     const steps: CapturedStep[] = [];
     for (const step of STEPS) {
@@ -321,8 +326,13 @@ async function runDemo(): Promise<DemoResult> {
       rawTranscript: renderTranscript(base, false),
     };
   } finally {
-    await mock.stop();
-    await rm(workspace, { recursive: true, force: true });
+    try {
+      await mock.stop();
+    } finally {
+      if (workspace !== undefined) {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    }
   }
 }
 
