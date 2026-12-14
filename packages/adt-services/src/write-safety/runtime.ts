@@ -15,6 +15,7 @@ import {
   type WriteSafetyAuditRuntimeContext,
 } from './audit';
 import { evaluateWriteSafetyPolicy } from './policy';
+import { resolveWriteSafetyPolicy } from './policy-validation';
 import type {
   WriteSafetyOperationInvocation,
   WriteSafetyPolicy,
@@ -47,13 +48,41 @@ export function runWithWriteSafetyRuntimeScope<T>(
   return runtimeStorage.run(scope, work);
 }
 
+function snapshotRuntimeContext(
+  context: WriteSafetyRuntimeContext,
+): WriteSafetyRuntimeContext {
+  const invocations = Object.freeze(
+    context.invocations.map((invocation) =>
+      Object.freeze({
+        ...invocation,
+        ...(invocation.input
+          ? { input: Object.freeze({ ...invocation.input }) }
+          : {}),
+      }),
+    ),
+  );
+  const audit = context.audit
+    ? Object.freeze({
+        ...context.audit,
+        ...(context.audit.principal
+          ? { principal: Object.freeze({ ...context.audit.principal }) }
+          : {}),
+      })
+    : undefined;
+  return Object.freeze({
+    policy: resolveWriteSafetyPolicy(context.policy),
+    invocations,
+    ...(audit ? { audit } : {}),
+  });
+}
+
 /** Populate the current scope. Undefined clears stale enforcement metadata. */
 export function setCurrentWriteSafetyRuntimeContext(
   context: WriteSafetyRuntimeContext | undefined,
 ): void {
   const scope = runtimeStorage.getStore();
   if (!scope) return;
-  if (context) scope.context = context;
+  if (context) scope.context = snapshotRuntimeContext(context);
   else delete scope.context;
 }
 
@@ -135,7 +164,7 @@ export function writeSafetyRequestCorrelations(
 }
 
 const effectiveAuditKeys = new WeakMap<
-  WriteSafetyAuditRuntimeContext,
+  WriteSafetyRuntimeContext,
   Set<string>
 >();
 
@@ -162,24 +191,25 @@ function effectiveAuditKey(
 }
 
 function shouldAuditEffectiveEvaluation(
-  audit: WriteSafetyAuditRuntimeContext | undefined,
+  context: WriteSafetyRuntimeContext,
   invocation: WriteSafetyOperationInvocation,
   decision: WriteSafetyPolicyDecision,
 ): { audit?: WriteSafetyAuditRuntimeContext; key?: string } {
+  const audit = context.audit;
   if (!audit?.sink) return {};
   const key = effectiveAuditKey(invocation, decision);
-  const keys = effectiveAuditKeys.get(audit) ?? new Set<string>();
-  effectiveAuditKeys.set(audit, keys);
+  const keys = effectiveAuditKeys.get(context) ?? new Set<string>();
+  effectiveAuditKeys.set(context, keys);
   if (keys.has(key)) return {};
   return { audit, key };
 }
 
 function markEffectiveEvaluationAudited(
-  audit: WriteSafetyAuditRuntimeContext | undefined,
+  context: WriteSafetyRuntimeContext,
   key: string | undefined,
 ): void {
-  if (!audit || !key) return;
-  effectiveAuditKeys.get(audit)?.add(key);
+  if (!key) return;
+  effectiveAuditKeys.get(context)?.add(key);
 }
 
 function effectiveDecision(
@@ -208,7 +238,7 @@ function effectiveDecision(
       { mutationMaterialized: true },
     );
     const auditSelection = shouldAuditEffectiveEvaluation(
-      context.audit,
+      context,
       effectiveInvocation,
       decision,
     );
@@ -219,7 +249,7 @@ function effectiveDecision(
         evaluationPoint: 'effective-transport',
         audit: auditSelection.audit,
       });
-      markEffectiveEvaluationAudited(auditSelection.audit, auditSelection.key);
+      markEffectiveEvaluationAudited(context, auditSelection.key);
     }
     if (decision.decision === 'deny') {
       return { invocation: effectiveInvocation, decision };

@@ -137,6 +137,33 @@ describe('write-safety mutation inventory', () => {
     }
   });
 
+  it('binds verified public SDK object create, delete, and clone service members', () => {
+    expect(findWriteSafetyBinding('sdk', 'createAdtObject')?.id).toBe(
+      'sap.repository.object.create',
+    );
+    expect(findWriteSafetyBinding('sdk', 'cloneAdtObject')?.id).toBe(
+      'sap.repository.object.clone',
+    );
+    for (const operation of [
+      'deleteAdtObjectTyped',
+      'deleteAdtObjectByUri',
+    ] as const) {
+      expect(findWriteSafetyBinding('sdk', operation)?.id).toBe(
+        'sap.repository.object.delete',
+      );
+    }
+
+    const deleteEntry = findWriteSafetyBinding('sdk', 'deleteAdtObjectByUri');
+    expect(
+      deleteEntry?.evidence.some(
+        (evidence) =>
+          evidence.file ===
+            'packages/adt-services/src/services/object-deletion/service.ts' &&
+          evidence.symbol === 'deleteAdtObjectByUri',
+      ),
+    ).toBe(true);
+  });
+
   it('keeps evidence references connected to source files and symbols', () => {
     for (const entry of WRITE_SAFETY_MUTATION_INVENTORY.entries) {
       for (const evidence of entry.evidence) {

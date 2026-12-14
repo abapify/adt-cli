@@ -72,7 +72,10 @@ const SCOPE_DEFINITIONS: readonly ScopeDefinition[] = [
   {
     dimension: 'package',
     relevance: (entry) => entry.packageRelevance,
-    value: (invocation) => invocation.packageName,
+    value: (invocation) =>
+      normalizeSapIdentifier(invocation.objectType ?? '') === 'DEVC'
+        ? (invocation.objectName ?? invocation.packageName)
+        : invocation.packageName,
     denyValues: (policy) => policy.denyPackagePatterns,
     allowValues: (policy) => policy.allowPackagePatterns,
     matches: matchesWriteSafetyPackagePattern,

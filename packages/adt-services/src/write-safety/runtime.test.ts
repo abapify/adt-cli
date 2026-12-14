@@ -186,6 +186,22 @@ describe('write-safety effective transport runtime', () => {
     expect(interceptWithRuntime(policy, request)).toEqual(request);
   });
 
+  it('snapshots policy and invocation scope when activation is set', () => {
+    const denyTransports = [PARENT_REQUEST];
+    const invocations = [invocation()];
+    const policy = writePolicy({ denyTransports });
+
+    runWithWriteSafetyRuntimeScope(createWriteSafetyRuntimeScope(), () => {
+      setCurrentWriteSafetyRuntimeContext({ policy, invocations });
+      denyTransports.length = 0;
+      invocations.length = 0;
+
+      expect(() =>
+        writeSafetyEffectiveTransportRequestInterceptor(mutationRequest()),
+      ).toThrowError(WriteSafetyEffectiveTransportDenialError);
+    });
+  });
+
   it('keeps runtime context scoped to the async execution', () => {
     const scope = createWriteSafetyRuntimeScope();
     runWithWriteSafetyRuntimeScope(scope, () => {

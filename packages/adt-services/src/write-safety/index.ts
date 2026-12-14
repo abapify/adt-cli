@@ -6,4 +6,5 @@ export * from './policy';
 export * from './audit';
 export * from './audit-sink';
 export * from './audit-evaluate';
+export * from './enforcement';
 export * from './runtime';
