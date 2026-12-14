@@ -64,11 +64,16 @@ type FmList = {
   functions: Record<string, unknown>[];
 };
 
-function deriveFmList(suppliedSources: SourceMap, objectName: string): FmList {
+function deriveFmList(
+  suppliedSources: SourceMap,
+  sourceKeyName: string,
+): FmList {
   if (!suppliedSources) return { fmItems: [], functions: [] };
-  const topKey = `l${objectName}top`;
-  const lowerTopKey = topKey;
-  const lowerSap = `sapl${objectName}`;
+  // Source-map keys carry the decoded ADT identity (`l/ns/fg_demotop`), not
+  // the legacy `#`-escaped filename form of the object name.
+  const topKey = `l${sourceKeyName}top`;
+  const lowerTopKey = topKey.toLowerCase();
+  const lowerSap = `sapl${sourceKeyName}`.toLowerCase();
   const fmItems = Object.keys(suppliedSources)
     .filter((key: any) => {
       const lower = key.toLowerCase();
@@ -81,16 +86,36 @@ function deriveFmList(suppliedSources: SourceMap, objectName: string): FmList {
   return { fmItems, functions };
 }
 
+/** Resolve a source-map key case-insensitively with exact-case preference:
+ * ADT source identity keys are usually lowercase, but a mixed-case feed key
+ * must not silently omit the TOP include that deriveFmList() still excludes
+ * from the function-module list. */
+function suppliedSourceIgnoringCase(
+  sources: NonNullable<SourceMap>,
+  key: string,
+): string | undefined {
+  const exact = sources[key];
+  if (exact !== undefined) return exact;
+  const lower = key.toLowerCase();
+  const match = Object.keys(sources).find(
+    (candidate) => candidate.toLowerCase() === lower,
+  );
+  return match === undefined ? undefined : sources[match];
+}
+
 async function buildTopSourceFile(
   obj: FugrObject,
   objectName: string,
+  sourceKeyName: string,
   suppliedSources: SourceMap,
   ctx: FugrContext,
 ): Promise<SerializedFile | undefined> {
   const hasExplicitSources = suppliedSources !== undefined;
-  const topKey = `l${objectName}top`;
+  // Source-map keys carry the decoded ADT identity (`l/ns/fg_demotop`).
+  const topKey = `l${sourceKeyName}top`;
   const suppliedTopSource = suppliedSources
-    ? (suppliedSources.main ?? suppliedSources[topKey])
+    ? (suppliedSources.main ??
+      suppliedSourceIgnoringCase(suppliedSources, topKey))
     : undefined;
   try {
     const topSource =
@@ -143,7 +168,8 @@ async function buildFunctionModuleFiles(
   const hasExplicitSources = suppliedSources !== undefined;
   for (const fm of fmItems) {
     const sourceKey = fm.key ?? fm.name;
-    const funcName = fm.name.toLowerCase();
+    // Legacy abapGit filenames escape `/` in namespaced FM names as `#`.
+    const funcName = fm.name.toLowerCase().replaceAll('/', '#');
     const suppliedFmSource = suppliedSources?.[sourceKey];
     if (hasExplicitSources && suppliedFmSource === undefined) {
       continue;
@@ -221,7 +247,11 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
 
     // Custom serialize: generate the full multi-file structure including FMs.
     serialize: async (obj, ctx, options) => {
-      const objectName = ctx.getObjectName(obj); // lowercase
+      const objectName = ctx.getObjectName(obj); // lowercase, `#`-escaped
+      // Source-map keys carry the decoded ADT identity, not the escaped
+      // filename form: `/NS/FG_DEMO` serializes as `#ns#fg_demo` filenames
+      // but sources are keyed `l/ns/fg_demotop` / `sapl/ns/fg_demo`.
+      const sourceKeyName = objectName.replaceAll('#', '/');
       const nameUpper = obj.name.toUpperCase();
       const suppliedSources: SourceMap = options?.sources;
       const hasExplicitSources = suppliedSources !== undefined;
@@ -229,7 +259,7 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
       let fmItems: FmDescriptor[];
       let functions: Record<string, unknown>[];
       if (hasExplicitSources) {
-        ({ fmItems, functions } = deriveFmList(suppliedSources, objectName));
+        ({ fmItems, functions } = deriveFmList(suppliedSources, sourceKeyName));
       } else {
         fmItems = await discoverFunctionModules(obj);
         functions = await serializeFunctions(obj, fmItems);
@@ -241,6 +271,7 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
       const topFile = await buildTopSourceFile(
         obj,
         objectName,
+        sourceKeyName,
         suppliedSources,
         ctx,
       );
@@ -269,9 +300,16 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
     // FM sources arrive with the FM name as suffix key.
     setSources: (obj, sources) => {
       const name = obj.name.toLowerCase();
+      // Filenames escape `/` as `#` (namespaced groups serialize as
+      // `#ns#fg_demo.fugr.l#ns#fg_demotop.abap`), while source-map keys
+      // carry the decoded ADT identity — decode the suffix keys first.
+      const decodedSources: Record<string, string> = {};
+      for (const [suffix, content] of Object.entries(sources)) {
+        decodedSources[suffix.replaceAll('#', '/')] = content;
+      }
       // Find the TOP-include source — this is the editable source for the function group
       const topKey = `l${name}top`;
-      const mainSource = sources.main ?? sources[topKey];
+      const mainSource = decodedSources.main ?? decodedSources[topKey];
       if (mainSource) {
         (obj as unknown as { _pendingSource: string })._pendingSource =
           mainSource;
@@ -280,7 +318,7 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
       // Collect FM sources — these are sources where the suffix is NOT an include name
       const fmSources: Record<string, string> = {};
       const mainProgramKey = `sapl${name}`;
-      for (const [suffix, content] of Object.entries(sources)) {
+      for (const [suffix, content] of Object.entries(decodedSources)) {
         if (
           suffix === 'main' ||
           suffix === topKey ||

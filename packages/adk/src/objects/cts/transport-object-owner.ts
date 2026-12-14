@@ -20,20 +20,23 @@ export type ProgramRepresentationType = 'PROG' | 'PROG/I';
 const EMBEDDED_FUNCTION_INCLUDE_URI =
   /^\/sap\/bc\/adt\/functions\/groups\/[^/]+\/(?:includes|fmodules)\/[^/]+(?:[/?#]|$)/i;
 
-const CLASS_COMPONENT_WBTYPES: Record<string, string> = {
-  CLSD: 'CLAS/OC',
-  CPUB: 'CLAS/OSU',
-  METH: 'CLAS/OM',
-  CPRI: 'CLAS/OSI',
-  CINC: 'CLAS/OCN',
+/** Accepted workbench subtypes per class component type. `CPRO` accepts the
+ * S/4HANA canonical `CLAS/OSO` (matching `CPUB` = `CLAS/OSU` and
+ * `CPRI` = `CLAS/OSI`) plus the older `CLAS/OSP` alias. */
+const CLASS_COMPONENT_WBTYPES = new Map<string, readonly string[]>([
+  ['CLSD', ['CLAS/OC']],
+  ['CPUB', ['CLAS/OSU']],
+  ['METH', ['CLAS/OM']],
+  ['CPRI', ['CLAS/OSI']],
+  ['CINC', ['CLAS/OCN']],
   // LIMU CPRO ("protected header") carries the class name as its transport
   // object name — sections are identified by type, not by include name.
-  CPRO: 'CLAS/OSP',
-};
+  ['CPRO', ['CLAS/OSO', 'CLAS/OSP']],
+]);
 
 interface ClassComponentType {
   type: string;
-  wbtype: string;
+  wbtypes: readonly string[];
 }
 
 function normalizeReferenceValue(
@@ -50,19 +53,29 @@ function getClassComponentType(
   const type = normalizeReferenceValue(reference.type);
   if (!type) return undefined;
 
-  const wbtype = CLASS_COMPONENT_WBTYPES[type];
-  return wbtype ? { type, wbtype } : undefined;
+  const wbtypes = CLASS_COMPONENT_WBTYPES.get(type);
+  return wbtypes ? { type, wbtypes } : undefined;
 }
 
+/** A class-component row's workbench type is consistent when it is absent,
+ * the bare class family (`CLAS`), the class-definition container `CLAS/OC`,
+ * the component type itself (SAP occasionally reports the component key, e.g.
+ * `CPRO`), or one of the configured subtypes for that component. Anything
+ * else — another class component's `CLAS/OS*` subtype, a program or
+ * function-group subtype — is contradictory evidence and must reject. */
 function hasMatchingWorkbenchType(
   actualWbtype: string | undefined,
-  expectedWbtype: string,
+  componentType: string,
+  expectedWbtypes: readonly string[],
 ): boolean {
   const normalizedWbtype = normalizeReferenceValue(actualWbtype);
+  if (normalizedWbtype === undefined) return true;
+  if (normalizedWbtype === 'CLAS' || normalizedWbtype === 'CLAS/OC') {
+    return true;
+  }
   return (
-    normalizedWbtype === undefined ||
-    normalizedWbtype === 'CLAS' ||
-    normalizedWbtype === expectedWbtype
+    normalizedWbtype === componentType ||
+    expectedWbtypes.includes(normalizedWbtype)
   );
 }
 
@@ -201,6 +214,22 @@ function classNameFromTransportName(
   return normalizeClassOwner(name, type === 'CINC');
 }
 
+/** An owner field is trustworthy class evidence only when the class identity
+ * is recoverable from it: a missing name is no evidence at all (it must not
+ * contradict an authoritative class URI), and for `METH` the `->` separator
+ * or the short padded form must keep the class identity recoverable. The
+ * glued full-width form (30 characters of class followed by more content
+ * without a separator) is malformed CTS evidence; there the authoritative
+ * class URI wins and no name agreement is demanded. */
+function ctsOwnerNameTrustworthy(
+  componentType: string,
+  name: string | undefined,
+): boolean {
+  if (name === undefined) return false;
+  if (componentType !== 'METH') return true;
+  return name.includes('->') || name.length <= 30;
+}
+
 /** Resolve a LIMU class component to the complete CLAS repository owner. */
 export function resolveClassComponentOwnerName(
   reference: TransportObjectOwnerReference,
@@ -212,14 +241,30 @@ export function resolveClassComponentOwnerName(
   const component = getClassComponentType(reference);
   if (
     !component ||
-    !hasMatchingWorkbenchType(reference.wbtype, component.wbtype)
+    !hasMatchingWorkbenchType(
+      reference.wbtype,
+      component.type,
+      component.wbtypes,
+    )
   ) {
     return undefined;
   }
 
   // An explicit URI is authoritative: when it is present but unsafe or not a
   // class URI, the row fails closed instead of falling back to the CTS name.
+  // A class URI that names a different class than a trustworthy CTS owner
+  // field is contradictory evidence and fails closed too.
   const uri = reference.uri?.trim();
-  if (uri) return classNameFromUri(uri);
+  if (uri) {
+    const uriOwner = classNameFromUri(uri);
+    if (uriOwner === undefined) return undefined;
+    if (
+      ctsOwnerNameTrustworthy(component.type, reference.name) &&
+      classNameFromTransportName(reference.name, component.type) !== uriOwner
+    ) {
+      return undefined;
+    }
+    return uriOwner;
+  }
   return classNameFromTransportName(reference.name, component.type);
 }

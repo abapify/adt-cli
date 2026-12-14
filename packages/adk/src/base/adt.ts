@@ -51,6 +51,8 @@ export type {
   AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
+  KtdDocumentResponse,
+  KtdDocumentPayload,
   BadiResponse,
   TransactionMetadataResponse,
   TransactionMetadataPayload,

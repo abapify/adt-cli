@@ -76,7 +76,10 @@ export const programTextPoolHandler = createHandler<
         'Program text-pool metadata language cannot be represented in the validated AFF filename shape.',
       );
     }
-    const objectName = encodeAffObjectName(ctx.getObjectName(object));
+    // encodeAffObjectName consumes the raw object name: ctx.getObjectName
+    // already applies the legacy `#` namespace escaping, which the AFF
+    // `(ns)name` form must not double-apply.
+    const objectName = encodeAffObjectName(object.name);
     const files = [];
     for (const [key, source] of Object.entries(sources).sort(
       ([left], [right]) => left.localeCompare(right, 'en-US'),

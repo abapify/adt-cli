@@ -40,12 +40,14 @@ function version(
   id: string,
   ordinal: number,
   transports: string[],
+  updatedAt?: string,
 ): SourceVersionRef {
   return {
     id,
     ordinal,
     sourceUri: `/sap/bc/adt/repository/source/versions/${id}/content`,
     transports,
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 
@@ -84,18 +86,22 @@ function functionModuleObject(
   return model;
 }
 
-function transportObject({
-  name,
-  type = 'PROG',
-  pgmid = 'R3TR',
-  wbtype = type,
-  deleted = false,
-  objectUri = `/sap/bc/adt/programs/programs/${name.toLowerCase()}`,
-  includeReferenceUri = true,
-  factoryName = name,
-  metadata = {},
-  load,
-}: FakeTransportObjectOptions) {
+function transportObject(opts: FakeTransportObjectOptions) {
+  const {
+    name,
+    type = 'PROG',
+    pgmid = 'R3TR',
+    deleted = false,
+    objectUri = `/sap/bc/adt/programs/programs/${name.toLowerCase()}`,
+    includeReferenceUri = true,
+    factoryName = name,
+    metadata = {},
+    load,
+  } = opts;
+  // An explicit `wbtype: undefined` must stay absent — the CTS type default
+  // only applies when the test does not address wbtype at all, so a
+  // missing-subtype fixture really reaches the resolver without evidence.
+  const wbtype = 'wbtype' in opts ? opts.wbtype : type;
   const key = `${pgmid}/${type}/${name}`;
   factoryObjects.set(factoryName, {
     objectUri,
@@ -3054,6 +3060,7 @@ describe('buildTransportSourceManifest', () => {
         ['CPUB', 'CLAS/OSU'],
         ['METH', 'CLAS/OM'],
         ['CPRO', 'CLAS/OSP'],
+        ['CPRO', 'CLAS/OSO'],
       ].map(([type, wbtype]) =>
         transportObject({
           name:
@@ -3084,8 +3091,8 @@ describe('buildTransportSourceManifest', () => {
         ctx,
       );
 
-      expect(manifest.inventory).toHaveLength(4);
-      expect(manifest.inventoryResolutions).toHaveLength(4);
+      expect(manifest.inventory).toHaveLength(5);
+      expect(manifest.inventoryResolutions).toHaveLength(5);
       expect(
         manifest.inventoryResolutions?.every(
           (resolution) =>
@@ -3124,6 +3131,7 @@ describe('buildTransportSourceManifest', () => {
     ['CPUB', 'CLAS/OSU'],
     ['METH', 'CLAS/OM'],
     ['CPRO', 'CLAS/OSP'],
+    ['CPRO', 'CLAS/OSO'],
   ])(
     'canonicalizes %s with its actual ADT subtype to R3TR CLAS',
     async (type, wbtype) => {
@@ -3880,6 +3888,9 @@ describe('buildTransportSourceManifest', () => {
   it.each([
     { pgmid: 'R3TR', type: 'TABU', name: 'ZCUSTOMIZING_TABLE' },
     { pgmid: 'R3TR', type: 'CDAT', name: 'ZVIEW_CLUSTER' },
+    { pgmid: 'R3TR', type: 'VDAT', name: 'ZVIEW_MAINTENANCE_DATA' },
+    { pgmid: 'R3TR', type: 'TDAT', name: 'ZCUSTOMIZING_CONTENTS' },
+    { pgmid: 'LIMU', type: 'VARX', name: 'ZREPORT_VARIANT' },
     { pgmid: 'LIMU', type: 'ADIR', name: 'R3TRPROGZPROGRAM' },
     { pgmid: 'CORR', type: 'RELE', name: 'DEVK900001' },
   ] as const)(
@@ -4424,6 +4435,134 @@ describe('buildTransportSourceManifest', () => {
     });
     expect(listVersions).not.toHaveBeenCalled();
   });
+
+  it.each(['SRVB', 'SKTD'] as const)(
+    'represents direct R3TR %s as an explicit inexact active-head snapshot',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_snapshot'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_snapshot';
+      const object = transportObject({
+        name: 'ZDEMO_SNAPSHOT',
+        type,
+        objectUri,
+        metadata: {
+          packageRef: { name: 'ZPACKAGE' },
+          ...(type === 'SRVB'
+            ? { binding: { type: 'odataV4', version: '4', category: 'ui' } }
+            : {
+                refObject: {
+                  uri: '/sap/bc/adt/oo/classes/zcl_demo_subject',
+                },
+              }),
+        },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type,
+          name: 'ZDEMO_SNAPSHOT',
+          packageName: 'ZPACKAGE',
+        },
+        component: { id: 'metadata' },
+        changeKind: 'metadata-snapshot',
+        exact: false,
+        diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+      });
+      expect(manifest.entries[0]?.base).toBeUndefined();
+      expect(manifest.entries[0]?.head).toBeUndefined();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['SRVB', 'SKTD'] as const)(
+    'does not materialize a deleted direct %s object as an active-head snapshot',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_deleted'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_deleted';
+      const object = transportObject({
+        name: 'ZDEMO_DELETED',
+        type,
+        deleted: true,
+        objectUri,
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type,
+          name: 'ZDEMO_DELETED',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+      });
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['SRVB', 'SKTD'] as const)(
+    'keeps non-direct %s rows outside the metadata snapshot policy',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_indirect'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_indirect';
+      const object = transportObject({
+        name: 'ZDEMO_INDIRECT',
+        type,
+        pgmid: 'LIMU',
+        objectUri,
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+      expect(manifest.entries[0]?.component.id).toBe('object');
+      expect(manifest.entries[0]?.diagnostic?.code).toBe(
+        'SOURCE_COMPONENTS_UNAVAILABLE',
+      );
+      expect(manifest.entries[0]?.diagnostic?.code).not.toBe(
+        'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      );
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps non-direct PARA rows outside the metadata snapshot policy', async () => {
     const object = transportObject({
@@ -5272,6 +5411,41 @@ describe('buildTransportSourceManifest', () => {
       name: 'Z_MIG_MC_OBJECT',
       description: 'CNV_MC_TPM master entry',
     },
+    {
+      type: 'RCAL',
+      name: 'Z_MIG_RCAL',
+      description: 'DMC runtime calibration object',
+    },
+    {
+      type: 'COBJ',
+      name: 'Z_MIG_COBJ',
+      description: 'DMC connector object',
+    },
+    {
+      type: 'SREL',
+      name: 'Z_MIG_SREL',
+      description: 'DMC sender/recipient relation',
+    },
+    {
+      type: 'CNPA',
+      name: 'Z_MIG_CNPA',
+      description: 'DMC package access plan',
+    },
+    {
+      type: 'MC01',
+      name: 'Z_MIG_MC_MASTER',
+      description: 'CNV_MC_TPM header entry',
+    },
+    {
+      type: 'PROJ',
+      name: 'Z_MIG_PROJECT',
+      description: 'DMC migration project container',
+    },
+    {
+      type: 'SPRJ',
+      name: 'Z_MIG_SUBPROJECT',
+      description: 'DMC migration subproject container',
+    },
   ] as const)(
     'reports R3TR $type migration cockpit rows with the dedicated DMC diagnostic without discovery',
     async ({ type, name }) => {
@@ -5368,6 +5542,898 @@ describe('buildTransportSourceManifest', () => {
         }),
       },
     ]);
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      type: 'DOMD',
+      wbtype: 'DOMA',
+      objectUri: '/sap/bc/adt/ddic/domains/zdom_status',
+      repositoryType: 'DOMA',
+      name: 'ZDOM_STATUS',
+    },
+    {
+      type: 'DTED',
+      wbtype: 'DTEL',
+      objectUri: '/sap/bc/adt/ddic/dataelements/zdom_status',
+      repositoryType: 'DTEL',
+      name: 'ZDOM_STATUS',
+    },
+    {
+      type: 'TABD',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      repositoryType: 'TABL/DT',
+      name: 'ZTAB_ITEMS',
+    },
+    {
+      type: 'TABD',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      repositoryType: 'TABL/DS',
+      name: 'ZTAB_ITEMS',
+    },
+    {
+      type: 'TABD',
+      wbtype: undefined,
+      objectUri: undefined,
+      repositoryType: 'TABL',
+      name: 'ZTAB_ITEMS',
+    },
+    {
+      type: 'TABT',
+      wbtype: 'TABT',
+      objectUri: '/sap/bc/adt/ddic/db/settings/ztab_items',
+      repositoryType: 'TABL',
+      name: 'ZTAB_ITEMS',
+    },
+    {
+      type: 'TABT',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      repositoryType: 'TABL/DT',
+      name: 'ZTAB_ITEMS',
+    },
+    {
+      type: 'TABT',
+      wbtype: undefined,
+      objectUri: undefined,
+      repositoryType: 'TABL',
+      name: 'ZTAB_ITEMS',
+    },
+  ] as const)(
+    'resolves LIMU $type to R3TR $repositoryType without owner guesswork',
+    async ({ type, wbtype, objectUri, repositoryType, name }) => {
+      const object = transportObject({
+        name,
+        type,
+        pgmid: 'LIMU',
+        wbtype,
+        ...(objectUri !== undefined
+          ? { objectUri }
+          : { includeReferenceUri: false }),
+        factoryName: name,
+        metadata: rootSourceMetadata(),
+      });
+      mockResolution([object], ['DEVK900101']);
+      const head = version('00001', 0, ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type, name },
+          sourceTransport: 'DEVK900101',
+          repositoryObject: { pgmid: 'R3TR', type: repositoryType, name },
+        },
+      ]);
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]?.repositoryObject).toMatchObject({
+        pgmid: 'R3TR',
+        type: repositoryType,
+        name,
+      });
+    },
+  );
+
+  it('resolves a namespaced LIMU DOMD row through its encoded domain URI', async () => {
+    const object = transportObject({
+      name: '/NS/ZDOM_STATUS',
+      type: 'DOMD',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/ddic/domains/%2fns%2fzdom_status',
+      factoryName: '/NS/ZDOM_STATUS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'DOMA',
+        name: '/NS/ZDOM_STATUS',
+      },
+    });
+  });
+
+  it('never lets a deleted LIMU TABT leaf delete the whole R3TR TABL owner', async () => {
+    const object = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABT',
+      pgmid: 'LIMU',
+      includeReferenceUri: false,
+      deleted: true,
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900102'], ['DEVK900102']);
+    const head = version('00002', 0, ['DEVK900102']);
+    const base = version('00001', 1, ['DEVK900001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900102'],
+      {},
+      ctx,
+    );
+
+    // The technical-settings leaf resolves with isDeleted: false: deleting
+    // the settings row must not map a whole-table deletion onto R3TR TABL.
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
+      changeKind: 'modified',
+      exact: true,
+    });
+  });
+
+  it('deduplicates an R3TR TABL/DT row and its LIMU TABT leaf into one TABL/DT entry', async () => {
+    const table = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const settings = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABT',
+      pgmid: 'LIMU',
+      wbtype: 'TABT',
+      objectUri: '/sap/bc/adt/ddic/db/settings/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const head = version('00001', 0, ['DEVK900101']);
+
+    for (const rows of [
+      [table, settings],
+      [settings, table],
+    ]) {
+      mockResolution([...rows], ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.inventoryResolutions).toHaveLength(2);
+      // Subtype reconciliation keeps the audit list on one resolved identity
+      // in both encounter orders: the bare TABT leaf adopts TABL/DT.
+      expect(
+        manifest.inventoryResolutions?.map((resolution) =>
+          resolution.outcome === 'resolved'
+            ? resolution.repositoryObject.type
+            : resolution.object.type,
+        ),
+      ).toEqual(['TABL/DT', 'TABL/DT']);
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL/DT',
+          name: 'ZTAB_ITEMS',
+        },
+      });
+    }
+  });
+
+  it('keeps a deleted bare R3TR TABL row authoritative while adopting the LIMU TABD TABL/DS subtype in both orders', async () => {
+    const direct = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const leaf = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABD',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+
+    for (const rows of [
+      [direct, leaf],
+      [leaf, direct],
+    ]) {
+      mockResolution([...rows], ['DEVK900101'], ['DEVK900101']);
+      const { ctx } = contextWithVersions(
+        vi.fn().mockResolvedValue([head, base]),
+      );
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(
+        manifest.inventoryResolutions?.map((resolution) =>
+          resolution.outcome === 'resolved'
+            ? resolution.repositoryObject.type
+            : resolution.object.type,
+        ),
+      ).toEqual(['TABL/DS', 'TABL/DS']);
+      expect(manifest.entries).toHaveLength(1);
+      // The direct row stays authoritative — including its deletion
+      // evidence — while adopting the leaf's explicit TABL/DS subtype.
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL/DS',
+          name: 'ZTAB_ITEMS',
+        },
+        changeKind: 'deleted',
+        exact: true,
+      });
+    }
+  });
+
+  it('keeps two conflicting TABL subtypes deterministic instead of overwriting one with the other', async () => {
+    const table = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const structure = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([table, structure], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // TABL/DT and TABL/DS cannot silently overwrite each other: the first
+    // row wins deterministically and the contradiction stays visible.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL/DT', name: 'ZTAB_ITEMS' },
+    });
+  });
+
+  it.each([
+    {
+      type: 'DOMD',
+      repositoryType: 'DOMA',
+      objectUri: '/sap/bc/adt/ddic/domains/zddic_status',
+    },
+    {
+      type: 'DTED',
+      repositoryType: 'DTEL',
+      objectUri: '/sap/bc/adt/ddic/dataelements/zddic_status',
+    },
+  ] as const)(
+    'materializes a metadata-only LIMU $type leaf as an active-head snapshot of its R3TR $repositoryType owner',
+    async ({ type, repositoryType, objectUri }) => {
+      const object = transportObject({
+        name: 'ZDDIC_STATUS',
+        type,
+        pgmid: 'LIMU',
+        objectUri,
+        factoryName: 'ZDDIC_STATUS',
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+      });
+      mockResolution([object], ['DEVK900101']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'LIMU', type, name: 'ZDDIC_STATUS' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: repositoryType,
+          name: 'ZDDIC_STATUS',
+        },
+        component: { id: 'metadata' },
+        changeKind: 'metadata-snapshot',
+        exact: false,
+        diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+      });
+      expect(manifest.entries[0]?.base).toBeUndefined();
+      expect(manifest.entries[0]?.head).toBeUndefined();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      leafType: 'DOMD',
+      directType: 'DOMA',
+      directUri: '/sap/bc/adt/ddic/domains/zddic_status',
+      metadataOnly: true,
+    },
+    {
+      leafType: 'DTED',
+      directType: 'DTEL',
+      directUri: '/sap/bc/adt/ddic/dataelements/zddic_status',
+      metadataOnly: true,
+    },
+    {
+      leafType: 'TABD',
+      directType: 'TABL',
+      directUri: '/sap/bc/adt/ddic/tables/zddic_status',
+      metadataOnly: false,
+    },
+    {
+      leafType: 'TABT',
+      directType: 'TABL',
+      directUri: '/sap/bc/adt/ddic/db/settings/zddic_status',
+      metadataOnly: false,
+    },
+  ] as const)(
+    'supersedes the LIMU $leafType leaf with its deleted direct R3TR $directType row in both encounter orders',
+    async ({ leafType, directType, directUri, metadataOnly }) => {
+      const leaf = transportObject({
+        name: 'ZDDIC_STATUS',
+        type: leafType,
+        pgmid: 'LIMU',
+        includeReferenceUri: false,
+      });
+      const direct = transportObject({
+        name: 'ZDDIC_STATUS',
+        type: directType,
+        deleted: true,
+        objectUri: directUri,
+        factoryName: 'ZDDIC_STATUS',
+        metadata: metadataOnly
+          ? { packageRef: { name: 'ZPACKAGE' } }
+          : rootSourceMetadata(),
+      });
+
+      for (const rows of [
+        [leaf, direct],
+        [direct, leaf],
+      ]) {
+        mockResolution([...rows], ['DEVK900101'], ['DEVK900101']);
+        const head = version('00002', 0, ['DEVK900101']);
+        const base = version('00001', 1, ['DEVK800001']);
+        const { ctx } = contextWithVersions(
+          vi.fn().mockResolvedValue([head, base]),
+        );
+
+        const manifest = await buildTransportSourceManifest(
+          ['DEVK900101'],
+          {},
+          ctx,
+        );
+
+        expect(manifest.entries).toHaveLength(1);
+        // The direct row IS the owner row: its own identity carries the
+        // repository ownership, so no separate repositoryObject is attached,
+        // and its deletion evidence stays fail-closed in both orders.
+        expect(manifest.entries[0]).toMatchObject({
+          object: { pgmid: 'R3TR', type: directType, name: 'ZDDIC_STATUS' },
+          ...(metadataOnly
+            ? {
+                component: { id: 'object' },
+                changeKind: 'unsupported',
+                exact: false,
+                diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+              }
+            : { changeKind: 'deleted', exact: true }),
+        });
+      }
+    },
+  );
+
+  it.each([
+    {
+      leafType: 'DOMD',
+      directType: 'DOMA',
+      directUri: '/sap/bc/adt/ddic/domains/zddic_status',
+      metadataOnly: true,
+    },
+    {
+      leafType: 'DTED',
+      directType: 'DTEL',
+      directUri: '/sap/bc/adt/ddic/dataelements/zddic_status',
+      metadataOnly: true,
+    },
+    {
+      leafType: 'TABD',
+      directType: 'TABL',
+      directUri: '/sap/bc/adt/ddic/tables/zddic_status',
+      metadataOnly: false,
+    },
+    {
+      leafType: 'TABT',
+      directType: 'TABL',
+      directUri: '/sap/bc/adt/ddic/db/settings/zddic_status',
+      metadataOnly: false,
+    },
+  ] as const)(
+    'supersedes the LIMU $leafType leaf with its active direct R3TR $directType row in both encounter orders',
+    async ({ leafType, directType, directUri, metadataOnly }) => {
+      const leaf = transportObject({
+        name: 'ZDDIC_STATUS',
+        type: leafType,
+        pgmid: 'LIMU',
+        includeReferenceUri: false,
+      });
+      const direct = transportObject({
+        name: 'ZDDIC_STATUS',
+        type: directType,
+        objectUri: directUri,
+        factoryName: 'ZDDIC_STATUS',
+        metadata: metadataOnly
+          ? { packageRef: { name: 'ZPACKAGE' } }
+          : rootSourceMetadata(),
+      });
+
+      for (const rows of [
+        [leaf, direct],
+        [direct, leaf],
+      ]) {
+        mockResolution([...rows], ['DEVK900101'], ['DEVK900101']);
+        const head = version('00002', 0, ['DEVK900101']);
+        const base = version('00001', 1, ['DEVK800001']);
+        const { ctx } = contextWithVersions(
+          vi.fn().mockResolvedValue([head, base]),
+        );
+
+        const manifest = await buildTransportSourceManifest(
+          ['DEVK900101'],
+          {},
+          ctx,
+        );
+
+        expect(manifest.entries).toHaveLength(1);
+        // The direct row IS the owner row: its own identity carries the
+        // repository ownership, so no separate repositoryObject is attached,
+        // and the leaf row never masks the direct owner in either order.
+        expect(manifest.entries[0]).toMatchObject({
+          object: { pgmid: 'R3TR', type: directType, name: 'ZDDIC_STATUS' },
+          ...(metadataOnly
+            ? {
+                component: { id: 'metadata' },
+                changeKind: 'metadata-snapshot',
+                exact: false,
+                diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+              }
+            : { changeKind: 'modified', exact: true }),
+        });
+      }
+    },
+  );
+
+  it.each([
+    {
+      title: 'an unsafe explicit URI',
+      options: {
+        objectUri: 'https://evil.example/sap/bc/adt/ddic/domains/zdom_status',
+      },
+    },
+    {
+      title: 'a URI naming a different object',
+      options: {
+        objectUri: '/sap/bc/adt/ddic/domains/zdom_other',
+      },
+    },
+    {
+      title: 'a URI outside the DDIC domain collection',
+      options: {
+        objectUri: '/sap/bc/adt/programs/programs/zdom_status',
+      },
+    },
+    {
+      title: 'a URI with a fragment',
+      options: {
+        objectUri: '/sap/bc/adt/ddic/domains/zdom_status#fragment',
+      },
+    },
+    {
+      title: 'a URI with dot-dot traversal',
+      options: {
+        objectUri: '/sap/bc/adt/ddic/domains/../domains/zdom_status',
+      },
+    },
+    {
+      title: 'a query URI naming a different object',
+      options: {
+        objectUri: '/sap/bc/adt/ddic/domains/zdom_other?version=active',
+      },
+    },
+  ])(
+    'fails closed for a LIMU DOMD row with $title instead of trusting the bare name',
+    async ({ options }) => {
+      const object = transportObject({
+        name: 'ZDOM_STATUS',
+        type: 'DOMD',
+        pgmid: 'LIMU',
+        factoryName: 'ZDOM_STATUS',
+        metadata: rootSourceMetadata(),
+        ...options,
+      });
+      mockResolution([object], ['DEVK900101']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'unresolved',
+          object: { pgmid: 'LIMU', type: 'DOMD', name: 'ZDOM_STATUS' },
+          sourceTransport: 'DEVK900101',
+          diagnostic: expect.objectContaining({
+            code: 'OBJECT_TYPE_UNSUPPORTED',
+          }),
+        },
+      ]);
+      expect(manifest.entries[0]).toMatchObject({
+        changeKind: 'unsupported',
+        component: { id: 'object' },
+        diagnostic: expect.objectContaining({
+          code: 'OBJECT_TYPE_UNSUPPORTED',
+        }),
+      });
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { type: 'TABD', wbtype: 'TABT', name: 'ZTAB_ITEMS' },
+    { type: 'TABT', wbtype: 'TABL/DS', name: 'ZTAB_ITEMS' },
+    { type: 'DOMD', wbtype: 'DTEL', name: 'ZDOM_STATUS' },
+    { type: 'DOMD', wbtype: undefined, name: 'ZDOM INVALID!' },
+  ])(
+    'fails closed for LIMU $type with contradictory wbtype $wbtype',
+    async ({ type, wbtype, name }) => {
+      const object = transportObject({
+        name,
+        type,
+        pgmid: 'LIMU',
+        wbtype,
+        includeReferenceUri: false,
+      });
+      mockResolution([object], ['DEVK900101']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+        outcome: 'unresolved',
+        diagnostic: expect.objectContaining({
+          code: 'OBJECT_TYPE_UNSUPPORTED',
+        }),
+      });
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('resolves a LIMU DOMD row whose URI carries a ?version=active query when the names agree', async () => {
+    const object = transportObject({
+      name: 'ZDOM_STATUS',
+      type: 'DOMD',
+      pgmid: 'LIMU',
+      objectUri: '/sap/bc/adt/ddic/domains/zdom_status?version=active',
+      factoryName: 'ZDOM_STATUS',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: { pgmid: 'R3TR', type: 'DOMA', name: 'ZDOM_STATUS' },
+    });
+  });
+
+  it.each([
+    {
+      title: 'a plain name beyond the 30-character DDIC limit',
+      name: 'Z'.repeat(31),
+    },
+    {
+      title:
+        'a namespaced name whose total length exceeds the 30-character limit',
+      name: `/NS/${'Z'.repeat(27)}`,
+    },
+    { title: 'an empty leaf name', name: '' },
+    { title: 'a whitespace-only leaf name', name: '   ' },
+    { title: 'a name with a control character', name: 'ZDOM\nSTATUS' },
+  ])('fails closed for a LIMU DOMD row with $title', async ({ name }) => {
+    const object = transportObject({
+      name,
+      type: 'DOMD',
+      pgmid: 'LIMU',
+    });
+    mockResolution([object], ['DEVK900101']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'unresolved',
+      diagnostic: expect.objectContaining({
+        code: 'OBJECT_TYPE_UNSUPPORTED',
+      }),
+    });
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { title: 'a 30-character plain name', name: 'Z'.repeat(30) },
+    {
+      title: 'a namespaced name at the 30-character total limit',
+      name: `/NS/${'Z'.repeat(26)}`,
+    },
+  ])('resolves a LIMU DOMD row with $title', async ({ name }) => {
+    const object = transportObject({
+      name,
+      type: 'DOMD',
+      pgmid: 'LIMU',
+      includeReferenceUri: false,
+      factoryName: name,
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: { pgmid: 'R3TR', type: 'DOMA', name },
+    });
+  });
+
+  it.each([
+    { type: 'WAPA', name: 'ZBSP_DEMO_APP', code: 'BSP_OBJECT_UNSUPPORTED' },
+    {
+      type: 'IWSV',
+      name: 'Z_ODATA_V2_SERVICE',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'IWSG',
+      name: 'Z_ODATA_V2_GROUP',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'IWMO',
+      name: 'Z_ODATA_MODEL',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'IWOM',
+      name: 'Z_ODATA_MODEL_MAP',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'IWVB',
+      name: 'Z_ODATA_VOCAB',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'IWPR',
+      name: 'Z_ODATA_PROJECT',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'G4BA',
+      name: 'Z_ODATA_V4_SERVICE',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'G4BS',
+      name: 'Z_ODATA_V4_GROUP',
+      code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'SMIM',
+      name: 'ZMIME_ASSET_OBJECT',
+      code: 'MIME_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'SOTR',
+      name: 'Z_OTR_CONCEPT',
+      code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'SOTS',
+      name: 'Z_OTR_CONCEPT_SHORT',
+      code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'TOBJ',
+      name: 'Z_TOBJ_DEFINITION',
+      code: 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'DMEE',
+      name: 'Z_DMEE_FORMAT_TREE',
+      code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
+    },
+  ] as const)(
+    'pre-resolves R3TR $type rows with $code without any HTTP call',
+    async ({ type, name, code }) => {
+      const object = transportObject({ name, type });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({
+          object: { pgmid: 'R3TR', type, name },
+          component: { id: 'object' },
+          changeKind: 'unsupported',
+          exact: false,
+          diagnostic: expect.objectContaining({ code }),
+        }),
+      ]);
+      expect(manifest.entries[0]?.repositoryObject).toBeUndefined();
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'unresolved',
+          object: { pgmid: 'R3TR', type, name },
+          sourceTransport: 'DEVK900002',
+          diagnostic: expect.objectContaining({ code }),
+        },
+      ]);
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('pre-resolves LIMU SOTT long-text rows with the OTR diagnostic without any HTTP call', async () => {
+    const object = transportObject({
+      name: 'Z_OTR_LONG_TEXT',
+      type: 'SOTT',
+      pgmid: 'LIMU',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.inventoryResolutions).toEqual([
+      {
+        outcome: 'unresolved',
+        object: { pgmid: 'LIMU', type: 'SOTT', name: 'Z_OTR_LONG_TEXT' },
+        sourceTransport: 'DEVK900002',
+        diagnostic: expect.objectContaining({
+          code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+        }),
+      },
+    ]);
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      diagnostic: expect.objectContaining({
+        code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+      }),
+    });
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('treats a deleted pre-resolved R3TR WAPA row like the DMC and WAPP boundaries', async () => {
+    const object = transportObject({
+      name: 'ZBSP_DEMO_APP',
+      type: 'WAPA',
+      deleted: true,
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      changeKind: 'unsupported',
+      diagnostic: expect.objectContaining({ code: 'BSP_OBJECT_UNSUPPORTED' }),
+    });
     expect(factoryGet).not.toHaveBeenCalled();
     expect(listVersions).not.toHaveBeenCalled();
   });
@@ -5498,7 +6564,7 @@ describe('buildTransportSourceManifest', () => {
         name: 'ZMSAG_MESSAGES010',
         type: 'MESS',
         pgmid: 'LIMU',
-        ...(wbtype === undefined ? {} : { wbtype }),
+        wbtype,
         objectUri: '/sap/bc/adt/messageclass/zmsag_messages/messages/010',
         factoryName: 'ZMSAG_MESSAGES',
         metadata: { packageRef: { name: 'ZPACKAGE' } },
@@ -6451,6 +7517,8 @@ describe('buildTransportSourceManifest', () => {
       'MSAG',
       'PARA',
       'SICF',
+      'SKTD',
+      'SRVB',
       'SUSH',
       'SUSO',
       'TRAN',
@@ -6815,8 +7883,10 @@ describe('buildTransportSourceManifest', () => {
     const listVersions = vi.fn(async (uri: string) =>
       uri.includes('definitions')
         ? [
-            version('00040', 0, ['DEVK800001']),
-            version('00060', 1, ['DEVK800002']),
+            // Newest-first feed order: ordinal 0 is the newest version, so
+            // the newer 00060 sits at ordinal 0 and the older 00040 at 1.
+            version('00060', 0, ['DEVK800002']),
+            version('00040', 1, ['DEVK800001']),
           ]
         : [
             version('00050', 0, ['DEVK900002']),
@@ -6838,6 +7908,531 @@ describe('buildTransportSourceManifest', () => {
       base: { id: '00040' },
       head: { id: '00040' },
       diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('derives the newest version at or below the sibling head bound, not the oldest', async () => {
+    // The feed is newest-first (ordinal 0 is the newest version). The
+    // derivation must pick the NEWEST version <= headBound (00040), never
+    // the oldest version ever created (00010).
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00060', 0, ['DEVK800002']),
+            version('00040', 1, ['DEVK800001']),
+            version('00010', 2, ['DEVK800001']),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002']),
+            version('00048', 1, ['DEVK800001']),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    const definitions = manifest.entries.find(
+      ({ component }) => component.id === 'definitions',
+    );
+    expect(definitions).toMatchObject({
+      exact: false,
+      base: { id: '00040' },
+      head: { id: '00040' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+    expect(definitions?.head?.id).not.toBe('00010');
+    expect(definitions?.base?.id).not.toBe('00010');
+  });
+
+  it('derives unchanged sibling bounds from updatedAt timestamps when every feed version carries one', async () => {
+    // SAP keys VERSNO per include, so numeric ids are not comparable across
+    // component feeds; the <atom:updated> timestamps are the primary
+    // cross-component bound. The numeric fallback would wrongly pick 00030
+    // (numericId <= 50); the timestamp window must pick 00055 instead.
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00070', 0, ['DEVK800002'], '2026-04-01T10:00:00Z'),
+            version('00055', 1, ['DEVK800002'], '2026-02-01T10:00:00Z'),
+            version('00030', 2, ['DEVK800001'], '2025-12-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'definitions'),
+    ).toMatchObject({
+      exact: false,
+      base: { id: '00055' },
+      head: { id: '00055' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('keeps the scope-missing omission when no feed version existed at or before the sibling timestamp bound', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_LATE_MAIN',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_main',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ]
+        : [
+            // The whole main feed postdates the in-scope definitions
+            // window: no version existed at/before oldestInScopeMs.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('omits an optional class companion include whose every version postdates the scope', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_LATE_COMPANION',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_companion',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('implementations')
+        ? [
+            // The implementations include was first created in a later
+            // transport: it did not exist during the requested scope.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'modified', exact: true });
+    expect(
+      manifest.entries.find(
+        ({ component }) => component.id === 'implementations',
+      ),
+    ).toBeUndefined();
+    expect(manifest.entries).toHaveLength(1);
+  });
+
+  it('derives a companion include created at version 00001 inside the scope onto the pre-scope sibling head', async () => {
+    // The in-scope companion include was created at version 00001, which
+    // pins the numeric base bound to 1; the unchanged testclasses include
+    // pre-exists at 00001, so `numericId < 1` is unsatisfiable and the
+    // pre-scope head doubles as the base instead of falsely failing.
+    const classObject = transportObject({
+      name: 'ZCL_DERIVED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_derived',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+          {
+            includeType: 'testclasses',
+            sourceUri: 'includes/testclasses',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/testclasses/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) => {
+      if (uri.includes('implementations')) {
+        return [version('00001', 0, ['DEVK900002'])];
+      }
+      if (uri.includes('testclasses')) {
+        return [version('00001', 0, ['DEVK800001'])];
+      }
+      return [
+        version('00015', 0, ['DEVK900002']),
+        version('00010', 1, ['DEVK800001']),
+      ];
+    });
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'testclasses'),
+    ).toMatchObject({
+      exact: false,
+      base: { id: '00001' },
+      head: { id: '00001' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('derives the function-group main feed from co-imported FUGR/FF sibling bounds', async () => {
+    // CTS edits function modules, never the group main program: the R3TR
+    // FUGR main feed has no in-scope version of its own. The co-imported
+    // LIMU FUNC sibling proves the in-scope bounds, so the group main is
+    // derived instead of failing with SOURCE_HISTORY_SCOPE_VERSION_MISSING.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUNC')
+        ?.repositoryObject,
+    ).toEqual({
+      pgmid: 'R3TR',
+      type: 'FUGR',
+      name: 'ZFG_DEMO',
+      packageName: 'ZPACKAGE',
+    });
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG_DEMO' },
+      component: { id: 'main' },
+      exact: false,
+      base: { id: '00001' },
+      head: { id: '00001' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
+  it('keeps a function group without co-imported FUGR/FF siblings failing closed', async () => {
+    const fugrRow = transportObject({
+      name: 'ZFG_LONELY',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_lonely',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    mockResolution([fugrRow], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('fetches the co-imported FUGR/FF version feed only once per build', async () => {
+    // The sibling collector and the per-object manifest builder share one
+    // memoized version-feed cache per build: the FUGR/FF feed must be
+    // fetched exactly once over HTTP, not once per consumer.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    await buildTransportSourceManifest(['DEVK900001'], {}, ctx);
+
+    const functionModuleFeedCalls = listVersions.mock.calls.filter(
+      ([uri]) => !String(uri).includes('group-main'),
+    );
+    expect(functionModuleFeedCalls).toHaveLength(1);
+  });
+
+  it('does not take bounds from an inexact FUGR/FF sibling with an intervening foreign version', async () => {
+    // The function-module feed carries an out-of-scope version BETWEEN its
+    // in-scope versions: its own selection is inexact, so it may not supply
+    // provenance and the R3TR FUGR owner keeps failing closed.
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [
+            version('00005', 0, ['DEVK900002']),
+            version('00004', 1, ['DEVK800009']),
+            version('00003', 2, ['DEVK900002']),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('does not take bounds from a deleted FUGR/FF sibling', async () => {
+    const funcRow = transportObject({
+      name: 'ZFM_DEMO_CALC',
+      pgmid: 'LIMU',
+      type: 'FUNC',
+      wbtype: 'FUGR/FF',
+      deleted: true,
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/fmodules/zfm_demo_calc',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionModuleObject('ZFG_DEMO', 'ZFM_DEMO_CALC');
+    mockResolution([funcRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      component: { id: 'main' },
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
+    });
+  });
+
+  it('fails closed when a foreign version sits inside the sibling timestamp window', async () => {
+    // An untouched sibling (no in-scope version of its own) must resolve to
+    // ONE pre-scope version on both boundaries. A foreign transport that
+    // edited the component inside the sibling window makes head and base
+    // differ — the derivation must fail closed instead of fabricating a
+    // foreign diff.
+    const classObject = transportObject({
+      name: 'ZCL_FOREIGN_GAP',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_foreign_gap',
+      metadata: classWithDefinitionsMetadata(),
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('definitions')
+        ? [
+            version('00070', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+            // Foreign edit inside [Jan1 .. Mar1]: head !== base.
+            version('00055', 1, ['DEVK800002'], '2026-02-01T10:00:00Z'),
+            version('00030', 2, ['DEVK800001'], '2025-12-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK900002'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'added', exact: true });
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'definitions'),
+    ).toMatchObject({
+      changeKind: 'ambiguous',
+      exact: false,
+      diagnostic: { code: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING' },
     });
   });
 

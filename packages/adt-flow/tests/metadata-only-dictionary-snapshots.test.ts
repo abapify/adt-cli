@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransportSourceManifest } from '@abapify/adk';
 import { abapgitFormatPlugin } from '@abapify/adt-plugin-abapgit';
+import { assessFlowCheckoutCoverage } from '../src';
 import { createAdtFlowService } from '../src/service';
 import {
   createFlowCheckoutReport,
@@ -36,6 +38,8 @@ type MetadataSnapshotType =
   | 'MSAG'
   | 'PARA'
   | 'SICF'
+  | 'SKTD'
+  | 'SRVB'
   | 'SUSH'
   | 'SUSO'
   | 'TRAN'
@@ -235,6 +239,49 @@ function snapshotObject(type: string, name: string): Record<string, unknown> {
         handlerClass: 'ZCL_TEST_HANDLER',
         handlerOrder: '7',
         handlers: [{ handler: 'ZCL_TEST_HANDLER', order: '7' }],
+      },
+    };
+  }
+  if (type === 'SRVB') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'SRVB/SVB',
+        description: 'Service binding snapshot',
+        language: 'EN',
+        masterLanguage: 'EN',
+        packageRef: { name: PACKAGE },
+        binding: { type: 'odataV4', version: '4', category: 'ui' },
+        services: [
+          {
+            name: `${name}_O4`,
+            versions: [
+              { serviceVersion: '0001', serviceDefinition: 'ZDEMO_SRVD' },
+            ],
+          },
+        ],
+      },
+    };
+  }
+  if (type === 'SKTD') {
+    return {
+      name,
+      dataSync: {
+        name,
+        type: 'SKTD',
+        description: 'Knowledge transfer snapshot',
+        language: 'EN',
+        masterLanguage: 'EN',
+        responsible: 'TESTUSER',
+        abapLanguageVersion: 'standard',
+        packageRef: { name: PACKAGE },
+        refObject: {
+          uri: '/sap/bc/adt/oo/classes/zcl_demo_subject',
+          type: 'CLAS/OC',
+          name: 'ZCL_DEMO_SUBJECT',
+          description: 'Demo subject class',
+        },
       },
     };
   }
@@ -1165,6 +1212,111 @@ describe('metadata-only dictionary snapshots', () => {
     expect(hashDescriptor.ownedFiles.map((file) => file.path)).toEqual([
       'src/00112233445566778899aabbccddeeht.sush.xml',
     ]);
+  });
+
+  it('materializes direct R3TR SRVB and SKTD through abapGit with owned files and clean coverage', async () => {
+    const root = await workspace();
+    const manifest = snapshotManifest([
+      { type: 'SRVB', name: 'ZSRVB_SNAPSHOT' },
+      { type: 'SKTD', name: 'ZSKTD_SNAPSHOT' },
+    ]);
+    const ports = dependencies(manifest);
+    const service = createAdtFlowService(ports);
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(result.caveats).toEqual([
+      {
+        object: 'SKTD/ZSKTD_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+      {
+        object: 'SRVB/ZSRVB_SNAPSHOT',
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(ports.readSource).not.toHaveBeenCalled();
+
+    const srvbContent = await readFile(
+      join(root, 'src/zsrvb_snapshot.srvb.xml'),
+      'utf8',
+    );
+    expect(srvbContent).toContain('LCL_OBJECT_SRVB');
+    expect(srvbContent).toContain('<TYPE>odataV4</TYPE>');
+    expect(srvbContent).toContain('<VERSION>4</VERSION>');
+    expect(srvbContent).toContain('<CATEGORY>ui</CATEGORY>');
+    expect(srvbContent).not.toContain('adtcore:');
+
+    const sktdContent = await readFile(
+      join(root, 'src/zsktd_snapshot.sktd.xml'),
+      'utf8',
+    );
+    expect(sktdContent).toContain('LCL_OBJECT_SKTD');
+    expect(sktdContent).toContain('<MASTER_LANGUAGE>E</MASTER_LANGUAGE>');
+    expect(sktdContent).toContain('<RESPONSIBLE>TESTUSER</RESPONSIBLE>');
+    expect(sktdContent).toContain(
+      '<URI>/sap/bc/adt/oo/classes/zcl_demo_subject</URI>',
+    );
+    expect(sktdContent).toContain(
+      '<DESCRIPTION>Demo subject class</DESCRIPTION>',
+    );
+    expect(sktdContent).not.toContain('adtcore:');
+
+    // Coverage assessment: both snapshots are inexact but fully owned —
+    // every materialized file verifies against its descriptor hash and the
+    // only provenance evidence is the explicit METADATA_SNAPSHOT_ACTIVE_HEAD
+    // caveat pair, so the assessment completes without omissions.
+    const report = createFlowCheckoutReport(result);
+    const descriptors = (
+      await Promise.all(
+        result.descriptors.map(async (descriptorPath) =>
+          JSON.parse(await readFile(join(root, descriptorPath), 'utf8')),
+        ),
+      )
+    ).filter((descriptor) => Array.isArray(descriptor.ownedFiles));
+    const fileEvidence = new Map<string, string>();
+    for (const descriptor of descriptors as {
+      ownedFiles: { path: string }[];
+    }[]) {
+      for (const file of descriptor.ownedFiles) {
+        const content = await readFile(join(root, file.path), 'utf8');
+        fileEvidence.set(
+          file.path,
+          createHash('sha256').update(content).digest('hex'),
+        );
+      }
+    }
+    const assessment = assessFlowCheckoutCoverage({
+      report,
+      descriptors,
+      fileEvidence,
+    });
+    // Metadata snapshots are deliberately inexact: every materialized file
+    // verifies against its descriptor hash and the only coverage evidence is
+    // the explicit METADATA_SNAPSHOT_ACTIVE_HEAD caveat pair — no omissions,
+    // no unverified, diverged, or deleted files.
+    expect(assessment.status).toBe('partial');
+    if (assessment.status === 'partial') {
+      expect(assessment.sourceExactness).toBe('inexact');
+      expect(assessment.files.unverified).toEqual([]);
+      expect(assessment.files.deleted).toEqual([]);
+      expect(assessment.files.diverged).toEqual([]);
+      expect(assessment.omissions).toEqual([]);
+      expect(assessment.caveats?.map((caveat) => caveat.object).sort()).toEqual(
+        ['SKTD/ZSKTD_SNAPSHOT', 'SRVB/ZSRVB_SNAPSHOT'],
+      );
+    }
   });
 
   it('fails SUSH base mode closed and reports a precise omission only with partial opt-in', async () => {

@@ -215,6 +215,76 @@ describe('resolveClassComponentOwnerName', () => {
       }),
     ).toBeUndefined();
   });
+
+  it.each([
+    { wbtype: 'CLAS/OSO' },
+    { wbtype: 'CLAS/OSP' },
+    { wbtype: 'CPRO' },
+    { wbtype: 'CLAS' },
+    { wbtype: 'CLAS/OC' },
+    { wbtype: undefined },
+  ])(
+    'resolves LIMU CPRO with wbtype $wbtype to its class owner',
+    ({ wbtype }) => {
+      expect(
+        resolveClassComponentOwnerName({
+          pgmid: 'LIMU',
+          type: 'CPRO',
+          wbtype,
+          name: 'ZCL_PROTECTED_DEMO',
+        }),
+      ).toBe('ZCL_PROTECTED_DEMO');
+    },
+  );
+
+  it('resolves a namespaced LIMU CPRO row to its namespaced class owner', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'CPRO',
+        wbtype: 'CLAS/OSO',
+        name: '/NS/CL_PROTECTED_DEMO',
+      }),
+    ).toBe('/NS/CL_PROTECTED_DEMO');
+  });
+
+  it.each(['CLAS/OSU', 'CLAS/OSI', 'CLAS/OM', 'CLAS/OCN', 'PROG/I', 'FUGR/FF'])(
+    'rejects the contradictory LIMU CPRO workbench subtype %s',
+    (wbtype) => {
+      expect(
+        resolveClassComponentOwnerName({
+          pgmid: 'LIMU',
+          type: 'CPRO',
+          wbtype,
+          name: 'ZCL_PROTECTED_DEMO',
+        }),
+      ).toBeUndefined();
+    },
+  );
+
+  it('fails closed when a LIMU CPRO URI names a different class than the CTS owner field', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'CPRO',
+        wbtype: 'CLAS/OSO',
+        name: 'ZCL_PROTECTED_DEMO',
+        uri: '/sap/bc/adt/oo/classes/zcl_other_class',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('fails closed when a LIMU CPRO URI is unsafe instead of falling back to the name', () => {
+    expect(
+      resolveClassComponentOwnerName({
+        pgmid: 'LIMU',
+        type: 'CPRO',
+        wbtype: 'CLAS/OSO',
+        name: 'ZCL_PROTECTED_DEMO',
+        uri: 'https://evil.example/sap/bc/adt/oo/classes/zcl_protected_demo',
+      }),
+    ).toBeUndefined();
+  });
 });
 
 describe('resolveProgramRepresentationType', () => {

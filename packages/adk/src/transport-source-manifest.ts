@@ -31,7 +31,10 @@ import {
 } from './objects/cts';
 import { hasDirectMetadataSnapshotEvidence } from './transport-object-identity';
 import { buildEnhoObjectEntries } from './enho-object-entries';
-import { dedupeRepositoryResolutions } from './repository-resolution-dedupe';
+import {
+  dedupeRepositoryResolutions,
+  type TransportObjectResolution,
+} from './repository-resolution-dedupe';
 import { compareText } from './text-compare';
 import {
   deletedMetadataEntry,
@@ -61,6 +64,12 @@ export type SourceHistoryDiagnosticCode =
   | 'DOCU_SUBOBJECT_UNSUPPORTED'
   | 'DMC_MIGRATION_OBJECT_UNSUPPORTED'
   | 'WAPP_BSP_SUBOBJECT_UNSUPPORTED'
+  | 'BSP_OBJECT_UNSUPPORTED'
+  | 'ODATA_GATEWAY_OBJECT_UNSUPPORTED'
+  | 'MIME_OBJECT_UNSUPPORTED'
+  | 'OTR_TEXT_OBJECT_UNSUPPORTED'
+  | 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED'
+  | 'DMEE_FORMAT_TREE_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'FUNC_SOURCE_OWNER_UNRESOLVED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
@@ -240,6 +249,11 @@ const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'R3TR/SUSK',
   'R3TR/TABU',
   'R3TR/CDAT',
+  // VDAT (view maintenance data) and TDAT (customizing table contents) are
+  // transported data rows; VARX is report-selection-variant runtime data.
+  'R3TR/VDAT',
+  'R3TR/TDAT',
+  'LIMU/VARX',
   'LIMU/ADIR',
   // CORR/RELE marks the release of a transport request itself, never a
   // repository object row.
@@ -985,6 +999,8 @@ const metadataSnapshotObjectTypes = new Set([
   'MSAG',
   'PARA',
   'SICF',
+  'SKTD',
+  'SRVB',
   'SUSH',
   'SUSO',
   'TRAN',
@@ -995,6 +1011,8 @@ const directOnlyMetadataSnapshotTypes = new Set([
   'ENHO',
   'PARA',
   'SICF',
+  'SKTD',
+  'SRVB',
   'SUSH',
   'SUSO',
   'TRAN',
@@ -1107,13 +1125,26 @@ function selectedRangeDiagnostic(
  * Sibling-proven scope bounds used to derive boundaries for components whose
  * immutable feed carries no version attributed to the requested scope.
  * ADT version ids are the object-level version counter, so they are
- * comparable across component feeds of one repository object.
+ * comparable across component feeds of one repository object; SAP keys the
+ * underlying VERSNO per include though, so timestamp bounds derived from the
+ * feed's `<atom:updated>` values are the primary cross-component bound and
+ * the numeric ids stay the synthetic-fixture fallback.
  */
 export interface DerivedScopeBoundary {
-  /** Newest in-scope version id proven by a sibling component. */
-  headId: string;
-  /** Oldest in-scope version id proven by a sibling component. */
-  baseId: string;
+  /** Newest in-scope version id proven by a sibling component (numeric fallback path). */
+  headId?: string;
+  /** Oldest in-scope version id proven by a sibling component (numeric fallback path). */
+  baseId?: string;
+  /**
+   * Newest in-scope `updatedAt` epoch millisecond, present only when every
+   * exact in-scope version carried a valid ISO-8601 timestamp.
+   */
+  newestInScopeMs?: number;
+  /**
+   * Oldest in-scope `updatedAt` epoch millisecond, present only when every
+   * exact in-scope version carried a valid ISO-8601 timestamp.
+   */
+  oldestInScopeMs?: number;
 }
 
 function numericVersionId(id: string): number | undefined {
@@ -1122,36 +1153,37 @@ function numericVersionId(id: string): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
+function versionUpdatedAtMs(version: SourceVersionRef): number {
+  return Date.parse(version.updatedAt ?? '');
+}
+
+function versionTouchesScope(
+  version: SourceVersionRef,
+  scope: ReadonlySet<string>,
+): boolean {
+  return version.transports.some((transport) =>
+    scope.has(transport.toUpperCase()),
+  );
+}
+
 /**
- * Derive before/after boundaries for an in-scope-unchanged component from
- * immutable history: head is the newest feed version at or below the sibling
- * head bound, base the newest version strictly below the sibling base bound.
- * Returns undefined when the feed ids are not comparable or no version
- * satisfies a bound — the caller then keeps the explicit scope-missing
- * omission instead of inventing coverage.
+ * Describe the sibling provenance a derivation leaned on, preferring the
+ * numeric version ids and falling back to the in-scope timestamp window.
  */
-function deriveScopeSelection(
-  ordered: readonly SourceVersionRef[],
-  bounds: DerivedScopeBoundary,
-): TransportSourceVersionSelection | undefined {
-  const headBound = numericVersionId(bounds.headId);
-  const baseBound = numericVersionId(bounds.baseId);
-  if (headBound === undefined || baseBound === undefined) return undefined;
-  const numeric = ordered.map((version) => ({
-    version,
-    numericId: numericVersionId(version.id),
-  }));
-  if (numeric.some(({ numericId }) => numericId === undefined)) {
-    return undefined;
+function derivedScopeBoundLabel(bounds: DerivedScopeBoundary): string {
+  if (bounds.headId !== undefined && bounds.baseId !== undefined) {
+    return `${bounds.baseId}..${bounds.headId}`;
   }
-  const newestFirst = [...numeric].reverse();
-  const head = newestFirst.find(
-    ({ numericId }) => numericId !== undefined && numericId <= headBound,
-  )?.version;
-  const base = newestFirst.find(
-    ({ numericId }) => numericId !== undefined && numericId < baseBound,
-  )?.version;
-  if (!head || !base) return undefined;
+  const oldest = new Date(bounds.oldestInScopeMs ?? 0);
+  const newest = new Date(bounds.newestInScopeMs ?? 0);
+  return `${oldest.toISOString()}..${newest.toISOString()}`;
+}
+
+function derivedScopeSelection(
+  head: SourceVersionRef,
+  base: SourceVersionRef,
+  bounds: DerivedScopeBoundary,
+): TransportSourceVersionSelection {
   const derivedFrom = head.transports.length
     ? ` (transports: ${head.transports.join(', ')})`
     : '';
@@ -1162,9 +1194,142 @@ function deriveScopeSelection(
     head,
     diagnostic: {
       code: 'SOURCE_COMPONENT_SCOPE_DERIVED',
-      message: `No source version is attributed to the requested transport scope; boundaries are derived from sibling in-scope versions ${bounds.baseId}..${bounds.headId}. Head version ${head.id}${derivedFrom} is outside the requested scope.`,
+      message: `No source version is attributed to the requested transport scope; boundaries are derived from sibling in-scope versions ${derivedScopeBoundLabel(bounds)}. Head version ${head.id}${derivedFrom} is outside the requested scope.`,
     },
   };
+}
+
+/**
+ * Collect sibling-proven scope bounds from exact in-scope versions across
+ * one repository object's component feeds (or across co-imported sibling
+ * objects): numeric version-id bounds for the timestamp-less fallback and
+ * `updatedAt` timestamp bounds for the primary cross-component derivation.
+ * Returns undefined when neither bound family is usable.
+ */
+function siblingScopeBoundsFromVersions(
+  versions: readonly SourceVersionRef[],
+): DerivedScopeBoundary | undefined {
+  if (versions.length === 0) return undefined;
+  const boundary: DerivedScopeBoundary = {};
+  const numericVersions = versions.flatMap((version) => {
+    const numericId = numericVersionId(version.id);
+    return numericId === undefined ? [] : [{ version, numericId }];
+  });
+  if (numericVersions.length === versions.length) {
+    let newestNumeric = -1;
+    let oldestNumeric = Number.MAX_SAFE_INTEGER;
+    for (const { version, numericId } of numericVersions) {
+      if (numericId > newestNumeric) {
+        newestNumeric = numericId;
+        boundary.headId = version.id;
+      }
+      if (numericId < oldestNumeric) {
+        oldestNumeric = numericId;
+        boundary.baseId = version.id;
+      }
+    }
+  }
+  const updatedAtMs = versions.map(versionUpdatedAtMs);
+  if (updatedAtMs.every(Number.isFinite)) {
+    boundary.newestInScopeMs = Math.max(...updatedAtMs);
+    boundary.oldestInScopeMs = Math.min(...updatedAtMs);
+  }
+  return boundary.headId !== undefined || boundary.newestInScopeMs !== undefined
+    ? boundary
+    : undefined;
+}
+
+/**
+ * Derive before/after boundaries for an in-scope-unchanged component from
+ * immutable history: head is the newest feed version at or below the sibling
+ * head bound, base the newest version at or below the sibling base bound.
+ * Timestamp bounds from `<atom:updated>` are primary — SAP keys VERSNO per
+ * include, so numeric ids only stay comparable for timestamp-less synthetic
+ * fixtures. Returns undefined when no bound applies or no version satisfies
+ * a bound — the caller then keeps the explicit scope-missing omission
+ * instead of inventing coverage.
+ */
+function deriveScopeSelection(
+  ordered: readonly SourceVersionRef[],
+  bounds: DerivedScopeBoundary,
+  scope: ReadonlySet<string>,
+): TransportSourceVersionSelection | undefined {
+  // `ordered` is already newest-first: ordinal 0 is the newest feed entry.
+  const feedTimestamps = ordered.map(versionUpdatedAtMs);
+  const newestInScopeMs = bounds.newestInScopeMs;
+  const oldestInScopeMs = bounds.oldestInScopeMs;
+  const datedTimestamps = feedTimestamps.filter(Number.isFinite);
+  const allDated = datedTimestamps.length === feedTimestamps.length;
+  const someDated = datedTimestamps.length > 0;
+  if (
+    newestInScopeMs !== undefined &&
+    oldestInScopeMs !== undefined &&
+    allDated
+  ) {
+    const head = ordered.find(
+      (version) => versionUpdatedAtMs(version) <= newestInScopeMs,
+    );
+    // The base must PRECEDE the scope: a version stamped exactly at the
+    // oldest in-scope timestamp cannot prove it was not the in-scope edit
+    // itself, so a tie stays ambiguous instead of being materialized.
+    const base = ordered.find(
+      (version) => versionUpdatedAtMs(version) < oldestInScopeMs,
+    );
+    // An untouched sibling must resolve to ONE pre-scope version on both
+    // boundaries: differing ids mean a foreign (out-of-scope) transport
+    // edited this component inside the sibling window — never fabricate
+    // that diff.
+    if (!head || !base || head.id !== base.id) return undefined;
+    return derivedScopeSelection(head, base, bounds);
+  }
+  // A partially dated feed cannot prove either boundary ordering: an undated
+  // entry may sit anywhere among its dated neighbors, and the numeric
+  // fallback below is only comparable across components for fully
+  // timestamp-less synthetic fixtures.
+  if (
+    newestInScopeMs !== undefined &&
+    oldestInScopeMs !== undefined &&
+    someDated
+  ) {
+    return undefined;
+  }
+  const headBound = numericVersionId(bounds.headId ?? '');
+  const baseBound = numericVersionId(bounds.baseId ?? '');
+  if (headBound === undefined || baseBound === undefined) return undefined;
+  const numeric = ordered.map((version) => ({
+    version,
+    numericId: numericVersionId(version.id),
+  }));
+  if (numeric.some(({ numericId }) => numericId === undefined)) {
+    return undefined;
+  }
+  const headEntry = numeric.find(
+    ({ numericId }) => numericId !== undefined && numericId <= headBound,
+  );
+  const head = headEntry?.version;
+  let base = numeric.find(
+    ({ numericId }) => numericId !== undefined && numericId < baseBound,
+  )?.version;
+  // A companion include created at version 00001 inside the scope pins the
+  // sibling base bound to 1 while a pre-existing component also sits at
+  // 00001: `numericId < 1` is unsatisfiable, so the pre-scope head doubles
+  // as the base instead of falsely failing the derivation. The head must
+  // sit exactly at the base bound — merely being outside the transport set
+  // does not prove a foreign feed version preceded the scope.
+  if (
+    base === undefined &&
+    head !== undefined &&
+    headEntry?.numericId === baseBound &&
+    !versionTouchesScope(head, scope)
+  ) {
+    base = head;
+  }
+  // An untouched sibling must resolve to ONE pre-scope version on both
+  // boundaries: differing ids mean a foreign (out-of-scope) transport
+  // edited this component inside the sibling bounds — never fabricate
+  // that diff.
+  if (!head || !base || head.id !== base.id) return undefined;
+  return derivedScopeSelection(head, base, bounds);
 }
 
 /** A component whose version feed was fetched and scope-selected in pass one. */
@@ -1175,16 +1340,36 @@ interface DeferredComponentSelection {
 }
 
 /**
+ * Class-companion includes whose every immutable version was first created
+ * strictly after the sibling in-scope head bound did not exist during the
+ * requested scope: omitting them is exact. `main` never qualifies — a
+ * headless class must keep its explicit scope-missing omission.
+ */
+function companionIncludeCreatedAfterScope(
+  versions: readonly SourceVersionRef[],
+  newestInScopeMs: number,
+): boolean {
+  return (
+    versions.length > 0 &&
+    versions.every((version) => {
+      const updatedAtMs = versionUpdatedAtMs(version);
+      return Number.isFinite(updatedAtMs) && updatedAtMs > newestInScopeMs;
+    })
+  );
+}
+
+/**
  * Resolve the manifest selection for one deferred component. Sibling
  * components that proved in-scope boundaries (`derived`) bound a retry for
  * scope-missing components of the same repository object. Returns undefined
- * for an untouched empty companion include of a class: when siblings prove
- * in-scope boundaries, an optional include whose immutable feed is empty has
- * never been edited and carries no historical source — it is omitted instead
- * of reported as a bogus scope-missing omission. The `main` component and
- * non-class objects keep the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING`
- * omission so the flow unavailable-main companion guard stays intact, and
- * non-empty feeds that violate the derived bounds stay explicit omissions.
+ * for an untouched empty companion include of a class, and for a class
+ * companion include whose every version postdates the sibling in-scope head:
+ * the optional include did not exist during the requested scope and carries
+ * no historical source, so it is omitted instead of reported as a bogus
+ * scope-missing omission. The `main` component and non-class objects keep
+ * the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING` omission so the
+ * flow unavailable-main companion guard stays intact, and non-empty feeds
+ * that violate the derived bounds stay explicit omissions.
  */
 function resolveComponentSelection(
   candidate: DeferredComponentSelection,
@@ -1208,6 +1393,17 @@ function resolveComponentSelection(
     repositoryType === 'CLAS' &&
     candidate.publicComponent.id !== 'main' &&
     candidate.versions.length === 0
+  ) {
+    return undefined;
+  }
+  if (
+    repositoryType === 'CLAS' &&
+    candidate.publicComponent.id !== 'main' &&
+    derived.newestInScopeMs !== undefined &&
+    companionIncludeCreatedAfterScope(
+      candidate.versions,
+      derived.newestInScopeMs,
+    )
   ) {
     return undefined;
   }
@@ -1251,11 +1447,7 @@ export function selectTransportSourceVersions( // NOSONAR - SAP feed-order selec
   );
   const inScope = ordered
     .map((candidate, index) => ({ candidate, index }))
-    .filter(({ candidate }) =>
-      candidate.transports.some((transport) =>
-        scope.has(transport.toUpperCase()),
-      ),
-    );
+    .filter(({ candidate }) => versionTouchesScope(candidate, scope));
 
   if (deleted) {
     if (ordered.length === 0) {
@@ -1311,7 +1503,7 @@ export function selectTransportSourceVersions( // NOSONAR - SAP feed-order selec
 
   if (inScope.length === 0) {
     const derivedSelection = derived
-      ? deriveScopeSelection(ordered, derived)
+      ? deriveScopeSelection(ordered, derived, scope)
       : undefined;
     if (derivedSelection) return derivedSelection;
     return {
@@ -2251,6 +2443,13 @@ const DMC_MIGRATION_OBJECT_TYPES = new Set([
   'VRBL',
   'CNTN',
   'MC02',
+  'RCAL',
+  'COBJ',
+  'SREL',
+  'CNPA',
+  'MC01',
+  'PROJ',
+  'SPRJ',
 ]);
 
 function resolveDmcMigrationReference(
@@ -2264,8 +2463,283 @@ function resolveDmcMigrationReference(
   return unresolvedRepsReference(reference, {
     code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
     message:
-      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
+      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, runtime/calibration object, package or project container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
   });
+}
+
+/** Fail closed: an R3TR WAPA BSP application is a classic BSP / UI5 BSP
+ * application container without an ADT source-history feed. Its LIMU/WAPP
+ * page subobjects keep their dedicated subobject diagnostic. */
+function resolveBspApplicationReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'WAPA') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'BSP_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR WAPA BSP application has no evidenced source boundary: SAP ADT exposes no BSP application source-history feed, so it cannot be materialized from source history. BSP page subobjects stay on the LIMU/WAPP subobject diagnostic.',
+  });
+}
+
+/** Fail closed: SAP Gateway (SEGW OData V2 and OData V4 service-group
+ * publishing) artifacts have no ADT source endpoints. */
+const ODATA_GATEWAY_OBJECT_TYPES = new Set([
+  'IWSV',
+  'IWSG',
+  'IWMO',
+  'IWOM',
+  'IWVB',
+  'IWPR',
+  'G4BA',
+  'G4BS',
+]);
+
+function resolveOdataGatewayReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || !ODATA_GATEWAY_OBJECT_TYPES.has(rawType)) {
+    return undefined;
+  }
+  return unresolvedRepsReference(reference, {
+    code: 'ODATA_GATEWAY_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SAP Gateway row (OData V2 SEGW service or OData V4 service-group publishing artifact) has no evidenced source boundary: SAP ADT exposes no REST resource for Gateway model or service artifacts, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR SMIM MIME repository object is a binary/asset object
+ * without an ADT source-history feed. */
+function resolveMimeReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'SMIM') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'MIME_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SMIM MIME repository object is a binary/asset object without an ADT source-history feed, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: Online Text Repository concept/long-text rows have no ADT
+ * source endpoints. */
+function resolveOtrTextReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  const isOtrRow =
+    (pgmid === 'R3TR' && (rawType === 'SOTR' || rawType === 'SOTS')) ||
+    (pgmid === 'LIMU' && rawType === 'SOTT');
+  if (!isOtrRow) return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'OTR_TEXT_OBJECT_UNSUPPORTED',
+    message:
+      'The Online Text Repository concept or long-text row has no evidenced source boundary: SAP ADT exposes no REST resource for OTR concepts or texts, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR TOBJ logical transport/maintenance object definition
+ * (OBJH/OBJS) has no ADT endpoint. */
+function resolveTobjReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'TOBJ') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR TOBJ logical transport/maintenance object definition (OBJH/OBJS) has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR DMEE Data Medium Exchange Engine format tree has no
+ * ADT endpoint. */
+function resolveDmeeReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'DMEE') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
+    message:
+      'The R3TR DMEE format tree has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/**
+ * Fail closed: a DDIC LIMU row whose explicit URI or workbench subtype is
+ * unsafe or contradicts its CTS identity is never silently re-resolved from
+ * the bare leaf name — the row keeps its CTS identity with a diagnostic.
+ */
+function ddicLimuOwnerUnresolved(
+  reference: TransportObjectReference,
+  reason: string,
+): RepositoryObjectReference {
+  return unresolvedRepsReference(reference, {
+    code: 'OBJECT_TYPE_UNSUPPORTED',
+    message: `The LIMU DDIC row cannot be resolved to its repository owner: ${reason} Fail closed instead of falling back to the bare CTS name.`,
+  });
+}
+
+/** The DDIC URI collection prefix per LIMU type. TABD accepts both the table
+ * and the structure collection; TABT additionally accepts the technical
+ * settings collection. */
+const DDIC_LIMU_URI_PREFIXES = new Map<string, readonly string[]>([
+  ['DOMD', ['/sap/bc/adt/ddic/domains/']],
+  ['DTED', ['/sap/bc/adt/ddic/dataelements/']],
+  ['TABD', ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/structures/']],
+  ['TABT', ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/db/settings/']],
+]);
+
+/** The TABL subtype implied by a DDIC URI collection: tables → `TABL/DT`,
+ * structures → `TABL/DS`; the technical-settings collection implies none. */
+function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
+  if (uriPath.startsWith('/sap/bc/adt/ddic/tables/')) return 'TABL/DT';
+  if (uriPath.startsWith('/sap/bc/adt/ddic/structures/')) return 'TABL/DS';
+  return undefined;
+}
+
+/** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
+ * closed instead of guessing. */
+const DDIC_LIMU_WBTYPES = new Map<string, readonly string[]>([
+  ['DOMD', ['DOMA', 'DOMD']],
+  ['DTED', ['DTEL', 'DTED']],
+  ['TABD', ['TABL', 'TABD', 'TABL/DT', 'TABL/DS']],
+  ['TABT', ['TABL', 'TABT', 'TABL/DT']],
+]);
+
+/** The R3TR repository subtype a LIMU DDIC leaf resolves to. A specific
+ * `TABL/DT`/`TABL/DS` workbench subtype wins; otherwise the URI collection
+ * decides, and absent both the bare `TABL` owner is used. */
+function ddicLimuRepositoryType(
+  rawType: string,
+  wbtype: string | undefined,
+  uriPath: string | undefined,
+): string {
+  if (rawType === 'DOMD') return 'DOMA';
+  if (rawType === 'DTED') return 'DTEL';
+  if (wbtype === 'TABL/DT' || wbtype === 'TABL/DS') return wbtype;
+  return (uriPath ? ddicUriSubtype(uriPath) : undefined) ?? 'TABL';
+}
+
+/** A decoded SAP DDIC identifier: a plain or `/NS/`-namespaced name whose
+ * total length stays within the 30-character `DD01L`/`DD04L`/`DD02L` name
+ * limit — the limit covers the namespace prefix too. */
+function validDdicLeafName(normalizedName: string): boolean {
+  return validSapIdentifier(normalizedName) && normalizedName.length <= 30;
+}
+
+interface DdicLimuUriEvidence {
+  ok: true;
+  path: string;
+}
+interface DdicLimuUriContradiction {
+  ok: false;
+  reason: string;
+}
+
+/** Validate an explicit DDIC leaf URI: it must be a safe ADT URI that
+ * addresses the row type's DDIC collection and names the CTS object. */
+function ddicLimuUriEvidence(
+  reference: TransportObjectReference,
+  rawType: string,
+  normalizedName: string,
+): DdicLimuUriEvidence | DdicLimuUriContradiction {
+  let validatedUri: string;
+  try {
+    validatedUri = assertAdtUri(reference.uri?.trim() ?? '');
+  } catch {
+    return {
+      ok: false,
+      reason: 'The explicit URI is not a safe ADT resource URI.',
+    };
+  }
+  const path = validatedUri.replace(/[?#].*$/, '');
+  const prefix = DDIC_LIMU_URI_PREFIXES.get(rawType)?.find((candidate) =>
+    path.startsWith(candidate),
+  );
+  if (!prefix) {
+    return {
+      ok: false,
+      reason:
+        'The explicit URI does not address the DDIC collection for this row type.',
+    };
+  }
+  const uriName = decodeUriSegment(path.slice(prefix.length).split(/[/?#]/)[0]);
+  if (uriName !== normalizedName) {
+    return {
+      ok: false,
+      reason: 'The explicit URI names a different object than the CTS row.',
+    };
+  }
+  return { ok: true, path };
+}
+
+/**
+ * Resolve LIMU DDIC leaf rows (DOMD, DTED, TABD, TABT) to their R3TR
+ * repository owners (DOMA, DTEL, TABL). Explicit URIs are validated with
+ * `assertAdtUri` and must agree with the CTS name; contradictory or unsafe
+ * evidence fails closed with a diagnostic instead of falling back to the
+ * bare leaf name. Leaf rows never carry deletion evidence for their whole
+ * repository owner, so `isDeleted` stays false.
+ */
+function resolveDdicLimuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || DDIC_LIMU_URI_PREFIXES.get(rawType) === undefined) {
+    return undefined;
+  }
+  const normalizedName = reference.name.trim().toUpperCase();
+  if (!validDdicLeafName(normalizedName)) {
+    return ddicLimuOwnerUnresolved(
+      reference,
+      'The CTS leaf name is not a valid DDIC identifier.',
+    );
+  }
+  const wbtype = reference.wbtype?.trim().toUpperCase() || undefined;
+  const allowedWbtypes = DDIC_LIMU_WBTYPES.get(rawType) ?? [];
+  if (wbtype !== undefined && !allowedWbtypes.includes(wbtype)) {
+    return ddicLimuOwnerUnresolved(
+      reference,
+      `The workbench subtype ${wbtype} contradicts the ${rawType} row.`,
+    );
+  }
+  let uriPath: string | undefined;
+  if (reference.uri?.trim()) {
+    const evidence = ddicLimuUriEvidence(reference, rawType, normalizedName);
+    if (!evidence.ok)
+      return ddicLimuOwnerUnresolved(reference, evidence.reason);
+    const uriSubtype = ddicUriSubtype(evidence.path);
+    const contradicts =
+      uriSubtype !== undefined &&
+      wbtype !== undefined &&
+      wbtype !== 'TABL' &&
+      wbtype !== rawType &&
+      wbtype !== uriSubtype;
+    if (contradicts) {
+      return ddicLimuOwnerUnresolved(
+        reference,
+        `The workbench subtype ${wbtype} contradicts the URI collection.`,
+      );
+    }
+    uriPath = evidence.path;
+  }
+  return {
+    pgmid: 'R3TR',
+    type: ddicLimuRepositoryType(rawType, wbtype, uriPath),
+    name: normalizedName,
+    isDeleted: false,
+  };
 }
 
 /**
@@ -2378,6 +2852,13 @@ async function repositoryObjectReference(
     resolveDocuReference(reference, pgmid, rawType) ??
     resolveDmcMigrationReference(reference, pgmid, rawType) ??
     resolveWappSubobjectReference(reference, pgmid, rawType) ??
+    resolveBspApplicationReference(reference, pgmid, rawType) ??
+    resolveOdataGatewayReference(reference, pgmid, rawType) ??
+    resolveMimeReference(reference, pgmid, rawType) ??
+    resolveOtrTextReference(reference, pgmid, rawType) ??
+    resolveTobjReference(reference, pgmid, rawType) ??
+    resolveDmeeReference(reference, pgmid, rawType) ??
+    resolveDdicLimuReference(reference, pgmid, rawType) ??
     (await resolveLimuReference(
       reference,
       pgmid,
@@ -2466,12 +2947,39 @@ function sourceHistoryDiscoveryType(
   return pgmid === 'LIMU' && type === 'REPS' ? 'PROG' : reference.type;
 }
 
+/**
+ * Memoize one immutable version feed per build: the co-imported FUGR/FF
+ * sibling collector and the per-object manifest builder must not fetch the
+ * same feed twice over HTTP.
+ */
+function fetchVersionsMemoized(
+  memo: Map<string, Promise<SourceVersionRef[]>> | undefined,
+  versionsUri: string,
+  fetcher: () => Promise<SourceVersionRef[]>,
+): Promise<SourceVersionRef[]> {
+  if (!memo) return fetcher();
+  const cached = memo.get(versionsUri);
+  if (cached) return cached;
+  const promise = fetcher();
+  memo.set(versionsUri, promise);
+  // A rejected feed must not poison the per-build memo: a sibling
+  // collector may catch a transient failure while the object builder
+  // still needs the same feed — evict the entry so the next consumer
+  // refetches instead of reusing the rejection.
+  return promise.catch((error: unknown) => {
+    if (memo.get(versionsUri) === promise) memo.delete(versionsUri);
+    throw error;
+  });
+}
+
 async function buildObjectEntries( // NOSONAR - SAP object manifest construction is branch-heavy; will be refactored in follow-up
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
   sourceTransport: string,
   scopeTransportNumbers: readonly string[],
   ctx: AdkContext,
+  fugrSiblingBounds?: DerivedScopeBoundary,
+  versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
 ): Promise<TransportSourceManifestEntry[]> {
   const baseIdentity: TransportSourceManifestObject = {
     pgmid: original.pgmid,
@@ -2737,9 +3245,10 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     }
 
     let versions: SourceVersionRef[];
+    const versionsUri = component.versionsUri;
     try {
-      versions = await ctx.client.services.sourceHistory.listVersions(
-        component.versionsUri,
+      versions = await fetchVersionsMemoized(versionsMemo, versionsUri, () =>
+        ctx.client.services.sourceHistory.listVersions(versionsUri),
       );
     } catch {
       entries.push(
@@ -2774,42 +3283,12 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   const scopeSet = new Set(
     scopeTransportNumbers.map((transport) => transport.toUpperCase()),
   );
-  const inScopeIds = deferred
+  const inScopeVersions = deferred
     .filter(({ selection }) => selection.exact)
     .flatMap(({ versions }) =>
-      versions
-        .filter((version) =>
-          version.transports.some((transport) =>
-            scopeSet.has(transport.toUpperCase()),
-          ),
-        )
-        .map((version) => version.id.toUpperCase()),
+      versions.filter((version) => versionTouchesScope(version, scopeSet)),
     );
-  let derived: DerivedScopeBoundary | undefined;
-  const numericInScopeIds = inScopeIds.map((id) => numericVersionId(id));
-  if (
-    inScopeIds.length > 0 &&
-    numericInScopeIds.every((id) => id !== undefined)
-  ) {
-    let newestId: string | undefined;
-    let oldestId: string | undefined;
-    let newestNumeric = -1;
-    let oldestNumeric = Number.MAX_SAFE_INTEGER;
-    for (const [index, numericId] of numericInScopeIds.entries()) {
-      const id = inScopeIds[index]!;
-      if (numericId === undefined) continue;
-      if (numericId > newestNumeric) {
-        newestNumeric = numericId;
-        newestId = id;
-      }
-      if (numericId < oldestNumeric) {
-        oldestNumeric = numericId;
-        oldestId = id;
-      }
-    }
-    if (newestId && oldestId) derived = { headId: newestId, baseId: oldestId };
-  }
-
+  const objectDerived = siblingScopeBoundsFromVersions(inScopeVersions);
   const repositoryType = repository.type.trim().toUpperCase();
   for (const candidate of deferred) {
     const selection = resolveComponentSelection(
@@ -2817,7 +3296,13 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       repositoryType,
       scopeTransportNumbers,
       repository.isDeleted,
-      derived,
+      // The co-imported FUGR/FF sibling bounds only back the group `main`
+      // feed: object-level provenance wins when the group itself proved
+      // in-scope versions, and non-main components keep exact provenance.
+      objectDerived ??
+        (candidate.publicComponent.id === 'main'
+          ? fugrSiblingBounds
+          : undefined),
     );
     if (selection === undefined) continue;
     entries.push(
@@ -2914,6 +3399,8 @@ async function buildEntriesForRepositoryObject(
   sourceTransport: string,
   scopeTransports: readonly string[],
   context: AdkContext,
+  fugrSiblingBounds?: DerivedScopeBoundary,
+  versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
 ): Promise<TransportSourceManifestEntry[]> {
   if (mainObjectType(repository.type) === 'ENHO') {
     return buildEnhoObjectEntries(
@@ -2929,7 +3416,166 @@ async function buildEntriesForRepositoryObject(
     sourceTransport,
     scopeTransports,
     context,
+    fugrSiblingBounds,
+    versionsMemo,
   );
+}
+
+/** One co-imported `FUGR/FF` sibling considered for group-main scope
+ * provenance, with the CTS-row deletion evidence. */
+type FugrSiblingEntry = {
+  repository: RepositoryObjectReference;
+  isDeleted: boolean;
+};
+
+/**
+ * Co-imported `FUGR/FF` function-module siblings prove the in-scope version
+ * bounds an `R3TR FUGR` group's `main` feed can derive from: CTS edits the
+ * modules, never the group main program, so the group main feed carries no
+ * in-scope version of its own. Returns one boundary per function group that
+ * has both an `R3TR FUGR` owner and at least one co-imported `FUGR/FF`
+ * sibling; groups without siblings stay absent so the owner keeps failing
+ * closed with `SOURCE_HISTORY_SCOPE_VERSION_MISSING`.
+ */
+async function collectFugrSiblingScopeBounds(
+  objects: readonly TransportObjectResolution[],
+  scopeTransports: readonly string[],
+  context: AdkContext,
+  versionsMemo: Map<string, Promise<SourceVersionRef[]>>,
+): Promise<Map<string, DerivedScopeBoundary>> {
+  const scopeSet = new Set(
+    scopeTransports.map((transport) => transport.toUpperCase()),
+  );
+  const { owners, siblingsByGroup } = partitionFugrSiblingScopeInputs(objects);
+  const boundsByGroup = new Map<string, DerivedScopeBoundary>();
+  for (const [group, siblings] of siblingsByGroup) {
+    if (!owners.has(group)) continue;
+    const inScopeVersions = await collectFugrGroupSiblingVersions(
+      siblings,
+      scopeTransports,
+      scopeSet,
+      context,
+      versionsMemo,
+    );
+    const bounds = siblingScopeBoundsFromVersions(inScopeVersions);
+    if (bounds) boundsByGroup.set(group, bounds);
+  }
+  return boundsByGroup;
+}
+
+/** Partition resolved objects into `R3TR FUGR` owner names and co-imported
+ * `FUGR/FF` siblings grouped by function group name. */
+function partitionFugrSiblingScopeInputs(
+  objects: readonly TransportObjectResolution[],
+): {
+  owners: Set<string>;
+  siblingsByGroup: Map<string, FugrSiblingEntry[]>;
+} {
+  const owners = new Set<string>();
+  const siblingsByGroup = new Map<string, FugrSiblingEntry[]>();
+  for (const { original, repository } of objects) {
+    const type = repository.type.trim().toUpperCase();
+    if (type === 'FUGR') {
+      owners.add(repository.name.trim().toUpperCase());
+      continue;
+    }
+    if (type !== 'FUGR/FF' || !repository.functionGroupName) continue;
+    const group = repository.functionGroupName.trim().toUpperCase();
+    const siblings = siblingsByGroup.get(group) ?? [];
+    // Deletion evidence comes from the CTS row itself: the FUGR/FF
+    // resolution is a live-object lookup and may not carry the flag.
+    siblings.push({
+      repository,
+      isDeleted: original.isDeleted || repository.isDeleted,
+    });
+    siblingsByGroup.set(group, siblings);
+  }
+  return { owners, siblingsByGroup };
+}
+
+/** Collect exact in-scope versions proven by one function group's surviving
+ * co-imported `FUGR/FF` siblings. */
+async function collectFugrGroupSiblingVersions(
+  siblings: readonly FugrSiblingEntry[],
+  scopeTransports: readonly string[],
+  scopeSet: ReadonlySet<string>,
+  context: AdkContext,
+  versionsMemo: Map<string, Promise<SourceVersionRef[]>>,
+): Promise<SourceVersionRef[]> {
+  const inScopeVersions: SourceVersionRef[] = [];
+  for (const { repository: sibling, isDeleted } of siblings) {
+    // A deleted function module proves nothing about the surviving
+    // group's in-scope window: its feed describes a removal, not the
+    // pre-scope state the group main must be derived from.
+    if (isDeleted) continue;
+    let discovery: ObjectSourceDiscovery;
+    try {
+      discovery =
+        sibling.sourceDiscovery ??
+        (await discoverObjectSourceHistory(
+          sibling.name,
+          sibling.type,
+          context,
+          false,
+          sibling.functionGroupName,
+        ));
+    } catch {
+      // A sibling whose own metadata is unavailable proves nothing; the
+      // remaining siblings (or the fail-closed default) decide the owner.
+      continue;
+    }
+    inScopeVersions.push(
+      ...(await collectSiblingComponentVersions(
+        sibling,
+        discovery,
+        scopeTransports,
+        scopeSet,
+        context,
+        versionsMemo,
+      )),
+    );
+  }
+  return inScopeVersions;
+}
+
+/** Collect one sibling's component feeds that carry exact scope evidence. */
+async function collectSiblingComponentVersions(
+  sibling: RepositoryObjectReference,
+  discovery: ObjectSourceDiscovery,
+  scopeTransports: readonly string[],
+  scopeSet: ReadonlySet<string>,
+  context: AdkContext,
+  versionsMemo: Map<string, Promise<SourceVersionRef[]>>,
+): Promise<SourceVersionRef[]> {
+  const collected: SourceVersionRef[] = [];
+  for (const component of discovery.components) {
+    if (component.diagnostic || !component.versionsUri) continue;
+    const versionsUri = component.versionsUri;
+    try {
+      const versions = await fetchVersionsMemoized(
+        versionsMemo,
+        versionsUri,
+        () => context.client.services.sourceHistory.listVersions(versionsUri),
+      );
+      // Only a sibling whose own scope selection is EXACT (proven
+      // boundaries, no intervening foreign edit) may contribute its
+      // in-scope versions as provenance — an inexact feed fabricates.
+      const selection = selectTransportSourceVersions(
+        versions,
+        scopeTransports,
+        false,
+      );
+      if (!selection.exact) continue;
+      collected.push(
+        ...versions.filter((version) => versionTouchesScope(version, scopeSet)),
+      );
+    } catch {
+      // An unreadable sibling feed proves nothing; keep the fail-closed
+      // default instead of masking the retrieval failure as a bound.
+      continue;
+    }
+  }
+  return collected;
 }
 
 /**
@@ -2985,6 +3631,22 @@ export async function buildTransportSourceManifest(
   );
   const objects = dedupeRepositoryResolutions(selectedResolutions);
 
+  // One memoized version-feed cache per manifest build: the co-imported
+  // FUGR/FF sibling collector and the per-object manifest builder must not
+  // fetch the same feed twice over HTTP.
+  const versionsMemo = new Map<string, Promise<SourceVersionRef[]>>();
+
+  // Co-imported FUGR/FF function modules prove the in-scope version bounds
+  // an R3TR FUGR group's main feed derives from (CTS edits the modules, not
+  // the group main program). Groups without co-imported exact siblings stay
+  // absent so the owner keeps failing closed.
+  const fugrSiblingBounds = await collectFugrSiblingScopeBounds(
+    objects,
+    scopeTransports,
+    context,
+    versionsMemo,
+  );
+
   const perObjectEntries = await mapOrdered(
     objects,
     normalizeConcurrency(options.concurrency),
@@ -2995,6 +3657,10 @@ export async function buildTransportSourceManifest(
         sourceTransport,
         scopeTransports,
         context,
+        repository.type.trim().toUpperCase() === 'FUGR'
+          ? fugrSiblingBounds.get(repository.name.trim().toUpperCase())
+          : undefined,
+        versionsMemo,
       ),
   );
 

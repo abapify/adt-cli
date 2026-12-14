@@ -27,7 +27,8 @@ import { calculatePackageDir, parseFolderLogic } from './folder-logic';
 
 type ParsedFilename = NonNullable<ReturnType<typeof parseAbapGitFilename>>;
 
-function classifyFile(
+/** Exported for unit tests: filename → role/source-component classification. */
+export function classifyFile(
   parsed: ParsedFilename,
   handler: FormatHandler,
 ): { role: 'metadata' } | { role: 'source'; sourceComponent: string } {
@@ -35,20 +36,22 @@ function classifyFile(
     return { role: 'metadata' };
   }
 
-  if (!parsed.suffix) {
+  // Filenames escape `/` in namespace names as `#` (`#ns#fm_demo`), while
+  // source components carry the decoded ADT identity (`/ns/fm_demo`) —
+  // decode the suffix so TOP-include matching and FM components align.
+  const suffix = parsed.suffix?.replaceAll('#', '/');
+  if (!suffix) {
     return { role: 'source', sourceComponent: 'main' };
   }
 
   if (
     parsed.type.toLowerCase() === 'fugr' &&
-    parsed.suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
+    suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
   ) {
     return { role: 'source', sourceComponent: 'main' };
   }
 
-  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(
-    parsed.suffix,
-  );
+  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
   if (parsed.extension === 'properties' && textPoolMatch) {
     const segment = textPoolMatch[1]?.toLowerCase();
     if (!segment) {
@@ -63,8 +66,7 @@ function classifyFile(
     };
   }
 
-  const sourceComponent =
-    handler.suffixToSourceKey?.[parsed.suffix] ?? parsed.suffix;
+  const sourceComponent = handler.suffixToSourceKey?.[suffix] ?? suffix;
   return { role: 'source', sourceComponent };
 }
 

@@ -869,6 +869,370 @@ describe('flow checkout coverage assessment', () => {
     ]);
   });
 
+  it('maps sibling leaves of a skipped owner as skipped instead of unmapped', () => {
+    // In --base --partial mode no omitted descriptor is written to disk, and
+    // only the winning CTS leaf carries the report skip row. Sibling leaves
+    // that deduplicated onto the same repository owner (LIMU CLSD +
+    // LIMU CINC of one class) must inherit the skip through their resolved
+    // owner instead of emitting false COVERAGE_OWNERSHIP_UNMAPPED findings.
+    const assessment = assess(
+      report({
+        mode: 'base',
+        descriptors: [],
+        skipped: [
+          {
+            object: 'CINC/ZCL_SCOPE_DEMO===CCIMP',
+            component: 'object',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'CLSD',
+            name: 'ZCL_SCOPE_DEMO',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            pgmid: 'LIMU',
+            type: 'CINC',
+            name: 'ZCL_SCOPE_DEMO===CCIMP',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: {
+              pgmid: 'LIMU',
+              type: 'CLSD',
+              name: 'ZCL_SCOPE_DEMO',
+            },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_SCOPE_DEMO',
+            },
+          },
+          {
+            outcome: 'resolved' as const,
+            object: {
+              pgmid: 'LIMU',
+              type: 'CINC',
+              name: 'ZCL_SCOPE_DEMO===CCIMP',
+            },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_SCOPE_DEMO',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'CINC/ZCL_SCOPE_DEMO===CCIMP',
+        component: 'object',
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('keeps ambiguous skipped-owner matches unmapped instead of inventing coverage', () => {
+    // A skipped row whose leaf keys match resolutions reporting two
+    // different repository owners cannot inherit a skip: the leaves stay
+    // unmapped rather than being covered by an ambiguous owner.
+    const assessment = assess(
+      report({
+        mode: 'base',
+        descriptors: [],
+        skipped: [
+          {
+            object: 'CINC/ZCL_AMBIGUOUS',
+            component: 'object',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'CINC',
+            name: 'ZCL_AMBIGUOUS',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'CINC', name: 'ZCL_AMBIGUOUS' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_OWNER_ONE',
+            },
+          },
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'R3TR', type: 'CINC', name: 'ZCL_AMBIGUOUS' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_OWNER_TWO',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 0 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'CINC/ZCL_AMBIGUOUS',
+        component: 'object',
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'LIMU/CINC/ZCL_AMBIGUOUS',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('does not let a skipped FUNC leaf mask sibling FUNC leaves or the group', () => {
+    // LIMU FUNC leaves stay independent manifest entries even though their
+    // resolution reports the owning R3TR FUGR group: a skipped FUNC/FM1
+    // must not cover FUNC/FM2 or the R3TR FUGR row itself.
+    const assessment = assess(
+      report({
+        mode: 'base',
+        descriptors: [],
+        skipped: [
+          {
+            object: 'FUNC/ZFM_DEMO_CALC_1',
+            component: 'object',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'FUNC',
+            name: 'ZFM_DEMO_CALC_2',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            pgmid: 'R3TR',
+            type: 'FUGR',
+            name: 'ZFG_DEMO',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'FUNC', name: 'ZFM_DEMO_CALC_1' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'FUGR',
+              name: 'ZFG_DEMO',
+            },
+          },
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'FUNC', name: 'ZFM_DEMO_CALC_2' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'FUGR',
+              name: 'ZFG_DEMO',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 0 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'FUNC/ZFM_DEMO_CALC_1',
+        component: 'object',
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'LIMU/FUNC/ZFM_DEMO_CALC_2',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'R3TR/FUGR/ZFG_DEMO',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('does not let a companion-only component skip mask a missing class descriptor', () => {
+    // A `definitions`-component skip sits next to a materialized `main`:
+    // it must not cover the repository owner, so a genuinely missing class
+    // descriptor stays an unmapped finding.
+    const assessment = assess(
+      report({
+        mode: 'base',
+        descriptors: [],
+        skipped: [
+          {
+            object: 'CLSD/ZCL_COMPANION',
+            component: 'definitions',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'CLSD',
+            name: 'ZCL_COMPANION',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'CLSD', name: 'ZCL_COMPANION' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_COMPANION',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.inventory).toEqual({ entries: 1, mapped: 0 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'CLSD/ZCL_COMPANION',
+        component: 'definitions',
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        object: 'LIMU/CLSD/ZCL_COMPANION',
+        component: 'object',
+        diagnostic: 'COVERAGE_OWNERSHIP_UNMAPPED',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('still covers sibling leaves through a main-component skip', () => {
+    // `main` is a whole-object skip level: a `main` skip on the winning
+    // CINC leaf covers the sibling LIMU CLSD leaf exactly like an `object`
+    // skip does.
+    const assessment = assess(
+      report({
+        mode: 'base',
+        descriptors: [],
+        skipped: [
+          {
+            object: 'CINC/ZCL_SCOPE_DEMO===CCIMP',
+            component: 'main',
+            diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventory: [
+          {
+            pgmid: 'LIMU',
+            type: 'CLSD',
+            name: 'ZCL_SCOPE_DEMO',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+          {
+            pgmid: 'LIMU',
+            type: 'CINC',
+            name: 'ZCL_SCOPE_DEMO===CCIMP',
+            objFunc: 'K',
+            sourceTransport: 'DEVK900001',
+          },
+        ],
+        inventoryResolutions: [
+          {
+            outcome: 'resolved' as const,
+            object: { pgmid: 'LIMU', type: 'CLSD', name: 'ZCL_SCOPE_DEMO' },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_SCOPE_DEMO',
+            },
+          },
+          {
+            outcome: 'resolved' as const,
+            object: {
+              pgmid: 'LIMU',
+              type: 'CINC',
+              name: 'ZCL_SCOPE_DEMO===CCIMP',
+            },
+            sourceTransport: 'DEVK900001',
+            repositoryObject: {
+              pgmid: 'R3TR',
+              type: 'CLAS',
+              name: 'ZCL_SCOPE_DEMO',
+            },
+          },
+        ],
+      }),
+      [],
+      evidence({}),
+    );
+
+    expect(assessment.inventory).toEqual({ entries: 2, mapped: 2 });
+    expect(assessment.omissions).toEqual([
+      {
+        object: 'CINC/ZCL_SCOPE_DEMO===CCIMP',
+        component: 'main',
+        diagnostic: 'SOURCE_HISTORY_SCOPE_VERSION_MISSING',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
   it('keeps true omissions partial while derived rows remain visible caveats', () => {
     const derived = [
       {

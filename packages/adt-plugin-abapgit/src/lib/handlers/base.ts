@@ -320,7 +320,12 @@ export interface HandlerContext<T extends HandlerObject, _TData = unknown> {
   /** File extension (lowercase type) */
   readonly fileExtension: string;
 
-  /** Get object name in lowercase */
+  /**
+   * Get the object name in lowercase, with the `/` of a namespace name
+   * escaped as `#` (upstream abapGit filename logic: `/NS/CL_DEMO` ->
+   * `#ns#cl_demo`). This is the LEGACY abapGit filename form: AFF handlers
+   * must not consume it for their `(ns)name` JSON/properties filenames.
+   */
   getObjectName(object: T): string;
   /** Get object data synchronously */
   getData(object: T): Record<string, unknown>;
@@ -466,7 +471,10 @@ export function createHandler<
     fileExtension,
 
     getObjectName(object: T): string {
-      return object.name.toLowerCase();
+      // Upstream abapGit filename logic escapes `/` in namespace names as
+      // `#` (`/NS/CL_DEMO` -> `#ns#cl_demo`). AFF handlers must keep the
+      // raw lowercase name for their `(ns)name` filenames instead.
+      return object.name.toLowerCase().replaceAll('/', '#');
     },
 
     getData(object: T): Record<string, unknown> {

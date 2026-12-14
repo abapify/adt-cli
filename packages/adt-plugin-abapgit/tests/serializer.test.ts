@@ -166,9 +166,9 @@ describe('AbapGitSerializer', () => {
 
     assert.deepEqual(
       written.map((file) => file.slice(join(targetPath, 'src').length + 1)),
-      ['acr/behavior.bdef.abdl', 'acr/behavior.bdef.json'],
+      ['(acr)behavior.bdef.abdl', '(acr)behavior.bdef.json'],
     );
-    assert.ok(existsSync(join(targetPath, 'src', 'acr', 'behavior.bdef.abdl')));
-    assert.ok(existsSync(join(targetPath, 'src', 'acr', 'behavior.bdef.json')));
+    assert.ok(existsSync(join(targetPath, 'src', '(acr)behavior.bdef.abdl')));
+    assert.ok(existsSync(join(targetPath, 'src', '(acr)behavior.bdef.json')));
   });
 });

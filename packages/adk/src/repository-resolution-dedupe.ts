@@ -6,21 +6,57 @@ import { compareText } from './text-compare';
 
 /**
  * A direct repository-object row carries stronger ownership evidence than an
- * indirect leaf passthrough to the same repository object. This predicate is
- * deliberately MSAG-scoped: it exists to keep direct deleted message classes
- * fail-closed when a LIMU/MESS row for the same owner is also present.
+ * indirect leaf passthrough to the same repository object. The predicate
+ * covers the owner families that LIMU leaves (MESS, DOMD, DTED, TABD, TABT)
+ * resolve into: a direct R3TR row decides identity and deletion
+ * deterministically, so a deleted direct row stays fail-closed even when an
+ * active LIMU leaf for the same owner is also present.
  */
-function isDirectMsagRepositoryRow(
+const DIRECT_OWNER_REPOSITORY_TYPES = new Set([
+  'MSAG',
+  'DOMA',
+  'DTEL',
+  'TABL',
+  'TABL/DT',
+  'TABL/DS',
+]);
+
+function isDirectOwnerRepositoryRow(
   original: TransportObjectReference,
   repository: RepositoryObjectReference,
 ): boolean {
+  const repositoryType = repository.type.trim().toUpperCase();
   return (
     repository.pgmid.trim().toUpperCase() === 'R3TR' &&
-    repository.type.trim().toUpperCase() === 'MSAG' &&
+    DIRECT_OWNER_REPOSITORY_TYPES.has(repositoryType) &&
     original.pgmid.trim().toUpperCase() === 'R3TR' &&
-    original.type.trim().toUpperCase() === 'MSAG' &&
+    original.type.trim().toUpperCase().split('/')[0] ===
+      repositoryType.split('/')[0] &&
     original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
   );
+}
+
+/**
+ * Direct-row precedence for owner families with indirect leaves: when
+ * exactly one of two same-owner rows is a direct R3TR row, it supersedes
+ * the indirect LIMU leaf deterministically — in both encounter orders — and
+ * keeps its own deletion evidence. When both rows are direct or both are
+ * indirect, the family-specific reconciliation decides instead.
+ */
+function directOwnerPrecedence(
+  existing: TransportObjectResolution,
+  candidate: TransportObjectResolution,
+): 'existing' | 'candidate' | undefined {
+  const existingDirect = isDirectOwnerRepositoryRow(
+    existing.original,
+    existing.repository,
+  );
+  const candidateDirect = isDirectOwnerRepositoryRow(
+    candidate.original,
+    candidate.repository,
+  );
+  if (existingDirect === candidateDirect) return undefined;
+  return existingDirect ? 'existing' : 'candidate';
 }
 
 export type TransportObjectResolution = {
@@ -30,8 +66,9 @@ export type TransportObjectResolution = {
 };
 
 /**
- * Collapse two PROG-family resolutions that share one dedup key. The
- * explicit subtype (PROG/I, PROG/P) dominates a bare PROG reference of the
+ * Collapse two same-family resolutions that share one dedup key. The
+ * explicit subtype (PROG/I, PROG/P for programs; TABL/DT, TABL/DS for
+ * DDIC tables/structures) dominates a bare main-type reference of the
  * same name; deletion evidence from either side is preserved on the winning
  * reference, and the losing bare reference is reconciled to the winning
  * subtype so the inventory-resolutions audit list reports the same resolved
@@ -39,10 +76,12 @@ export type TransportObjectResolution = {
  * references keep the first match unchanged: two bare rows are plain
  * duplicates, and two different explicit subtypes of one name cannot
  * describe two real objects (programs and includes share the R3TR PROG
- * namespace), so the contradiction keeps the first row deterministically.
- * Returns the resolution to store, or undefined to keep the stored one.
+ * namespace, and a table's technical-settings and structure rows share the
+ * R3TR TABL namespace), so the contradiction keeps the first row
+ * deterministically. Returns the resolution to store, or undefined to keep
+ * the stored one.
  */
-function collapseProgFamilyResolutions(
+function collapseSubtypeFamilyResolutions(
   existing: TransportObjectResolution,
   candidate: TransportObjectResolution,
 ): TransportObjectResolution | undefined {
@@ -82,6 +121,7 @@ function collapseProgFamilyResolutions(
 }
 
 const PROG_SOURCE_TYPES = new Set(['PROG', 'PROG/P', 'PROG/I']);
+const TABL_SOURCE_TYPES = new Set(['TABL', 'TABL/DT', 'TABL/DS']);
 
 function repositoryDedupeKey(repository: RepositoryObjectReference): {
   key: string;
@@ -89,8 +129,9 @@ function repositoryDedupeKey(repository: RepositoryObjectReference): {
 } {
   const repositoryType = repository.type.trim().toUpperCase();
   const collapseToMainType =
-    PROG_SOURCE_TYPES.has(repositoryType) &&
-    repository.functionGroupName === undefined;
+    repository.functionGroupName === undefined &&
+    (PROG_SOURCE_TYPES.has(repositoryType) ||
+      TABL_SOURCE_TYPES.has(repositoryType));
   return {
     key: JSON.stringify([
       repository.pgmid,
@@ -101,14 +142,52 @@ function repositoryDedupeKey(repository: RepositoryObjectReference): {
   };
 }
 
+/**
+ * Reconcile the losing same-owner row's repository subtype to the winning
+ * direct row (or the bare winner to the losing leaf's explicit subtype) so
+ * the inventory-resolutions audit list reports one resolved object identity.
+ * The winner's original, source transport, and deletion evidence stay
+ * authoritative; two explicit subtypes never overwrite each other.
+ */
+function reconcileDirectWinnerSubtype(
+  winner: TransportObjectResolution,
+  loser: TransportObjectResolution,
+): TransportObjectResolution {
+  const winnerHasSubtype = winner.repository.type.includes('/');
+  const loserHasSubtype = loser.repository.type.includes('/');
+  if (winnerHasSubtype && !loserHasSubtype) {
+    loser.repository.type = winner.repository.type;
+  } else if (!winnerHasSubtype && loserHasSubtype) {
+    winner.repository.type = loser.repository.type;
+  }
+  return winner;
+}
+
 function storeCollapsedResolution(
   objectsByRepositoryKey: Map<string, TransportObjectResolution>,
   key: string,
   resolution: TransportObjectResolution,
 ): void {
   const existing = objectsByRepositoryKey.get(key);
+  if (existing) {
+    const precedence = directOwnerPrecedence(existing, resolution);
+    if (precedence === 'candidate') {
+      objectsByRepositoryKey.set(
+        key,
+        reconcileDirectWinnerSubtype(resolution, existing),
+      );
+      return;
+    }
+    if (precedence === 'existing') {
+      objectsByRepositoryKey.set(
+        key,
+        reconcileDirectWinnerSubtype(existing, resolution),
+      );
+      return;
+    }
+  }
   const merged = existing
-    ? collapseProgFamilyResolutions(existing, resolution)
+    ? collapseSubtypeFamilyResolutions(existing, resolution)
     : resolution;
   if (merged) objectsByRepositoryKey.set(key, merged);
 }
@@ -118,16 +197,17 @@ function shouldUseOrdinaryResolution(
   resolution: TransportObjectResolution,
 ): boolean {
   if (!existing) return true;
-  if (!isDirectMsagRepositoryRow(resolution.original, resolution.repository)) {
+  if (!isDirectOwnerRepositoryRow(resolution.original, resolution.repository)) {
     return false;
   }
-  return !isDirectMsagRepositoryRow(existing.original, existing.repository);
+  return !isDirectOwnerRepositoryRow(existing.original, existing.repository);
 }
 
 /**
- * Collapse same-repository rows deterministically. PROG-family subtypes share
- * one repository namespace and use subtype-aware reconciliation; MSAG is the
- * scoped ownership exception to first-match deduplication.
+ * Collapse same-repository rows deterministically. PROG- and TABL-family
+ * subtypes share one repository namespace and use subtype-aware
+ * reconciliation; direct R3TR owner rows (MSAG, DOMA, DTEL, TABL family)
+ * supersede indirect LIMU leaf rows regardless of encounter order.
  */
 export function dedupeRepositoryResolutions(
   selectedResolutions: TransportObjectResolution[],

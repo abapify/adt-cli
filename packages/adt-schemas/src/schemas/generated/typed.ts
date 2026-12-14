@@ -57,6 +57,7 @@ import type { AuthObjectSchema } from './types/sap/authObject.types';
 import type { AuthDefaultSchema } from './types/sap/authDefault.types';
 import type { HttpServiceContentDataSchema } from './types/sap/httpServiceContentData.types';
 import type { ServicebindingSchema } from './types/sap/servicebinding.types';
+import type { KtdObjectSchema } from './types/sap/ktdObject.types';
 import type { DataelementWrapperSchema } from './types/custom/dataelementWrapper.types';
 import type { BlueSourceSchema } from './types/custom/blueSource.types';
 import type { AtomExtendedSchema } from './types/custom/atomExtended.types';
@@ -210,6 +211,9 @@ export const httpServiceContentData: TypedSchema<HttpServiceContentDataSchema> =
 import _servicebinding from './schemas/sap/servicebinding';
 export const servicebinding: TypedSchema<ServicebindingSchema> =
   typedSchema<ServicebindingSchema>(_servicebinding);
+import _ktdObject from './schemas/sap/ktdObject';
+export const ktdObject: TypedSchema<KtdObjectSchema> =
+  typedSchema<KtdObjectSchema>(_ktdObject);
 
 // Custom schemas
 import _dataelementWrapper from './schemas/custom/dataelementWrapper';

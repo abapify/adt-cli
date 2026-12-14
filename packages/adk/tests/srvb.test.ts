@@ -114,6 +114,37 @@ describe('AdkServiceBinding', () => {
     });
   });
 
+  describe('optional metadata getters', () => {
+    it('returns undefined (never empty string) when evidence is absent', () => {
+      const { ctx } = createCtx();
+      const obj = new AdkServiceBinding(ctx, {
+        name: 'ZUI_MOCK_SRVB',
+        description: 'AFF-deserialized binding',
+      });
+
+      expect(obj.originalLanguage).toBeUndefined();
+      expect(obj.abapLanguageVersion).toBeUndefined();
+      expect(obj.bindingType).toBeUndefined();
+      expect(obj.bindingTypeCategory).toBeUndefined();
+      expect(obj.package).toBeUndefined();
+    });
+
+    it('trims package evidence and returns undefined when blank', () => {
+      const { ctx } = createCtx();
+      const blank = new AdkServiceBinding(ctx, {
+        name: 'ZUI_MOCK_SRVB',
+        packageRef: { name: '   ' },
+      });
+      expect(blank.package).toBeUndefined();
+
+      const padded = new AdkServiceBinding(ctx, {
+        name: 'ZUI_MOCK_SRVB',
+        packageRef: { name: ' ZPACKAGE ' },
+      });
+      expect(padded.package).toBe('ZPACKAGE');
+    });
+  });
+
   describe('getMetadata', () => {
     it('calls businessservices.bindings.get with object name', async () => {
       const { ctx, bindings } = createCtx({ foo: 'bar' });

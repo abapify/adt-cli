@@ -165,6 +165,12 @@ export {
   AdkTransaction,
   type TransactionData,
 } from './objects/repository/tran';
+export {
+  AdkKtdDocument,
+  type KtdDocumentData,
+  type KtdDocumentElementRow,
+  type KtdDocumentInstructionRow,
+} from './objects/repository/sktd';
 
 // Include types and class
 export type {

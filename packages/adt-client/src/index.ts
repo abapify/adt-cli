@@ -113,6 +113,8 @@ export type {
   AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
+  KtdDocumentResponse,
+  KtdDocumentPayload,
 } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts
@@ -195,4 +197,11 @@ export {
   type UsageReference,
   type UsageReferencesResult,
   type FindUsageReferencesOptions,
+  KtdDocumentsService,
+  KtdDocumentUnsupportedError,
+  createKtdDocumentsService,
+  validateKtdDocumentCollectionHref,
+  hasInvalidKtdDocumentName,
+  type KtdDocumentReadResult,
+  type KtdDocumentUnsupportedErrorCode,
 } from './services';

@@ -46,6 +46,7 @@ export { default as authObject } from './authObject';
 export { default as authDefault } from './authDefault';
 export { default as httpServiceContentData } from './httpServiceContentData';
 export { default as servicebinding } from './servicebinding';
+export { default as ktdObject } from './ktdObject';
 export { default as xml } from './xml';
 export { default as abapoo } from './abapoo';
 export { default as abapsource } from './abapsource';

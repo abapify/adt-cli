@@ -1,5 +1,6 @@
 import { FormatMaterializationError } from '@abapify/adt-plugin';
 import type { SerializedFile } from './base';
+import { encodeAffObjectName } from '../filename-parser';
 
 type SourceObject = { getSource?: () => Promise<string> | string };
 
@@ -59,12 +60,13 @@ export function buildAffJson(
  */
 export function createAffSourceFile<T>(
   ctx: {
-    getObjectName: (obj: T) => string;
     fileExtension: string;
     createFile: (path: string, content: string) => SerializedFile;
   },
   params: {
     object: T;
+    /** AFF filename name segment (`(ns)name` for namespaced objects). */
+    name: string;
     source: string | undefined;
     suppliedSource: string | undefined;
     sourceExt: string;
@@ -72,10 +74,9 @@ export function createAffSourceFile<T>(
 ): SerializedFile[] {
   if (params.source === undefined) return [];
   if (params.suppliedSource === undefined && params.source === '') return [];
-  const name = ctx.getObjectName(params.object);
   return [
     ctx.createFile(
-      `${name}.${ctx.fileExtension}.${params.sourceExt}`,
+      `${params.name}.${ctx.fileExtension}.${params.sourceExt}`,
       params.source,
     ),
   ];
@@ -114,10 +115,13 @@ export async function serializeAffSource<
   },
 ): Promise<SerializedFile[]> {
   const source = await resolveMainSource(object, options, config.typeLabel);
-  const name = ctx.getObjectName(object);
+  // AFF filenames encode namespaced names as `(ns)name` — never the legacy
+  // `#ns#` escaping that ctx.getObjectName applies.
+  const name = encodeAffObjectName(object.name);
   return [
     ...createAffSourceFile(ctx, {
       object,
+      name,
       source,
       suppliedSource: options?.main,
       sourceExt: config.sourceExt,

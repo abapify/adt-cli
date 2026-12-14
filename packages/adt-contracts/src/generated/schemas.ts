@@ -60,6 +60,7 @@ export const httpServiceContentData = toSpeciSchema(
 );
 export const includes = toSpeciSchema(adtSchemas.includes);
 export const interfaces = toSpeciSchema(adtSchemas.interfaces);
+export const ktdObject = toSpeciSchema(adtSchemas.ktdObject);
 export const log = toSpeciSchema(adtSchemas.log);
 export const logpoint = toSpeciSchema(adtSchemas.logpoint);
 export const messageClass = toSpeciSchema(adtSchemas.messageClass);

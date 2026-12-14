@@ -10,6 +10,7 @@
 import { bdef } from '../../schemas/generated';
 import { createHandler, type SerializedFile } from './base';
 import { affFromAffJson } from './source-resolver';
+import { encodeAffObjectName } from '../filename-parser';
 
 type AffFirstLike = {
   name: string;
@@ -40,7 +41,9 @@ export function createAffFirstHandler(type: string, ext: string) {
       };
       return Promise.resolve([
         ctx.createFile(
-          `${ctx.getObjectName(object)}.${ext}.json`,
+          // AFF filenames encode namespaced names as `(ns)name` — never the
+          // legacy `#ns#` escaping that ctx.getObjectName applies.
+          `${encodeAffObjectName(object.name)}.${ext}.json`,
           `${JSON.stringify({ formatVersion: '1', header }, null, 2)}\n`,
         ),
       ]);
