@@ -153,4 +153,7 @@ jobs:
           [ -d node_modules ] || bun install --frozen-lockfile --ignore-scripts
           ./node_modules/.bin/nx run-many -t deps-check --verbose=false --parallel=6
       - run: ./node_modules/.bin/nx-cloud fix-ci
-        if: always() && env.NX_CLOUD_ACCESS_TOKEN != '' && steps.changes.outputs.has-code-changes == 'true'
+        # fix-ci was never supposed to be active: the Nx Cloud org is
+        # disabled, so the client download fails every code-changing run.
+        # Kept verbatim (condition hard-disabled) for easy re-enable.
+        if: false && always() && env.NX_CLOUD_ACCESS_TOKEN != '' && steps.changes.outputs.has-code-changes == 'true'
