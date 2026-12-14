@@ -3,6 +3,7 @@ import { cliReferenceDocs, mcpToolDocs } from './sidebars.generated';
 
 const cliCommands = [
   'cli/overview',
+  'cli/workflow-demo',
   'cli/abap-run',
   'cli/aunit',
   'cli/auth',

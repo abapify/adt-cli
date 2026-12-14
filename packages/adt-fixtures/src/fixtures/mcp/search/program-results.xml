@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic minimal quickSearch fixture for the scripted CLI workflow demo. Matches the sanitized ZTEST_PROGRAM metadata fixture; not a live SAP capture. -->
+<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/programs/programs/ztest_program" adtcore:type="PROG/P" adtcore:name="ZTEST_PROGRAM" adtcore:description="Test Program" adtcore:packageName="$TMP" />
+</adtcore:objectReferences>

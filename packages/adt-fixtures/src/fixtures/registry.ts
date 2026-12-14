@@ -224,6 +224,7 @@ export const registry = {
     session: 'mcp/session/session.json',
     systeminfo: 'mcp/systeminfo/systeminfo.json',
     search: 'mcp/search/results.xml',
+    searchProgram: 'mcp/search/program-results.xml',
     grep: 'mcp/grep/results.json',
     transport: {
       list: 'mcp/transport/list.xml',
@@ -241,6 +242,7 @@ export const registry = {
     },
     source: {
       class: 'mcp/source/class.abap',
+      program: 'mcp/source/program.abap',
       testClasses: 'mcp/source/testclasses.abap',
     },
     lockResponse: 'mcp/lock/response.xml',

@@ -268,6 +268,7 @@ export interface LoadedFixtures {
   session: string;
   systeminfo: string;
   search: string;
+  searchProgram: string;
   grep: string;
   transportList: string;
   transportSingle: string;
@@ -286,6 +287,7 @@ export interface LoadedFixtures {
   atcFormtemplate: string;
   atcDocumentation: string;
   sourceClass: string;
+  sourceProgram: string;
   sourceTestClasses: string;
   lockResponse: string;
   activationResult: string;
@@ -386,6 +388,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     session,
     systeminfo,
     search,
+    searchProgram,
     grep,
     transportList,
     transportSingle,
@@ -400,6 +403,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     atcFormtemplate,
     atcDocumentation,
     sourceClass,
+    sourceProgram,
     sourceTestClasses,
     lockResponse,
     activationResult,
@@ -477,6 +481,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     fixtures.core.http.session.load(),
     m.systeminfo.load(),
     m.search.load(),
+    m.searchProgram.load(),
     m.grep.load(),
     m.transport.list.load(),
     fixtures.transport.single.load(),
@@ -491,6 +496,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     m.atc.formtemplate.load(),
     m.atc.documentation.load(),
     m.source.class.load(),
+    m.source.program.load(),
     m.source.testClasses.load(),
     m.lockResponse.load(),
     m.activationResult.load(),
@@ -569,6 +575,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     session,
     systeminfo,
     search,
+    searchProgram,
     grep,
     transportList,
     transportSingle,
@@ -590,6 +597,7 @@ export async function loadRouteFixtures(): Promise<LoadedFixtures> {
     atcFormtemplate,
     atcDocumentation,
     sourceClass,
+    sourceProgram,
     sourceTestClasses,
     lockResponse,
     activationResult,
@@ -898,6 +906,13 @@ function matchInformationSystemRoutes(
       return {
         status: 200,
         body: f.badiImplementationsSearch,
+        contentType: 'application/xml',
+      };
+    }
+    if (query === 'ZTEST_PROGRAM') {
+      return {
+        status: 200,
+        body: f.searchProgram,
         contentType: 'application/xml',
       };
     }
@@ -2342,6 +2357,17 @@ function matchSourceAndLockRoutes(
       body: f.sourceTestClasses,
       contentType: 'text/plain',
     };
+  }
+
+  // Demo program source read — keep this narrow route ahead of the generic
+  // source fallback so checkout/diff use the same coherent object identity.
+  if (
+    m === 'GET' &&
+    /^\/sap\/bc\/adt\/programs\/programs\/ztest_program\/source\/main(?:\?|$)/i.test(
+      url,
+    )
+  ) {
+    return { status: 200, body: f.sourceProgram, contentType: 'text/plain' };
   }
 
   // Source read — GET .../source/main

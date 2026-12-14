@@ -62,6 +62,7 @@ const xml = await load('transport/single.xml');
 
 - `fixtures/xslt/single.xml` is a synthetic/schema-shaped sanitized mock because no real sanitized SAP capture is currently available. Its header must keep that boundary explicit, and it must be replaced when suitable capture evidence becomes available.
 - `fixtures/transactions/z_aff_example_tran.tran.json` is the exact upstream SAP/abap-file-formats TRAN v1 example, not a live SAP `/source/main` capture. It is authoritative AFF shape evidence only and must not be presented as live-system proof.
+- `fixtures/mcp/search/program-results.xml` and `fixtures/mcp/source/program.abap` are synthetic coherent fixtures for the scripted CLI workflow demo because no sanitized live SAP capture provides the same `ZTEST_PROGRAM` search/source pair. Their in-file headers must keep that boundary explicit, and they must not be presented as live-system proof.
 
 ## Directory Structure
 
