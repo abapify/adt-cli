@@ -6,8 +6,10 @@ The demo is a repository-local TypeScript runner plus a small shell entrypoint.
 The runner imports `createMockAdtServer` from `@abapify/adt-fixtures`, starts it
 on an ephemeral localhost port, creates a temporary workspace containing an
 `adt.config.js`, and sets `HOME` to an isolated temporary directory for every
-CLI child process. This proves the real CLI auth/session behavior without
-reading or mutating a developer's `~/.adt` state.
+CLI child process. This proves the real CLI auth-command and session-state flow
+without reading or mutating a developer's `~/.adt` state. It does not prove
+credential verification: the mock session endpoint accepts the fixture login
+without validating the password.
 
 The demo workspace config intentionally uses:
 

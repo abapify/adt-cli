@@ -101,6 +101,9 @@ the mismatch as a regression.
 ## Current limitations
 
 - The fixture server is intentionally narrow and does not emulate SAP broadly.
+- The mock session endpoint accepts the fixture login without password
+  verification. The auth step therefore covers CLI session/config flow, not
+  credential validation semantics.
 - The transcript captures the current dependency warning emitted on stderr by
   the real CLI rather than hiding it; this keeps the evidence faithful.
 - The diff command's generic status text says `Fetching ... from SAP`; in this

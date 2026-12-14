@@ -3,7 +3,9 @@
 > **Evidence boundary:** every command below is real CLI execution against the
 > repository's fixture-backed mock ADT server. This is **not** live SAP or BTP
 > evidence. `MOCK`, `TESTUSER`, `MOCK_PASSWORD`, and `ZTEST_PROGRAM` are
-> fixture identities only.
+> fixture identities only. The mock session endpoint accepts the fixture login
+> without password verification, so the auth step covers CLI session/config flow
+> rather than credential validation semantics.
 >
 > Dynamic local values are normalized as `<EPHEMERAL_PORT>`,
 > `<DEMO_WORKSPACE>`, `<DEMO_HOME>`, and `<REPO_ROOT>` when this transcript
