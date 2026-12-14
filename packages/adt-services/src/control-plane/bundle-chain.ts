@@ -11,6 +11,13 @@ import {
 } from './types';
 import { contractError, parseIsoTimestamp } from './validate-core';
 
+function payloadFamilyValue<T>(
+  value: Readonly<Partial<Record<ControlPlanePayloadFamily, T>>>,
+  family: ControlPlanePayloadFamily,
+): T | undefined {
+  return Object.getOwnPropertyDescriptor(value, family)?.value as T | undefined;
+}
+
 function selectedValueMismatches<T>(
   selected: T | undefined,
   actual: T | undefined,
@@ -221,10 +228,16 @@ function rollbackPinMismatches(
   pins: ControlPlaneRollbackValidationInput['pins'],
   target: RollbackTargetRef,
 ): boolean {
-  if (pins.targetPayloadGenerations[target.family] !== target.generation) {
+  if (
+    payloadFamilyValue(pins.targetPayloadGenerations, target.family) !==
+    target.generation
+  ) {
     return true;
   }
-  return pins.targetPayloadDigests[target.family] !== target.digest;
+  return (
+    payloadFamilyValue(pins.targetPayloadDigests, target.family) !==
+    target.digest
+  );
 }
 
 function validateRollbackPinMatches(
@@ -239,13 +252,16 @@ function validateRollbackPinMatches(
       `Rollback metadata for ${target.family} does not match externally supplied pins.`,
     );
   }
-  if (bundle.policyGenerations[target.family] !== target.generation) {
+  if (
+    payloadFamilyValue(bundle.policyGenerations, target.family) !==
+    target.generation
+  ) {
     contractError(
       'CP_ROLLBACK_GENERATION_MISMATCH',
       `Rollback payload generation for ${target.family} does not match its target pin.`,
     );
   }
-  if (payloadDigests[target.family] !== target.digest) {
+  if (payloadFamilyValue(payloadDigests, target.family) !== target.digest) {
     contractError(
       'CP_ROLLBACK_DIGEST_MISMATCH',
       `Rollback payload digest for ${target.family} does not match its target pin.`,
@@ -261,8 +277,11 @@ function validateRollbackFamilyPin(
 ): void {
   const rollback = bundle.rollback;
   if (rollback === undefined) return;
-  const generation = rollback.targetPayloadGenerations[family];
-  const digest = rollback.targetPayloadDigests[family];
+  const generation = payloadFamilyValue(
+    rollback.targetPayloadGenerations,
+    family,
+  );
+  const digest = payloadFamilyValue(rollback.targetPayloadDigests, family);
   if (!hasRollbackTarget(generation, digest)) return;
   validateRollbackPinMatches(bundle, payloadDigests, rollbackValidation, {
     family,
@@ -277,7 +296,8 @@ function pinnedFamilies(pins: {
   >;
 }): readonly ControlPlanePayloadFamily[] {
   return CONTROL_PLANE_PAYLOAD_FAMILIES.filter(
-    (family) => pins.targetPayloadGenerations[family] !== undefined,
+    (family) =>
+      payloadFamilyValue(pins.targetPayloadGenerations, family) !== undefined,
   );
 }
 
@@ -294,7 +314,7 @@ function validateRollbackPinSetMatches(
       'Bundle rollback metadata must pin exactly the externally supplied last-known-good payload family set.',
     );
   }
-  if (expected.some((family, index) => family !== actual[index])) {
+  if (expected.some((family, index) => family !== actual.at(index))) {
     contractError(
       'CP_ROLLBACK_PIN_SET_MISMATCH',
       'Bundle rollback metadata must pin exactly the externally supplied last-known-good payload family set.',

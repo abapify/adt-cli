@@ -35,16 +35,16 @@ const DATE_TIME_SEPARATORS = Object.freeze([
 ] as const);
 
 const COMPONENT_RANGES: readonly {
-  readonly key: keyof Omit<IsoTimestampComponents, 'day'>;
+  readonly read: (components: IsoTimestampComponents) => number;
   readonly min: number;
   readonly max: number;
 }[] = Object.freeze([
-  { key: 'month', min: 1, max: 12 },
-  { key: 'hour', min: 0, max: 23 },
-  { key: 'minute', min: 0, max: 59 },
-  { key: 'second', min: 0, max: 59 },
-  { key: 'offsetHour', min: 0, max: 23 },
-  { key: 'offsetMinute', min: 0, max: 59 },
+  { read: (components) => components.month, min: 1, max: 12 },
+  { read: (components) => components.hour, min: 0, max: 23 },
+  { read: (components) => components.minute, min: 0, max: 59 },
+  { read: (components) => components.second, min: 0, max: 59 },
+  { read: (components) => components.offsetHour, min: 0, max: 23 },
+  { read: (components) => components.offsetMinute, min: 0, max: 59 },
 ]);
 
 function isDigit(character: string | undefined): boolean {
@@ -59,7 +59,7 @@ function isDigit(character: string | undefined): boolean {
 function hasDigitsAt(value: string, start: number, count: number): boolean {
   if (start + count > value.length) return false;
   for (let offset = 0; offset < count; offset += 1) {
-    if (!isDigit(value[start + offset])) return false;
+    if (!isDigit(value.charAt(start + offset))) return false;
   }
   return true;
 }
@@ -71,7 +71,7 @@ function hasDateTimeShape(value: string): boolean {
       hasDigitsAt(value, start, count),
     ) &&
     DATE_TIME_SEPARATORS.every(
-      ([index, character]) => value[index] === character,
+      ([index, character]) => value.charAt(index) === character,
     )
   );
 }
@@ -80,10 +80,10 @@ function consumeFractionalSeconds(
   value: string,
   startIndex: number,
 ): number | undefined {
-  if (value[startIndex] !== '.') return startIndex;
+  if (value.charAt(startIndex) !== '.') return startIndex;
   const firstDigitIndex = startIndex + 1;
   let endIndex = firstDigitIndex;
-  while (endIndex < value.length && isDigit(value[endIndex])) {
+  while (endIndex < value.length && isDigit(value.charAt(endIndex))) {
     endIndex += 1;
   }
   const digitCount = endIndex - firstDigitIndex;
@@ -94,7 +94,7 @@ function consumeFractionalSeconds(
 function hasNumericOffsetShape(value: string, startIndex: number): boolean {
   return (
     hasDigitsAt(value, startIndex + 1, 2) &&
-    value[startIndex + 3] === ':' &&
+    value.charAt(startIndex + 3) === ':' &&
     hasDigitsAt(value, startIndex + 4, 2)
   );
 }
@@ -103,10 +103,10 @@ function consumeOffset(
   value: string,
   startIndex: number,
 ): OffsetParseResult | undefined {
-  if (value[startIndex] === 'Z') {
+  if (value.charAt(startIndex) === 'Z') {
     return { nextIndex: startIndex + 1, offsetHour: 0, offsetMinute: 0 };
   }
-  if (value[startIndex] !== '+' && value[startIndex] !== '-') {
+  if (value.charAt(startIndex) !== '+' && value.charAt(startIndex) !== '-') {
     return undefined;
   }
   if (!hasNumericOffsetShape(value, startIndex)) return undefined;
@@ -163,9 +163,10 @@ function daysInMonth(year: number, month: number): number {
 }
 
 function hasInvalidComponentRange(components: IsoTimestampComponents): boolean {
-  return COMPONENT_RANGES.some(
-    ({ key, min, max }) => components[key] < min || components[key] > max,
-  );
+  return COMPONENT_RANGES.some(({ read, min, max }) => {
+    const value = read(components);
+    return value < min || value > max;
+  });
 }
 
 function assertTimestampComponents(

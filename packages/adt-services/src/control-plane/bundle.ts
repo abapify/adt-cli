@@ -27,7 +27,6 @@ import {
 import { verifyControlPlaneSignature } from './signature';
 import {
   CONTROL_PLANE_BUNDLE_SCHEMA_VERSION,
-  CONTROL_PLANE_PAYLOAD_FAMILIES,
   CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS,
   type ControlPlaneBundle,
   type ControlPlaneBundleValidationInput,
@@ -58,11 +57,14 @@ import {
 function payloadDigestMap(
   payloads: ControlPlanePayloads,
 ): Record<ControlPlanePayloadFamily, string> {
-  const result = {} as Record<ControlPlanePayloadFamily, string>;
-  for (const family of CONTROL_PLANE_PAYLOAD_FAMILIES) {
-    result[family] = digestControlPlaneJson(payloads[family]);
-  }
-  return result;
+  return {
+    serverCeilings: digestControlPlaneJson(payloads.serverCeilings),
+    identityRoleScopes: digestControlPlaneJson(payloads.identityRoleScopes),
+    quotaPolicy: digestControlPlaneJson(payloads.quotaPolicy),
+    pruningPolicy: digestControlPlaneJson(payloads.pruningPolicy),
+    auditExport: digestControlPlaneJson(payloads.auditExport),
+    validationPolicy: digestControlPlaneJson(payloads.validationPolicy),
+  };
 }
 
 function signedPayloadFromRecord(
@@ -74,30 +76,64 @@ function signedPayloadFromRecord(
   return signed;
 }
 
+function payloadArtifact(
+  artifactType: ControlPlanePayloadFamily,
+  generation: number,
+  digest: string,
+  schemaVersion: string,
+): ControlPlaneValidationArtifact {
+  return Object.freeze({ artifactType, generation, digest, schemaVersion });
+}
+
 function buildArtifacts(
   digest: string,
   bundle: ControlPlaneBundle,
   payloadDigests: Readonly<Record<ControlPlanePayloadFamily, string>>,
 ): readonly ControlPlaneValidationArtifact[] {
-  const artifacts: ControlPlaneValidationArtifact[] = [
+  return Object.freeze([
     Object.freeze({
       artifactType: 'bundle',
       generation: bundle.generation,
       digest,
       schemaVersion: CONTROL_PLANE_BUNDLE_SCHEMA_VERSION,
     }),
-  ];
-  for (const family of CONTROL_PLANE_PAYLOAD_FAMILIES) {
-    artifacts.push(
-      Object.freeze({
-        artifactType: family,
-        generation: bundle.policyGenerations[family],
-        digest: payloadDigests[family],
-        schemaVersion: CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS[family],
-      }),
-    );
-  }
-  return Object.freeze(artifacts);
+    payloadArtifact(
+      'serverCeilings',
+      bundle.policyGenerations.serverCeilings,
+      payloadDigests.serverCeilings,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.serverCeilings,
+    ),
+    payloadArtifact(
+      'identityRoleScopes',
+      bundle.policyGenerations.identityRoleScopes,
+      payloadDigests.identityRoleScopes,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.identityRoleScopes,
+    ),
+    payloadArtifact(
+      'quotaPolicy',
+      bundle.policyGenerations.quotaPolicy,
+      payloadDigests.quotaPolicy,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.quotaPolicy,
+    ),
+    payloadArtifact(
+      'pruningPolicy',
+      bundle.policyGenerations.pruningPolicy,
+      payloadDigests.pruningPolicy,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.pruningPolicy,
+    ),
+    payloadArtifact(
+      'auditExport',
+      bundle.policyGenerations.auditExport,
+      payloadDigests.auditExport,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.auditExport,
+    ),
+    payloadArtifact(
+      'validationPolicy',
+      bundle.policyGenerations.validationPolicy,
+      payloadDigests.validationPolicy,
+      CONTROL_PLANE_PAYLOAD_SCHEMA_VERSIONS.validationPolicy,
+    ),
+  ]);
 }
 
 function validateEnvelopePayloadSet(input: Record<string, unknown>): {

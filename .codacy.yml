@@ -27,7 +27,16 @@ engines:
       # CSSLint does not support CSS custom properties used by Docusaurus/Infima
       - 'website/src/css/custom.css'
   eslint-8:
-    exclude_paths: []
+    exclude_paths:
+      # eslint-plugin-security-node crashes the whole Codacy ESLint container on
+      # TypeScript try/finally functions in these files, preventing all ESLint
+      # results from being produced. Exclude only the crashing inputs until the
+      # upstream rule handles try/finally without a catch handler.
+      - 'packages/adt-services/src/services/object-clone/service.ts'
+      - 'packages/adt-server/src/request-handler.ts'
+      # Same engine crash in the JavaScript pass: detect-unhandled-event-errors
+      # reads loc from an undefined node while scanning this Netlify helper.
+      - 'website/scripts/netlify-ignore.cjs'
   remark-lint:
     # Excluded entirely: it is the only engine producing issues here, and the
     # SARIF formatter crashes (MalformedInputException) while serialising its

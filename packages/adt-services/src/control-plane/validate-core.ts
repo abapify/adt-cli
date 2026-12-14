@@ -62,7 +62,10 @@ function fieldPath(key: string, path: string): string {
   return `${path}.${key}`;
 }
 
-function ownFieldValue(value: Record<string, unknown>, key: string): unknown {
+export function ownFieldValue(
+  value: Record<string, unknown>,
+  key: string,
+): unknown {
   return Object.getOwnPropertyDescriptor(value, key)?.value;
 }
 

@@ -12,7 +12,7 @@ import {
 } from './index';
 import { createControlPlaneTestFixture } from './fixtures';
 import { finalizeReport } from './validation-report';
-import { parseIsoTimestamp } from './validate-core';
+import { ownFieldValue, parseIsoTimestamp } from './validate-core';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -679,15 +679,16 @@ describe('safe baseline and rollback chain validation', () => {
     const generations = Object.fromEntries(
       CONTROL_PLANE_PAYLOAD_FAMILIES.map((family) => [
         family,
-        (fixture.unsignedBundle.policyGenerations as Record<string, number>)[
-          family
-        ],
+        ownFieldValue(
+          fixture.unsignedBundle.policyGenerations as Record<string, number>,
+          family,
+        ),
       ]),
     ) as ControlPlaneRollbackPins['targetPayloadGenerations'];
     const digests = Object.fromEntries(
       CONTROL_PLANE_PAYLOAD_FAMILIES.map((family) => [
         family,
-        digestControlPlaneJson(payloads[family]),
+        digestControlPlaneJson(ownFieldValue(payloads, family)),
       ]),
     ) as ControlPlaneRollbackPins['targetPayloadDigests'];
     const pins: ControlPlaneRollbackPins = {

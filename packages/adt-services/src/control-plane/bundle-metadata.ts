@@ -22,6 +22,7 @@ import {
   optionalArrayField,
   optionalEnumField,
   optionalStringField,
+  ownFieldValue,
   requireStringField,
 } from './validate-core';
 
@@ -205,6 +206,19 @@ interface ValidatedRollbackPin {
   readonly digest: string;
 }
 
+function assignPayloadFamilyValue<T>(
+  target: Partial<Record<ControlPlanePayloadFamily, T>>,
+  family: ControlPlanePayloadFamily,
+  value: T,
+): void {
+  Object.defineProperty(target, family, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 function validateRollbackGeneration(
   generation: unknown,
   input: RollbackPinFamilyInput,
@@ -252,11 +266,11 @@ function validateRollbackPinFamily(
   input: RollbackPinFamilyInput,
 ): ValidatedRollbackPin | undefined {
   const generation = validateRollbackGeneration(
-    input.generationsValue[input.family],
+    ownFieldValue(input.generationsValue, input.family),
     input,
   );
   const digest = validateRollbackDigest(
-    input.digestsValue[input.family],
+    ownFieldValue(input.digestsValue, input.family),
     input,
   );
   if (rollbackPinIncomplete(generation, digest)) {
@@ -308,8 +322,8 @@ export function validateRollbackPins(
       path,
     });
     if (pin === undefined) continue;
-    targetPayloadGenerations[family] = pin.generation;
-    targetPayloadDigests[family] = pin.digest;
+    assignPayloadFamilyValue(targetPayloadGenerations, family, pin.generation);
+    assignPayloadFamilyValue(targetPayloadDigests, family, pin.digest);
   }
   if (Object.keys(targetPayloadGenerations).length === 0) {
     contractError(

@@ -97,7 +97,7 @@ function assertArrayJsonValue(
         `Sparse array slot at ${context.path}/${index} is not JSON-compatible.`,
       );
     }
-    assertJsonValue(value[index], childContext(context, index));
+    assertJsonValue(value.at(index), childContext(context, index));
   }
   context.seen.delete(value);
 }
@@ -156,7 +156,7 @@ function canonicalizeScalar(value: unknown): string | undefined {
 function canonicalizeArray(value: readonly unknown[]): string {
   const serialized: string[] = [];
   for (let index = 0; index < value.length; index += 1) {
-    serialized.push(canonicalizeValue(value[index]));
+    serialized.push(canonicalizeValue(value.at(index)));
   }
   return `[${serialized.join(',')}]`;
 }
