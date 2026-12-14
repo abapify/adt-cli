@@ -327,8 +327,9 @@ function skippedOwnerSet(report: CoverageReport): Set<string> {
     );
     const [owner] = matchedOwners;
     // Ambiguous owner matches inherit nothing: two different repository
-    // owners cannot both be proven by one skipped leaf.
-    if (matchedOwners.size === 1 && owner !== undefined) owners.add(owner);
+    // owners cannot both be proven by one skipped leaf. A single match
+    // always carries a defined owner, so no extra guard is needed.
+    if (matchedOwners.size === 1) owners.add(owner);
   }
   return owners;
 }

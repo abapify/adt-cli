@@ -1211,22 +1211,23 @@ function siblingScopeBoundsFromVersions(
 ): DerivedScopeBoundary | undefined {
   if (versions.length === 0) return undefined;
   const boundary: DerivedScopeBoundary = {};
-  const numericIds = versions.map((version) => numericVersionId(version.id));
-  if (numericIds.every((numericId) => numericId !== undefined)) {
+  const numericVersions = versions.flatMap((version) => {
+    const numericId = numericVersionId(version.id);
+    return numericId === undefined ? [] : [{ version, numericId }];
+  });
+  if (numericVersions.length === versions.length) {
     let newestNumeric = -1;
     let oldestNumeric = Number.MAX_SAFE_INTEGER;
-    versions.forEach((version, index) => {
-      const numeric = numericIds[index];
-      if (numeric === undefined) return;
-      if (numeric > newestNumeric) {
-        newestNumeric = numeric;
+    for (const { version, numericId } of numericVersions) {
+      if (numericId > newestNumeric) {
+        newestNumeric = numericId;
         boundary.headId = version.id;
       }
-      if (numeric < oldestNumeric) {
-        oldestNumeric = numeric;
+      if (numericId < oldestNumeric) {
+        oldestNumeric = numericId;
         boundary.baseId = version.id;
       }
-    });
+    }
   }
   const updatedAtMs = versions.map(versionUpdatedAtMs);
   if (updatedAtMs.every(Number.isFinite)) {
@@ -1265,17 +1266,15 @@ function deriveScopeSelection(
     oldestInScopeMs !== undefined &&
     allDated
   ) {
-    const head = ordered.find((_, index) => {
-      const timestamp = feedTimestamps[index];
-      return timestamp !== undefined && timestamp <= newestInScopeMs;
-    });
+    const head = ordered.find(
+      (version) => versionUpdatedAtMs(version) <= newestInScopeMs,
+    );
     // The base must PRECEDE the scope: a version stamped exactly at the
     // oldest in-scope timestamp cannot prove it was not the in-scope edit
     // itself, so a tie stays ambiguous instead of being materialized.
-    const base = ordered.find((_, index) => {
-      const timestamp = feedTimestamps[index];
-      return timestamp !== undefined && timestamp < oldestInScopeMs;
-    });
+    const base = ordered.find(
+      (version) => versionUpdatedAtMs(version) < oldestInScopeMs,
+    );
     // An untouched sibling must resolve to ONE pre-scope version on both
     // boundaries: differing ids mean a foreign (out-of-scope) transport
     // edited this component inside the sibling window — never fabricate
@@ -2593,7 +2592,7 @@ function ddicLimuOwnerUnresolved(
 /** The DDIC URI collection prefix per LIMU type. TABD accepts both the table
  * and the structure collection; TABT additionally accepts the technical
  * settings collection. */
-const DDIC_LIMU_URI_PREFIXES: Record<string, readonly string[]> = {
+const DDIC_LIMU_URI_PREFIXES: Record<string, readonly string[] | undefined> = {
   DOMD: ['/sap/bc/adt/ddic/domains/'],
   DTED: ['/sap/bc/adt/ddic/dataelements/'],
   TABD: ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/structures/'],
@@ -2610,7 +2609,7 @@ function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
 
 /** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
  * closed instead of guessing. */
-const DDIC_LIMU_WBTYPES: Record<string, readonly string[]> = {
+const DDIC_LIMU_WBTYPES: Record<string, readonly string[] | undefined> = {
   DOMD: ['DOMA', 'DOMD'],
   DTED: ['DTEL', 'DTED'],
   TABD: ['TABL', 'TABD', 'TABL/DT', 'TABL/DS'],
@@ -2664,8 +2663,8 @@ function ddicLimuUriEvidence(
     };
   }
   const path = validatedUri.replace(/[?#].*$/, '');
-  const prefix = DDIC_LIMU_URI_PREFIXES[rawType]?.find((candidate) =>
-    path.startsWith(candidate),
+  const prefix = ddicRecordValue(DDIC_LIMU_URI_PREFIXES, rawType)?.find(
+    (candidate) => path.startsWith(candidate),
   );
   if (!prefix) {
     return {
@@ -2692,12 +2691,26 @@ function ddicLimuUriEvidence(
  * bare leaf name. Leaf rows never carry deletion evidence for their whole
  * repository owner, so `isDeleted` stays false.
  */
+/** Guarded record read for the DDIC evidence tables: absent keys stay
+ * undefined and dynamic keys stay injection-safe. */
+function ddicRecordValue(
+  record: Record<string, readonly string[] | undefined>,
+  key: string,
+): readonly string[] | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key)
+    ? record[key]
+    : undefined;
+}
+
 function resolveDdicLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  if (pgmid !== 'LIMU' || DDIC_LIMU_URI_PREFIXES[rawType] === undefined) {
+  if (
+    pgmid !== 'LIMU' ||
+    ddicRecordValue(DDIC_LIMU_URI_PREFIXES, rawType) === undefined
+  ) {
     return undefined;
   }
   const normalizedName = reference.name.trim().toUpperCase();
@@ -2708,7 +2721,7 @@ function resolveDdicLimuReference(
     );
   }
   const wbtype = reference.wbtype?.trim().toUpperCase() || undefined;
-  const allowedWbtypes = DDIC_LIMU_WBTYPES[rawType] ?? [];
+  const allowedWbtypes = ddicRecordValue(DDIC_LIMU_WBTYPES, rawType) ?? [];
   if (wbtype !== undefined && !allowedWbtypes.includes(wbtype)) {
     return ddicLimuOwnerUnresolved(
       reference,
