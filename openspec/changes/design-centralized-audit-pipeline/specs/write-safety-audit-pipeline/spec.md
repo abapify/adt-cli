@@ -82,12 +82,21 @@ The target design SHALL treat producer sequence as ordering evidence only within
 
 ### Requirement: Retry, duplication, and activation de-duplication boundaries
 
-Export delivery SHALL be designed as at-least-once. Redelivery SHALL preserve logical event and producer sequence identity. Central deduplication SHALL use structured tuple keys or canonical encoded equivalents, not ambiguous bare string concatenation. Activation-scoped effective de-duplication SHALL NOT suppress distinct retries, activations, transports, objects, or evaluation points.
+Export delivery SHALL be designed as at-least-once. Redelivery SHALL preserve logical event and producer sequence identity. Central deduplication SHALL use structured tuple keys or canonical encoded equivalents, not ambiguous bare string concatenation.
 
 #### Scenario: Export retry is idempotently recognized
 
 - **WHEN** an exporter retries delivery of the same event after an uncertain acknowledgement
 - **THEN** the redelivery preserves event and producer sequence identity so the collector can recognize exact duplication without deleting the original evidence metadata
+
+### Requirement: Activation-scoped effective de-duplication boundaries
+
+Activation-scoped effective de-duplication MAY suppress repeated evaluation of the same canonical materialized mutation inside one activation. It SHALL NOT suppress separate logical invocations, activations, transports, objects, or evaluation points.
+
+#### Scenario: Same-activation network retry is locally deduplicated
+
+- **WHEN** a network-level SAML reauthentication retry re-enters pre-dispatch hooks for the same canonical materialized mutation within one activation
+- **THEN** activation-scoped de-duplication does not emit a second effective audit event
 
 #### Scenario: Distinct effective evaluations are preserved
 

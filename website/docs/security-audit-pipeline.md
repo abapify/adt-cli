@@ -25,13 +25,19 @@ metadata, invocation correlation ids, evaluation point (`surface` or
 `effective-transport`), exact object/package/transport audit subjects when
 known, and truthfully labeled principal metadata when genuinely known. It uses
 redaction by construction: source code, passwords, tokens, authorization
-headers, URLs, SAP response payloads, raw invocation objects, and credential
-material are not copied into audit events.
+headers, URLs in payload or raw invocation input, SAP response payloads, raw
+invocation objects, and credential material are not copied into audit events.
+Subject fields (object type/name, package name, transport request, and
+principal identifiers) are copied as bounded values and are not redacted. Do
+not place secrets or URLs in those fields.
 
 The current runtime activation boundary snapshots policy, invocation, and audit
 metadata. Effective-transport audit de-duplication is intentionally scoped to
-that activation context. It is not a distributed or central deduplication
-mechanism.
+that activation context. A network-level SAML reauthentication retry inside the
+same activation can re-enter the pre-dispatch hooks with the same canonical
+evaluation tuple, so it does not emit a second effective record. Separate
+logical invocations or activations are not suppressed. This is not a
+distributed or central deduplication mechanism.
 
 Local audit failure semantics are fail closed for allowed mutations: if a
 required mutation event cannot be written before dispatch, the mutation is not

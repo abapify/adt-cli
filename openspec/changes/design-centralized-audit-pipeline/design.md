@@ -42,7 +42,7 @@ Required envelope concepts:
 | `failure`                             | Optional bounded pipeline metadata for gap/recovery markers, export failure classification, or local audit failure diagnostics. It must not include secrets, payloads, URLs, or unbounded error text.                                                                                                                                                                                               |
 | `ingest`                              | Collector-assigned receipt id, authenticated producer/deployment identity, ingest timestamp, object location, storage digest, verification status, and canonical batch reference. Collector metadata is added centrally and never rewritten into the original producer event.                                                                                                                       |
 
-The canonical tuple for redelivery deduplication is `(producer.deploymentId, producer.instanceId, streamId, producerSequence, eventId)` or an explicitly versioned equivalent structured key. Implementations must not concatenate variable-length strings into an ambiguous bare key; use structured storage keys, JSON tuple encoding, or a hash of canonical tuple encoding.
+The canonical tuple for redelivery deduplication is `(producer.deploymentId, producer.instanceId, producer.streamId, producerSequence, eventId)` or an explicitly versioned equivalent structured key. Implementations must not concatenate variable-length strings into an ambiguous bare key; use structured storage keys, JSON tuple encoding, or a hash of canonical tuple encoding.
 
 ### Legacy local-event import boundary
 
@@ -62,7 +62,7 @@ Correlation is intentionally multi-dimensional:
 - Effective transport evaluation happens after surface evaluation within one activation in normal execution. The pipeline may use sequence within the same producer stream as supporting evidence, but it must still tolerate missing surface events caused by selection rules, process crashes, capture gaps, or future surface wiring differences.
 - Distributed retries and concurrent CLI/MCP/server processes can produce interleaved events. Consumers must query by correlation id, activation id, object/transport subject, event id, sequence gap, and ingest time rather than assuming one global ordered log.
 
-Effective audit de-duplication in the current runtime is deliberately activation-context scoped and uses exact canonical evaluation tuples. The pipeline must preserve that semantics: it prevents repeated effective records for the same materialized mutation within one activation, but it does not suppress separate retries, separate activations, distinct transports, distinct objects, or initial-vs-effective evaluation points.
+Effective audit de-duplication in the current runtime is deliberately activation-context scoped and uses exact canonical evaluation tuples. The pipeline must preserve that semantics: it prevents repeated effective records for the same materialized mutation within one activation, including a network-level SAML reauthentication retry that re-enters pre-dispatch hooks with the same canonical evaluation tuple. It does not suppress separate logical invocations or business retries, separate activations, distinct transports, distinct objects, or initial-vs-effective evaluation points.
 
 ## Audit failure and gap semantics
 
@@ -126,7 +126,8 @@ Retention is operator policy, not a universal compliance number. The design sepa
 - **Deletion** — deletion means deletion from systems within documented propagation boundaries. Immutable/WORM retention can make deletion impossible until retention expiry; this conflict must be disclosed before deployment. Key shredding may reduce pseudonymous identifiability but is not proof that all copies or backups are erased.
 - **Access control** — central evidence access requires deployment-owned authentication, authorization, and review procedures. This repository design does not implement a central access-control plane.
 - **Object/package/transport subjects** — these are necessary audited policy subjects. Treat them as internal inventory metadata, not secrets by default. Operators must still classify them under their own data-governance rules because names can reveal customer/project information.
-- **Payload exclusion** — source code, passwords, tokens, authorization headers, URLs, SAP response payloads, and raw invocation objects remain outside the audit event by construction. Future enrichment may add only declared bounded fields after privacy review.
+- **Subject metadata boundary** — object type/name, package, transport, and principal identifiers are copied as bounded values and are not redacted. Callers and operators must not place secrets or URLs in those fields.
+- **Payload exclusion** — source code, passwords, tokens, authorization headers, URLs in payload or raw invocation input, SAP response payloads, and raw invocation objects remain outside the audit event by construction. Future enrichment may add only declared bounded fields after privacy review.
 - **Redaction** — pipeline redaction is minimization before evidence creation, not post-hoc rewriting of canonical evidence. Query/index copies may pseudonymize or omit fields; canonical batches must preserve integrity and therefore cannot be silently edited.
 
 ## SIEM and export architecture
