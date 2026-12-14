@@ -114,6 +114,7 @@ const sidebars: SidebarsConfig = {
     'rest-api',
     'compatibility',
     'security',
+    'security-audit-pipeline',
     'release-maturity',
     {
       type: 'category',

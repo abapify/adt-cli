@@ -704,15 +704,21 @@ or consuming the enforcement boundary. The sink does not create missing parent
 directories. Rotation, retention, multi-process coordination, backup, and
 filesystem permissions after creation are operator responsibilities. A partial
 failed append is truncated back best-effort for the single-process local sink,
-but the implementation does not claim atomic cross-process appends, tamper
-evidence, centralized collection, SIEM export, SAP BTP Audit Log Service
-integration, or compliance-grade audit.
+but the implementation does not claim atomic cross-process appends,
+fsync/power-loss crash durability, tamper evidence, centralized collection,
+SIEM export, SAP BTP Audit Log Service integration, or compliance-grade audit.
 
 Audit failure semantics are deliberate: failure to write a required event for
 an allowed mutation fails closed before mutation dispatch; failure to write a
 deny event never converts that deny into an allow; and ordinary unambiguous
 read-only operations remain available because they are not selected for audit.
 Audit diagnostics use stderr or bounded error payloads, never stdout.
+
+A target architecture for central collection, correlation, integrity sealing,
+retention, SIEM/export, privacy, and validation boundaries is documented in
+[centralized audit pipeline design](/security-audit-pipeline). That page is a
+design boundary only: it does not change the implemented behavior described
+here or imply that the future pipeline already exists.
 
 Evidence:
 
@@ -771,7 +777,10 @@ Current repository evidence is operational rather than compliance-grade:
 - MCP HTTP logs session lifecycle and server errors to operator output; this
   is not a centralized or tamper-evident audit trail. The optional write-safety
   JSONL sink above is local structured decision evidence only and has the same
-  non-centralized, non-tamper-evident boundary.
+  non-centralized, non-tamper-evident boundary. A future centralized pipeline
+  design is documented separately, but no central collector, exporter, SIEM
+  adapter, WORM backend, or SAP BTP audit adapter is implemented by that
+  design slice.
 - The sidecar reports bounded operation outcome metadata to its broker when
   releasing leases, and the scoped-execution API exposes deployment-owned
   authorization/outcome hooks. Persistence, retention, integrity, review, and
@@ -820,10 +829,13 @@ around them today rather than assuming undocumented controls exist.
    XSUAA deployment that propagates end-user principals into SAP under
    enterprise acceptance criteria.
 4. **No centralized, tamper-evident, production, or compliance audit claim.**
-   A local write-safety JSONL sink exists when explicitly configured, but there
-   is no completed centralized audit pipeline, tamper-evident chaining,
-   retention model, compliance mapping, SIEM export, or production operating
-   evidence to cite here.
+   A local write-safety JSONL sink exists when explicitly configured. The
+   [centralized audit pipeline design](/security-audit-pipeline) now defines a
+   target architecture and validation boundaries, but there is still no
+   implemented central collector or exporter, tamper-evident chaining,
+   retention-managed deployment, SIEM adapter, validated SAP BTP Audit Log
+   Service adapter, production operating evidence, certification, or legal
+   compliance claim to cite here.
 5. **CLI write safety is opt-in and bounded.** Without an
    `ADT_WRITE_SAFETY_*` value or `writeSafety` object, interactive CLI behavior
    remains unchanged; an unimportable discovered config fails closed. Even
