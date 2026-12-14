@@ -1,3 +1,14 @@
+## 0.4.192 (2026-12-14)
+
+### 🚀 Features
+
+- **services:** add explicit SDK write-policy boundary ([#568](https://github.com/abapify/adt-cli/pull/568))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.191 (2026-12-13)
 
 ### 🩹 Fixes
