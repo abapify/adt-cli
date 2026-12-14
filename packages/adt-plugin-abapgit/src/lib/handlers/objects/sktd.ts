@@ -38,7 +38,7 @@ export const ktdDocumentHandler = createHandler<KtdDocumentLike, typeof sktd>(
       return {
         SKTD: {
           METADATA: {
-            MASTER_LANGUAGE: isoToSapLang((obj as any).masterLanguage),
+            MASTER_LANGUAGE: isoToSapLang(obj.masterLanguage),
             RESPONSIBLE: obj.responsible,
             ABAP_LANGUAGE_VERSION: abapLangVerFromAdt(obj.abapLanguageVersion),
           },
@@ -47,7 +47,7 @@ export const ktdDocumentHandler = createHandler<KtdDocumentLike, typeof sktd>(
             DESCRIPTION:
               obj.refObjectDescription ??
               obj.refObject?.description ??
-              (obj as any).description,
+              obj.description,
           },
         },
       };

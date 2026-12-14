@@ -1215,17 +1215,18 @@ function siblingScopeBoundsFromVersions(
   if (numericIds.every((numericId) => numericId !== undefined)) {
     let newestNumeric = -1;
     let oldestNumeric = Number.MAX_SAFE_INTEGER;
-    for (const [index, numericId] of numericIds.entries()) {
-      const numeric = numericId!;
+    versions.forEach((version, index) => {
+      const numeric = numericIds[index];
+      if (numeric === undefined) return;
       if (numeric > newestNumeric) {
         newestNumeric = numeric;
-        boundary.headId = versions[index]!.id;
+        boundary.headId = version.id;
       }
       if (numeric < oldestNumeric) {
         oldestNumeric = numeric;
-        boundary.baseId = versions[index]!.id;
+        boundary.baseId = version.id;
       }
-    }
+    });
   }
   const updatedAtMs = versions.map(versionUpdatedAtMs);
   if (updatedAtMs.every(Number.isFinite)) {
@@ -1254,17 +1255,21 @@ function deriveScopeSelection(
 ): TransportSourceVersionSelection | undefined {
   // `ordered` is already newest-first: ordinal 0 is the newest feed entry.
   const feedTimestamps = ordered.map(versionUpdatedAtMs);
+  const newestInScopeMs = bounds.newestInScopeMs;
+  const oldestInScopeMs = bounds.oldestInScopeMs;
   if (
-    bounds.newestInScopeMs !== undefined &&
-    bounds.oldestInScopeMs !== undefined &&
+    newestInScopeMs !== undefined &&
+    oldestInScopeMs !== undefined &&
     feedTimestamps.every(Number.isFinite)
   ) {
-    const head = ordered.find(
-      (_, index) => feedTimestamps[index]! <= bounds.newestInScopeMs!,
-    );
-    const base = ordered.find(
-      (_, index) => feedTimestamps[index]! <= bounds.oldestInScopeMs!,
-    );
+    const head = ordered.find((_, index) => {
+      const timestamp = feedTimestamps[index];
+      return timestamp !== undefined && timestamp <= newestInScopeMs;
+    });
+    const base = ordered.find((_, index) => {
+      const timestamp = feedTimestamps[index];
+      return timestamp !== undefined && timestamp <= oldestInScopeMs;
+    });
     // An untouched sibling must resolve to ONE pre-scope version on both
     // boundaries: differing ids mean a foreign (out-of-scope) transport
     // edited this component inside the sibling window — never fabricate
@@ -3390,6 +3395,13 @@ async function buildEntriesForRepositoryObject(
   );
 }
 
+/** One co-imported `FUGR/FF` sibling considered for group-main scope
+ * provenance, with the CTS-row deletion evidence. */
+type FugrSiblingEntry = {
+  repository: RepositoryObjectReference;
+  isDeleted: boolean;
+};
+
 /**
  * Co-imported `FUGR/FF` function-module siblings prove the in-scope version
  * bounds an `R3TR FUGR` group's `main` feed can derive from: CTS edits the
@@ -3408,11 +3420,33 @@ async function collectFugrSiblingScopeBounds(
   const scopeSet = new Set(
     scopeTransports.map((transport) => transport.toUpperCase()),
   );
+  const { owners, siblingsByGroup } = partitionFugrSiblingScopeInputs(objects);
+  const boundsByGroup = new Map<string, DerivedScopeBoundary>();
+  for (const [group, siblings] of siblingsByGroup) {
+    if (!owners.has(group)) continue;
+    const inScopeVersions = await collectFugrGroupSiblingVersions(
+      siblings,
+      scopeTransports,
+      scopeSet,
+      context,
+      versionsMemo,
+    );
+    const bounds = siblingScopeBoundsFromVersions(inScopeVersions);
+    if (bounds) boundsByGroup.set(group, bounds);
+  }
+  return boundsByGroup;
+}
+
+/** Partition resolved objects into `R3TR FUGR` owner names and co-imported
+ * `FUGR/FF` siblings grouped by function group name. */
+function partitionFugrSiblingScopeInputs(
+  objects: readonly TransportObjectResolution[],
+): {
+  owners: Set<string>;
+  siblingsByGroup: Map<string, FugrSiblingEntry[]>;
+} {
   const owners = new Set<string>();
-  const siblingsByGroup = new Map<
-    string,
-    { repository: RepositoryObjectReference; isDeleted: boolean }[]
-  >();
+  const siblingsByGroup = new Map<string, FugrSiblingEntry[]>();
   for (const { original, repository } of objects) {
     const type = repository.type.trim().toUpperCase();
     if (type === 'FUGR') {
@@ -3430,66 +3464,71 @@ async function collectFugrSiblingScopeBounds(
     });
     siblingsByGroup.set(group, siblings);
   }
-  const boundsByGroup = new Map<string, DerivedScopeBoundary>();
-  for (const [group, siblings] of siblingsByGroup) {
-    if (!owners.has(group)) continue;
-    const inScopeVersions: SourceVersionRef[] = [];
-    for (const { repository: sibling, isDeleted } of siblings) {
-      // A deleted function module proves nothing about the surviving
-      // group's in-scope window: its feed describes a removal, not the
-      // pre-scope state the group main must be derived from.
-      if (isDeleted) continue;
-      let discovery: ObjectSourceDiscovery;
+  return { owners, siblingsByGroup };
+}
+
+/** Collect exact in-scope versions proven by one function group's surviving
+ * co-imported `FUGR/FF` siblings. */
+async function collectFugrGroupSiblingVersions(
+  siblings: readonly FugrSiblingEntry[],
+  scopeTransports: readonly string[],
+  scopeSet: ReadonlySet<string>,
+  context: AdkContext,
+  versionsMemo: Map<string, Promise<SourceVersionRef[]>>,
+): Promise<SourceVersionRef[]> {
+  const inScopeVersions: SourceVersionRef[] = [];
+  for (const { repository: sibling, isDeleted } of siblings) {
+    // A deleted function module proves nothing about the surviving
+    // group's in-scope window: its feed describes a removal, not the
+    // pre-scope state the group main must be derived from.
+    if (isDeleted) continue;
+    let discovery: ObjectSourceDiscovery;
+    try {
+      discovery =
+        sibling.sourceDiscovery ??
+        (await discoverObjectSourceHistory(
+          sibling.name,
+          sibling.type,
+          context,
+          false,
+          sibling.functionGroupName,
+        ));
+    } catch {
+      // A sibling whose own metadata is unavailable proves nothing; the
+      // remaining siblings (or the fail-closed default) decide the owner.
+      continue;
+    }
+    for (const component of discovery.components) {
+      if (component.diagnostic || !component.versionsUri) continue;
+      const versionsUri = component.versionsUri;
       try {
-        discovery =
-          sibling.sourceDiscovery ??
-          (await discoverObjectSourceHistory(
-            sibling.name,
-            sibling.type,
-            context,
-            false,
-            sibling.functionGroupName,
-          ));
+        const versions = await fetchVersionsMemoized(
+          versionsMemo,
+          versionsUri,
+          () => context.client.services.sourceHistory.listVersions(versionsUri),
+        );
+        // Only a sibling whose own scope selection is EXACT (proven
+        // boundaries, no intervening foreign edit) may contribute its
+        // in-scope versions as provenance — an inexact feed fabricates.
+        const selection = selectTransportSourceVersions(
+          versions,
+          scopeTransports,
+          false,
+        );
+        if (!selection.exact) continue;
+        inScopeVersions.push(
+          ...versions.filter((version) =>
+            versionTouchesScope(version, scopeSet),
+          ),
+        );
       } catch {
-        // A sibling whose own metadata is unavailable proves nothing; the
-        // remaining siblings (or the fail-closed default) decide the owner.
+        // An unreadable sibling feed proves nothing; keep the fail-closed
+        // default instead of masking the retrieval failure as a bound.
         continue;
       }
-      for (const component of discovery.components) {
-        if (component.diagnostic || !component.versionsUri) continue;
-        const versionsUri = component.versionsUri;
-        try {
-          const versions = await fetchVersionsMemoized(
-            versionsMemo,
-            versionsUri,
-            () =>
-              context.client.services.sourceHistory.listVersions(versionsUri),
-          );
-          // Only a sibling whose own scope selection is EXACT (proven
-          // boundaries, no intervening foreign edit) may contribute its
-          // in-scope versions as provenance — an inexact feed fabricates.
-          const selection = selectTransportSourceVersions(
-            versions,
-            scopeTransports,
-            false,
-          );
-          if (!selection.exact) continue;
-          inScopeVersions.push(
-            ...versions.filter((version) =>
-              versionTouchesScope(version, scopeSet),
-            ),
-          );
-        } catch {
-          // An unreadable sibling feed proves nothing; keep the fail-closed
-          // default instead of masking the retrieval failure as a bound.
-          continue;
-        }
-      }
     }
-    const bounds = siblingScopeBoundsFromVersions(inScopeVersions);
-    if (bounds) boundsByGroup.set(group, bounds);
   }
-  return boundsByGroup;
+  return inScopeVersions;
 }
 
 /**
