@@ -391,7 +391,7 @@ Dynamic pruning SHALL reduce `tools/list` visibility per authenticated session/p
 
 ### Requirement: Deterministic dynamic pruning inputs and compromise containment
 
-Dynamic pruning output SHALL be deterministic for canonical inputs consisting of runtime surface, static policy, validated bundle generation, authenticated identity kind, role assignment generation, destination/scope state, environment class, and pruning contract version. Transient quota exhaustion SHALL NOT be a dynamic-pruning input; it produces invocation quota denial instead. Control-plane compromise SHALL NOT silently bypass local enforcement through pruning artifacts.
+Dynamic pruning output SHALL be deterministic for canonical inputs consisting of runtime surface, static policy, validated bundle generation, canonical principal identity, role assignment generation, destination/scope state, environment class, and pruning contract version. Transient quota exhaustion SHALL NOT be a dynamic-pruning input; it produces invocation quota denial instead. Control-plane compromise SHALL NOT silently bypass local enforcement through pruning artifacts.
 
 #### Scenario: Same canonical inputs produce same projection
 
@@ -402,6 +402,15 @@ Dynamic pruning output SHALL be deterministic for canonical inputs consisting of
 
 - **WHEN** a compromised or malformed artifact attempts to expose operations outside local/static/destination authority
 - **THEN** direct invocation enforcement remains conjunctive and the artifact cannot authorize the operation
+
+### Requirement: Dynamic pruning cache keys are canonical and identity-bound
+
+Dynamic pruning cache keys SHALL use canonical tuple encoding keyed by an identity-bound effective-role fingerprint rather than raw principal identifiers.
+
+#### Scenario: Distinct principals with the same generation do not share a projection
+
+- **WHEN** two principals have the same authenticated identity kind and role assignment generation but different effective role scopes
+- **THEN** their cache keys differ because the identity-bound effective-role fingerprint differs
 
 ### Requirement: Centralized audit integration preserves existing audit lineage
 

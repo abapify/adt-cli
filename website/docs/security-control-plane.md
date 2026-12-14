@@ -247,9 +247,10 @@ The future mechanism builds on the existing static projection:
 
 1. static active-surface validation and explicit deny rules continue to define
    the maximum served surface;
-2. dynamic pruning then applies verified bundle generation, authenticated
-   identity kind, role assignment generation, destination/scope state, and
-   environment constraints;
+2. dynamic pruning then applies verified bundle generation, canonical
+   principal identity, role assignment generation, destination/scope state,
+   and environment constraints; cache keys use an identity-bound effective-role
+   fingerprint rather than raw principal identifiers;
 3. privileged tools/actions are hidden when required scope evidence is expired,
    unverifiable, or ambiguous;
 4. direct calls to hidden operations still reach write-safety and scope

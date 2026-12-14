@@ -284,7 +284,7 @@ Dynamic tool pruning is a policy-driven reduction of the exposed discovery surfa
 - if role/scope state is expired, unverifiable, or ambiguous, role-dependent privileged tools/actions are hidden rather than optimistically shown;
 - transient quota exhaustion produces quota denial on invocation and is not a pruning input; hiding tools because a time-windowed counter is temporarily exhausted would make discovery depend on volatile accounting state without improving authorization.
 
-Pruning output is deterministic for a canonical tuple of runtime surface, static policy, validated bundle generation, authenticated identity kind, role assignment generation, destination/scope state, environment class, and pruning contract version. Hyperfocused/facade/fine-grained surfaces use the existing exact operation identity distinctions. Composite cache keys use canonical tuple encoding.
+Pruning output is deterministic for a canonical tuple of runtime surface, static policy, validated bundle generation, canonical principal identity, role assignment generation, destination/scope state, environment class, and pruning contract version. Hyperfocused/facade/fine-grained surfaces use the existing exact operation identity distinctions. Composite cache keys use canonical tuple encoding keyed by an identity-bound effective-role fingerprint rather than the raw principal identifier.
 
 Control-plane compromise cannot use pruning to bypass enforcement because pruning is not enforcement. A malicious or malformed projection can alter visibility or cause denial of useful work, but any artifact that attempts to expose operations outside local/static/destination authority cannot authorize them because direct invocation enforcement remains conjunctive and fail-closed.
 
