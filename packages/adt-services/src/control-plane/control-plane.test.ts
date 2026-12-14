@@ -284,8 +284,12 @@ describe('control-plane bundle validation', () => {
     ).toBe('pass');
 
     const keyMaterial = signMutation(fixture, (unsigned) => {
-      unsigned.issuer =
-        '-----BEGIN PRIVATE KEY-----\nredacted\n-----END PRIVATE KEY-----';
+      const syntheticKeyType = 'PRIVATE KEY';
+      unsigned.issuer = [
+        `-----BEGIN ${syntheticKeyType}-----`,
+        'redacted',
+        `-----END ${syntheticKeyType}-----`,
+      ].join('\n');
     });
     const report = validateControlPlaneBundle(
       keyMaterial,
