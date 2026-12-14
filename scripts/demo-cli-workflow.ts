@@ -225,7 +225,7 @@ ${requestLines}
 
 function isolatedEnv(input: IsolatedEnvironmentInput): NodeJS.ProcessEnv {
   return {
-    PATH: process.env.PATH ?? '',
+    PATH: '/usr/local/bin:/usr/bin:/bin',
     HOME: input.home,
     TMPDIR: tmpdir(),
     LANG: 'C.UTF-8',
@@ -241,7 +241,7 @@ async function runCli(
   options: { cwd: string; home: string },
 ): Promise<CapturedStep> {
   return new Promise((resolve, reject) => {
-    const child = spawn('node', [CLI_BIN, ...step.command], {
+    const child = spawn(process.execPath, [CLI_BIN, ...step.command], {
       cwd: options.cwd,
       env: isolatedEnv({ home: options.home }),
       stdio: ['ignore', 'pipe', 'pipe'],
