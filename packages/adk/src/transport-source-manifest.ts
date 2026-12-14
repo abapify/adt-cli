@@ -2592,12 +2592,12 @@ function ddicLimuOwnerUnresolved(
 /** The DDIC URI collection prefix per LIMU type. TABD accepts both the table
  * and the structure collection; TABT additionally accepts the technical
  * settings collection. */
-const DDIC_LIMU_URI_PREFIXES: Record<string, readonly string[] | undefined> = {
-  DOMD: ['/sap/bc/adt/ddic/domains/'],
-  DTED: ['/sap/bc/adt/ddic/dataelements/'],
-  TABD: ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/structures/'],
-  TABT: ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/db/settings/'],
-};
+const DDIC_LIMU_URI_PREFIXES = new Map<string, readonly string[]>([
+  ['DOMD', ['/sap/bc/adt/ddic/domains/']],
+  ['DTED', ['/sap/bc/adt/ddic/dataelements/']],
+  ['TABD', ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/structures/']],
+  ['TABT', ['/sap/bc/adt/ddic/tables/', '/sap/bc/adt/ddic/db/settings/']],
+]);
 
 /** The TABL subtype implied by a DDIC URI collection: tables → `TABL/DT`,
  * structures → `TABL/DS`; the technical-settings collection implies none. */
@@ -2609,12 +2609,12 @@ function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
 
 /** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
  * closed instead of guessing. */
-const DDIC_LIMU_WBTYPES: Record<string, readonly string[] | undefined> = {
-  DOMD: ['DOMA', 'DOMD'],
-  DTED: ['DTEL', 'DTED'],
-  TABD: ['TABL', 'TABD', 'TABL/DT', 'TABL/DS'],
-  TABT: ['TABL', 'TABT', 'TABL/DT'],
-};
+const DDIC_LIMU_WBTYPES = new Map<string, readonly string[]>([
+  ['DOMD', ['DOMA', 'DOMD']],
+  ['DTED', ['DTEL', 'DTED']],
+  ['TABD', ['TABL', 'TABD', 'TABL/DT', 'TABL/DS']],
+  ['TABT', ['TABL', 'TABT', 'TABL/DT']],
+]);
 
 /** The R3TR repository subtype a LIMU DDIC leaf resolves to. A specific
  * `TABL/DT`/`TABL/DS` workbench subtype wins; otherwise the URI collection
@@ -2663,8 +2663,8 @@ function ddicLimuUriEvidence(
     };
   }
   const path = validatedUri.replace(/[?#].*$/, '');
-  const prefix = ddicRecordValue(DDIC_LIMU_URI_PREFIXES, rawType)?.find(
-    (candidate) => path.startsWith(candidate),
+  const prefix = DDIC_LIMU_URI_PREFIXES.get(rawType)?.find((candidate) =>
+    path.startsWith(candidate),
   );
   if (!prefix) {
     return {
@@ -2691,26 +2691,12 @@ function ddicLimuUriEvidence(
  * bare leaf name. Leaf rows never carry deletion evidence for their whole
  * repository owner, so `isDeleted` stays false.
  */
-/** Guarded record read for the DDIC evidence tables: absent keys stay
- * undefined and dynamic keys stay injection-safe. */
-function ddicRecordValue(
-  record: Record<string, readonly string[] | undefined>,
-  key: string,
-): readonly string[] | undefined {
-  return Object.prototype.hasOwnProperty.call(record, key)
-    ? record[key]
-    : undefined;
-}
-
 function resolveDdicLimuReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
-  if (
-    pgmid !== 'LIMU' ||
-    ddicRecordValue(DDIC_LIMU_URI_PREFIXES, rawType) === undefined
-  ) {
+  if (pgmid !== 'LIMU' || DDIC_LIMU_URI_PREFIXES.get(rawType) === undefined) {
     return undefined;
   }
   const normalizedName = reference.name.trim().toUpperCase();
@@ -2721,7 +2707,7 @@ function resolveDdicLimuReference(
     );
   }
   const wbtype = reference.wbtype?.trim().toUpperCase() || undefined;
-  const allowedWbtypes = ddicRecordValue(DDIC_LIMU_WBTYPES, rawType) ?? [];
+  const allowedWbtypes = DDIC_LIMU_WBTYPES.get(rawType) ?? [];
   if (wbtype !== undefined && !allowedWbtypes.includes(wbtype)) {
     return ddicLimuOwnerUnresolved(
       reference,

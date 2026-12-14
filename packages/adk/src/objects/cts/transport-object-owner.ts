@@ -23,16 +23,16 @@ const EMBEDDED_FUNCTION_INCLUDE_URI =
 /** Accepted workbench subtypes per class component type. `CPRO` accepts the
  * S/4HANA canonical `CLAS/OSO` (matching `CPUB` = `CLAS/OSU` and
  * `CPRI` = `CLAS/OSI`) plus the older `CLAS/OSP` alias. */
-const CLASS_COMPONENT_WBTYPES: Record<string, readonly string[] | undefined> = {
-  CLSD: ['CLAS/OC'],
-  CPUB: ['CLAS/OSU'],
-  METH: ['CLAS/OM'],
-  CPRI: ['CLAS/OSI'],
-  CINC: ['CLAS/OCN'],
+const CLASS_COMPONENT_WBTYPES = new Map<string, readonly string[]>([
+  ['CLSD', ['CLAS/OC']],
+  ['CPUB', ['CLAS/OSU']],
+  ['METH', ['CLAS/OM']],
+  ['CPRI', ['CLAS/OSI']],
+  ['CINC', ['CLAS/OCN']],
   // LIMU CPRO ("protected header") carries the class name as its transport
   // object name — sections are identified by type, not by include name.
-  CPRO: ['CLAS/OSO', 'CLAS/OSP'],
-};
+  ['CPRO', ['CLAS/OSO', 'CLAS/OSP']],
+]);
 
 interface ClassComponentType {
   type: string;
@@ -53,14 +53,7 @@ function getClassComponentType(
   const type = normalizeReferenceValue(reference.type);
   if (!type) return undefined;
 
-  // Guarded lookup: dynamic keys stay injection-safe and absent keys stay
-  // undefined, so the allowlist check below fails closed.
-  const wbtypes = Object.prototype.hasOwnProperty.call(
-    CLASS_COMPONENT_WBTYPES,
-    type,
-  )
-    ? CLASS_COMPONENT_WBTYPES[type]
-    : undefined;
+  const wbtypes = CLASS_COMPONENT_WBTYPES.get(type);
   return wbtypes ? { type, wbtypes } : undefined;
 }
 
