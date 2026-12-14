@@ -1,3 +1,13 @@
+## 0.4.193 (2026-12-14)
+
+### 🚀 Features
+
+- **adk,abapgit,client,contracts,schemas,flow:** expand CTS transport completeness and materialize SRVB/SKTD snapshots ([#573](https://github.com/abapify/adt-cli/pull/573))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.192 (2026-12-14)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.
