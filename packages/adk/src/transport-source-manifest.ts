@@ -3524,37 +3524,58 @@ async function collectFugrGroupSiblingVersions(
       // remaining siblings (or the fail-closed default) decide the owner.
       continue;
     }
-    for (const component of discovery.components) {
-      if (component.diagnostic || !component.versionsUri) continue;
-      const versionsUri = component.versionsUri;
-      try {
-        const versions = await fetchVersionsMemoized(
-          versionsMemo,
-          versionsUri,
-          () => context.client.services.sourceHistory.listVersions(versionsUri),
-        );
-        // Only a sibling whose own scope selection is EXACT (proven
-        // boundaries, no intervening foreign edit) may contribute its
-        // in-scope versions as provenance — an inexact feed fabricates.
-        const selection = selectTransportSourceVersions(
-          versions,
-          scopeTransports,
-          false,
-        );
-        if (!selection.exact) continue;
-        inScopeVersions.push(
-          ...versions.filter((version) =>
-            versionTouchesScope(version, scopeSet),
-          ),
-        );
-      } catch {
-        // An unreadable sibling feed proves nothing; keep the fail-closed
-        // default instead of masking the retrieval failure as a bound.
-        continue;
-      }
-    }
+    inScopeVersions.push(
+      ...(await collectSiblingComponentVersions(
+        sibling,
+        discovery,
+        scopeTransports,
+        scopeSet,
+        context,
+        versionsMemo,
+      )),
+    );
   }
   return inScopeVersions;
+}
+
+/** Collect one sibling's component feeds that carry exact scope evidence. */
+async function collectSiblingComponentVersions(
+  sibling: RepositoryObjectReference,
+  discovery: ObjectSourceDiscovery,
+  scopeTransports: readonly string[],
+  scopeSet: ReadonlySet<string>,
+  context: AdkContext,
+  versionsMemo: Map<string, Promise<SourceVersionRef[]>>,
+): Promise<SourceVersionRef[]> {
+  const collected: SourceVersionRef[] = [];
+  for (const component of discovery.components) {
+    if (component.diagnostic || !component.versionsUri) continue;
+    const versionsUri = component.versionsUri;
+    try {
+      const versions = await fetchVersionsMemoized(
+        versionsMemo,
+        versionsUri,
+        () => context.client.services.sourceHistory.listVersions(versionsUri),
+      );
+      // Only a sibling whose own scope selection is EXACT (proven
+      // boundaries, no intervening foreign edit) may contribute its
+      // in-scope versions as provenance — an inexact feed fabricates.
+      const selection = selectTransportSourceVersions(
+        versions,
+        scopeTransports,
+        false,
+      );
+      if (!selection.exact) continue;
+      collected.push(
+        ...versions.filter((version) => versionTouchesScope(version, scopeSet)),
+      );
+    } catch {
+      // An unreadable sibling feed proves nothing; keep the fail-closed
+      // default instead of masking the retrieval failure as a bound.
+      continue;
+    }
+  }
+  return collected;
 }
 
 /**
