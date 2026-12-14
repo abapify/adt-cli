@@ -7,6 +7,7 @@ import {
   Class,
   isAdkLoadedMetadataProvider,
   listObjectSourceVersions,
+  METADATA_SNAPSHOT_OBJECT_TYPES,
   ObjectSourceHistoryError,
 } from '../src/index';
 
@@ -291,6 +292,13 @@ describe('source-backed CDS/RAP manifest discovery', () => {
       'SOURCE_COMPONENTS_UNAVAILABLE',
     );
     expect(bindings.get).toHaveBeenCalledWith('Z_AFF_OBJECT');
+
+    // Source version listing stays unavailable for the metadata-only binding,
+    // while the transport manifest policy now materializes R3TR SRVB as an
+    // inexact metadata snapshot (asserted end-to-end in
+    // transport-source-manifest.test.ts).
+    expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('SRVB')).toBe(true);
+    expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('SKTD')).toBe(true);
   });
 
   it('keeps OBJECT_METADATA_UNAVAILABLE for models without loaded metadata', async () => {

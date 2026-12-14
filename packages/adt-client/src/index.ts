@@ -113,6 +113,8 @@ export type {
   AuthorizationDefaultPayload,
   HttpServiceResponse,
   HttpServicePayload,
+  KtdDocumentResponse,
+  KtdDocumentPayload,
 } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts

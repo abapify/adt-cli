@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `21956aacf4d784f2c21c2dd811bae274abb889174f8b9455faf7aa4fae09da56`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `820f08d618f657cd90819189a5750d91422e0e180b598bc52e3fb9b5687c1062`.
 
 ## Legend
 
@@ -33,11 +33,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 102                    |
-| Rows with ADK registration             | 37                     |
+| Rows in union universe                 | 103                    |
+| Rows with ADK registration             | 38                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 229                    |
+| Native operation/surface cells         | 230                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -126,6 +126,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `SIAD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SICF`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `SITO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
+| `SKTD`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `SMBC`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SMTG`     | unverified        | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `SPRV`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |

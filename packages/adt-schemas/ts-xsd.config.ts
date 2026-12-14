@@ -83,6 +83,8 @@ const targetSchemas = [
   'sap/httpServiceContentData',
   // Business services
   'sap/servicebinding', // RAP Service Binding (SRVB)
+  // Knowledge Transfer Documents (SKTD)
+  'sap/ktdObject',
   // Custom schemas
   'custom/dataelementWrapper', // DTEL wrapper (SAP wraps inner dtel:dataElement in blue:wbobj)
   'custom/blueSource', // TABL/Structure wrapper (SAP uses blue:blueSource extending AbapSourceMainObject)

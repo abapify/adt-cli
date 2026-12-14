@@ -21,6 +21,7 @@ type KtdDocumentLike = {
   responsible?: string;
   abapLanguageVersion?: string;
   refObjectUri?: string;
+  refObject?: { uri?: string; description?: string };
   refObjectDescription?: string;
 };
 
@@ -42,8 +43,11 @@ export const ktdDocumentHandler = createHandler<KtdDocumentLike, typeof sktd>(
             ABAP_LANGUAGE_VERSION: abapLangVerFromAdt(obj.abapLanguageVersion),
           },
           REF_OBJECT: {
-            URI: obj.refObjectUri,
-            DESCRIPTION: obj.refObjectDescription ?? (obj as any).description,
+            URI: obj.refObjectUri ?? obj.refObject?.uri,
+            DESCRIPTION:
+              obj.refObjectDescription ??
+              obj.refObject?.description ??
+              (obj as any).description,
           },
         },
       };

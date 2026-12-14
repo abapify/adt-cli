@@ -25,6 +25,11 @@ import {
   type AdkLoadedMetadataProvider,
 } from '../../../base/loaded-metadata';
 
+/** Empty ADT string evidence is absence: optional getters return undefined. */
+function optionalText(value: string): string | undefined {
+  return value === '' ? undefined : value;
+}
+
 export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   /** Static ADK kind marker — used by abapGit handler registry if needed. */
   static readonly kind = ServiceBinding;
@@ -66,13 +71,17 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   }
 
   get originalLanguage(): string | undefined {
-    return asText(
-      this.metadataInner?.masterLanguage ?? this.metadataInner?.language ?? '',
+    return optionalText(
+      asText(
+        this.metadataInner?.masterLanguage ??
+          this.metadataInner?.language ??
+          '',
+      ),
     );
   }
 
   get abapLanguageVersion(): string | undefined {
-    return asText(this.metadataInner?.abapLanguageVersion ?? '');
+    return optionalText(asText(this.metadataInner?.abapLanguageVersion ?? ''));
   }
 
   private get binding(): Record<string, unknown> | undefined {
@@ -83,12 +92,16 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   }
 
   get bindingType(): string | undefined {
-    return asText(this.metadataInner?.bindingType ?? this.binding?.type ?? '');
+    return optionalText(
+      asText(this.metadataInner?.bindingType ?? this.binding?.type ?? ''),
+    );
   }
 
   get bindingTypeCategory(): string | undefined {
-    return asText(
-      this.metadataInner?.bindingTypeCategory ?? this.binding?.category ?? '',
+    return optionalText(
+      asText(
+        this.metadataInner?.bindingTypeCategory ?? this.binding?.category ?? '',
+      ),
     );
   }
 
@@ -96,6 +109,20 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
     return Array.isArray(this.metadataInner?.services)
       ? (this.metadataInner.services as unknown[])
       : undefined;
+  }
+
+  /**
+   * Package assignment resolved from the loaded package reference so
+   * adt-flow can scope the object directory from `model.package` as well as
+   * the manifest's `identity.packageName`.
+   */
+  get package(): string | undefined {
+    const packageRef = this.metadataInner?.packageRef as
+      Record<string, unknown> | undefined;
+    const name = asText(
+      packageRef?.name ?? this.metadataInner?.packageName ?? '',
+    ).trim();
+    return name === '' ? undefined : name;
   }
 
   /** Synchronous loaded metadata view aligned with schema-driven ADK objects. */

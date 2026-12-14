@@ -189,7 +189,12 @@ describe('namespaced AFF metadata filenames', () => {
   it('encodes (ns)name for SRVB with the explicit AFF format option', async () => {
     await assertAffFilenames(
       'SRVB',
-      { name: '/NS/ZSRVB_DEMO', description: 'Demo binding' },
+      {
+        name: '/NS/ZSRVB_DEMO',
+        description: 'Demo binding',
+        bindingType: 'odataV4',
+        bindingTypeCategory: 'ui',
+      },
       ['(ns)zsrvb_demo.srvb.json'],
       { format: 'aff' },
     );

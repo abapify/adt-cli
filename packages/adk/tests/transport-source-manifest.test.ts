@@ -4432,6 +4432,134 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it.each(['SRVB', 'SKTD'] as const)(
+    'represents direct R3TR %s as an explicit inexact active-head snapshot',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_snapshot'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_snapshot';
+      const object = transportObject({
+        name: 'ZDEMO_SNAPSHOT',
+        type,
+        objectUri,
+        metadata: {
+          packageRef: { name: 'ZPACKAGE' },
+          ...(type === 'SRVB'
+            ? { binding: { type: 'odataV4', version: '4', category: 'ui' } }
+            : {
+                refObject: {
+                  uri: '/sap/bc/adt/oo/classes/zcl_demo_subject',
+                },
+              }),
+        },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type,
+          name: 'ZDEMO_SNAPSHOT',
+          packageName: 'ZPACKAGE',
+        },
+        component: { id: 'metadata' },
+        changeKind: 'metadata-snapshot',
+        exact: false,
+        diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+      });
+      expect(manifest.entries[0]?.base).toBeUndefined();
+      expect(manifest.entries[0]?.head).toBeUndefined();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['SRVB', 'SKTD'] as const)(
+    'does not materialize a deleted direct %s object as an active-head snapshot',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_deleted'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_deleted';
+      const object = transportObject({
+        name: 'ZDEMO_DELETED',
+        type,
+        deleted: true,
+        objectUri,
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type,
+          name: 'ZDEMO_DELETED',
+        },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: { code: 'DELETED_SOURCE_BASE_UNAVAILABLE' },
+      });
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['SRVB', 'SKTD'] as const)(
+    'keeps non-direct %s rows outside the metadata snapshot policy',
+    async (type) => {
+      const objectUri =
+        type === 'SRVB'
+          ? '/sap/bc/adt/businessservices/bindings/zdemo_indirect'
+          : '/sap/bc/adt/discovered/ktd/documents/zdemo_indirect';
+      const object = transportObject({
+        name: 'ZDEMO_INDIRECT',
+        type,
+        pgmid: 'LIMU',
+        objectUri,
+        metadata: { packageRef: { name: 'ZPACKAGE' } },
+      });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]?.changeKind).toBe('unsupported');
+      expect(manifest.entries[0]?.component.id).toBe('object');
+      expect(manifest.entries[0]?.diagnostic?.code).toBe(
+        'SOURCE_COMPONENTS_UNAVAILABLE',
+      );
+      expect(manifest.entries[0]?.diagnostic?.code).not.toBe(
+        'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      );
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps non-direct PARA rows outside the metadata snapshot policy', async () => {
     const object = transportObject({
       name: 'ZPARA_INDIRECT',
@@ -7385,6 +7513,8 @@ describe('buildTransportSourceManifest', () => {
       'MSAG',
       'PARA',
       'SICF',
+      'SKTD',
+      'SRVB',
       'SUSH',
       'SUSO',
       'TRAN',

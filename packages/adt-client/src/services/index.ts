@@ -75,6 +75,15 @@ export {
   type AuthorizationDefaultUnsupportedErrorCode,
 } from './sush';
 export {
+  KtdDocumentsService,
+  KtdDocumentUnsupportedError,
+  createKtdDocumentsService,
+  validateKtdDocumentCollectionHref,
+  hasInvalidKtdDocumentName,
+  type KtdDocumentReadResult,
+  type KtdDocumentUnsupportedErrorCode,
+} from './ktd';
+export {
   HttpServicesService,
   HttpServiceUnsupportedError,
   createHttpServicesService,

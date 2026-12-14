@@ -13,6 +13,7 @@ export * from './object-path';
 export * from './setgetparameters';
 export * from './suso';
 export * from './sush';
+export * from './ktd';
 export * from './sicf';
 export * from './transactions';
 export * from './core';
@@ -54,6 +55,7 @@ import {
 } from './setgetparameters';
 import { susoContract, type SusoContract } from './suso';
 import { sushContract, type SushContract } from './sush';
+import { ktdContract, type KtdContract } from './ktd';
 import { sicfContract, type SicfContract } from './sicf';
 import {
   transactionsDiscoveryContract,
@@ -108,6 +110,7 @@ export interface AdtContract {
   setgetparameters: SetgetparametersContract;
   suso: SusoContract;
   sush: SushContract;
+  ktd: KtdContract;
   sicf: SicfContract;
   transactions: TransactionsDiscoveryContract;
   core: CoreContract;
@@ -142,6 +145,7 @@ export const adtContract: AdtContract = {
   setgetparameters: setgetparametersContract,
   suso: susoContract,
   sush: sushContract,
+  ktd: ktdContract,
   sicf: sicfContract,
   transactions: transactionsDiscoveryContract,
   core: coreContract,

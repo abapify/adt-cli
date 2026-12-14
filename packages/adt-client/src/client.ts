@@ -25,6 +25,7 @@ import {
   createAuthorizationObjectsService,
   createEnhancementImplementationsService,
   createHttpServicesService,
+  createKtdDocumentsService,
   createSetGetParametersService,
   createSourceHistoryService,
   createTransactionsService,
@@ -34,6 +35,7 @@ import {
   type AuthorizationObjectsService,
   type EnhancementImplementationsService,
   type HttpServicesService,
+  type KtdDocumentsService,
   type SetGetParametersService,
   type SourceHistoryService,
   type TransactionsService,
@@ -108,6 +110,7 @@ interface AdtServices {
   authorizationObjects: AuthorizationObjectsService;
   authorizationDefaults: AuthorizationDefaultsService;
   httpServices: HttpServicesService;
+  ktdDocuments: KtdDocumentsService;
   enhancementImplementations: EnhancementImplementationsService;
   transactions: TransactionsService;
   usageReferences: UsageReferencesService;
@@ -204,6 +207,7 @@ export function createAdtClient(config: AdtAdapterConfig): AdtClientReturn {
     authorizationObjects: createAuthorizationObjectsService(adtClient),
     authorizationDefaults: createAuthorizationDefaultsService(adtClient),
     httpServices: createHttpServicesService(adtClient),
+    ktdDocuments: createKtdDocumentsService(adtClient),
     enhancementImplementations:
       createEnhancementImplementationsService(adtClient),
     transactions: createTransactionsService(adtClient),
