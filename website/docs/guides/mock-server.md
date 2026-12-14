@@ -160,6 +160,8 @@ The mock server dispatches through `matchRoute(method, url)` in
 
 ## See also
 
+- [Scripted CLI workflow demo](/cli/workflow-demo) — runnable five-command
+  fixture-backed auth/search/source/checkout/diff evidence
 - [`adt-fixtures` package](/sdk/packages/adt-fixtures)
 - [CI pipeline integration](./ci-pipeline)
 - [`adt fetch`](/cli/fetch) — capture raw responses to turn into fixtures

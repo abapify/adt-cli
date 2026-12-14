@@ -34,6 +34,7 @@ const cliCommands = [
   'cli/strust',
   'cli/user',
   'cli/wb',
+  'cli/workflow-demo',
 ];
 
 const mcpTools = mcpToolDocs;

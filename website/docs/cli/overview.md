@@ -16,6 +16,11 @@ Run `adt --help` or `adt <command> --help` to see the live help text. The
 option, generated from the CLI itself; the pages in this section explain each
 command group in depth.
 
+For a reproducible fixture-backed end-to-end example, see the
+[scripted workflow demo](./workflow-demo.md). It executes auth, search, source
+read, checkout, and diff against the mock ADT server without live SAP
+credentials.
+
 ## Global options
 
 These options are accepted by the root `adt` command and are inherited by every
