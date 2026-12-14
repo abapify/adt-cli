@@ -234,7 +234,9 @@ The design is intentionally implementable in evidence-separated phases:
    validation.
 6. **Phase 5: hosted control plane** — central governance, identity-aware policy,
    enrollment, key custody, review workflows, and multi-instance operation are
-   later work tracked outside this design slice, including `adt-wzqd.12`.
+   later work. The proposed parity-layer boundary is documented separately in
+   the [hosted operator control-plane design](/security-control-plane); it is
+   still future work, not an implemented hosted service.
 
 No live SAP/BTP validation, production central collector, SIEM integration,
 WORM proof, exactly-once delivery, global ordering, or completeness guarantee

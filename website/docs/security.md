@@ -822,7 +822,9 @@ around them today rather than assuming undocumented controls exist.
    tool-call quota, but it is disabled by default and is not a hosted or
    multi-instance governance control. Existing OAuth and
    destination-aware scoped-invocation machinery is narrower and
-   deployment-specific.
+   deployment-specific. A [proposed control-plane design](/security-control-plane)
+   now defines the future parity boundary, but it does not implement or
+   validate hosted governance.
 3. **No validated BTP principal-propagation or enterprise deployment proof.**
    Service-key authentication and BTP-related test evidence exist, but the
    repository does not yet prove a Destination Service / Cloud Connector /
