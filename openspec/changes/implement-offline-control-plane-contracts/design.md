@@ -28,9 +28,9 @@ there is no exclusion ambiguity or self-referential digest.
 Canonical serialization sorts object keys and preserves array order. It
 rejects undefined, functions, symbols, bigint values, class/container objects,
 cyclic structures, non-finite numbers, non-plain objects, accessor properties,
-non-plain or sparse arrays, and malformed input instead of silently
-stringifying arbitrary JavaScript values. Serialization uses validated indexed
-data rather than input-controlled array methods. Calendar timestamps are
+non-plain or sparse arrays, custom properties on arrays, and malformed input
+instead of silently stringifying arbitrary JavaScript values. Serialization
+uses validated indexed data rather than input-controlled array methods. Calendar timestamps are
 validated as real ISO-8601 instants rather than relying on host `Date.parse`
 normalization. This keeps digests deterministic across runtimes and prevents
 accidental evidence loss.

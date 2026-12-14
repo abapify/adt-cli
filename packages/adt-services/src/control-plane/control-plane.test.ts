@@ -12,7 +12,11 @@ import {
 } from './index';
 import { createControlPlaneTestFixture } from './fixtures';
 import { finalizeReport } from './validation-report';
-import { ownFieldValue, parseIsoTimestamp } from './validate-core';
+import {
+  ownFieldValue,
+  parseIsoTimestamp,
+  requireArrayField,
+} from './validate-core';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -87,6 +91,18 @@ describe('control-plane canonical JSON', () => {
       canonicalizeControlPlaneJson(CustomArray.from([1])),
     ).toThrowError(
       expect.objectContaining({ code: 'CP_CANONICAL_NON_PLAIN_ARRAY' }),
+    );
+  });
+
+  it('rejects custom array properties before input-controlled methods', () => {
+    const value = [1];
+    Object.defineProperty(value, 'map', {
+      value: () => [],
+    });
+    expect(() => canonicalizeControlPlaneJson({ value })).toThrowError(
+      expect.objectContaining({
+        code: 'CP_CANONICAL_ARRAY_CUSTOM_PROPERTY',
+      }),
     );
   });
 
@@ -283,21 +299,60 @@ describe('control-plane bundle validation', () => {
       validateControlPlaneBundle(metadataOnly, fixture.validationInput).status,
     ).toBe('pass');
 
-    const keyMaterial = signMutation(fixture, (unsigned) => {
-      const syntheticKeyType = 'PRIVATE KEY';
-      unsigned.issuer = [
+    const syntheticKeyType = 'PRIVATE KEY';
+    const armoredFixtures = [
+      [
         `-----BEGIN ${syntheticKeyType}-----`,
         'redacted',
         `-----END ${syntheticKeyType}-----`,
-      ].join('\n');
+      ],
+      [
+        `---- BEGIN SSH2 ENCRYPTED ${syntheticKeyType} ----`,
+        'redacted',
+        `---- END SSH2 ENCRYPTED ${syntheticKeyType} ----`,
+      ],
+    ];
+    for (const armoredLines of armoredFixtures) {
+      const keyMaterial = signMutation(fixture, (unsigned) => {
+        unsigned.issuer = armoredLines.join('\n');
+      });
+      const report = validateControlPlaneBundle(
+        keyMaterial,
+        fixture.validationInput,
+      );
+      expect(report.status).toBe('fail');
+      expect(failureCodes(report)).toContain(
+        'CP_CONTRACT_PROHIBITED_PRIVATE_KEY_MATERIAL',
+      );
+    }
+  });
+
+  it('rejects custom array properties in the shared payload validator', () => {
+    const items = [1];
+    Object.defineProperty(items, 'map', {
+      value: () => [],
     });
-    const report = validateControlPlaneBundle(
-      keyMaterial,
-      fixture.validationInput,
+    expect(() => requireArrayField({ items }, 'items', 'root')).toThrowError(
+      expect.objectContaining({
+        code: 'CP_CONTRACT_ARRAY_CUSTOM_PROPERTY',
+      }),
     );
+  });
+
+  it('rejects signed arrays carrying method overrides that validators would consume', () => {
+    const fixture = createControlPlaneTestFixture();
+    const mutated = clone(fixture.bundle) as Record<string, unknown>;
+    const payloads = mutated.payloads as Record<string, unknown>;
+    const quota = payloads.quotaPolicy as {
+      profiles: { dimensions: unknown[] }[];
+    };
+    Object.defineProperty(quota.profiles[0].dimensions, 'map', {
+      value: () => [],
+    });
+    const report = validateControlPlaneBundle(mutated, fixture.validationInput);
     expect(report.status).toBe('fail');
     expect(failureCodes(report)).toContain(
-      'CP_CONTRACT_PROHIBITED_PRIVATE_KEY_MATERIAL',
+      'CP_CANONICAL_ARRAY_CUSTOM_PROPERTY',
     );
   });
 

@@ -13,7 +13,7 @@ The implementation SHALL provide offline validators for `control-plane-bundle/v1
 
 #### Scenario: Malformed input is loud
 
-- **GIVEN** input contains undefined values, functions, symbols, bigint values, cycles, non-finite numbers, non-plain objects, accessor properties, or non-plain or sparse arrays
+- **GIVEN** input contains undefined values, functions, symbols, bigint values, cycles, non-finite numbers, non-plain objects, accessor properties, non-plain or sparse arrays, or custom properties on arrays
 - **WHEN** canonical serialization or bundle validation is requested
 - **THEN** the input is rejected loudly rather than silently stringified or partially accepted
 
@@ -206,7 +206,7 @@ Payload validators SHALL preserve exact inventory identity and matching semantic
 
 #### Scenario: Distributed bundle minimization is enforced
 
-- **GIVEN** a bundle contains credential, private-key, source-code, or arbitrary-tool-input shaped fields
+- **GIVEN** a bundle contains credential, PEM or SSH2 armored private-key, source-code, or arbitrary-tool-input shaped fields
 - **WHEN** bundle validation runs
 - **THEN** validation fails without echoing the sensitive value into the report
 

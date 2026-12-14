@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { hasCustomArrayProperty } from './array-properties';
 import { ControlPlaneContractError } from './types';
 
 type JsonObject = Record<string, unknown>;
@@ -78,6 +79,18 @@ function assertDataPropertiesOnly(value: object, path: string): void {
   }
 }
 
+function assertArrayDataPropertiesOnly(
+  value: readonly unknown[],
+  path: string,
+): void {
+  assertDataPropertiesOnly(value, path);
+  if (!hasCustomArrayProperty(value)) return;
+  failCanonical(
+    'CP_CANONICAL_ARRAY_CUSTOM_PROPERTY',
+    `Custom array property at ${path} is not deterministic JSON-compatible data.`,
+  );
+}
+
 function assertArrayJsonValue(
   value: readonly unknown[],
   context: CanonicalizationContext,
@@ -88,7 +101,7 @@ function assertArrayJsonValue(
       `Non-plain array at ${context.path} is not deterministic JSON-compatible data.`,
     );
   }
-  assertDataPropertiesOnly(value, context.path);
+  assertArrayDataPropertiesOnly(value, context.path);
   context.seen.add(value);
   for (let index = 0; index < value.length; index += 1) {
     if (!Object.prototype.hasOwnProperty.call(value, index)) {

@@ -353,7 +353,7 @@ function scanDistributionObject(
 }
 
 const PRIVATE_KEY_MATERIAL_PATTERN =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/u;
+  /-{4,5}\s*BEGIN\s+[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{4,5}/u;
 
 function scanDistributionScalar(value: unknown): void {
   if (typeof value !== 'string') return;

@@ -1,3 +1,4 @@
+import { hasCustomArrayProperty } from './array-properties';
 import { contractError } from './contract-error';
 import { parseIsoTimestamp } from './iso-timestamp';
 
@@ -27,6 +28,18 @@ function assertDataPropertiesOnly(value: object, path: string): void {
       );
     }
   }
+}
+
+function assertArrayDataPropertiesOnly(
+  value: readonly unknown[],
+  path: string,
+): void {
+  assertDataPropertiesOnly(value, path);
+  if (!hasCustomArrayProperty(value)) return;
+  contractError(
+    'CP_CONTRACT_ARRAY_CUSTOM_PROPERTY',
+    `${path} must not carry custom array properties.`,
+  );
 }
 
 export function assertRecord(
@@ -101,7 +114,7 @@ function arrayValue(field: unknown, path: string): unknown[] {
       `${path} must be a plain data array.`,
     );
   }
-  assertDataPropertiesOnly(field, path);
+  assertArrayDataPropertiesOnly(field, path);
   for (let index = 0; index < field.length; index += 1) {
     if (!Object.prototype.hasOwnProperty.call(field, index)) {
       contractError(
