@@ -2943,7 +2943,14 @@ function fetchVersionsMemoized(
   if (cached) return cached;
   const promise = fetcher();
   memo.set(versionsUri, promise);
-  return promise;
+  // A rejected feed must not poison the per-build memo: a sibling
+  // collector may catch a transient failure while the object builder
+  // still needs the same feed — evict the entry so the next consumer
+  // refetches instead of reusing the rejection.
+  return promise.catch((error: unknown) => {
+    if (memo.get(versionsUri) === promise) memo.delete(versionsUri);
+    throw error;
+  });
 }
 
 async function buildObjectEntries( // NOSONAR - SAP object manifest construction is branch-heavy; will be refactored in follow-up

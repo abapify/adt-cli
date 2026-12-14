@@ -197,4 +197,11 @@ export {
   type UsageReference,
   type UsageReferencesResult,
   type FindUsageReferencesOptions,
+  KtdDocumentsService,
+  KtdDocumentUnsupportedError,
+  createKtdDocumentsService,
+  validateKtdDocumentCollectionHref,
+  hasInvalidKtdDocumentName,
+  type KtdDocumentReadResult,
+  type KtdDocumentUnsupportedErrorCode,
 } from './services';

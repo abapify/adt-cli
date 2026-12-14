@@ -214,17 +214,19 @@ function classNameFromTransportName(
   return normalizeClassOwner(name, type === 'CINC');
 }
 
-/** A METH owner field is trustworthy class evidence only when the `->`
- * separator or the short padded form keeps the class identity recoverable.
- * The glued full-width form (30 characters of class followed by more content
+/** An owner field is trustworthy class evidence only when the class identity
+ * is recoverable from it: a missing name is no evidence at all (it must not
+ * contradict an authoritative class URI), and for `METH` the `->` separator
+ * or the short padded form must keep the class identity recoverable. The
+ * glued full-width form (30 characters of class followed by more content
  * without a separator) is malformed CTS evidence; there the authoritative
  * class URI wins and no name agreement is demanded. */
 function ctsOwnerNameTrustworthy(
   componentType: string,
   name: string | undefined,
 ): boolean {
-  if (componentType !== 'METH') return true;
   if (name === undefined) return false;
+  if (componentType !== 'METH') return true;
   return name.includes('->') || name.length <= 30;
 }
 

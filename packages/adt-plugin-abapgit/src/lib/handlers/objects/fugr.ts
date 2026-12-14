@@ -72,8 +72,8 @@ function deriveFmList(
   // Source-map keys carry the decoded ADT identity (`l/ns/fg_demotop`), not
   // the legacy `#`-escaped filename form of the object name.
   const topKey = `l${sourceKeyName}top`;
-  const lowerTopKey = topKey;
-  const lowerSap = `sapl${sourceKeyName}`;
+  const lowerTopKey = topKey.toLowerCase();
+  const lowerSap = `sapl${sourceKeyName}`.toLowerCase();
   const fmItems = Object.keys(suppliedSources)
     .filter((key: any) => {
       const lower = key.toLowerCase();
@@ -84,6 +84,23 @@ function deriveFmList(
     FUNCNAME: fm.key.toUpperCase(),
   }));
   return { fmItems, functions };
+}
+
+/** Resolve a source-map key case-insensitively with exact-case preference:
+ * ADT source identity keys are usually lowercase, but a mixed-case feed key
+ * must not silently omit the TOP include that deriveFmList() still excludes
+ * from the function-module list. */
+function suppliedSourceIgnoringCase(
+  sources: NonNullable<SourceMap>,
+  key: string,
+): string | undefined {
+  const exact = sources[key];
+  if (exact !== undefined) return exact;
+  const lower = key.toLowerCase();
+  const match = Object.keys(sources).find(
+    (candidate) => candidate.toLowerCase() === lower,
+  );
+  return match === undefined ? undefined : sources[match];
 }
 
 async function buildTopSourceFile(
@@ -97,7 +114,8 @@ async function buildTopSourceFile(
   // Source-map keys carry the decoded ADT identity (`l/ns/fg_demotop`).
   const topKey = `l${sourceKeyName}top`;
   const suppliedTopSource = suppliedSources
-    ? (suppliedSources.main ?? suppliedSources[topKey])
+    ? (suppliedSources.main ??
+      suppliedSourceIgnoringCase(suppliedSources, topKey))
     : undefined;
   try {
     const topSource =

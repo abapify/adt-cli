@@ -138,7 +138,6 @@ function hasValidKtdDocumentMetadata(input: KtdDocumentEvidence): boolean {
     () => isPresent(object.language),
     () => isPresent(object.masterLanguage),
     () => isPresent(object.packageRef?.name),
-    () => asRecord(object.refObject) !== undefined,
   ].every((isValid) => isValid());
 }
 

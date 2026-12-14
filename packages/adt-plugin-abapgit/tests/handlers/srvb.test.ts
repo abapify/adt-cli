@@ -708,6 +708,16 @@ function validateArrayNode(
   );
 }
 
+/**
+ * The AFF schema files live in the third-party `abap-file-formats`
+ * submodule, so their `pattern` values are never compiled into a RegExp:
+ * known AFF patterns map to precompiled literals and unknown patterns are
+ * reported as validation errors instead of being dynamically constructed.
+ */
+const KNOWN_AFF_STRING_PATTERNS: Readonly<Record<string, RegExp>> = {
+  '^[0-9]+$': /^\d+$/,
+};
+
 function validateStringNode(
   value: unknown,
   schema: any,
@@ -724,7 +734,12 @@ function validateStringNode(
   if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
     errors.push(`${path}: exceeds maxLength ${schema.maxLength}`);
   }
-  if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) {
-    errors.push(`${path}: does not match pattern ${schema.pattern}`);
+  if (schema.pattern !== undefined) {
+    const knownPattern = KNOWN_AFF_STRING_PATTERNS[schema.pattern];
+    if (knownPattern === undefined) {
+      errors.push(`${path}: unrecognized schema pattern ${schema.pattern}`);
+    } else if (!knownPattern.test(value)) {
+      errors.push(`${path}: does not match pattern ${schema.pattern}`);
+    }
   }
 }
