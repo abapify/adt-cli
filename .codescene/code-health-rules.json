@@ -66,6 +66,20 @@
       ]
     },
     {
+      "matching_content_path": "packages/adt-services/src/control-plane/*.ts",
+      "matching_content_path_doc": "Control-plane contract validators intentionally pass field names and diagnostic paths as strings across a small strict-validation DSL. Keep control-flow, duplication, nesting, size, and argument-count rules enabled; only primitive/string-shape noise is down-weighted for this declarative validator layer.",
+      "rules": [
+        {
+          "name": "Primitive Obsession",
+          "weight": 0.0
+        },
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
       "matching_content_path": "**/*.generated.ts",
       "matching_content_path_doc": "Generated code is produced by tools and not maintained by hand; down-weight maintainability rules that do not apply.",
       "rules": [
