@@ -177,10 +177,12 @@ function unsupportedMaterialization(message: string): never {
   );
 }
 
-/** Coerce evidenced values to non-empty trimmed strings; anything else is absent. */
+/** Coerce evidenced values to non-empty trimmed strings; anything that is
+ * not a string (including objects from malformed documents) is absent, so
+ * `requireBindingType` fails closed instead of serializing `[object Object]`. */
 function bindingFieldValue(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  const text = String(value).trim();
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
   return text === '' ? undefined : text;
 }
 
@@ -188,6 +190,10 @@ function bindingFieldValue(value: unknown): string | undefined {
  * BINDING values are evidenced from the loaded binding document only.
  * Never fabricate OData V4 defaults: an OData V2 / WebAPI / INA / SQL
  * binding must not serialize as `odataV4`/`4`/`odata_v4_ui`.
+ *
+ * TODO(adt-ubun): replace `any` with a structural binding-evidence type once
+ * the SRVB wire contract exposes typed binding metadata (coding guidelines:
+ * no undocumented `any`).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function evidencedBindingValues(obj: any): Record<string, string> {

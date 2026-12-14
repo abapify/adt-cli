@@ -1257,18 +1257,24 @@ function deriveScopeSelection(
   const feedTimestamps = ordered.map(versionUpdatedAtMs);
   const newestInScopeMs = bounds.newestInScopeMs;
   const oldestInScopeMs = bounds.oldestInScopeMs;
+  const datedTimestamps = feedTimestamps.filter(Number.isFinite);
+  const allDated = datedTimestamps.length === feedTimestamps.length;
+  const someDated = datedTimestamps.length > 0;
   if (
     newestInScopeMs !== undefined &&
     oldestInScopeMs !== undefined &&
-    feedTimestamps.every(Number.isFinite)
+    allDated
   ) {
     const head = ordered.find((_, index) => {
       const timestamp = feedTimestamps[index];
       return timestamp !== undefined && timestamp <= newestInScopeMs;
     });
+    // The base must PRECEDE the scope: a version stamped exactly at the
+    // oldest in-scope timestamp cannot prove it was not the in-scope edit
+    // itself, so a tie stays ambiguous instead of being materialized.
     const base = ordered.find((_, index) => {
       const timestamp = feedTimestamps[index];
-      return timestamp !== undefined && timestamp <= oldestInScopeMs;
+      return timestamp !== undefined && timestamp < oldestInScopeMs;
     });
     // An untouched sibling must resolve to ONE pre-scope version on both
     // boundaries: differing ids mean a foreign (out-of-scope) transport
@@ -1276,6 +1282,17 @@ function deriveScopeSelection(
     // that diff.
     if (!head || !base || head.id !== base.id) return undefined;
     return derivedScopeSelection(head, base, bounds);
+  }
+  // A partially dated feed cannot prove either boundary ordering: an undated
+  // entry may sit anywhere among its dated neighbors, and the numeric
+  // fallback below is only comparable across components for fully
+  // timestamp-less synthetic fixtures.
+  if (
+    newestInScopeMs !== undefined &&
+    oldestInScopeMs !== undefined &&
+    someDated
+  ) {
+    return undefined;
   }
   const headBound = numericVersionId(bounds.headId ?? '');
   const baseBound = numericVersionId(bounds.baseId ?? '');
@@ -1287,20 +1304,23 @@ function deriveScopeSelection(
   if (numeric.some(({ numericId }) => numericId === undefined)) {
     return undefined;
   }
-  const head = numeric.find(
+  const headEntry = numeric.find(
     ({ numericId }) => numericId !== undefined && numericId <= headBound,
-  )?.version;
+  );
+  const head = headEntry?.version;
   let base = numeric.find(
     ({ numericId }) => numericId !== undefined && numericId < baseBound,
   )?.version;
   // A companion include created at version 00001 inside the scope pins the
   // sibling base bound to 1 while a pre-existing component also sits at
   // 00001: `numericId < 1` is unsatisfiable, so the pre-scope head doubles
-  // as the base instead of falsely failing the derivation.
+  // as the base instead of falsely failing the derivation. The head must
+  // sit exactly at the base bound — merely being outside the transport set
+  // does not prove a foreign feed version preceded the scope.
   if (
     base === undefined &&
-    baseBound === 1 &&
     head !== undefined &&
+    headEntry?.numericId === baseBound &&
     !versionTouchesScope(head, scope)
   ) {
     base = head;
@@ -2687,7 +2707,7 @@ function resolveDdicLimuReference(
       'The CTS leaf name is not a valid DDIC identifier.',
     );
   }
-  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const wbtype = reference.wbtype?.trim().toUpperCase() || undefined;
   const allowedWbtypes = DDIC_LIMU_WBTYPES[rawType] ?? [];
   if (wbtype !== undefined && !allowedWbtypes.includes(wbtype)) {
     return ddicLimuOwnerUnresolved(

@@ -86,18 +86,22 @@ function functionModuleObject(
   return model;
 }
 
-function transportObject({
-  name,
-  type = 'PROG',
-  pgmid = 'R3TR',
-  wbtype = type,
-  deleted = false,
-  objectUri = `/sap/bc/adt/programs/programs/${name.toLowerCase()}`,
-  includeReferenceUri = true,
-  factoryName = name,
-  metadata = {},
-  load,
-}: FakeTransportObjectOptions) {
+function transportObject(opts: FakeTransportObjectOptions) {
+  const {
+    name,
+    type = 'PROG',
+    pgmid = 'R3TR',
+    deleted = false,
+    objectUri = `/sap/bc/adt/programs/programs/${name.toLowerCase()}`,
+    includeReferenceUri = true,
+    factoryName = name,
+    metadata = {},
+    load,
+  } = opts;
+  // An explicit `wbtype: undefined` must stay absent — the CTS type default
+  // only applies when the test does not address wbtype at all, so a
+  // missing-subtype fixture really reaches the resolver without evidence.
+  const wbtype = 'wbtype' in opts ? opts.wbtype : type;
   const key = `${pgmid}/${type}/${name}`;
   factoryObjects.set(factoryName, {
     objectUri,
@@ -5606,7 +5610,7 @@ describe('buildTransportSourceManifest', () => {
         name,
         type,
         pgmid: 'LIMU',
-        ...(wbtype !== undefined ? { wbtype } : {}),
+        wbtype,
         ...(objectUri !== undefined
           ? { objectUri }
           : { includeReferenceUri: false }),
@@ -6153,7 +6157,7 @@ describe('buildTransportSourceManifest', () => {
         name,
         type,
         pgmid: 'LIMU',
-        ...(wbtype !== undefined ? { wbtype } : {}),
+        wbtype,
         includeReferenceUri: false,
       });
       mockResolution([object], ['DEVK900101']);
@@ -6560,7 +6564,7 @@ describe('buildTransportSourceManifest', () => {
         name: 'ZMSAG_MESSAGES010',
         type: 'MESS',
         pgmid: 'LIMU',
-        ...(wbtype === undefined ? {} : { wbtype }),
+        wbtype,
         objectUri: '/sap/bc/adt/messageclass/zmsag_messages/messages/010',
         factoryName: 'ZMSAG_MESSAGES',
         metadata: { packageRef: { name: 'ZPACKAGE' } },

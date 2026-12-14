@@ -592,6 +592,11 @@ describe('SRVB abapGit handler', () => {
  * Minimal structural validation of a parsed AFF document against the official
  * `srvb-v1.json` schema (required keys, additionalProperties: false, enums,
  * const, array items). Zero network — reads the abap-file-formats submodule.
+ *
+ * TODO(adt-ubun): the fixtures and these validator helpers use `any` because
+ * the schema JSON is third-party submodule content and the AFF options are
+ * structurally partial; type them with structural interfaces (coding
+ * guidelines: no undocumented `any`).
  */
 function validateAgainstSrvbV1(value: unknown): string[] {
   const schemaPath = fileURLToPath(

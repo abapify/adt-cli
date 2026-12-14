@@ -39,8 +39,20 @@ export interface KtdDocumentData {
   responsible?: string;
   masterSystem?: string;
   abapLanguageVersion?: string;
+  /** Core ADT metadata preserved so the inherited base getters expose them. */
+  version?: string;
+  changedBy?: string;
+  changedAt?: string;
+  createdBy?: string;
+  createdAt?: string;
   packageRef: { name: string };
   refObject?: {
+    uri?: string;
+    type?: string;
+    name?: string;
+    description?: string;
+  };
+  containerRef?: {
     uri?: string;
     type?: string;
     name?: string;
@@ -157,6 +169,12 @@ function toKtdDocumentData(input: KtdDocumentEvidence): KtdDocumentData {
     responsible: object.responsible,
     masterSystem: object.masterSystem,
     abapLanguageVersion: object.abapLanguageVersion,
+    version: object.version,
+    changedBy: object.changedBy,
+    changedAt: object.changedAt,
+    createdBy: object.createdBy,
+    createdAt: object.createdAt,
+    containerRef: objectReferenceRow(object.containerRef),
     refObject: refObject as KtdDocumentData['refObject'],
     elements: elements.length > 0 ? elements : undefined,
     instructions: instructions.length > 0 ? instructions : undefined,

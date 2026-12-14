@@ -8,6 +8,10 @@
  *    ABAP language version evidenced from the loaded ADK model
  *  - REF_OBJECT carries the reference object URI and description
  *  - /NS/ namespaced names use the legacy `#ns#` filename escaping
+ *
+ * TODO(adt-ubun): the fixtures below use `as any` because the ADK wire types
+ * are generated and partially unknown; replace them with typed fixtures
+ * (coding guidelines: no undocumented `any`).
  */
 
 import { describe, it } from 'node:test';
