@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-14
+goal: Design a truthful hosted operator control-plane parity layer covering ceilings, identity-aware scopes, quotas, dynamic pruning, centralized audit integration, and validated deployment operation without implementing it

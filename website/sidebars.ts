@@ -116,6 +116,7 @@ const sidebars: SidebarsConfig = {
     'compatibility',
     'security',
     'security-audit-pipeline',
+    'security-control-plane',
     'release-maturity',
     {
       type: 'category',
