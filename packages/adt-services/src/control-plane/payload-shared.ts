@@ -98,19 +98,44 @@ export function validateExactSapIdentifiers(
   return Object.freeze(items);
 }
 
+const REGEX_LIKE_PACKAGE_CHARACTERS = new Set([
+  '[',
+  ']',
+  '.',
+  '+',
+  '?',
+  '(',
+  ')',
+  '{',
+  '}',
+  '^',
+  '|',
+  '\\',
+]);
+
+function containsRegexLikePackageSyntax(value: string): boolean {
+  return [...value].some((character) =>
+    REGEX_LIKE_PACKAGE_CHARACTERS.has(character),
+  );
+}
+
 export function validatePackagePatterns(
   value: unknown,
   path: string,
 ): readonly string[] {
   const patterns = validateExactSapIdentifiers(value, path);
   for (const pattern of patterns) {
-    const valid =
-      !pattern.includes('*') ||
-      (/^[^*]+\*$/u.test(pattern) && pattern.length > 1);
-    if (!valid) {
+    const wildcardCount = [...pattern].filter(
+      (character) => character === '*',
+    ).length;
+    const literalPart = pattern.endsWith('*') ? pattern.slice(0, -1) : pattern;
+    const validShape =
+      wildcardCount === 0 ||
+      (wildcardCount === 1 && pattern.endsWith('*') && literalPart.length > 0);
+    if (!validShape || containsRegexLikePackageSyntax(literalPart)) {
       contractError(
         'CP_CONTRACT_INVALID_PACKAGE_PATTERN',
-        `${path} entries must be exact package names or one trailing prefix wildcard.`,
+        `${path} entries must be exact package names or one trailing literal prefix wildcard.`,
       );
     }
   }

@@ -27,9 +27,13 @@ there is no exclusion ambiguity or self-referential digest.
 
 Canonical serialization sorts object keys and preserves array order. It
 rejects undefined, functions, symbols, bigint values, class/container objects,
-cyclic structures, non-finite numbers, non-plain objects, and malformed input
-instead of silently stringifying arbitrary JavaScript values. This keeps
-digests deterministic across runtimes and prevents accidental evidence loss.
+cyclic structures, non-finite numbers, non-plain objects, accessor properties,
+non-plain or sparse arrays, and malformed input instead of silently
+stringifying arbitrary JavaScript values. Serialization uses validated indexed
+data rather than input-controlled array methods. Calendar timestamps are
+validated as real ISO-8601 instants rather than relying on host `Date.parse`
+normalization. This keeps digests deterministic across runtimes and prevents
+accidental evidence loss.
 
 ### 3. Trust anchors are explicit validator input
 
@@ -83,9 +87,12 @@ dispatch weighted costs cannot target inventory entries classified as read.
 Rollback metadata must pin at least one payload generation/digest pair.
 Role-assignment revocation generations cannot precede their assignment
 generations. Validation policies cannot be empty shells: required gates and
-allowed evidence classes must each contain at least one explicit value. Strict
-v1 permits profile composition only across disjoint dimensions; overlapping
-quota or ceiling dimensions have no deterministic precedence and fail closed.
+allowed evidence classes must each contain at least one explicit value. Quota
+and server-ceiling payloads cannot be hollow control sets: profiles are
+required, and each profile must carry at least one dimension or ceiling.
+Strict v1 permits profile composition only across disjoint dimensions;
+overlapping quota or ceiling dimensions have no deterministic precedence and
+fail closed.
 
 ### 6. Reports are deterministic evidence, not runtime enforcement proof
 
@@ -98,7 +105,9 @@ Validation policy cannot inject arbitrary claims or non-claims into reports;
 the built-in non-claims are fixed for this offline evidence class. The caller
 owns the environment fingerprint, and it is reported only after validation
 input itself succeeds; the bundle policy does not override it. Reports never
-echo secrets or arbitrary input. Intentionally disabled quota
+echo secrets, unvalidated key paths, or arbitrary input; failure messages are
+fixed operator-safe text while stable machine-readable codes carry the
+machine classification. Intentionally disabled quota
 dimensions or audit export are reported as
 operator-disabled unenforced evidence rather than active enforcement. Mock/
 static/unit evidence cannot be generalized into live SAP, BTP, XSUAA,

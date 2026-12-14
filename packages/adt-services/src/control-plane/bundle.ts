@@ -502,6 +502,7 @@ export function validateControlPlaneBundle(
     return finalizeReport({
       environmentFingerprint,
       failure: error,
+      hasFailure: true,
       priorChecks:
         error instanceof ControlPlaneReportedValidationError
           ? error.reportChecks

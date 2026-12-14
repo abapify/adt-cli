@@ -13,7 +13,7 @@ The implementation SHALL provide offline validators for `control-plane-bundle/v1
 
 #### Scenario: Malformed input is loud
 
-- **GIVEN** input contains undefined values, functions, symbols, bigint values, cycles, non-finite numbers, or non-plain objects
+- **GIVEN** input contains undefined values, functions, symbols, bigint values, cycles, non-finite numbers, non-plain objects, accessor properties, or non-plain or sparse arrays
 - **WHEN** canonical serialization or bundle validation is requested
 - **THEN** the input is rejected loudly rather than silently stringified or partially accepted
 
@@ -22,6 +22,12 @@ The implementation SHALL provide offline validators for `control-plane-bundle/v1
 - **GIVEN** a strict v1 bundle omits any required control-plane payload family
 - **WHEN** offline validation runs
 - **THEN** validation fails closed rather than treating an absent control as neutral or green evidence
+
+#### Scenario: Hollow quota or ceiling controls are rejected
+
+- **GIVEN** a strict v1 quota or server-ceiling payload has no profiles, or a profile has no dimensions or ceilings
+- **WHEN** offline validation runs
+- **THEN** validation fails closed rather than treating an empty control set as neutral or green evidence
 
 ### Requirement: Strict v1 field validation is explicit and version-gated
 

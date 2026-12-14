@@ -65,13 +65,33 @@ function childContext(
   return { path: `${context.path}/${segment}`, seen: context.seen };
 }
 
+function assertDataPropertiesOnly(value: object, path: string): void {
+  for (const descriptor of Object.values(
+    Object.getOwnPropertyDescriptors(value),
+  )) {
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+      failCanonical(
+        'CP_CANONICAL_ACCESSOR_PROPERTY',
+        `Accessor property at ${path} is not deterministic JSON-compatible data.`,
+      );
+    }
+  }
+}
+
 function assertArrayJsonValue(
   value: readonly unknown[],
   context: CanonicalizationContext,
 ): void {
+  if (Object.getPrototypeOf(value) !== Array.prototype) {
+    failCanonical(
+      'CP_CANONICAL_NON_PLAIN_ARRAY',
+      `Non-plain array at ${context.path} is not deterministic JSON-compatible data.`,
+    );
+  }
+  assertDataPropertiesOnly(value, context.path);
   context.seen.add(value);
   for (let index = 0; index < value.length; index += 1) {
-    if (!(index in value)) {
+    if (!Object.prototype.hasOwnProperty.call(value, index)) {
       failCanonical(
         'CP_CANONICAL_UNDEFINED_VALUE',
         `Sparse array slot at ${context.path}/${index} is not JSON-compatible.`,
@@ -86,6 +106,7 @@ function assertObjectJsonValue(
   value: JsonObject,
   context: CanonicalizationContext,
 ): void {
+  assertDataPropertiesOnly(value, context.path);
   context.seen.add(value);
   for (const [key, item] of Object.entries(value)) {
     assertJsonValue(item, childContext(context, key));
@@ -120,21 +141,41 @@ function assertJsonValue(
   assertObjectJsonValue(value, context);
 }
 
-function canonicalizeValue(value: unknown): string {
+function ownDataPropertyValue(objectValue: JsonObject, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(objectValue, key)?.value;
+}
+
+function canonicalizeScalar(value: unknown): string | undefined {
   if (value === null) return 'null';
   if (typeof value === 'string') return JSON.stringify(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeValue(item)).join(',')}]`;
+  return undefined;
+}
+
+function canonicalizeArray(value: readonly unknown[]): string {
+  const serialized: string[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    serialized.push(canonicalizeValue(value[index]));
   }
-  const objectValue = value as JsonObject;
+  return `[${serialized.join(',')}]`;
+}
+
+function canonicalizeObject(objectValue: JsonObject): string {
   const entries = Object.keys(objectValue)
-    .sort()
-    .map(
-      (key) => `${JSON.stringify(key)}:${canonicalizeValue(objectValue[key])}`,
-    );
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    .map((key) => {
+      const propertyValue = ownDataPropertyValue(objectValue, key);
+      return `${JSON.stringify(key)}:${canonicalizeValue(propertyValue)}`;
+    });
   return `{${entries.join(',')}}`;
+}
+
+function canonicalizeValue(value: unknown): string {
+  const scalar = canonicalizeScalar(value);
+  if (scalar !== undefined) return scalar;
+  if (Array.isArray(value)) return canonicalizeArray(value);
+  return canonicalizeObject(value as JsonObject);
 }
 
 /** Validate JSON-compatible contract data and return deterministic canonical JSON. */

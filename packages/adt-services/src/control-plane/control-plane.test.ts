@@ -5,10 +5,14 @@ import {
   controlPlaneOperationRequiresPositiveRoleEvidence,
   digestControlPlaneJson,
   validateControlPlaneBundle,
+  validateControlPlaneTrustAnchor,
+  validateIdentityRolesPayload,
   type ControlPlaneBundleValidationInput,
   type ControlPlaneRollbackPins,
 } from './index';
 import { createControlPlaneTestFixture } from './fixtures';
+import { finalizeReport } from './validation-report';
+import { parseIsoTimestamp } from './validate-core';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -62,6 +66,30 @@ describe('control-plane canonical JSON', () => {
     );
   });
 
+  it('rejects accessor properties instead of reading changing input twice', () => {
+    const value: Record<string, unknown> = {};
+    let reads = 0;
+    Object.defineProperty(value, 'mutating', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? 1 : Number.NaN;
+      },
+    });
+    expect(() => canonicalizeControlPlaneJson(value)).toThrowError(
+      expect.objectContaining({ code: 'CP_CANONICAL_ACCESSOR_PROPERTY' }),
+    );
+  });
+
+  it('rejects array subclasses before input-controlled serialization methods', () => {
+    class CustomArray extends Array<unknown> {}
+    expect(() =>
+      canonicalizeControlPlaneJson(CustomArray.from([1])),
+    ).toThrowError(
+      expect.objectContaining({ code: 'CP_CANONICAL_NON_PLAIN_ARRAY' }),
+    );
+  });
+
   it('rejects cyclic object graphs', () => {
     const value: Record<string, unknown> = {};
     value.self = value;
@@ -106,6 +134,166 @@ describe('control-plane bundle validation', () => {
     expect(report.status).toBe('fail');
     expect(failureCodes(report)).toContain(
       'CP_CONTRACT_MISSING_PAYLOAD_FAMILY',
+    );
+  });
+
+  it('rejects accessor properties in validation input before reading them', () => {
+    const fixture = createControlPlaneTestFixture();
+    const hostileInput = {
+      ...fixture.validationInput,
+    } as Record<string, unknown>;
+    Object.defineProperty(hostileInput, 'trustAnchors', {
+      enumerable: true,
+      get: () => {
+        throw undefined;
+      },
+    });
+    const report = validateControlPlaneBundle(fixture.bundle, hostileInput);
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain('CP_CONTRACT_ACCESSOR_PROPERTY');
+  });
+
+  it('treats an explicitly reported undefined failure as failure', () => {
+    const report = finalizeReport({ failure: undefined, hasFailure: true });
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain('CP_VALIDATION_INTERNAL_ERROR');
+  });
+
+  it('does not copy unvalidated object key paths into failure reports', () => {
+    const fixture = createControlPlaneTestFixture();
+    const untrustedKey = 'untrusted-claim';
+    const report = validateControlPlaneBundle(
+      JSON.parse(`{"${untrustedKey}":1e400}`),
+      fixture.validationInput,
+    );
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain('CP_CANONICAL_NON_FINITE_NUMBER');
+    expect(JSON.stringify(report)).not.toContain(untrustedKey);
+  });
+
+  it('rejects impossible calendar dates instead of normalized instants', () => {
+    const fixture = createControlPlaneTestFixture();
+    const mutated = signMutation(fixture, (unsigned) => {
+      unsigned.activationAt = '2026-02-30T12:00:00Z';
+    });
+    const report = validateControlPlaneBundle(mutated, fixture.validationInput);
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain('CP_CONTRACT_INVALID_TIMESTAMP');
+  });
+
+  it('accepts valid leap dates, fractional seconds, and explicit offsets', () => {
+    expect(
+      Number.isFinite(
+        parseIsoTimestamp('2024-02-29T23:59:58.123+01:30', 'test'),
+      ),
+    ).toBe(true);
+    expect(() =>
+      parseIsoTimestamp('2023-02-29T00:00:00Z', 'test'),
+    ).toThrowError(
+      expect.objectContaining({ code: 'CP_CONTRACT_INVALID_TIMESTAMP' }),
+    );
+  });
+
+  it('rejects hollow quota and server-ceiling profile controls', () => {
+    const fixture = createControlPlaneTestFixture();
+    const emptyQuotaProfiles = signMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      (payloads.quotaPolicy as Record<string, unknown>).profiles = [];
+    });
+    expect(
+      failureCodes(
+        validateControlPlaneBundle(emptyQuotaProfiles, fixture.validationInput),
+      ),
+    ).toContain('CP_CONTRACT_EMPTY_ARRAY');
+
+    const emptyCeilingDimensions = signMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const ceilings = payloads.serverCeilings as {
+        profiles: Record<string, unknown>[];
+      };
+      ceilings.profiles[0].ceilings = [];
+    });
+    expect(
+      failureCodes(
+        validateControlPlaneBundle(
+          emptyCeilingDimensions,
+          fixture.validationInput,
+        ),
+      ),
+    ).toContain('CP_CONTRACT_EMPTY_ARRAY');
+  });
+
+  it('rejects regex-like package constraints while preserving literal namespace forms', () => {
+    const fixture = createControlPlaneTestFixture();
+    const mutatePackagePatterns = (patterns: string[]) =>
+      signMutation(fixture, (unsigned) => {
+        const payloads = unsigned.payloads as Record<string, unknown>;
+        const roles = payloads.identityRoleScopes as {
+          assignments: { scope: Record<string, unknown> }[];
+        };
+        roles.assignments[0].scope.allowPackagePatterns = patterns;
+      });
+    expect(
+      validateControlPlaneBundle(
+        mutatePackagePatterns(['$TMP', '/FIXTURE/PACKAGE', 'ZFIXTURE*']),
+        fixture.validationInput,
+      ).status,
+    ).toBe('pass');
+    for (const pattern of ['Z[0-9]', 'ZFIX.*']) {
+      const report = validateControlPlaneBundle(
+        mutatePackagePatterns([pattern]),
+        fixture.validationInput,
+      );
+      expect(report.status).toBe('fail');
+      expect(failureCodes(report)).toContain(
+        'CP_CONTRACT_INVALID_PACKAGE_PATTERN',
+      );
+    }
+  });
+
+  it('rejects non-MCP operations in MCP pruning rules', () => {
+    const fixture = createControlPlaneTestFixture();
+    const mutated = signMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const pruning = payloads.pruningPolicy as {
+        rules: { operations: Record<string, unknown>[] }[];
+      };
+      pruning.rules[0].operations[0] = {
+        surface: 'cli',
+        operation: 'source get',
+      };
+    });
+    const report = validateControlPlaneBundle(mutated, fixture.validationInput);
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain(
+      'CP_CONTRACT_INAPPLICABLE_PRUNING_OPERATION',
+    );
+  });
+
+  it('matches private-key encodings without rejecting ordinary metadata text', () => {
+    const fixture = createControlPlaneTestFixture();
+    const metadataOnly = signMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const roles = payloads.identityRoleScopes as {
+        assignments: { principal: Record<string, unknown> }[];
+      };
+      roles.assignments[0].principal.issuer = 'PRIVATE KEY INVENTORY';
+    });
+    expect(
+      validateControlPlaneBundle(metadataOnly, fixture.validationInput).status,
+    ).toBe('pass');
+
+    const keyMaterial = signMutation(fixture, (unsigned) => {
+      unsigned.issuer =
+        '-----BEGIN PRIVATE KEY-----\nredacted\n-----END PRIVATE KEY-----';
+    });
+    const report = validateControlPlaneBundle(
+      keyMaterial,
+      fixture.validationInput,
+    );
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain(
+      'CP_CONTRACT_PROHIBITED_PRIVATE_KEY_MATERIAL',
     );
   });
 
@@ -334,18 +522,18 @@ describe('control-plane payload contract validators', () => {
 
   it('rejects prohibited distributed secrets without echoing their values', () => {
     const fixture = createControlPlaneTestFixture();
-    const secretValue = 'do-not-echo-this-secret';
+    const sensitiveMarker = 'do-not-echo-this-marker';
     const mutated = signMutation(fixture, (unsigned) => {
       const payloads = unsigned.payloads as Record<string, unknown>;
       const audit = payloads.auditExport as Record<string, unknown>;
-      audit.privateKey = secretValue;
+      audit.privateKey = sensitiveMarker;
     });
     const report = validateControlPlaneBundle(mutated, fixture.validationInput);
     expect(report.status).toBe('fail');
     expect(failureCodes(report)).toContain(
       'CP_CONTRACT_PROHIBITED_DISTRIBUTED_FIELD',
     );
-    expect(JSON.stringify(report)).not.toContain(secretValue);
+    expect(JSON.stringify(report)).not.toContain(sensitiveMarker);
     expect(JSON.stringify(report)).not.toContain('privateKey');
   });
 
@@ -438,9 +626,13 @@ describe('control-plane payload contract validators', () => {
     };
     const report = validateControlPlaneBundle(fixture.bundle, input);
     expect(report.status).toBe('fail');
-    expect(report.checks.some((check) => check.status === 'unenforced')).toBe(
-      true,
-    );
+    expect(
+      report.checks.some(
+        (check) =>
+          check.code === 'CP_QUOTA_DIMENSION_UNENFORCED' &&
+          check.status === 'unenforced',
+      ),
+    ).toBe(true);
     expect(failureCodes(report)).toContain('CP_QUOTA_DIMENSION_UNENFORCED');
   });
 });
@@ -1052,6 +1244,94 @@ describe('critical offline contract edge cases', () => {
     expect(report.status).toBe('fail');
     expect(failureCodes(report)).toContain(
       'CP_SIGNATURE_MALFORMED_TRUST_ANCHOR',
+    );
+  });
+
+  it('rejects trailing bytes after a trust-anchor SPKI value', () => {
+    const fixture = createControlPlaneTestFixture();
+    const anchor = fixture.validationInput.trustAnchors[0];
+    const padded = Buffer.concat([
+      Buffer.from(anchor.publicKeySpkiBase64, 'base64'),
+      Buffer.from([0]),
+    ]).toString('base64');
+    const report = validateControlPlaneBundle(fixture.bundle, {
+      ...fixture.validationInput,
+      trustAnchors: [{ ...anchor, publicKeySpkiBase64: padded }],
+    });
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain(
+      'CP_SIGNATURE_MALFORMED_TRUST_ANCHOR',
+    );
+  });
+
+  it('validates malformed one-sided trust-anchor validity bounds', () => {
+    const fixture = createControlPlaneTestFixture();
+    const anchor = fixture.validationInput.trustAnchors[0];
+    expect(() =>
+      validateControlPlaneTrustAnchor({
+        ...anchor,
+        validFrom: undefined,
+        validUntil: 'not-a-timestamp',
+      }),
+    ).toThrowError(
+      expect.objectContaining({ code: 'CP_CONTRACT_INVALID_TIMESTAMP' }),
+    );
+    expect(() =>
+      validateControlPlaneTrustAnchor({
+        ...anchor,
+        validFrom: '2026-12-14T11:00:00Z',
+        validUntil: undefined,
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects sparse arrays in standalone payload validators', () => {
+    const fixture = createControlPlaneTestFixture();
+    const payloads = fixture.unsignedBundle.payloads as Record<string, unknown>;
+    const identity = clone(payloads.identityRoleScopes) as Record<
+      string,
+      unknown
+    >;
+    identity.assignments = new Array(1);
+    expect(() => validateIdentityRolesPayload(identity)).toThrowError(
+      expect.objectContaining({ code: 'CP_CONTRACT_SPARSE_ARRAY' }),
+    );
+  });
+
+  it('rejects accessor-backed optional principal fields in standalone validators', () => {
+    const fixture = createControlPlaneTestFixture();
+    const payloads = fixture.unsignedBundle.payloads as Record<string, unknown>;
+    const identity = clone(payloads.identityRoleScopes) as {
+      assignments: { principal: Record<string, unknown> }[];
+    };
+    Object.defineProperty(identity.assignments[0].principal, 'proxyNamespace', {
+      enumerable: true,
+      get: () => 'first-namespace',
+    });
+    expect(() => validateIdentityRolesPayload(identity)).toThrowError(
+      expect.objectContaining({ code: 'CP_CONTRACT_ACCESSOR_PROPERTY' }),
+    );
+  });
+
+  it('reports unsupported ceiling surfaces before requiring implementation maxima', () => {
+    const fixture = createControlPlaneTestFixture();
+    const mutated = signMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const ceilings = payloads.serverCeilings as {
+        profiles: { ceilings: Record<string, unknown>[] }[];
+      };
+      ceilings.profiles[0].ceilings[0].surfaces = ['cli'];
+    });
+    const { implementationCeilingMaxima: _omitted, ...input } =
+      fixture.validationInput;
+    const report = validateControlPlaneBundle(mutated, {
+      ...input,
+      unsupportedRuntimeSurfaces: ['cli'],
+    });
+    expect(report.status).toBe('fail');
+    expect(failureCodes(report)).toContain('CP_CEILING_DIMENSION_UNENFORCED');
+    expect(failureCodes(report)).not.toContain(
+      'CP_CEILING_IMPLEMENTATION_MAXIMA_MISSING',
     );
   });
 });

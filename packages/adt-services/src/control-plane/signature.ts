@@ -1,6 +1,9 @@
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { canonicalizeControlPlaneJson } from './canonical';
-import type { ControlPlaneSignature, ControlPlaneTrustAnchor } from './types';
+import {
+  ControlPlaneContractError,
+  type ControlPlaneTrustAnchor,
+} from './types';
 import { contractError, parseIsoTimestamp } from './validate-core';
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/u;
@@ -47,6 +50,12 @@ function publicKeyFromAnchor(anchor: ControlPlaneTrustAnchor): KeyObject {
     anchor.publicKeySpkiBase64,
     'trustAnchor publicKeySpkiBase64',
   );
+  if (der.length !== 44) {
+    contractError(
+      'CP_SIGNATURE_MALFORMED_TRUST_ANCHOR',
+      'Configured trust anchor must contain exactly one canonical Ed25519 SPKI DER value without trailing bytes.',
+    );
+  }
   try {
     const key = createPublicKey({ key: der, format: 'der', type: 'spki' });
     if (key.asymmetricKeyType !== 'ed25519') {
@@ -57,7 +66,7 @@ function publicKeyFromAnchor(anchor: ControlPlaneTrustAnchor): KeyObject {
     }
     return key;
   } catch (error) {
-    if (error instanceof Error && error.name === 'ControlPlaneContractError') {
+    if (error instanceof ControlPlaneContractError) {
       throw error;
     }
     contractError(
@@ -72,15 +81,15 @@ export function validateControlPlaneTrustAnchor(
   anchor: ControlPlaneTrustAnchor,
 ): void {
   publicKeyFromAnchor(anchor);
-  if (anchor.validFrom !== undefined && anchor.validUntil !== undefined) {
-    const validFrom = parseIsoTimestamp(
-      anchor.validFrom,
-      'trustAnchor.validFrom',
-    );
-    const validUntil = parseIsoTimestamp(
-      anchor.validUntil,
-      'trustAnchor.validUntil',
-    );
+  const validFrom =
+    anchor.validFrom === undefined
+      ? undefined
+      : parseIsoTimestamp(anchor.validFrom, 'trustAnchor.validFrom');
+  const validUntil =
+    anchor.validUntil === undefined
+      ? undefined
+      : parseIsoTimestamp(anchor.validUntil, 'trustAnchor.validUntil');
+  if (validFrom !== undefined && validUntil !== undefined) {
     if (validFrom >= validUntil) {
       contractError(
         'CP_SIGNATURE_INVALID_TRUST_ANCHOR_VALIDITY',
@@ -96,7 +105,11 @@ export function validateControlPlaneTrustAnchor(
  */
 export function verifyControlPlaneSignature(input: {
   readonly signedPayload: unknown;
-  readonly signature: ControlPlaneSignature;
+  readonly signature: {
+    readonly algorithm: string;
+    readonly keyId: string;
+    readonly value: string;
+  };
   readonly trustAnchors: readonly ControlPlaneTrustAnchor[];
   readonly now: string;
 }): { readonly keyId: string } {
@@ -136,7 +149,7 @@ export function verifyControlPlaneSignature(input: {
   );
   const publicKey = publicKeyFromAnchor(matchingAnchors[0]);
   const verified = verify(null, canonicalBytes, publicKey, signatureBytes);
-  if (!verified) {
+  if (verified === false) {
     contractError(
       'CP_SIGNATURE_VERIFICATION_FAILED',
       'Bundle signature does not verify over the canonical signed payload.',

@@ -1,8 +1,7 @@
-import { ControlPlaneContractError } from './types';
+import { contractError } from './contract-error';
+import { parseIsoTimestamp } from './iso-timestamp';
 
-export function contractError(code: string, message: string): never {
-  throw new ControlPlaneContractError(code, message);
-}
+export { contractError, parseIsoTimestamp };
 
 function hasPlainObjectPrototype(value: object): boolean {
   const prototype = Object.getPrototypeOf(value);
@@ -17,6 +16,19 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return hasPlainObjectPrototype(value);
 }
 
+function assertDataPropertiesOnly(value: object, path: string): void {
+  for (const descriptor of Object.values(
+    Object.getOwnPropertyDescriptors(value),
+  )) {
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+      contractError(
+        'CP_CONTRACT_ACCESSOR_PROPERTY',
+        `${path} must contain deterministic data properties, not accessors.`,
+      );
+    }
+  }
+}
+
 export function assertRecord(
   value: unknown,
   path: string,
@@ -25,6 +37,7 @@ export function assertRecord(
   if (!isRecord(value)) {
     contractError(code, `${path} must be a plain object.`);
   }
+  assertDataPropertiesOnly(value, path);
 }
 
 export function assertExactKeys(
@@ -49,9 +62,13 @@ function fieldPath(key: string, path: string): string {
   return `${path}.${key}`;
 }
 
+function ownFieldValue(value: Record<string, unknown>, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
 function requiredField<T>(validate: FieldValidator<T>) {
   return (value: Record<string, unknown>, key: string, path: string): T =>
-    validate(value[key], fieldPath(key, path));
+    validate(ownFieldValue(value, key), fieldPath(key, path));
 }
 
 function optionalField<T>(validate: FieldValidator<T>) {
@@ -60,7 +77,7 @@ function optionalField<T>(validate: FieldValidator<T>) {
     key: string,
     path: string,
   ): T | undefined => {
-    const field = value[key];
+    const field = ownFieldValue(value, key);
     if (field === undefined) return undefined;
     return validate(field, fieldPath(key, path));
   };
@@ -75,7 +92,33 @@ function arrayValue(field: unknown, path: string): unknown[] {
   if (!Array.isArray(field)) {
     contractError('CP_CONTRACT_EXPECTED_ARRAY', `${path} must be an array.`);
   }
+  if (Object.getPrototypeOf(field) !== Array.prototype) {
+    contractError(
+      'CP_CONTRACT_NON_PLAIN_ARRAY',
+      `${path} must be a plain data array.`,
+    );
+  }
+  assertDataPropertiesOnly(field, path);
+  for (let index = 0; index < field.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(field, index)) {
+      contractError(
+        'CP_CONTRACT_SPARSE_ARRAY',
+        `${path} must not contain missing array indices.`,
+      );
+    }
+  }
   return field;
+}
+
+function nonEmptyArrayValue(field: unknown, path: string): unknown[] {
+  const items = arrayValue(field, path);
+  if (items.length === 0) {
+    contractError(
+      'CP_CONTRACT_EMPTY_ARRAY',
+      `${path} must declare at least one entry.`,
+    );
+  }
+  return items;
 }
 
 function nonEmptyStringValue(field: unknown, path: string): string {
@@ -113,31 +156,12 @@ function positiveIntegerValue(field: unknown, path: string): number {
 export const requireRecordField = requiredField(recordValue);
 export const optionalRecordField = optionalField(recordValue);
 export const requireArrayField = requiredField(arrayValue);
+export const requireNonEmptyArrayField = requiredField(nonEmptyArrayValue);
 export const optionalArrayField = optionalField(arrayValue);
 export const requireStringField = requiredField(nonEmptyStringValue);
 export const optionalStringField = optionalField(nonEmptyStringValue);
 export const requirePositiveIntegerField = requiredField(positiveIntegerValue);
 export const optionalPositiveIntegerField = optionalField(positiveIntegerValue);
-
-const ISO_TIMESTAMP_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u;
-
-export function parseIsoTimestamp(value: string, path: string): number {
-  if (!ISO_TIMESTAMP_PATTERN.test(value)) {
-    contractError(
-      'CP_CONTRACT_INVALID_TIMESTAMP',
-      `${path} must be an ISO-8601 timestamp with an explicit offset.`,
-    );
-  }
-  const time = Date.parse(value);
-  if (!Number.isFinite(time)) {
-    contractError(
-      'CP_CONTRACT_INVALID_TIMESTAMP',
-      `${path} must be a valid ISO-8601 timestamp.`,
-    );
-  }
-  return time;
-}
 
 function timestampValue(field: unknown, path: string): string {
   const timestamp = nonEmptyStringValue(field, path);
@@ -180,7 +204,7 @@ export function optionalEnumField<T extends string>(
   path: string,
   allowed: readonly T[],
 ): T | undefined {
-  const field = value[key];
+  const field = ownFieldValue(value, key);
   if (field === undefined) return undefined;
   return enumValue(field, fieldPath(key, path), allowed);
 }

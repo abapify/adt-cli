@@ -338,9 +338,12 @@ function scanDistributionObject(
   }
 }
 
+const PRIVATE_KEY_MATERIAL_PATTERN =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/u;
+
 function scanDistributionScalar(value: unknown): void {
   if (typeof value !== 'string') return;
-  if (!value.includes('PRIVATE KEY')) return;
+  if (!PRIVATE_KEY_MATERIAL_PATTERN.test(value)) return;
   contractError(
     'CP_CONTRACT_PROHIBITED_PRIVATE_KEY_MATERIAL',
     'Distributed bundle contains private-key-shaped material.',

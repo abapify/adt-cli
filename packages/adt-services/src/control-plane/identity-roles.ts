@@ -47,22 +47,26 @@ function validateCanonicalPrincipal(
     ],
     path,
   );
+  const proxyNamespace = optionalStringField(value, 'proxyNamespace', path);
+  const tenant = optionalStringField(value, 'tenant', path);
+  const clientAttestation = optionalStringField(
+    value,
+    'clientAttestation',
+    path,
+  );
+  const credentialAssurance = optionalStringField(
+    value,
+    'credentialAssurance',
+    path,
+  );
   return Object.freeze({
     kind: requireEnumField(value, 'kind', path, CONTROL_PLANE_PRINCIPAL_KINDS),
     issuer: requireStringField(value, 'issuer', path),
     subject: requireStringField(value, 'subject', path),
-    ...(optionalStringField(value, 'proxyNamespace', path)
-      ? { proxyNamespace: value.proxyNamespace as string }
-      : {}),
-    ...(optionalStringField(value, 'tenant', path)
-      ? { tenant: value.tenant as string }
-      : {}),
-    ...(optionalStringField(value, 'clientAttestation', path)
-      ? { clientAttestation: value.clientAttestation as string }
-      : {}),
-    ...(optionalStringField(value, 'credentialAssurance', path)
-      ? { credentialAssurance: value.credentialAssurance as string }
-      : {}),
+    ...(proxyNamespace === undefined ? {} : { proxyNamespace }),
+    ...(tenant === undefined ? {} : { tenant }),
+    ...(clientAttestation === undefined ? {} : { clientAttestation }),
+    ...(credentialAssurance === undefined ? {} : { credentialAssurance }),
   });
 }
 

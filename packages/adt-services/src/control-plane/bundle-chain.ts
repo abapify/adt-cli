@@ -160,8 +160,13 @@ function validateProfileCeilingMaxima(
 ): boolean {
   let enforced = true;
   const unsupported = new Set(input.unsupportedCeilingDimensions ?? []);
+  const unsupportedSurfaces = new Set(input.unsupportedRuntimeSurfaces ?? []);
   for (const ceiling of profile.ceilings) {
     if (unsupported.has(ceiling.dimension)) {
+      enforced = false;
+      continue;
+    }
+    if (ceiling.surfaces.every((surface) => unsupportedSurfaces.has(surface))) {
       enforced = false;
       continue;
     }

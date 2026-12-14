@@ -25,8 +25,7 @@ function validateFingerprintInputs(
   );
   const expected = CONTROL_PLANE_PRUNING_FINGERPRINT_INPUTS;
   const canonical =
-    fingerprintInputs.length === expected.length &&
-    fingerprintInputs.every((item, index) => item === expected[index]);
+    JSON.stringify(fingerprintInputs) === JSON.stringify(expected);
   if (!canonical) {
     contractError(
       'CP_CONTRACT_INVALID_PRUNING_FINGERPRINT_INPUTS',
@@ -69,11 +68,19 @@ function validatePruningRule(
   assertRecord(ruleValue, path);
   assertExactKeys(ruleValue, ['ruleId', 'operations', 'visibility'], path);
   const operations = requireArrayField(ruleValue, 'operations', path).map(
-    (operation, operationIndex) =>
-      validateExactOperationRef(
+    (operation, operationIndex) => {
+      const parsed = validateExactOperationRef(
         operation,
         `${path}.operations/${operationIndex}`,
-      ),
+      );
+      if (parsed.surface !== 'mcp') {
+        contractError(
+          'CP_CONTRACT_INAPPLICABLE_PRUNING_OPERATION',
+          `${path}.operations/${operationIndex} must reference an exact MCP operation because pruningPolicy governs MCP tools/list surfaces.`,
+        );
+      }
+      return parsed;
+    },
   );
   if (operations.length === 0) {
     contractError(

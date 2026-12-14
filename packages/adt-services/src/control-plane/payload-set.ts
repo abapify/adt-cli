@@ -13,18 +13,19 @@ import {
 } from './payload-validators';
 import { assertExactKeys, assertRecord, contractError } from './validate-core';
 
-const PAYLOAD_VALIDATORS: {
-  readonly [K in ControlPlanePayloadFamily]: (
-    value: unknown,
-  ) => NonNullable<ControlPlanePayloads[K]>;
-} = Object.freeze({
-  serverCeilings: validateServerCeilingsPayload,
-  identityRoleScopes: validateIdentityRolesPayload,
-  quotaPolicy: validateQuotaPayload,
-  pruningPolicy: validatePruningPayload,
-  auditExport: validateAuditExportPayload,
-  validationPolicy: validateValidationPolicyPayload,
-});
+function requiredPayload<T>(
+  payload: unknown,
+  path: string,
+  validate: (value: unknown) => T,
+): T {
+  if (payload === undefined) {
+    contractError(
+      'CP_CONTRACT_MISSING_PAYLOAD_FAMILY',
+      `${path} is required in a strict v1 control-plane bundle.`,
+    );
+  }
+  return validate(payload);
+}
 
 export function validatePayloads(
   value: unknown,
@@ -32,18 +33,38 @@ export function validatePayloads(
 ): ControlPlanePayloads {
   assertRecord(value, path);
   assertExactKeys(value, CONTROL_PLANE_PAYLOAD_FAMILIES, path);
-  const payloads: Partial<Record<ControlPlanePayloadFamily, unknown>> = {};
-  for (const family of CONTROL_PLANE_PAYLOAD_FAMILIES) {
-    const payload = value[family];
-    if (payload === undefined) {
-      contractError(
-        'CP_CONTRACT_MISSING_PAYLOAD_FAMILY',
-        `${path}.${family} is required in a strict v1 control-plane bundle.`,
-      );
-    }
-    payloads[family] = PAYLOAD_VALIDATORS[family](payload);
-  }
-  return Object.freeze(payloads as ControlPlanePayloads);
+  return Object.freeze({
+    serverCeilings: requiredPayload(
+      value.serverCeilings,
+      `${path}.serverCeilings`,
+      validateServerCeilingsPayload,
+    ),
+    identityRoleScopes: requiredPayload(
+      value.identityRoleScopes,
+      `${path}.identityRoleScopes`,
+      validateIdentityRolesPayload,
+    ),
+    quotaPolicy: requiredPayload(
+      value.quotaPolicy,
+      `${path}.quotaPolicy`,
+      validateQuotaPayload,
+    ),
+    pruningPolicy: requiredPayload(
+      value.pruningPolicy,
+      `${path}.pruningPolicy`,
+      validatePruningPayload,
+    ),
+    auditExport: requiredPayload(
+      value.auditExport,
+      `${path}.auditExport`,
+      validateAuditExportPayload,
+    ),
+    validationPolicy: requiredPayload(
+      value.validationPolicy,
+      `${path}.validationPolicy`,
+      validateValidationPolicyPayload,
+    ),
+  });
 }
 
 function validatePolicyGenerationFamily(
@@ -72,17 +93,38 @@ export function validatePolicyGenerations(
 ): Readonly<Record<ControlPlanePayloadFamily, number>> {
   assertRecord(value, path);
   assertExactKeys(value, CONTROL_PLANE_PAYLOAD_FAMILIES, path);
-  const result: Partial<Record<ControlPlanePayloadFamily, number>> = {};
-  for (const family of CONTROL_PLANE_PAYLOAD_FAMILIES) {
-    result[family] = validatePolicyGenerationFamily(
-      value[family],
-      family,
+  return Object.freeze({
+    serverCeilings: validatePolicyGenerationFamily(
+      value.serverCeilings,
+      'serverCeilings',
       path,
-    );
-  }
-  return Object.freeze(result) as Readonly<
-    Record<ControlPlanePayloadFamily, number>
-  >;
+    ),
+    identityRoleScopes: validatePolicyGenerationFamily(
+      value.identityRoleScopes,
+      'identityRoleScopes',
+      path,
+    ),
+    quotaPolicy: validatePolicyGenerationFamily(
+      value.quotaPolicy,
+      'quotaPolicy',
+      path,
+    ),
+    pruningPolicy: validatePolicyGenerationFamily(
+      value.pruningPolicy,
+      'pruningPolicy',
+      path,
+    ),
+    auditExport: validatePolicyGenerationFamily(
+      value.auditExport,
+      'auditExport',
+      path,
+    ),
+    validationPolicy: validatePolicyGenerationFamily(
+      value.validationPolicy,
+      'validationPolicy',
+      path,
+    ),
+  });
 }
 
 interface ProfileReferenceInput {
@@ -122,12 +164,9 @@ function validateReferencedProfiles<
   Profile extends { readonly profileId: string },
 >(
   input: ProfileReferenceInput,
-  profiles: readonly Profile[],
+  profilesById: ReadonlyMap<string, Profile>,
   dimensions: (profile: Profile) => readonly string[],
 ): void {
-  const profilesById = new Map(
-    profiles.map((profile) => [profile.profileId, profile] as const),
-  );
   const seenDimensions = new Set<string>();
   for (const ref of input.refs ?? []) {
     const profile = profilesById.get(ref);
@@ -146,6 +185,16 @@ function validateReferencedProfiles<
 export function validateCrossPayloadReferences(
   payloads: ControlPlanePayloads,
 ): void {
+  const quotaProfilesById = new Map(
+    payloads.quotaPolicy.profiles.map(
+      (profile) => [profile.profileId, profile] as const,
+    ),
+  );
+  const ceilingProfilesById = new Map(
+    payloads.serverCeilings.profiles.map(
+      (profile) => [profile.profileId, profile] as const,
+    ),
+  );
   payloads.identityRoleScopes.assignments.forEach((assignment, index) => {
     const path = `identityRoleScopes.assignments/${index}.scope`;
     validateReferencedProfiles(
@@ -156,7 +205,7 @@ export function validateCrossPayloadReferences(
         absentCode: 'CP_CONTRACT_UNKNOWN_QUOTA_PROFILE_REF',
         path: `${path}.quotaProfileRefs`,
       },
-      payloads.quotaPolicy.profiles,
+      quotaProfilesById,
       (profile) => profile.dimensions.map((dimension) => dimension.dimension),
     );
     validateReferencedProfiles(
@@ -167,7 +216,7 @@ export function validateCrossPayloadReferences(
         absentCode: 'CP_CONTRACT_UNKNOWN_CEILING_PROFILE_REF',
         path: `${path}.serverCeilingProfileRefs`,
       },
-      payloads.serverCeilings.profiles,
+      ceilingProfilesById,
       (profile) => profile.ceilings.map((ceiling) => ceiling.dimension),
     );
   });

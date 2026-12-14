@@ -68,7 +68,8 @@ function failureCheck(error: unknown): ControlPlaneValidationCheck {
     return Object.freeze({
       code: error.code,
       status: 'fail',
-      message: error.message,
+      message:
+        'Contract validation failed; machine-readable code identifies the failed gate.',
       evidenceClass: 'static',
     });
   }
@@ -84,15 +85,17 @@ export function finalizeReport(input: {
   readonly environmentFingerprint?: string;
   readonly success?: BundleValidationSuccess;
   readonly failure?: unknown;
+  readonly hasFailure?: boolean;
   readonly priorChecks?: readonly ControlPlaneValidationCheck[];
 }): ControlPlaneValidationReport {
+  const hasFailure = input.hasFailure === true;
   const checks = [
     ...(input.success?.checks ?? input.priorChecks ?? []),
-    ...(input.failure === undefined ? [] : [failureCheck(input.failure)]),
+    ...(hasFailure ? [failureCheck(input.failure)] : []),
   ];
   return Object.freeze({
     schemaVersion: CONTROL_PLANE_VALIDATION_REPORT_SCHEMA_VERSION,
-    status: input.failure === undefined ? 'pass' : 'fail',
+    status: hasFailure ? 'fail' : 'pass',
     subject: Object.freeze({
       artifactType: 'control-plane-bundle',
       ...(input.success === undefined

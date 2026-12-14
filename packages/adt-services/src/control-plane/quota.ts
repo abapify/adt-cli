@@ -22,25 +22,38 @@ import {
   optionalPositiveIntegerField,
   requireArrayField,
   requireEnumField,
+  requireNonEmptyArrayField,
   requirePositiveIntegerField,
   requireStringField,
 } from './validate-core';
 
-const QUOTA_DIMENSION_SURFACES: Readonly<
-  Record<ControlPlaneQuotaDimension, readonly ControlPlaneRuntimeSurface[]>
-> = Object.freeze({
-  invocation_dispatch: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  sap_network_start: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  mutation_dispatch: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  sap_concurrency: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  session_concurrency: ['mcp_http'],
-  control_plane_api_operation: ['control_plane_api'],
-});
+const QUOTA_DIMENSION_SURFACES: ReadonlyMap<
+  ControlPlaneQuotaDimension,
+  readonly ControlPlaneRuntimeSurface[]
+> = new Map([
+  ['invocation_dispatch', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['sap_network_start', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['mutation_dispatch', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['sap_concurrency', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['session_concurrency', ['mcp_http']],
+  ['control_plane_api_operation', ['control_plane_api']],
+]);
 
-const INSTANTANEOUS_QUOTA_DIMENSIONS: readonly ControlPlaneQuotaDimension[] = [
-  'sap_concurrency',
-  'session_concurrency',
-];
+function quotaDimensionSurfaces(
+  dimension: ControlPlaneQuotaDimension,
+): readonly ControlPlaneRuntimeSurface[] {
+  const surfaces = QUOTA_DIMENSION_SURFACES.get(dimension);
+  if (surfaces === undefined) {
+    contractError(
+      'CP_CONTRACT_UNKNOWN_DIMENSION',
+      'Quota dimension has no supported v1 surface applicability mapping.',
+    );
+  }
+  return surfaces;
+}
+
+const INSTANTANEOUS_QUOTA_DIMENSIONS: ReadonlySet<ControlPlaneQuotaDimension> =
+  new Set(['sap_concurrency', 'session_concurrency']);
 
 interface QuotaDimensionShape {
   readonly dimension: ControlPlaneQuotaDimension;
@@ -53,7 +66,7 @@ interface QuotaDimensionShape {
 function isInstantaneousQuotaDimension(
   dimension: ControlPlaneQuotaDimension,
 ): boolean {
-  return INSTANTANEOUS_QUOTA_DIMENSIONS.includes(dimension);
+  return INSTANTANEOUS_QUOTA_DIMENSIONS.has(dimension);
 }
 
 function requiresQuotaWindow(shape: QuotaDimensionShape): boolean {
@@ -196,7 +209,7 @@ function validateQuotaDimensionPolicy(
   validateSurfacesForDimension(
     surfaces,
     dimension,
-    QUOTA_DIMENSION_SURFACES[dimension],
+    quotaDimensionSurfaces(dimension),
     path,
   );
   validateQuotaModeConsistency(
@@ -268,31 +281,33 @@ export function validateQuotaPayload(input: unknown): ControlPlaneQuotaPayload {
       'quotaPolicy schemaVersion is not a supported v1 contract.',
     );
   }
-  const profiles = requireArrayField(input, 'profiles', 'quotaPolicy').map(
-    (profileValue, profileIndex) => {
-      const path = `quotaPolicy.profiles/${profileIndex}`;
-      assertRecord(profileValue, path);
-      assertExactKeys(profileValue, ['profileId', 'dimensions'], path);
-      const dimensions = requireArrayField(
-        profileValue,
-        'dimensions',
-        path,
-      ).map((dimension, dimensionIndex) =>
-        validateQuotaDimensionPolicy(
-          dimension,
-          `${path}.dimensions/${dimensionIndex}`,
-        ),
-      );
-      assertNoDuplicateValues(
-        dimensions.map((dimension) => dimension.dimension),
-        `${path}.dimensions`,
-      );
-      return Object.freeze({
-        profileId: requireStringField(profileValue, 'profileId', path),
-        dimensions: Object.freeze(dimensions),
-      });
-    },
-  );
+  const profiles = requireNonEmptyArrayField(
+    input,
+    'profiles',
+    'quotaPolicy',
+  ).map((profileValue, profileIndex) => {
+    const path = `quotaPolicy.profiles/${profileIndex}`;
+    assertRecord(profileValue, path);
+    assertExactKeys(profileValue, ['profileId', 'dimensions'], path);
+    const dimensions = requireNonEmptyArrayField(
+      profileValue,
+      'dimensions',
+      path,
+    ).map((dimension, dimensionIndex) =>
+      validateQuotaDimensionPolicy(
+        dimension,
+        `${path}.dimensions/${dimensionIndex}`,
+      ),
+    );
+    assertNoDuplicateValues(
+      dimensions.map((dimension) => dimension.dimension),
+      `${path}.dimensions`,
+    );
+    return Object.freeze({
+      profileId: requireStringField(profileValue, 'profileId', path),
+      dimensions: Object.freeze(dimensions),
+    });
+  });
   assertNoDuplicateValues(
     profiles.map((profile) => profile.profileId),
     'quotaPolicy.profiles',

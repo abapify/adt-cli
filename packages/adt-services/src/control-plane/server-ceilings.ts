@@ -19,29 +19,45 @@ import {
   optionalPositiveIntegerField,
   requireArrayField,
   requireEnumField,
+  requireNonEmptyArrayField,
   requirePositiveIntegerField,
   requireStringField,
 } from './validate-core';
 
-const WINDOWED_CEILING_DIMENSIONS: readonly ControlPlaneCeilingDimension[] = [
-  'edge_admission_rate',
-  'invocation_dispatch',
-  'sap_request_rate',
-  'mutation_admission',
-];
+const WINDOWED_CEILING_DIMENSIONS: ReadonlySet<ControlPlaneCeilingDimension> =
+  new Set([
+    'edge_admission_rate',
+    'invocation_dispatch',
+    'sap_request_rate',
+    'mutation_admission',
+  ]);
 
-const CEILING_DIMENSION_SURFACES: Readonly<
-  Record<ControlPlaneCeilingDimension, readonly ControlPlaneRuntimeSurface[]>
-> = Object.freeze({
-  edge_admission_rate: ['mcp_http', 'rest', 'control_plane_api'],
-  invocation_dispatch: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  sap_concurrency: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  sap_request_rate: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  session_concurrency: ['mcp_http'],
-  queue_occupancy: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  queue_wait: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-  mutation_admission: ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest'],
-});
+const CEILING_DIMENSION_SURFACES: ReadonlyMap<
+  ControlPlaneCeilingDimension,
+  readonly ControlPlaneRuntimeSurface[]
+> = new Map([
+  ['edge_admission_rate', ['mcp_http', 'rest', 'control_plane_api']],
+  ['invocation_dispatch', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['sap_concurrency', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['sap_request_rate', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['session_concurrency', ['mcp_http']],
+  ['queue_occupancy', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['queue_wait', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+  ['mutation_admission', ['cli', 'mcp_stdio', 'mcp_http', 'sdk', 'rest']],
+]);
+
+function ceilingDimensionSurfaces(
+  dimension: ControlPlaneCeilingDimension,
+): readonly ControlPlaneRuntimeSurface[] {
+  const surfaces = CEILING_DIMENSION_SURFACES.get(dimension);
+  if (surfaces === undefined) {
+    contractError(
+      'CP_CONTRACT_UNKNOWN_DIMENSION',
+      'Ceiling dimension has no supported v1 surface applicability mapping.',
+    );
+  }
+  return surfaces;
+}
 
 function validateCeilingRule(
   value: unknown,
@@ -73,10 +89,10 @@ function validateCeilingRule(
   validateSurfacesForDimension(
     surfaces,
     dimension,
-    CEILING_DIMENSION_SURFACES[dimension],
+    ceilingDimensionSurfaces(dimension),
     path,
   );
-  const windowed = WINDOWED_CEILING_DIMENSIONS.includes(dimension);
+  const windowed = WINDOWED_CEILING_DIMENSIONS.has(dimension);
   if (windowed && windowSeconds === undefined) {
     contractError(
       'CP_CONTRACT_MISSING_WINDOW',
@@ -113,25 +129,30 @@ export function validateServerCeilingsPayload(
       'serverCeilings schemaVersion is not a supported v1 contract.',
     );
   }
-  const profiles = requireArrayField(input, 'profiles', 'serverCeilings').map(
-    (profileValue, profileIndex) => {
-      const path = `serverCeilings.profiles/${profileIndex}`;
-      assertRecord(profileValue, path);
-      assertExactKeys(profileValue, ['profileId', 'ceilings'], path);
-      const ceilings = requireArrayField(profileValue, 'ceilings', path).map(
-        (ceiling, ceilingIndex) =>
-          validateCeilingRule(ceiling, `${path}.ceilings/${ceilingIndex}`),
-      );
-      assertNoDuplicateValues(
-        ceilings.map((ceiling) => ceiling.dimension),
-        `${path}.ceilings`,
-      );
-      return Object.freeze({
-        profileId: requireStringField(profileValue, 'profileId', path),
-        ceilings: Object.freeze(ceilings),
-      });
-    },
-  );
+  const profiles = requireNonEmptyArrayField(
+    input,
+    'profiles',
+    'serverCeilings',
+  ).map((profileValue, profileIndex) => {
+    const path = `serverCeilings.profiles/${profileIndex}`;
+    assertRecord(profileValue, path);
+    assertExactKeys(profileValue, ['profileId', 'ceilings'], path);
+    const ceilings = requireNonEmptyArrayField(
+      profileValue,
+      'ceilings',
+      path,
+    ).map((ceiling, ceilingIndex) =>
+      validateCeilingRule(ceiling, `${path}.ceilings/${ceilingIndex}`),
+    );
+    assertNoDuplicateValues(
+      ceilings.map((ceiling) => ceiling.dimension),
+      `${path}.ceilings`,
+    );
+    return Object.freeze({
+      profileId: requireStringField(profileValue, 'profileId', path),
+      ceilings: Object.freeze(ceilings),
+    });
+  });
   assertNoDuplicateValues(
     profiles.map((profile) => profile.profileId),
     'serverCeilings.profiles',
