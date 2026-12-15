@@ -206,7 +206,7 @@ Payload validators SHALL preserve exact inventory identity and matching semantic
 
 #### Scenario: Distributed bundle minimization is enforced
 
-- **GIVEN** a bundle contains credential, PEM or SSH2 armored private-key, source-code, or arbitrary-tool-input shaped fields
+- **GIVEN** a bundle contains credential, armor-shaped private-key material (including malformed or embedded PEM/SSH2 headers), source-code, or arbitrary-tool-input shaped fields
 - **WHEN** bundle validation runs
 - **THEN** validation fails without echoing the sensitive value into the report
 

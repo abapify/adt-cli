@@ -317,6 +317,11 @@ describe('control-plane bundle validation', () => {
         'redacted',
         `-----END ${syntheticKeyType}-----`,
       ],
+      [
+        `metadata prefix ------BEGIN ${syntheticKeyType}----- metadata suffix`,
+        'redacted',
+        `-----END ${syntheticKeyType}-----`,
+      ],
     ];
     for (const armoredLines of armoredFixtures) {
       const keyMaterial = signMutation(fixture, (unsigned) => {

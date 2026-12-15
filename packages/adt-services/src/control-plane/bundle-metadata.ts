@@ -371,7 +371,7 @@ function isArmorLabelCharacter(character: string): boolean {
 }
 
 function isArmorDashCount(count: number): boolean {
-  return count === 4 || count === 5;
+  return count >= 4;
 }
 
 function dashRunLength(value: string, startIndex: number): number {
