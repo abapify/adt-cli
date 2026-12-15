@@ -63,8 +63,9 @@ describe('control-plane canonical JSON', () => {
   });
 
   it('rejects sparse arrays as undefined contract data', () => {
-    const value = [1, 2, 3] as unknown[];
-    delete value[1];
+    const value = new Array<unknown>(3);
+    value[0] = 1;
+    value[2] = 3;
     expect(() => canonicalizeControlPlaneJson(value)).toThrowError(
       expect.objectContaining({ code: 'CP_CANONICAL_UNDEFINED_VALUE' }),
     );
@@ -795,11 +796,11 @@ describe('safe baseline and rollback chain validation', () => {
   });
 
   it('does not resurrect expired last-known-good material', () => {
-    const { bundle, input } = rollbackFixture();
+    const { bundle, input, pins } = rollbackFixture();
     const report = validateControlPlaneBundle(bundle, {
       ...input,
       rollbackValidation: {
-        pins: input.rollbackValidation!.pins,
+        pins,
         lastKnownGoodBundleExpiresAt: '2026-12-14T12:00:00Z',
       },
     });
@@ -1327,22 +1328,22 @@ describe('critical offline contract edge cases', () => {
   it('validates malformed one-sided trust-anchor validity bounds', () => {
     const fixture = createControlPlaneTestFixture();
     const anchor = fixture.validationInput.trustAnchors[0];
-    expect(() =>
+    expect(() => {
       validateControlPlaneTrustAnchor({
         ...anchor,
         validFrom: undefined,
         validUntil: 'not-a-timestamp',
-      }),
-    ).toThrowError(
+      });
+    }).toThrowError(
       expect.objectContaining({ code: 'CP_CONTRACT_INVALID_TIMESTAMP' }),
     );
-    expect(() =>
+    expect(() => {
       validateControlPlaneTrustAnchor({
         ...anchor,
         validFrom: '2026-12-14T11:00:00Z',
         validUntil: undefined,
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
   });
 
   it('rejects sparse arrays in standalone payload validators', () => {

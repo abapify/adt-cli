@@ -352,12 +352,70 @@ function scanDistributionObject(
   }
 }
 
-const PRIVATE_KEY_MATERIAL_PATTERN =
-  /-{4,5}\s*BEGIN\s+[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?\s*-{4,5}/u;
+function leadingDashCount(value: string): number {
+  let count = 0;
+  while (value.charAt(count) === '-') count += 1;
+  return count;
+}
+
+function trailingDashCount(value: string): number {
+  let count = 0;
+  while (value.charAt(value.length - count - 1) === '-') count += 1;
+  return count;
+}
+
+function isArmorLabelCharacter(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) ||
+    character === ' '
+  );
+}
+
+function isArmorDashCount(count: number): boolean {
+  return count === 4 || count === 5;
+}
+
+function armorBody(line: string): string | undefined {
+  const trimmed = line.trim();
+  const leadingDashes = leadingDashCount(trimmed);
+  const trailingDashes = trailingDashCount(trimmed);
+  if (!isArmorDashCount(leadingDashes)) return undefined;
+  if (!isArmorDashCount(trailingDashes)) return undefined;
+  return trimmed.slice(leadingDashes, trimmed.length - trailingDashes).trim();
+}
+
+function isArmorLabel(label: string): boolean {
+  if (label.length === 0) return false;
+  for (let index = 0; index < label.length; index += 1) {
+    if (!isArmorLabelCharacter(label.charAt(index))) return false;
+  }
+  return true;
+}
+
+function armorLabel(line: string): string | undefined {
+  const body = armorBody(line);
+  if (body === undefined || !body.startsWith('BEGIN ')) return undefined;
+  const label = body.slice('BEGIN '.length).trim();
+  return isArmorLabel(label) ? label : undefined;
+}
+
+function isPrivateKeyArmorLine(line: string): boolean {
+  const label = armorLabel(line);
+  return (
+    label !== undefined &&
+    (label.endsWith('PRIVATE KEY') || label.endsWith('PRIVATE KEY BLOCK'))
+  );
+}
+
+function hasPrivateKeyMaterial(value: string): boolean {
+  return value.split('\n').some(isPrivateKeyArmorLine);
+}
 
 function scanDistributionScalar(value: unknown): void {
   if (typeof value !== 'string') return;
-  if (!PRIVATE_KEY_MATERIAL_PATTERN.test(value)) return;
+  if (!hasPrivateKeyMaterial(value)) return;
   contractError(
     'CP_CONTRACT_PROHIBITED_PRIVATE_KEY_MATERIAL',
     'Distributed bundle contains private-key-shaped material.',
@@ -369,9 +427,9 @@ export function scanDistributionMinimization(
   path: string,
 ): void {
   if (Array.isArray(value)) {
-    value.forEach((item, index) =>
-      scanDistributionMinimization(item, `${path}/${index}`),
-    );
+    value.forEach((item, index) => {
+      scanDistributionMinimization(item, `${path}/${index}`);
+    });
     return;
   }
   if (typeof value !== 'object') {
