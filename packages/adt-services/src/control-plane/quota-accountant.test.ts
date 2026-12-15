@@ -1138,9 +1138,9 @@ describe('control-plane mutation reservation accounting', () => {
       time.clock,
       mutationBundle(fixture),
     );
-    const store = new ClockAdvancingTransactionStore(() =>
-      time.set('2026-12-14T12:00:06Z'),
-    );
+    const store = new ClockAdvancingTransactionStore(() => {
+      time.set('2026-12-14T12:00:06Z');
+    });
     const accountant = createAccountant({ fixture, clock: time.clock, store });
     const reserved = await accountant.reserveMutationDispatch(
       admissionInput(snapshot),
@@ -1214,9 +1214,9 @@ describe('control-plane mutation reservation accounting', () => {
         unsigned.maxOfflineUseSeconds = 920;
       }),
     );
-    const store = new ClockAdvancingTransactionStore(() =>
-      time.set('2026-12-14T12:00:21Z'),
-    );
+    const store = new ClockAdvancingTransactionStore(() => {
+      time.set('2026-12-14T12:00:21Z');
+    });
     const accountant = createAccountant({ fixture, clock: time.clock, store });
 
     store.advanceNextTransaction();
@@ -1243,9 +1243,9 @@ describe('control-plane mutation reservation accounting', () => {
         unsigned.maxOfflineUseSeconds = 920;
       }),
     );
-    const store = new ClockAdvancingTransactionStore(() =>
-      time.set('2026-12-14T12:00:21Z'),
-    );
+    const store = new ClockAdvancingTransactionStore(() => {
+      time.set('2026-12-14T12:00:21Z');
+    });
     const accountant = createAccountant({ fixture, clock: time.clock, store });
     const reserved = await accountant.reserveMutationDispatch({
       ...admissionInput(snapshot),
@@ -1449,9 +1449,9 @@ describe('control-plane SAP network-start transport adapter', () => {
       time.clock,
       sapNetworkBundle(fixture),
     );
-    const store = new ClockAdvancingAfterTransactionStore(() =>
-      time.set('2026-12-14T12:16:00Z'),
-    );
+    const store = new ClockAdvancingAfterTransactionStore(() => {
+      time.set('2026-12-14T12:16:00Z');
+    });
     const accountant = createAccountant({ fixture, clock: time.clock, store });
     const runner = new ControlPlaneSapNetworkStartAdmissionRunner(accountant);
     let networkStarts = 0;
