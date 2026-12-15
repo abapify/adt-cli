@@ -738,6 +738,80 @@ describe('control-plane deterministic discovery projection', () => {
     ).toBe(firstFingerprint);
   });
 
+  it('does not reuse cached pruning rules across same-generation bundles with different content', () => {
+    const snapshotForPrunedOperation = (prunedOperation: string) => {
+      const fixture = createControlPlaneTestFixture();
+      const time = mutableClock();
+      const runtime = createRuntime(fixture, time.clock);
+      const bundle = signedMutation(fixture, (unsigned) => {
+        const payloads = unsigned.payloads as Record<string, unknown>;
+        const roles = payloads.identityRoleScopes as {
+          assignments: { scope: Record<string, unknown> }[];
+        };
+        roles.assignments[0].scope = {
+          allowOperations: [
+            { surface: 'mcp', operation: 'update_source' },
+            { surface: 'mcp', operation: 'get_source' },
+          ],
+          denyOperations: [{ surface: 'mcp', operation: 'update_source' }],
+          riskClasses: ['write'],
+        };
+        const pruning = payloads.pruningPolicy as {
+          rules: { operations: unknown[]; visibility: string }[];
+        };
+        pruning.rules[0].operations = [
+          { surface: 'mcp', operation: prunedOperation },
+        ];
+        pruning.rules[0].visibility = 'hide_when_role_denied';
+      });
+      activateFixtureBundle(fixture, runtime, bundle);
+      return runtime.createAuthorizationSnapshot({
+        trustedPrincipalEvidence: fixturePrincipalEvidence(),
+      });
+    };
+    const { canonicalInputs } = projectionContext(true);
+    const firstSnapshot = snapshotForPrunedOperation('update_source');
+    const secondSnapshot = snapshotForPrunedOperation('get_source');
+    const updateOperation = {
+      surface: 'mcp' as const,
+      operation: 'update_source',
+    };
+
+    expect(firstSnapshot.bundleDigest).not.toBe(secondSnapshot.bundleDigest);
+    expect(
+      controlPlaneDiscoveryFingerprint({
+        snapshot: firstSnapshot,
+        canonicalInputs,
+      }),
+    ).toBe(
+      controlPlaneDiscoveryFingerprint({
+        snapshot: secondSnapshot,
+        canonicalInputs,
+      }),
+    );
+
+    const cache = new ControlPlaneDiscoveryProjectionCache();
+    const project = (snapshot: ControlPlaneAuthorizationSnapshot) =>
+      createControlPlaneDiscoveryProjection({
+        snapshot,
+        canonicalInputs,
+        now: CONTROL_PLANE_FIXTURE_NOW,
+        cache,
+      });
+    expect(
+      projectControlPlaneDiscoveryOperations(
+        [updateOperation],
+        project(firstSnapshot),
+      ),
+    ).toEqual([]);
+    expect(
+      projectControlPlaneDiscoveryOperations(
+        [updateOperation],
+        project(secondSnapshot),
+      ),
+    ).toEqual([updateOperation]);
+  });
+
   it('rejects transient quota exhaustion as a pruning input', () => {
     const { snapshot, canonicalInputs } = projectionContext(true);
     expect(() =>

@@ -226,10 +226,11 @@ function createBasis(
 }
 
 /**
- * Bounded LRU cache of non-temporal rule indexing keyed only by canonical
- * identity-bound fingerprints. Temporal authority is re-evaluated outside the
- * cached basis on every projection, while distinct principals cannot grow this
- * process-local cache without limit.
+ * Bounded LRU cache of non-temporal rule indexing keyed by canonical
+ * identity-bound fingerprints plus exact activated-bundle content. Temporal
+ * authority is re-evaluated outside the cached basis on every projection,
+ * while distinct principals cannot grow this process-local cache without
+ * limit.
  */
 function isValidProjectionCacheBound(maxEntries: number): boolean {
   if (!Number.isSafeInteger(maxEntries)) return false;
@@ -267,14 +268,22 @@ export class ControlPlaneDiscoveryProjectionCache {
       snapshot,
       canonicalInputs,
     });
-    const cached = this.#bases.get(fingerprint);
+    // The public fingerprint intentionally contains validated bundle
+    // generation/policy evidence rather than the full bundle digest. The
+    // internal cache key additionally binds exact bundle content so two
+    // independently validated bundles cannot reuse each other's rule index.
+    const cacheKey = digestControlPlaneJson([
+      fingerprint,
+      snapshot.bundleDigest ?? null,
+    ]);
+    const cached = this.#bases.get(cacheKey);
     if (cached) {
-      this.#bases.delete(fingerprint);
-      this.#bases.set(fingerprint, cached);
+      this.#bases.delete(cacheKey);
+      this.#bases.set(cacheKey, cached);
       return cached;
     }
     const basis = createBasis(snapshot, canonicalInputs);
-    this.#bases.set(fingerprint, basis);
+    this.#bases.set(cacheKey, basis);
     while (this.#bases.size > this.#maxEntries) {
       const oldest = this.#bases.keys().next().value;
       if (oldest === undefined) break;
