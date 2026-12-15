@@ -1274,23 +1274,50 @@ function auditTransportControlBypass(
   });
 }
 
+interface McpWriteSafetyEvaluationOptions {
+  /** Evaluate only input fixed by the exact operation/action; exclude caller-overridable defaults. */
+  readonly fixedInputOnly?: boolean;
+}
+
+function fixedInputInvocations(
+  invocations: readonly WriteSafetyOperationInvocation[],
+  fixedInput: Readonly<Record<string, unknown>> | undefined,
+): readonly WriteSafetyOperationInvocation[] {
+  return invocations.map((invocation) => {
+    const rewritten: WriteSafetyOperationInvocation & {
+      input?: Readonly<Record<string, unknown>>;
+    } = { ...invocation };
+    delete rewritten.input;
+    return fixedInput === undefined
+      ? rewritten
+      : { ...rewritten, input: fixedInput };
+  });
+}
+
 /**
  * Evaluate the exact inventoried operation. Sparse uninventoryed reads use
  * the MCP scope catalogue as trusted surface-specific read evidence, but still
  * flow through shared evaluation so unknown/ambiguous allows are audited.
  * Strict unknown mode intentionally denies those uninventoryed reads as well.
  */
-function evaluateMcpWriteSafetyDetailed(
-  inputOperation: string,
-  inputArgs: ToolArguments,
-  policy: WriteSafetyPolicy,
-  audit?: WriteSafetyAuditRuntimeContext,
-): McpSurfaceEvaluation {
+function evaluateMcpWriteSafetyDetailed(input: {
+  readonly inputOperation: string;
+  readonly inputArgs: ToolArguments;
+  readonly policy: WriteSafetyPolicy;
+  readonly audit?: WriteSafetyAuditRuntimeContext;
+  readonly evaluationOptions?: McpWriteSafetyEvaluationOptions;
+}): McpSurfaceEvaluation {
+  const { inputOperation, inputArgs, policy, audit, evaluationOptions } = input;
   const { operation, args } = canonicalMcpWriteSafetyInput(
     inputOperation,
     inputArgs,
   );
-  const invocations = writeSafetyInvocations(operation, args);
+  const invocations = evaluationOptions?.fixedInputOnly
+    ? fixedInputInvocations(
+        writeSafetyInvocations(operation, args),
+        writeSafetyFixedInputForMcpTool(operation, args),
+      )
+    : writeSafetyInvocations(operation, args);
   for (const invocation of invocations) {
     const actionDenial = evaluateWriteSafetyActionDenial(invocation, policy);
     if (!actionDenial) continue;
@@ -1327,8 +1354,14 @@ export function evaluateMcpWriteSafety(
   operation: string,
   args: ToolArguments,
   policy: WriteSafetyPolicy,
+  evaluationOptions?: McpWriteSafetyEvaluationOptions,
 ): WriteSafetyPolicyDecision | undefined {
-  return evaluateMcpWriteSafetyDetailed(operation, args, policy).decision;
+  return evaluateMcpWriteSafetyDetailed({
+    inputOperation: operation,
+    inputArgs: args,
+    policy,
+    evaluationOptions,
+  }).decision;
 }
 
 export function writeSafetyDenialResult(
@@ -1496,12 +1529,12 @@ export function writeSafetyInterceptionWithRuntimeContext(
   );
   let evaluation: McpSurfaceEvaluation;
   try {
-    evaluation = evaluateMcpWriteSafetyDetailed(
-      canonical.operation,
-      canonical.args,
+    evaluation = evaluateMcpWriteSafetyDetailed({
+      inputOperation: canonical.operation,
+      inputArgs: canonical.args,
       policy,
       audit,
-    );
+    });
   } catch (error) {
     const auditFailure = writeSafetyAuditFailureResult(error);
     if (auditFailure) return auditFailure;
@@ -1761,12 +1794,12 @@ function wrapHandler(
         );
         let evaluation: McpSurfaceEvaluation;
         try {
-          evaluation = evaluateMcpWriteSafetyDetailed(
-            canonical.operation,
-            canonical.args,
-            options.policy,
+          evaluation = evaluateMcpWriteSafetyDetailed({
+            inputOperation: canonical.operation,
+            inputArgs: canonical.args,
+            policy: options.policy,
             audit,
-          );
+          });
         } catch (error) {
           const auditFailure = writeSafetyAuditFailureResult(error);
           if (auditFailure) return auditFailure;

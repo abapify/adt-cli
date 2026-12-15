@@ -210,6 +210,7 @@ function createControlPlaneServer(options: {
   runtime: ControlPlaneBundleRuntime;
   trustedEvidence: boolean;
   toolSurface?: 'facade' | 'hyperfocused' | 'full';
+  allowDestructiveDelete?: boolean;
   clientFactory?: (
     params: ConnectionParams,
   ) => ReturnType<typeof createAdtClient>;
@@ -222,7 +223,7 @@ function createControlPlaneServer(options: {
       allowWrites: true,
       allowActivation: true,
       allowTransportMutation: true,
-      allowDestructiveDelete: true,
+      allowDestructiveDelete: options.allowDestructiveDelete ?? true,
       allowExternalSideEffects: true,
       denyActions: [],
     },
@@ -631,6 +632,7 @@ describe('control-plane MCP integration', () => {
       runtime,
       trustedEvidence: true,
       toolSurface: 'full',
+      allowDestructiveDelete: false,
     });
 
     await withClient(server, async (client) => {

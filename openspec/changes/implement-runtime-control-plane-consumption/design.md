@@ -86,9 +86,9 @@ layer:
   that requirement (for example, a check-in dry run is read-shaped rather than
   a suppressed mutation requiring activation privilege);
 - tools/list projection uses only canonical input fixed by the action itself
-  for that input-effect evaluation; caller-controlled input and
-  caller-overridable defaults are never invented merely to classify risk or
-  keep an entry visible;
+  for input-effect evaluation and the local write-safety probe;
+  caller-controlled input and caller-overridable defaults are never invented
+  merely to classify risk or keep an entry visible;
 - a local denial caused only by missing invocation-only object, package, or
   transport context is inconclusive for tools/list because the list has no
   caller arguments; discovery defers only those context-dependent scope checks

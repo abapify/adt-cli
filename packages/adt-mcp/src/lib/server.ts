@@ -179,7 +179,9 @@ function evaluateMcpDiscoveryWriteSafety(
   args: Readonly<Record<string, unknown>>,
   policy: ResolvedWriteSafetyPolicy,
 ): { readonly decision: 'allow' | 'deny'; readonly reasonCode?: string } {
-  const decision = evaluateMcpWriteSafety(operation, args, policy);
+  const decision = evaluateMcpWriteSafety(operation, args, policy, {
+    fixedInputOnly: true,
+  });
   if (
     decision?.decision !== 'deny' ||
     !INVOCATION_CONTEXT_REQUIRED_REASON_CODES.has(decision.reasonCode)
@@ -191,6 +193,7 @@ function evaluateMcpDiscoveryWriteSafety(
       operation,
       args,
       policyWithoutInvocationScopeRestrictions(policy),
+      { fixedInputOnly: true },
     ) ?? { decision: 'allow' }
   );
 }

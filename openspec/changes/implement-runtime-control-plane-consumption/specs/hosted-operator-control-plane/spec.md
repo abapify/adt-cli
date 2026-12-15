@@ -108,7 +108,7 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 
 - **GIVEN** a tool action has fixed canonical input effects, such as a dry-run-only action
 - **WHEN** dynamic discovery evaluates that action without caller-supplied invocation arguments
-- **THEN** the canonical fixed input is used for input-effect evaluation
+- **THEN** the canonical fixed input is used for input-effect evaluation and the local write-safety discovery probe
 - **THEN** caller-controlled input and caller-overridable defaults are not assumed merely to classify risk or keep the action visible
 
 #### Scenario: Positive scope context fails closed when missing
