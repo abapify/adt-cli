@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   controlPlaneAuthorizationSnapshotMatchesEvidence,
   controlPlaneDiscoveryFingerprint,
+  CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES,
   ControlPlaneBundleRuntime,
   ControlPlaneDiscoveryProjectionCache,
   createControlPlaneDiscoveryProjection,
@@ -99,6 +100,17 @@ function signedMutation(
 }
 
 describe('control-plane runtime bundle activation', () => {
+  it('does not expose mutable trusted principal evidence vocabulary', () => {
+    expect(
+      Object.isFrozen(CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES),
+    ).toBe(true);
+    expect(() =>
+      (
+        CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES as unknown as string[]
+      ).push('invented-evidence'),
+    ).toThrow(TypeError);
+  });
+
   it('activates a valid bundle and never displaces it with an invalid replacement', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();

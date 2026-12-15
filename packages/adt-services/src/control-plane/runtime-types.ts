@@ -72,11 +72,11 @@ export interface ControlPlaneRollbackRehearsalResult {
   readonly expiredLastKnownGoodResurrected: boolean;
 }
 
-export const CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES = [
+export const CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES = Object.freeze([
   'oidc-jwt',
   'trusted-proxy',
   'deployment-workload-credential',
-] as const;
+] as const);
 
 export type ControlPlaneTrustedPrincipalEvidenceType =
   (typeof CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES)[number];
