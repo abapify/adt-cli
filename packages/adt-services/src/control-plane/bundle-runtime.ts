@@ -213,13 +213,20 @@ export class ControlPlaneBundleRuntime {
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
   ): ControlPlaneBundleActivationResult {
+    return this.#activateBundleAt(candidate, evidence, this.#now());
+  }
+
+  #activateBundleAt(
+    candidate: unknown,
+    evidence: ControlPlaneRuntimeActivationEvidence,
+    now: string,
+  ): ControlPlaneBundleActivationResult {
     if (missingSyncEvidence(evidence)) {
       throw new ControlPlaneContractError(
         'CP_RUNTIME_SYNC_EVIDENCE_REQUIRED',
         'Runtime activation requires explicit last-successful-synchronization evidence.',
       );
     }
-    const now = this.#now();
     const validationInput = this.#validationInput(now, evidence);
     try {
       const success = requireValidControlPlaneBundle(
@@ -306,9 +313,24 @@ export class ControlPlaneBundleRuntime {
     rehearsal.#current = this.#current;
     rehearsal.#highestObserved = this.#highestObserved;
     const beforeHighest = this.#highestObserved?.generation;
-    const result = rehearsal.activateBundle(candidate, evidence);
+    const activationNow = this.#now();
+    const result = rehearsal.#activateBundleAt(
+      candidate,
+      evidence,
+      activationNow,
+    );
+    if (!result.activated) {
+      return Object.freeze({
+        activated: false,
+        report: result.report,
+        evidenceClass: 'mock',
+        mutatedRuntime: false,
+        supersededGenerationReactivated: false,
+        expiredLastKnownGoodResurrected: false,
+      });
+    }
     const rehearsalGeneration = rehearsal.#current?.bundle.generation;
-    const nowMs = parseIsoTimestamp(this.#now(), 'runtime.now');
+    const nowMs = parseIsoTimestamp(activationNow, 'runtime.now');
     const rollbackTargetExpired = evidence.rollbackValidation
       ? nowMs >=
         parseIsoTimestamp(
@@ -322,12 +344,10 @@ export class ControlPlaneBundleRuntime {
       evidenceClass: 'mock',
       mutatedRuntime: false,
       supersededGenerationReactivated:
-        result.activated &&
         beforeHighest !== undefined &&
         rehearsalGeneration !== undefined &&
         rehearsalGeneration < beforeHighest,
-      expiredLastKnownGoodResurrected:
-        result.activated && rollbackTargetExpired,
+      expiredLastKnownGoodResurrected: rollbackTargetExpired,
     });
   }
 }

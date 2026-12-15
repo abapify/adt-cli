@@ -834,6 +834,79 @@ describe('control-plane rollback rehearsal', () => {
     expect(runtime.state().current?.generation).toBe(8);
   });
 
+  it('reports rejected rollback evidence instead of throwing while formatting the rehearsal result', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    activateFixtureBundle(fixture, runtime);
+    const payloadDigest = digestControlPlaneJson(
+      (fixture.unsignedBundle.payloads as Record<string, unknown>)
+        .identityRoleScopes,
+    );
+    const rollbackPins = {
+      targetPayloadGenerations: { identityRoleScopes: 5 },
+      targetPayloadDigests: { identityRoleScopes: payloadDigest },
+    };
+    const rollback = signedMutation(fixture, (unsigned) => {
+      unsigned.generation = 8;
+      unsigned.rollback = rollbackPins;
+    });
+
+    const rehearsal = runtime.rehearseRollback(rollback, {
+      lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+      rollbackValidation: {
+        pins: rollbackPins,
+        lastKnownGoodBundleExpiresAt: 'not-a-timestamp',
+      },
+    });
+    expect(rehearsal.activated).toBe(false);
+    expect(rehearsal.report.status).toBe('fail');
+    expect(rehearsal.expiredLastKnownGoodResurrected).toBe(false);
+  });
+
+  it('reports rollback expiry at the atomic activation validation time', () => {
+    const fixture = createControlPlaneTestFixture();
+    const baseMs = Date.parse('2026-12-14T12:00:00Z');
+    const isoAt = (offsetSeconds: number) =>
+      new Date(baseMs + offsetSeconds * 1000)
+        .toISOString()
+        .replace('.000Z', 'Z');
+    let clockCalls = 0;
+    const advancingClock = () => isoAt(clockCalls++);
+    const runtime = new ControlPlaneBundleRuntime({
+      deployment: fixture.validationInput.deployment,
+      trustAnchors: fixture.validationInput.trustAnchors,
+      implementationCeilingMaxima:
+        fixture.validationInput.implementationCeilingMaxima,
+      clock: advancingClock,
+    });
+    activateFixtureBundle(fixture, runtime);
+    const payloadDigest = digestControlPlaneJson(
+      (fixture.unsignedBundle.payloads as Record<string, unknown>)
+        .identityRoleScopes,
+    );
+    const rollbackPins = {
+      targetPayloadGenerations: { identityRoleScopes: 5 },
+      targetPayloadDigests: { identityRoleScopes: payloadDigest },
+    };
+    const rollback = signedMutation(fixture, (unsigned) => {
+      unsigned.generation = 8;
+      unsigned.rollback = rollbackPins;
+    });
+
+    clockCalls = 0;
+    const rehearsal = runtime.rehearseRollback(rollback, {
+      lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+      rollbackValidation: {
+        pins: rollbackPins,
+        lastKnownGoodBundleExpiresAt: isoAt(2),
+      },
+    });
+    expect(rehearsal.activated).toBe(true);
+    expect(rehearsal.report.status).toBe('pass');
+    expect(rehearsal.expiredLastKnownGoodResurrected).toBe(false);
+  });
+
   it('rejects expired last-known-good rollback material instead of resurrecting privilege', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
