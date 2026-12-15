@@ -22,7 +22,10 @@ import { isAdkLoadedMetadataProvider } from './base/loaded-metadata';
 import { getGlobalContext } from './base/global-context';
 import { getEndpointForType, normalizeObjectName } from './base/registry';
 import { createAdkFactory } from './factory';
-import { AdkFunctionModule } from './objects/repository/fugr';
+import {
+  AdkFunctionInclude,
+  AdkFunctionModule,
+} from './objects/repository/fugr';
 import { resolveClassComponentOwnerName } from './objects/cts/transport-object-owner';
 import {
   resolveTransportObjects,
@@ -918,14 +921,21 @@ async function discoverObjectSourceHistory(
     ? normalizeSourceHistoryIdentity({ objectName, objectType })
     : { name: objectName, type: objectType };
   let model: unknown;
-  if (object.type === 'FUGR/FF' && functionGroupName) {
+  if (
+    (object.type === 'FUGR/FF' || object.type === 'FUGR/I') &&
+    functionGroupName
+  ) {
     try {
-      model = await AdkFunctionModule.get(functionGroupName, object.name, ctx);
+      model =
+        object.type === 'FUGR/I'
+          ? await AdkFunctionInclude.get(functionGroupName, object.name, ctx)
+          : await AdkFunctionModule.get(functionGroupName, object.name, ctx);
     } catch (error) {
-      // The GET targets the function module under its group
-      // (`functions/groups/<group>/fmodules/<module>`), so a 404 means the
-      // module itself is missing from the group — classify it as the
-      // module's own metadata failure, not a group-level one.
+      // The GET targets the child under its group
+      // (`functions/groups/<group>/fmodules/<module>` or
+      // `functions/groups/<group>/includes/<include>`), so a 404 means the
+      // child itself is missing from the group — classify it as the
+      // child's own metadata failure, not a group-level one.
       const { code, detail } = classifyMetadataLoadFailure(error);
       throw new ObjectSourceHistoryError(
         code,
@@ -1941,9 +1951,11 @@ function isClassOwnedRepsLeaf(
 }
 
 /**
- * Embedded function-group includes need their nested metadata resource for
- * both ownership proof and component history. ADK has no typed model for
- * that resource yet, so substituting the group main source would be wrong.
+ * Embedded function-group include evidence on a LIMU/REPS leaf: an explicit
+ * `/functions/groups/<group>/includes/<include>` (or `/fmodules/<module>`)
+ * URI, or the `FUGR/I` workbench type. Either shape diverts the leaf from
+ * the generic REPS owner candidates into the dedicated resolution below;
+ * a bare URI-less REPS leaf without `FUGR/I` evidence never reaches it.
  */
 function isEmbeddedFunctionInclude(
   wbtype: string | undefined,
@@ -1953,6 +1965,220 @@ function isEmbeddedFunctionInclude(
     (uri !== undefined && EMBEDDED_FUNCTION_INCLUDE_URI.test(uri)) ||
     wbtype === 'FUGR/I'
   );
+}
+
+/**
+ * Strict embedded-include URI shape: the include leaf under its group,
+ * optionally with its main source path. Mirrors `FUNCTION_MODULE_URI`.
+ */
+const FUNCTION_INCLUDE_URI =
+  /^\/sap\/bc\/adt\/functions\/groups\/([^/]+)\/includes\/([^/]+)(?:\/source\/main)?\/?$/i;
+
+/** The resolved FUGR/I child owned by its `R3TR/FUGR/<group>` parent. */
+function funcIncludeOwner(
+  groupName: string,
+  includeName: string,
+): RepositoryObjectReference {
+  return {
+    pgmid: 'R3TR',
+    type: 'FUGR/I',
+    name: includeName,
+    functionGroupName: groupName,
+    // Deleting a single LIMU/REPS include leaf leaves its function group
+    // alive, so the resolved owner never inherits the leaf's deletion
+    // flag (mirrors LIMU/FUNC).
+    isDeleted: false,
+  };
+}
+
+function unresolvedFuncInclude(
+  reference: TransportObjectReference,
+  message: string,
+): RepositoryObjectReference {
+  return unresolvedRepsOwnership(reference, message);
+}
+
+/**
+ * Resolve an embedded-include REPS leaf to `FUGR/I` under its owning group.
+ * An explicit `/includes/<include>` URI is authoritative (the include
+ * segment must name the leaf itself); a group-level URI corroborates the
+ * group for a `FUGR/I` leaf; without any URI the group must be corroborated
+ * by quick search. Every other shape — including a `/fmodules/<module>`
+ * URI on a REPS leaf — stays fail-closed with
+ * `REPS_SOURCE_OWNER_UNRESOLVED`.
+ */
+async function resolveEmbeddedFunctionInclude(
+  reference: TransportObjectReference,
+  wbtype: string | undefined,
+  uri: string | undefined,
+  context: AdkContext,
+): Promise<RepositoryObjectReference> {
+  const leafName = reference.name.trim().toUpperCase();
+  if (uri !== undefined) {
+    let validatedUri: string;
+    try {
+      validatedUri = assertAdtUri(uri);
+    } catch {
+      // An explicit but unsafe URI is contradictory evidence: never fall
+      // through to a quick search with it.
+      return unresolvedFuncInclude(
+        reference,
+        'The function-group include URI is not a safe ADT path; the owning function group cannot be verified.',
+      );
+    }
+    // Query and fragment tails never contribute to ownership matching.
+    const path = validatedUri.replace(/[?#].*$/, '');
+    const includeMatch = FUNCTION_INCLUDE_URI.exec(path);
+    if (includeMatch) {
+      const ownerName = includeMatch[1]
+        ? decodeUriSegment(includeMatch[1])
+        : undefined;
+      const includeName = includeMatch[2]
+        ? decodeUriSegment(includeMatch[2])
+        : undefined;
+      if (
+        validSapIdentifier(ownerName) &&
+        validSapIdentifier(includeName) &&
+        includeName === leafName
+      ) {
+        return funcIncludeOwner(ownerName, includeName);
+      }
+      return unresolvedFuncInclude(
+        reference,
+        'The function-group include URI does not name the REPS leaf under a valid function group.',
+      );
+    }
+    if (FUNCTION_MODULE_URI.test(path)) {
+      // A `/fmodules/<module>` URI on a REPS leaf never resolves to the
+      // group main program or an include: function modules travel as
+      // LIMU/FUNC rows, so this shape stays fail-closed.
+      return unresolvedFuncInclude(
+        reference,
+        'A function-module URI on a REPS leaf does not identify an embedded function-group include.',
+      );
+    }
+    const groupMatch = FUNCTION_GROUP_URI.exec(path);
+    if (groupMatch && wbtype === 'FUGR/I') {
+      const ownerName = groupMatch[1]
+        ? decodeUriSegment(groupMatch[1])
+        : undefined;
+      if (validSapIdentifier(ownerName) && validSapIdentifier(leafName)) {
+        return funcIncludeOwner(ownerName, leafName);
+      }
+    }
+    return unresolvedFuncInclude(
+      reference,
+      'Neither an embedded-include URI nor a corroborated function-group URI identifies the owning function group for the FUGR/I leaf.',
+    );
+  }
+
+  // URI-less FUGR/I leaf: the owning group must be corroborated by quick
+  // search before the leaf materializes as an embedded include.
+  const search = await funcIncludeGroupBySearch(reference, context);
+  if (search.kind === 'http-error') {
+    return unresolvedRepsReference(reference, {
+      code: 'OBJECT_METADATA_HTTP_ERROR',
+      message: search.message,
+    });
+  }
+  if (search.kind === 'found') {
+    return funcIncludeOwner(search.groupName, leafName);
+  }
+  return unresolvedFuncInclude(
+    reference,
+    'The ADT quick search does not identify an owning function group for the FUGR/I leaf.',
+  );
+}
+
+/** Extract a function-group owner from one quick-search include hit. */
+function funcIncludeGroupFromSearchUri(
+  item: Record<string, unknown>,
+  includeName: string,
+): string | undefined {
+  const uri = nonEmptyString(item['uri'])?.trim();
+  if (!uri) return undefined;
+  try {
+    const path = assertAdtUri(uri).replace(/[?#].*$/, '');
+    const includeMatch = FUNCTION_INCLUDE_URI.exec(path);
+    if (includeMatch) {
+      // An `/includes/<include>` URI must name the requested include
+      // itself: a hit pointing at a different include must not steer
+      // ownership even if its `name` field claims a match.
+      const found = includeMatch[2]
+        ? decodeUriSegment(includeMatch[2])
+        : undefined;
+      if (found !== includeName.trim().toUpperCase()) return undefined;
+      const group = includeMatch[1]
+        ? decodeUriSegment(includeMatch[1])
+        : undefined;
+      return validSapIdentifier(group) ? group : undefined;
+    }
+    const groupMatch = FUNCTION_GROUP_URI.exec(path);
+    if (groupMatch) {
+      const group = groupMatch[1] ? decodeUriSegment(groupMatch[1]) : undefined;
+      return validSapIdentifier(group) ? group : undefined;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Outcome of corroborating a URI-less FUGR/I leaf through quick search. */
+type FuncIncludeSearch =
+  | { kind: 'found'; groupName: string }
+  | { kind: 'not-found' }
+  | { kind: 'http-error'; message: string };
+
+/**
+ * Corroborate the owning function group of a URI-less FUGR/I leaf through
+ * the ADT quick search, mirroring the LIMU/FUNC search resolution. An
+ * answered search without a corroborating hit is `not-found`; a
+ * transport-level failure (HTTP status or network fault) is reported
+ * separately so it is never masked as missing ownership evidence.
+ */
+async function funcIncludeGroupBySearch(
+  reference: TransportObjectReference,
+  context: AdkContext,
+): Promise<FuncIncludeSearch> {
+  try {
+    const result =
+      (await context.client.adt.repository.informationsystem.search.quickSearch(
+        { query: reference.name, maxResults: 50 },
+      )) as Record<string, unknown>;
+    const container =
+      asRecord(result['objectReferences']) ?? asRecord(result['mainObject']);
+    const raw = container?.['objectReference'] ?? result['objectReference'];
+    const matches = (Array.isArray(raw) ? raw : [raw])
+      .map(asRecord)
+      .filter((item): item is Record<string, unknown> => Boolean(item));
+    const groupName = matches
+      .filter(
+        (item) =>
+          nonEmptyString(item['name'])?.toUpperCase() ===
+          reference.name.trim().toUpperCase(),
+      )
+      .map((item) => funcIncludeGroupFromSearchUri(item, reference.name))
+      .find((name): name is string => Boolean(name));
+    return groupName === undefined
+      ? { kind: 'not-found' }
+      : { kind: 'found', groupName };
+  } catch (error) {
+    const abort = abortErrorInChain(error);
+    if (abort !== undefined) throw abort;
+    if (
+      errorChain(error).some(
+        (level) => typeof (level as { status?: unknown }).status === 'number',
+      )
+    ) {
+      return {
+        kind: 'http-error',
+        message:
+          'The ADT quick search for the owning function group failed; FUGR/I ownership could not be verified against SAP ADT.',
+      };
+    }
+    return { kind: 'not-found' };
+  }
 }
 
 function repsOwnerName(
@@ -1990,10 +2216,7 @@ async function resolveRepsReference(
   }
 
   if (isEmbeddedFunctionInclude(wbtype, uri)) {
-    return unresolvedRepsOwnership(
-      reference,
-      'The function-group embedded include has no typed ADK source-history resource; its owning group source is not a valid substitute.',
-    );
+    return resolveEmbeddedFunctionInclude(reference, wbtype, uri, context);
   }
 
   for (const candidate of REPS_OWNERSHIP_CANDIDATES) {
@@ -3237,8 +3460,15 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   // as the source-map key. This rename is scoped to the transport
   // manifest (the flow source map) so the public
   // listObjectSourceVersions API keeps returning the real root id.
+  // Embedded function-group includes use the unambiguous `include:<name>`
+  // source-map key so serializers never mistake them for function modules
+  // when a whole function group materializes from the flow source map.
   const leafComponentName =
-    repository.type === 'FUGR/FF' ? repository.name : undefined;
+    repository.type === 'FUGR/FF'
+      ? repository.name
+      : repository.type === 'FUGR/I'
+        ? `include:${repository.name.toLowerCase()}`
+        : undefined;
   const manifestComponents = leafComponentName
     ? discovery.components.map((component) =>
         component.id === 'main'
@@ -3496,21 +3726,22 @@ async function buildEntriesForRepositoryObject(
   );
 }
 
-/** One co-imported `FUGR/FF` sibling considered for group-main scope
- * provenance, with the CTS-row deletion evidence. */
+/** One co-imported `FUGR/FF`/`FUGR/I` sibling considered for group-main
+ * scope provenance, with the CTS-row deletion evidence. */
 type FugrSiblingEntry = {
   repository: RepositoryObjectReference;
   isDeleted: boolean;
 };
 
 /**
- * Co-imported `FUGR/FF` function-module siblings prove the in-scope version
+ * Co-imported `FUGR/FF`/`FUGR/I` siblings prove the in-scope version
  * bounds an `R3TR FUGR` group's `main` feed can derive from: CTS edits the
- * modules, never the group main program, so the group main feed carries no
- * in-scope version of its own. Returns one boundary per function group that
- * has both an `R3TR FUGR` owner and at least one co-imported `FUGR/FF`
- * sibling; groups without siblings stay absent so the owner keeps failing
- * closed with `SOURCE_HISTORY_SCOPE_VERSION_MISSING`.
+ * modules and embedded includes, never the group main program, so the
+ * group main feed carries no in-scope version of its own. Returns one
+ * boundary per function group that has both an `R3TR FUGR` owner and at
+ * least one co-imported sibling; groups without siblings stay absent so
+ * the owner keeps failing closed with
+ * `SOURCE_HISTORY_SCOPE_VERSION_MISSING`.
  */
 async function collectFugrSiblingScopeBounds(
   objects: readonly TransportObjectResolution[],
@@ -3539,7 +3770,7 @@ async function collectFugrSiblingScopeBounds(
 }
 
 /** Partition resolved objects into `R3TR FUGR` owner names and co-imported
- * `FUGR/FF` siblings grouped by function group name. */
+ * `FUGR/FF`/`FUGR/I` siblings grouped by function group name. */
 function partitionFugrSiblingScopeInputs(
   objects: readonly TransportObjectResolution[],
 ): {
@@ -3554,11 +3785,16 @@ function partitionFugrSiblingScopeInputs(
       owners.add(repository.name.trim().toUpperCase());
       continue;
     }
-    if (type !== 'FUGR/FF' || !repository.functionGroupName) continue;
+    if (
+      (type !== 'FUGR/FF' && type !== 'FUGR/I') ||
+      !repository.functionGroupName
+    ) {
+      continue;
+    }
     const group = repository.functionGroupName.trim().toUpperCase();
     const siblings = siblingsByGroup.get(group) ?? [];
-    // Deletion evidence comes from the CTS row itself: the FUGR/FF
-    // resolution is a live-object lookup and may not carry the flag.
+    // Deletion evidence comes from the CTS row itself: the FUGR/FF and
+    // FUGR/I resolutions are live-object lookups and may not carry the flag.
     siblings.push({
       repository,
       isDeleted: original.isDeleted || repository.isDeleted,

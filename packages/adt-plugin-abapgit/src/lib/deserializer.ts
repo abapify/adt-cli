@@ -17,7 +17,10 @@ import {
   stripSlashes,
 } from './folder-logic';
 import { abapLangVerToAdt } from './handlers/lang';
-import { extractFunctionDescriptors } from './handlers/objects/fugr';
+import {
+  extractCustomIncludeNames,
+  extractFunctionDescriptors,
+} from './handlers/objects/fugr';
 
 /**
  * abapGit file naming convention:
@@ -164,6 +167,14 @@ async function collectSourceFiles(
 /**
  * Suffixed XML companions (e.g. {name}.form.tdlines_E.xml) are sources,
  * not metadata — non-suffixed .xml files are already the xmlFile.
+ *
+ * A suffixed `.xml` companion that shares its suffix with an `.abap`
+ * source file is never added as a source: FUGR PROGDIR companions
+ * (`{group}.fugr.{include}.xml`, `{group}.fugr.l{group}top.xml`) carry
+ * the same suffix as their `.abap` file, and loadObjectSources() would
+ * otherwise overwrite the ABAP source content with the PROGDIR XML.
+ * XML-only companions without an `.abap` sibling (e.g. FORM tdlines)
+ * keep their historical source behavior.
  */
 function collectXmlCompanions(
   xmlFiles: string[],
@@ -174,7 +185,14 @@ function collectXmlCompanions(
     const parsed = parseAbapGitFilename(filename);
     if (!parsed?.suffix) continue;
     const obj = objectMap.get(`${parsed.name}:${parsed.type}`);
-    if (obj) obj.sourceFiles.push({ path: sourcePath, suffix: parsed.suffix });
+    if (!obj) continue;
+    const hasAbapSibling = obj.sourceFiles.some(
+      (sourceFile) =>
+        sourceFile.suffix === parsed.suffix &&
+        sourceFile.path.toLowerCase().endsWith('.abap'),
+    );
+    if (hasAbapSibling) continue;
+    obj.sourceFiles.push({ path: sourcePath, suffix: parsed.suffix });
   }
 }
 
@@ -410,6 +428,12 @@ async function* buildObject(
       adkType,
     ) as AdkObject;
 
+    // FUGR custom includes: stash the raw INCLUDES names so the handler's
+    // setSources can keep include sources out of the FM source map.
+    if (Array.isArray(payload._includes)) {
+      (adkObject as any)._includeNames = payload._includes;
+    }
+
     setObjectSources(handler, adkObject, sources);
 
     if (payload.description) {
@@ -428,8 +452,9 @@ async function* buildObject(
 
     yield adkObject;
 
-    // For compound objects (FUGR), yield child objects (function modules)
-    if (objFiles.type === 'FUGR' && payload._functions) {
+    // For compound objects (FUGR), yield child objects (function modules
+    // and custom embedded includes)
+    if (objFiles.type === 'FUGR' && (payload._functions || payload._includes)) {
       yield* yieldFugrChildren(adk, payload, objectName, options, adkObject);
     }
   } catch (error) {
@@ -531,6 +556,35 @@ async function* yieldFugrChildren(
       console.error(
         `Failed to deserialize FM ${fm.funcName} in FUGR ${parentName}:`,
         fmError,
+      );
+    }
+  }
+
+  // Custom embedded includes (FUGR/I) listed under <INCLUDES> beyond the
+  // system TOP/SAPL programs yield as dedicated include child objects.
+  const includeNames = extractCustomIncludeNames(payload._includes, parentName);
+  const includeSources = (parentObject as any)._pendingIncludeSources as
+    Record<string, string> | undefined;
+  for (const includeName of includeNames) {
+    try {
+      const includeObject = adk.getWithData(
+        {
+          name: includeName,
+          type: 'FUGR/I',
+          _groupName: parentName,
+        },
+        'FUGR/I',
+      ) as AdkObject;
+      const includeSource =
+        includeSources?.[includeName.toLowerCase()] ??
+        includeSources?.[includeName];
+      if (includeSource) (includeObject as any)._pendingSource = includeSource;
+      setAbapLanguageVersion(includeObject, options);
+      yield includeObject;
+    } catch (includeError) {
+      console.error(
+        `Failed to deserialize include ${includeName} in FUGR ${parentName}:`,
+        includeError,
       );
     }
   }

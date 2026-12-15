@@ -19,6 +19,7 @@ export const Class = 'Class' as const;
 export const Interface = 'Interface' as const;
 export const FunctionGroup = 'FunctionGroup' as const;
 export const FunctionModule = 'FunctionModule' as const;
+export const FunctionInclude = 'FunctionInclude' as const;
 export const Program = 'Program' as const;
 export const ProgramTextPool = 'ProgramTextPool' as const;
 export const Include = 'Include' as const;
@@ -68,6 +69,7 @@ export type AdkKind =
   | typeof Interface
   | typeof FunctionGroup
   | typeof FunctionModule
+  | typeof FunctionInclude
   | typeof Program
   | typeof ProgramTextPool
   | typeof Include
@@ -119,6 +121,7 @@ import type { AdkIcfService } from '../objects/repository/sicf/sicf.model';
 import type { AdkMessageClass } from '../objects/repository/msag/msag.model';
 import type { AdkFunctionGroup } from '../objects/repository/fugr/fugr.model';
 import type { AdkFunctionModule } from '../objects/repository/fugr/func/func.model';
+import type { AdkFunctionInclude } from '../objects/repository/fugr/finc/finc.model';
 import type {
   AdkTransportRequest,
   AdkTransportTask,
@@ -170,66 +173,68 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
             ? AdkFunctionGroup
             : K extends typeof FunctionModule
               ? AdkFunctionModule
-              : K extends typeof TransportRequest
-                ? AdkTransportRequest
-                : K extends typeof TransportTask
-                  ? AdkTransportTask
-                  : K extends typeof Domain
-                    ? AdkDomain
-                    : K extends typeof DataElement
-                      ? AdkDataElement
-                      : K extends typeof Table
-                        ? AdkTable
-                        : K extends typeof Structure
-                          ? AdkStructure
-                          : K extends typeof TableType
-                            ? AdkTableType
-                            : K extends typeof DdlSource
-                              ? AdkDdlSource
-                              : K extends typeof DclSource
-                                ? AdkDclSource
-                                : K extends typeof DdlExtension
-                                  ? AdkDdlExtension
-                                  : K extends typeof CdsAspect
-                                    ? AdkCdsAspect
-                                    : K extends typeof CdsType
-                                      ? AdkCdsType
-                                      : K extends typeof ScalarFunctionDefinition
-                                        ? AdkScalarFunctionDefinition
-                                        : K extends typeof ScalarFunctionImplementation
-                                          ? AdkScalarFunctionImplementation
-                                          : K extends typeof EntityBuffer
-                                            ? AdkEntityBuffer
-                                            : K extends typeof DynamicCache
-                                              ? AdkDynamicCache
-                                              : K extends typeof TuningIndex
-                                                ? AdkTuningIndex
-                                                : K extends typeof StaticCache
-                                                  ? AdkStaticCache
-                                                  : K extends typeof ExternalSchema
-                                                    ? AdkExternalSchema
-                                                    : K extends typeof BehaviorDefinition
-                                                      ? AdkBehaviorDefinition
-                                                      : K extends typeof ServiceDefinition
-                                                        ? AdkServiceDefinition
-                                                        : K extends typeof ServiceBinding
-                                                          ? AdkServiceBinding
-                                                          : K extends typeof SetGetParameter
-                                                            ? AdkSetGetParameter
-                                                            : K extends typeof AuthorizationObject
-                                                              ? AdkAuthorizationObject
-                                                              : K extends typeof AuthorizationDefault
-                                                                ? AdkAuthorizationDefault
-                                                                : K extends typeof IcfService
-                                                                  ? AdkIcfService
-                                                                  : K extends typeof MessageClass
-                                                                    ? AdkMessageClass
-                                                                    : K extends typeof ProgramTextPool
-                                                                      ? AdkProgramTextPool
-                                                                      : K extends typeof Badi
-                                                                        ? AdkBadi
-                                                                        : K extends typeof Transaction
-                                                                          ? AdkTransaction
-                                                                          : K extends typeof KtdDocument
-                                                                            ? AdkKtdDocument
-                                                                            : AdkObject; // fallback
+              : K extends typeof FunctionInclude
+                ? AdkFunctionInclude
+                : K extends typeof TransportRequest
+                  ? AdkTransportRequest
+                  : K extends typeof TransportTask
+                    ? AdkTransportTask
+                    : K extends typeof Domain
+                      ? AdkDomain
+                      : K extends typeof DataElement
+                        ? AdkDataElement
+                        : K extends typeof Table
+                          ? AdkTable
+                          : K extends typeof Structure
+                            ? AdkStructure
+                            : K extends typeof TableType
+                              ? AdkTableType
+                              : K extends typeof DdlSource
+                                ? AdkDdlSource
+                                : K extends typeof DclSource
+                                  ? AdkDclSource
+                                  : K extends typeof DdlExtension
+                                    ? AdkDdlExtension
+                                    : K extends typeof CdsAspect
+                                      ? AdkCdsAspect
+                                      : K extends typeof CdsType
+                                        ? AdkCdsType
+                                        : K extends typeof ScalarFunctionDefinition
+                                          ? AdkScalarFunctionDefinition
+                                          : K extends typeof ScalarFunctionImplementation
+                                            ? AdkScalarFunctionImplementation
+                                            : K extends typeof EntityBuffer
+                                              ? AdkEntityBuffer
+                                              : K extends typeof DynamicCache
+                                                ? AdkDynamicCache
+                                                : K extends typeof TuningIndex
+                                                  ? AdkTuningIndex
+                                                  : K extends typeof StaticCache
+                                                    ? AdkStaticCache
+                                                    : K extends typeof ExternalSchema
+                                                      ? AdkExternalSchema
+                                                      : K extends typeof BehaviorDefinition
+                                                        ? AdkBehaviorDefinition
+                                                        : K extends typeof ServiceDefinition
+                                                          ? AdkServiceDefinition
+                                                          : K extends typeof ServiceBinding
+                                                            ? AdkServiceBinding
+                                                            : K extends typeof SetGetParameter
+                                                              ? AdkSetGetParameter
+                                                              : K extends typeof AuthorizationObject
+                                                                ? AdkAuthorizationObject
+                                                                : K extends typeof AuthorizationDefault
+                                                                  ? AdkAuthorizationDefault
+                                                                  : K extends typeof IcfService
+                                                                    ? AdkIcfService
+                                                                    : K extends typeof MessageClass
+                                                                      ? AdkMessageClass
+                                                                      : K extends typeof ProgramTextPool
+                                                                        ? AdkProgramTextPool
+                                                                        : K extends typeof Badi
+                                                                          ? AdkBadi
+                                                                          : K extends typeof Transaction
+                                                                            ? AdkTransaction
+                                                                            : K extends typeof KtdDocument
+                                                                              ? AdkKtdDocument
+                                                                              : AdkObject; // fallback

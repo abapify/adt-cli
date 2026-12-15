@@ -125,6 +125,14 @@ export type FunctionGroupResponse = _FunctionGroupResponse;
  */
 export type FunctionModuleResponse = _FunctionModuleResponse;
 
+/**
+ * Function-group include response type - single root element (no union
+ * needed). The fincludes contract lives in adt-contracts and reaches the
+ * client through `client.adt.functions.groups.fincludes`; adt-client does
+ * not re-export this response type yet, so it is imported directly.
+ */
+export type { FunctionIncludeResponse } from '@abapify/adt-contracts';
+
 // ============================================
 // ADK Contract Proxy
 // Wraps adt-client contract with ADK-specific interface

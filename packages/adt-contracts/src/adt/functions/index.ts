@@ -19,8 +19,15 @@ export {
   type FunctionModuleResponse,
 } from './fmodules';
 
+export {
+  functionIncludesContract,
+  type FunctionIncludesContract,
+  type FunctionIncludeResponse,
+} from './fincludes';
+
 import { functionGroupsContract } from './groups';
 import { functionModulesContract } from './fmodules';
+import { functionIncludesContract } from './fincludes';
 
 /**
  * Functions Contract type definition
@@ -31,6 +38,7 @@ import { functionModulesContract } from './fmodules';
 export interface FunctionsContract {
   groups: typeof functionGroupsContract & {
     fmodules: typeof functionModulesContract;
+    fincludes: typeof functionIncludesContract;
   };
 }
 
@@ -38,5 +46,6 @@ export const functionsContract: FunctionsContract = {
   groups: {
     ...functionGroupsContract,
     fmodules: functionModulesContract,
+    fincludes: functionIncludesContract,
   },
 };

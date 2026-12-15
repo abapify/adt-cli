@@ -23,14 +23,21 @@ import {
   getSupportedTypes,
 } from './handlers/registry';
 import { parseAbapGitFilename } from './deserializer';
+import { fugrCustomIncludeComponent } from './handlers/objects/fugr';
 import { calculatePackageDir, parseFolderLogic } from './folder-logic';
 
 type ParsedFilename = NonNullable<ReturnType<typeof parseAbapGitFilename>>;
 
-/** Exported for unit tests: filename → role/source-component classification. */
+/**
+ * Exported for unit tests: filename → role/source-component classification.
+ * The optional `sources` are the current materialize call's explicit
+ * sources; FUGR custom includes are recognized per call from their
+ * `include:`-prefixed keys (no shared module state).
+ */
 export function classifyFile(
   parsed: ParsedFilename,
   handler: FormatHandler,
+  sources?: Readonly<Record<string, string>>,
 ): { role: 'metadata' } | { role: 'source'; sourceComponent: string } {
   if (parsed.extension === 'xml' || parsed.extension === 'json') {
     return { role: 'metadata' };
@@ -49,6 +56,20 @@ export function classifyFile(
     suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
   ) {
     return { role: 'source', sourceComponent: 'main' };
+  }
+
+  // Custom embedded FUGR includes carry the unambiguous `include:<name>`
+  // source component, derived per call from the explicit sources, so they
+  // never alias a function-module component of the same bare filename
+  // suffix. FUGR files materialized without explicit sources (live
+  // discovery) have no `include:` keys to derive from and keep the bare
+  // suffix component, exactly like function modules.
+  const fugrType = parsed.type.toLowerCase();
+  if (fugrType === 'fugr' || fugrType === 'fugs') {
+    const includeComponent = fugrCustomIncludeComponent(suffix, sources);
+    if (includeComponent) {
+      return { role: 'source', sourceComponent: includeComponent };
+    }
   }
 
   const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
@@ -110,7 +131,7 @@ async function buildMaterializedFiles(
     .map((file): MaterializedFormatFile => {
       const parsed = parseAbapGitFilename(file.path);
       const classification = parsed
-        ? classifyFile(parsed, handler)
+        ? classifyFile(parsed, handler, sources)
         : { role: 'source' as const, sourceComponent: 'main' };
       const path = posix.join('src', packageDir, file.path);
       return {
