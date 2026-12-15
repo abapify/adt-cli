@@ -65,6 +65,12 @@ export interface McpWriteSafetyCompositionOptions {
    * continues normal write-safety admission.
    */
   readonly beforeWriteSafety?: McpToolCallAdmissionHook;
+  /**
+   * Runs after write-safety evaluation/audit admits the invocation and before
+   * downstream runtime context activation or handler dispatch. A defined
+   * result is terminal; undefined continues normal dispatch.
+   */
+  readonly afterWriteSafety?: McpToolCallAdmissionHook;
 }
 
 interface WriteSafetyHandlerOptions extends McpWriteSafetyCompositionOptions {
@@ -1042,6 +1048,19 @@ function writeSafetyInvocations(
 }
 
 /**
+ * Derive exact canonical write-safety invocations for an MCP call, including
+ * hyperfocused facade canonicalization. This is a read-only adapter helper for
+ * additional narrowing enforcement layers; it does not evaluate policy itself.
+ */
+export function writeSafetyInvocationsForMcpTool(
+  operation: string,
+  args: Readonly<Record<string, unknown>>,
+): readonly WriteSafetyOperationInvocation[] {
+  const canonical = canonicalMcpWriteSafetyInput(operation, args);
+  return writeSafetyInvocations(canonical.operation, canonical.args);
+}
+
+/**
  * Truthfully derive audit principal metadata. A trusted transport identity
  * wins; otherwise a caller-supplied connection username is labeled only as a
  * connection username. Missing or failed identity derivation remains omitted.
@@ -1415,7 +1434,7 @@ function parseToolArguments(value: unknown): ToolArguments {
   return isRecord(value) ? value : {};
 }
 
-type WriteSafetyToolListEntry = {
+export type WriteSafetyToolListEntry = {
   readonly name: string;
   readonly title?: string;
   readonly description?: string;
@@ -1550,24 +1569,47 @@ function trackedSerializedToolListEntries(
  * validation/enforcement path remain intact. An empty deny list intentionally
  * leaves the SDK's original list handler untouched.
  */
-export function installWriteSafetyToolListProjection(server: McpServer): void {
+export interface WriteSafetyToolListProjectionOptions {
+  /**
+   * Additional non-authoritative narrowing projection applied after static
+   * write-safety deny projection. It receives transport context only and must
+   * never add/reorder entries or mutate registered handlers.
+   */
+  readonly dynamicProjectEntries?: (
+    entries: readonly WriteSafetyToolListEntry[],
+    extra: McpToolExtra,
+  ) => readonly WriteSafetyToolListEntry[];
+}
+
+export function installWriteSafetyToolListProjection(
+  server: McpServer,
+  options: WriteSafetyToolListProjectionOptions = {},
+): void {
   const state = writeSafetyToolListStates.get(server);
   if (!state) {
     throw new Error('Write-safety MCP tool inventory is not initialized');
   }
-  if (state.denyActions.length === 0 || state.projectionInstalled) return;
+  if (state.projectionInstalled) return;
+  if (state.denyActions.length === 0 && !options.dynamicProjectEntries) return;
   const denyMatchers = parseWriteSafetyDenyActionMatchers([
     ...state.denyActions,
   ]);
   state.projectionInstalled = true;
-  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools:
+  server.server.setRequestHandler(ListToolsRequestSchema, (_request, extra) => {
+    const staticallyProjected =
       projectSdkSerializedToolListEntries(server, state, denyMatchers) ??
       projectWriteSafetyDeniedToolListEntriesWithMatchers(
         trackedSerializedToolListEntries(state),
         denyMatchers,
-      ),
-  }));
+      );
+    return {
+      tools: [
+        ...(options.dynamicProjectEntries?.(staticallyProjected, {
+          sessionId: extra.sessionId,
+        }) ?? staticallyProjected),
+      ],
+    };
+  });
 }
 
 function normalizeToolArgs(args: readonly unknown[]): {
@@ -1633,6 +1675,14 @@ function wrapHandler(
             canonical.operation,
             evaluation.decision,
           );
+        }
+        const afterWriteSafetyResult = await options.afterWriteSafety?.({
+          name,
+          toolArguments,
+          extra,
+        });
+        if (afterWriteSafetyResult !== undefined) {
+          return afterWriteSafetyResult;
         }
         activateMcpWriteSafetyRuntimeContext(
           canonical.operation,

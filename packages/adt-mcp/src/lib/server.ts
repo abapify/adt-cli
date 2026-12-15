@@ -37,11 +37,19 @@ import { validateMcpWriteSafetyPolicyForSurface } from './write-safety-surface-v
 import {
   createJsonlWriteSafetyAuditSink,
   resolveWriteSafetyAuditLogPath,
+  digestControlPlaneJson,
+  evaluateWriteSafetyPolicy,
   type ResolvedWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
 import { resolveMcpToolSurface, type McpToolSurface } from './tool-surface';
 import type { McpToolCallAdmissionHook } from './tools/tool-admission';
+import {
+  controlPlaneMcpAccessScopeState,
+  createMcpControlPlaneIntegration,
+  type McpControlPlaneIntegration,
+  type McpControlPlaneIntegrationOptions,
+} from './tools/control-plane';
 import { resolveSapRequestSemaphore } from './sap-concurrency';
 
 export interface McpServerOptions {
@@ -125,6 +133,13 @@ export interface McpServerOptions {
    * stdio and direct registerTools composition intentionally omit it.
    */
   toolCallAdmission?: McpToolCallAdmissionHook;
+  /**
+   * Optional externally activated control-plane runtime. Evidence is
+   * transport-owned and never accepted from tool arguments. Activation,
+   * trust-anchor selection, and rollout/rollback orchestration stay outside
+   * the MCP server.
+   */
+  controlPlane?: Omit<McpControlPlaneIntegrationOptions, 'staticPolicyDigest'>;
 }
 
 function resolveServerWriteSafetyPolicy(
@@ -166,6 +181,116 @@ interface GuardedToolRegistration {
   accessControl: AccessControlOptions;
   toolSurface: McpToolSurface;
   toolCallAdmission?: McpToolCallAdmissionHook;
+  controlPlaneIntegration?: McpControlPlaneIntegration;
+}
+
+function destinationRegistrationServer(
+  server: McpServer,
+  registration: GuardedToolRegistration,
+): McpServer {
+  const {
+    writeSafetyPolicy,
+    writeSafetyAudit,
+    accessControl,
+    toolCallAdmission,
+    controlPlaneIntegration,
+  } = registration;
+  const {
+    requestAccess,
+    consumeExecutionAuthorization,
+    reportExecutionOutcome,
+    executeWithDeadline,
+  } = accessControl;
+  return destinationModeServer(server, {
+    requestAccess,
+    ...(toolCallAdmission ? { beforeAdmission: toolCallAdmission } : {}),
+    beforeExecution: async ({ name, toolArguments, extra }) => {
+      const writeSafetyResult = await writeSafetyInterceptionWithRuntimeContext(
+        name,
+        toolArguments,
+        writeSafetyPolicy,
+        writeSafetyAudit,
+        extra,
+      );
+      if (writeSafetyResult !== undefined) return writeSafetyResult;
+      return controlPlaneIntegration?.interceptDirectCall({
+        name,
+        toolArguments,
+        extra,
+      });
+    },
+    consumeExecutionAuthorization,
+    reportExecutionOutcome,
+    executeWithDeadline,
+  });
+}
+
+function guardedRegistrationServer(
+  server: McpServer,
+  registration: GuardedToolRegistration,
+): McpServer {
+  const {
+    writeSafetyPolicy,
+    writeSafetyAudit,
+    accessControl,
+    toolCallAdmission,
+    controlPlaneIntegration,
+  } = registration;
+  if (accessControl.destinationRegistry !== undefined) {
+    return destinationRegistrationServer(server, registration);
+  }
+  return writeSafetyServer(server, writeSafetyPolicy, writeSafetyAudit, {
+    ...(toolCallAdmission ? { beforeWriteSafety: toolCallAdmission } : {}),
+    ...(controlPlaneIntegration
+      ? {
+          afterWriteSafety: (input) =>
+            controlPlaneIntegration.interceptDirectCall(input),
+        }
+      : {}),
+  });
+}
+
+function installGuardedToolListProjection(
+  server: McpServer,
+  registration: GuardedToolRegistration,
+): void {
+  const { writeSafetyPolicy, accessControl, controlPlaneIntegration } =
+    registration;
+  const {
+    requestAccess,
+    consumeExecutionAuthorization,
+    reportExecutionOutcome,
+    executeWithDeadline,
+    destinationRegistry,
+  } = accessControl;
+  if (destinationRegistry !== undefined) {
+    installDestinationModeToolListProjection(server, {
+      requestAccess,
+      consumeExecutionAuthorization,
+      reportExecutionOutcome,
+      executeWithDeadline,
+      writeSafetyPolicy,
+      ...(controlPlaneIntegration
+        ? {
+            dynamicProjectEntries: (entries, extra, access) =>
+              controlPlaneIntegration.projectToolListEntries(
+                entries,
+                extra,
+                controlPlaneMcpAccessScopeState(access),
+              ),
+          }
+        : {}),
+    });
+    return;
+  }
+  installWriteSafetyToolListProjection(server, {
+    ...(controlPlaneIntegration
+      ? {
+          dynamicProjectEntries: (entries, extra) =>
+            controlPlaneIntegration.projectToolListEntries(entries, extra),
+        }
+      : {}),
+  });
 }
 
 function registerGuardedTools(
@@ -173,55 +298,13 @@ function registerGuardedTools(
   ctx: ToolContext,
   registration: GuardedToolRegistration,
 ): void {
-  const {
-    writeSafetyPolicy,
-    writeSafetyAudit,
-    accessControl,
-    toolSurface,
-    toolCallAdmission,
-  } = registration;
-  const {
-    destinationRegistry,
-    requestAccess,
-    consumeExecutionAuthorization,
-    reportExecutionOutcome,
-    executeWithDeadline,
-  } = accessControl;
   // Trusted transport admission (when present) runs before destination scope
   // resolution and before write-safety audit/evaluation. Write safety itself
   // keeps its existing post-scope beforeExecution order in destination mode;
   // in non-destination mode it is the registration wrapper around every tool.
-  const registrationServer = destinationRegistry
-    ? destinationModeServer(server, {
-        requestAccess,
-        ...(toolCallAdmission ? { beforeAdmission: toolCallAdmission } : {}),
-        beforeExecution: ({ name, toolArguments, extra }) =>
-          writeSafetyInterceptionWithRuntimeContext(
-            name,
-            toolArguments,
-            writeSafetyPolicy,
-            writeSafetyAudit,
-            extra,
-          ),
-        consumeExecutionAuthorization,
-        reportExecutionOutcome,
-        executeWithDeadline,
-      })
-    : writeSafetyServer(server, writeSafetyPolicy, writeSafetyAudit, {
-        ...(toolCallAdmission ? { beforeWriteSafety: toolCallAdmission } : {}),
-      });
-  registerToolDefinitions(registrationServer, ctx, toolSurface);
-  if (destinationRegistry) {
-    installDestinationModeToolListProjection(server, {
-      requestAccess,
-      consumeExecutionAuthorization,
-      reportExecutionOutcome,
-      executeWithDeadline,
-      writeSafetyPolicy,
-    });
-  } else {
-    installWriteSafetyToolListProjection(server);
-  }
+  const registrationServer = guardedRegistrationServer(server, registration);
+  registerToolDefinitions(registrationServer, ctx, registration.toolSurface);
+  installGuardedToolListProjection(server, registration);
 }
 
 function resolveMcpWriteSafetyAudit(
@@ -330,6 +413,20 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     serverOptions.writeSafetyAuditLogPath,
     serverOptions.requestIdentity,
   );
+  const controlPlaneIntegration = serverOptions.controlPlane
+    ? createMcpControlPlaneIntegration({
+        ...serverOptions.controlPlane,
+        trustToolArgumentDestination:
+          serverOptions.controlPlane.trustToolArgumentDestination ??
+          serverOptions.destinationRegistry !== undefined,
+        staticPolicyDigest: digestControlPlaneJson({
+          writeSafetyPolicy: effectiveWriteSafetyPolicy,
+          toolSurface: effectiveToolSurface,
+        }),
+        localDecisionForOperation: (operation) =>
+          evaluateWriteSafetyPolicy(operation, effectiveWriteSafetyPolicy),
+      })
+    : undefined;
 
   registerGuardedTools(
     server,
@@ -342,6 +439,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       ...(serverOptions.toolCallAdmission
         ? { toolCallAdmission: serverOptions.toolCallAdmission }
         : {}),
+      ...(controlPlaneIntegration ? { controlPlaneIntegration } : {}),
     },
   );
 

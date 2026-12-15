@@ -137,6 +137,16 @@ export interface DestinationModeToolListProjectionOptions extends DestinationMod
    * projection. Enforcement remains in beforeExecution/registered handlers.
    */
   writeSafetyPolicy?: WriteSafetyPolicy;
+  /**
+   * Additional non-authoritative narrowing projection applied after access
+   * projection and static write-safety projection. It must never add/reorder
+   * entries or mutate registered handlers.
+   */
+  dynamicProjectEntries?: (
+    entries: readonly DestinationToolListEntry[],
+    extra: { sessionId?: string },
+    access: McpRequestAccess | undefined,
+  ) => readonly DestinationToolListEntry[];
 }
 
 type DestinationToolListEntry = {
@@ -697,11 +707,19 @@ export function installDestinationModeToolListProjection(
         return true;
       })
       .map((tool) => toolListEntryForAccess(tool, access));
-    return {
-      tools: projectWriteSafetyDeniedToolListEntriesWithMatchers(
+    const staticallyProjected =
+      projectWriteSafetyDeniedToolListEntriesWithMatchers(
         accessVisibleTools,
         writeSafetyDenyMatchers,
-      ),
+      );
+    return {
+      tools: [
+        ...(options.dynamicProjectEntries?.(
+          staticallyProjected,
+          { sessionId: extra.sessionId },
+          access,
+        ) ?? staticallyProjected),
+      ],
     };
   });
 }

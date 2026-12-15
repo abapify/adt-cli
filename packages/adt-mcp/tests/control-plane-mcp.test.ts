@@ -1,0 +1,408 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  ControlPlaneBundleRuntime,
+  type ControlPlaneTrustedPrincipalEvidence,
+} from '@abapify/adt-services';
+import {
+  CONTROL_PLANE_FIXTURE_NOW,
+  createControlPlaneTestFixture,
+} from '@abapify/adt-services/testing';
+import { createMcpServer } from '../src/lib/server';
+import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
+
+type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
+type Fixture = ReturnType<typeof createControlPlaneTestFixture>;
+
+function actionEnum(
+  tools: readonly ListedTool[],
+  name: string,
+): readonly string[] {
+  const tool = tools.find((candidate) => candidate.name === name);
+  const action = tool?.inputSchema.properties?.action as
+    { enum?: readonly string[] } | undefined;
+  return action?.enum ?? [];
+}
+
+function errorCode(result: { content: unknown }): string {
+  const content = result.content as Array<{ type: string; text: string }>;
+  const body = JSON.parse(content[0]?.text ?? '{}') as {
+    error?: { code?: string };
+  };
+  assert.equal(typeof body.error?.code, 'string');
+  return body.error.code;
+}
+
+async function withCleanup(
+  check: () => Promise<void>,
+  cleanup: () => Promise<void>,
+): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  await cleanup();
+}
+
+async function withClient(
+  server: McpServer,
+  check: (client: Client) => Promise<void>,
+): Promise<void> {
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'control-plane-mcp-test', version: '1' });
+  await client.connect(clientTransport);
+  await withCleanup(
+    () => check(client),
+    async () => {
+      await client.close();
+      await server.close();
+    },
+  );
+}
+
+function facadeScopedBundle(
+  fixture: Fixture,
+  options: { readonly includeDestinationScope?: boolean } = {},
+): Record<string, unknown> {
+  const unsigned = structuredClone(fixture.unsignedBundle);
+  const payloads = unsigned.payloads as Record<string, unknown>;
+  const identityRoles = payloads.identityRoleScopes as {
+    assignments: { scope: Record<string, unknown> }[];
+  };
+  const exactUpdateSource = {
+    surface: 'mcp',
+    operation: 'sap_write',
+    action: 'update_source',
+  };
+  identityRoles.assignments[0].scope = {
+    allowOperations: [exactUpdateSource],
+    riskClasses: ['write'],
+    ...(options.includeDestinationScope
+      ? { destinationRefs: ['fixture-destination'] }
+      : {}),
+    deploymentClasses: ['mcp_http'],
+    environmentClasses: ['test'],
+    quotaProfileRefs: ['quota-default'],
+    serverCeilingProfileRefs: ['ceiling-default'],
+  };
+  const pruning = payloads.pruningPolicy as {
+    rules: { operations: unknown[] }[];
+  };
+  pruning.rules[0].operations = [exactUpdateSource];
+  return fixture.signBundle(unsigned);
+}
+
+function destinationRegistry() {
+  return createDestinationContextRegistry({
+    leaseProvider: {
+      async acquire({ destination }) {
+        return {
+          destination,
+          expiresAt: Date.now() + 60_000,
+          version: 1,
+          material: {},
+          release: async () => undefined,
+        };
+      },
+    },
+    contextFactory: {
+      async create() {
+        return { client: {} as never, close: async () => undefined };
+      },
+    },
+    ttlMs: 0,
+  });
+}
+
+function activatedRuntime(
+  options: { readonly includeDestinationScope?: boolean } = {},
+) {
+  const fixture = createControlPlaneTestFixture();
+  let now = CONTROL_PLANE_FIXTURE_NOW;
+  const runtime = new ControlPlaneBundleRuntime({
+    deployment: fixture.validationInput.deployment,
+    trustAnchors: fixture.validationInput.trustAnchors,
+    implementationCeilingMaxima:
+      fixture.validationInput.implementationCeilingMaxima,
+    clock: () => now,
+  });
+  const activation = runtime.activateBundle(
+    facadeScopedBundle(fixture, options),
+    {
+      lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+    },
+  );
+  assert.equal(activation.activated, true);
+  return {
+    fixture,
+    runtime,
+    setNow(value: string) {
+      now = value;
+    },
+  };
+}
+
+function fixturePrincipalEvidence(): ControlPlaneTrustedPrincipalEvidence {
+  return {
+    evidenceType: 'trusted-proxy',
+    principal: {
+      kind: 'person',
+      issuer: 'https://issuer.example.test',
+      subject: 'subject-1',
+      tenant: 'tenant-fixture',
+    },
+    authenticatedAt: '2026-12-14T11:50:00Z',
+  };
+}
+
+function createControlPlaneServer(options: {
+  runtime: ControlPlaneBundleRuntime;
+  trustedEvidence: boolean;
+  toolSurface?: 'facade' | 'hyperfocused';
+}) {
+  return createMcpServer({
+    toolSurface: options.toolSurface ?? 'facade',
+    writeSafetyAuditLogPath: null,
+    writeSafetyPolicy: {
+      readOnly: false,
+      allowWrites: true,
+      allowActivation: true,
+      allowTransportMutation: true,
+      allowDestructiveDelete: true,
+      allowExternalSideEffects: true,
+      denyActions: [],
+    },
+    controlPlane: {
+      runtime: options.runtime,
+      runtimeSurface: 'mcp_http',
+      requestPrincipalEvidence: () =>
+        options.trustedEvidence ? fixturePrincipalEvidence() : undefined,
+    },
+    clientFactory: () => {
+      throw new Error('offline control-plane test must not create a client');
+    },
+  });
+}
+
+describe('control-plane MCP integration', () => {
+  it('reduces facade discovery without broadening static order and denies a hidden direct call without trusted evidence', async () => {
+    const { runtime } = activatedRuntime();
+    const controlPlaneServer = createControlPlaneServer({
+      runtime,
+      trustedEvidence: false,
+    });
+    const baselineServer = createMcpServer({
+      toolSurface: 'facade',
+      writeSafetyAuditLogPath: null,
+      writeSafetyPolicy: { denyActions: [] },
+      clientFactory: () => {
+        throw new Error('offline baseline test must not create a client');
+      },
+    });
+
+    await withClient(controlPlaneServer, async (controlPlaneClient) => {
+      await withClient(baselineServer, async (baselineClient) => {
+        const projected = (await controlPlaneClient.listTools()).tools;
+        const baseline = (await baselineClient.listTools()).tools;
+        assert.deepEqual(
+          projected.map((tool) => tool.name),
+          baseline.map((tool) => tool.name),
+          'dynamic pruning narrows actions without removing/reordering statically visible facade tools',
+        );
+        const baselineWriteActions = actionEnum(baseline, 'sap_write');
+        assert.ok(baselineWriteActions.includes('update_source'));
+        assert.deepEqual(actionEnum(projected, 'sap_write'), [
+          ...baselineWriteActions.filter(
+            (action) => action !== 'update_source',
+          ),
+        ]);
+        for (const unchanged of baseline.filter(
+          (tool) => tool.name !== 'sap_write',
+        )) {
+          assert.deepEqual(
+            projected.find((tool) => tool.name === unchanged.name),
+            unchanged,
+          );
+        }
+
+        const hiddenDirectCall = await controlPlaneClient.callTool({
+          name: 'sap_write',
+          arguments: {
+            action: 'update_source',
+            objectType: 'CLAS',
+            objectName: 'ZCL_OFFLINE',
+            sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+          },
+        });
+        assert.equal(hiddenDirectCall.isError, true);
+        assert.equal(
+          errorCode(hiddenDirectCall),
+          'CONTROL_PLANE_AUTHORITY_DENIED',
+        );
+      });
+    });
+  });
+
+  it('uses transport-owned evidence for role-dependent visibility and never reads principal identity from tool arguments', async () => {
+    const { runtime } = activatedRuntime();
+    const server = createControlPlaneServer({ runtime, trustedEvidence: true });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.ok(
+        actionEnum(tools, 'sap_write').includes('update_source'),
+        'trusted evidence matching the canonical assignment restores exact positive discovery visibility',
+      );
+    });
+
+    const untrustedServer = createControlPlaneServer({
+      runtime,
+      trustedEvidence: false,
+    });
+    await withClient(untrustedServer, async (client) => {
+      const selfAssertedIdentityCall = await client.callTool({
+        name: 'sap_write',
+        arguments: {
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+          principal: {
+            kind: 'person',
+            issuer: 'https://issuer.example.test',
+            subject: 'subject-1',
+            tenant: 'tenant-fixture',
+          },
+        },
+      });
+      assert.equal(selfAssertedIdentityCall.isError, true);
+      assert.equal(
+        errorCode(selfAssertedIdentityCall),
+        'CONTROL_PLANE_AUTHORITY_DENIED',
+        'caller-controlled principal fields are ignored rather than becoming trusted identity',
+      );
+    });
+  });
+
+  it('does not treat caller-controlled destination input as trusted positive evidence outside destination mode', async () => {
+    const { runtime } = activatedRuntime({ includeDestinationScope: true });
+    const server = createControlPlaneServer({ runtime, trustedEvidence: true });
+
+    await withClient(server, async (client) => {
+      const result = await client.callTool({
+        name: 'sap_write',
+        arguments: {
+          destination: 'fixture-destination',
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+    });
+  });
+
+  it('composes destination access projection before dynamic pruning and denies hidden direct invocation', async () => {
+    const { runtime } = activatedRuntime();
+    const destinations = destinationRegistry();
+    const server = createMcpServer({
+      toolSurface: 'facade',
+      destinationRegistry: destinations,
+      requestAccess: () => ({
+        classes: ['write'],
+        destinationKeys: ['fixture-destination'],
+      }),
+      writeSafetyAuditLogPath: null,
+      writeSafetyPolicy: {
+        readOnly: false,
+        allowWrites: true,
+        allowDestructiveDelete: true,
+        denyActions: [],
+      },
+      controlPlane: {
+        runtime,
+        runtimeSurface: 'mcp_http',
+        requestPrincipalEvidence: () => undefined,
+      },
+      clientFactory: () => {
+        throw new Error(
+          'offline destination control-plane test must not create a client',
+        );
+      },
+    });
+
+    await withCleanup(
+      async () => {
+        await withClient(server, async (client) => {
+          const tools = (await client.listTools()).tools;
+          assert.ok(tools.some((tool) => tool.name === 'sap_write'));
+          assert.equal(
+            actionEnum(tools, 'sap_write').includes('update_source'),
+            false,
+          );
+
+          const hiddenDirectCall = await client.callTool({
+            name: 'sap_write',
+            arguments: {
+              destination: 'fixture-destination',
+              action: 'update_source',
+              objectType: 'CLAS',
+              objectName: 'ZCL_OFFLINE',
+              sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+            },
+          });
+          assert.equal(hiddenDirectCall.isError, true);
+          assert.equal(
+            errorCode(hiddenDirectCall),
+            'CONTROL_PLANE_AUTHORITY_DENIED',
+          );
+        });
+      },
+      () => destinations.shutdown(),
+    );
+  });
+
+  it('applies exact fully qualified pruning on the hyperfocused surface', async () => {
+    const { runtime } = activatedRuntime();
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: false,
+      toolSurface: 'hyperfocused',
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.deepEqual(
+        tools.map((tool) => tool.name),
+        ['sap'],
+      );
+      const actions = actionEnum(tools, 'sap');
+      assert.ok(actions.includes('sap_write.create_object_with_source'));
+      assert.equal(actions.includes('sap_write.update_source'), false);
+
+      const hiddenDirectCall = await client.callTool({
+        name: 'sap',
+        arguments: {
+          action: 'sap_write.update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      });
+      assert.equal(hiddenDirectCall.isError, true);
+      assert.equal(
+        errorCode(hiddenDirectCall),
+        'CONTROL_PLANE_AUTHORITY_DENIED',
+      );
+    });
+  });
+});

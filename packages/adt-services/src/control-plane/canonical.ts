@@ -197,6 +197,14 @@ export function canonicalizeControlPlaneJson(value: unknown): string {
   return canonicalizeValue(value);
 }
 
+/** Deterministic UTF-16 code-unit ordering for canonical JSON strings. */
+export function compareControlPlaneCanonicalJson(
+  left: string,
+  right: string,
+): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 /** SHA-256 hex digest over canonical UTF-8 JSON bytes. */
 export function digestControlPlaneJson(value: unknown): string {
   return createHash('sha256')

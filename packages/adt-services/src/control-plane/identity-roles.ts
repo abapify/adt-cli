@@ -29,6 +29,13 @@ import {
   requireTimestampField,
 } from './validate-core';
 
+export function validateControlPlaneCanonicalPrincipal(
+  value: unknown,
+  path = 'principal',
+): ControlPlaneRoleAssignment['principal'] {
+  return validateCanonicalPrincipal(value, path);
+}
+
 function validateCanonicalPrincipal(
   value: unknown,
   path: string,

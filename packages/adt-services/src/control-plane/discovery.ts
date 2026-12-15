@@ -1,0 +1,348 @@
+import {
+  canonicalizeControlPlaneJson,
+  compareControlPlaneCanonicalJson,
+  digestControlPlaneJson,
+} from './canonical';
+import { evaluateControlPlaneOperationAuthority } from './authority';
+import { assertHexDigest } from './bundle-metadata';
+import { freezeControlPlaneData } from './runtime-freeze';
+import type {
+  ControlPlaneAuthorizationSnapshot,
+  ControlPlaneDiscoveryCanonicalInputs,
+  ControlPlaneDiscoveryDestinationScopeState,
+  ControlPlaneDiscoveryProjection,
+} from './runtime-types';
+import {
+  CONTROL_PLANE_ENVIRONMENT_CLASSES,
+  CONTROL_PLANE_PRUNING_SCHEMA_VERSION,
+  type ControlPlaneExactOperationRef,
+  type ControlPlanePruningRule,
+} from './types';
+import { contractError, isRecord } from './validate-core';
+
+const DESTINATION_SCOPE_STATE_KEYS = new Set([
+  'classes',
+  'destinationKeys',
+  'scopedOperationClass',
+  'scopedToolNames',
+  'safeExecuteOperationId',
+]);
+
+const PROHIBITED_TRANSIENT_QUOTA_KEYS = new Set([
+  'quotaExhaustion',
+  'quotaExhausted',
+  'transientQuotaExhaustion',
+  'transientQuotaExhausted',
+]);
+
+const CANONICAL_INPUT_KEYS = new Set([
+  'runtimeSurface',
+  'staticPolicyDigest',
+  'destinationScopeState',
+  'environmentClass',
+]);
+
+function compareStrings(left: string, right: string): number {
+  return compareControlPlaneCanonicalJson(left, right);
+}
+
+function invalidDestinationScopeState(path: string): never {
+  contractError(
+    'CP_RUNTIME_INVALID_DESTINATION_SCOPE_STATE',
+    `${path} must match the closed stable destination/scope state contract.`,
+  );
+}
+
+function invalidCanonicalInputs(path: string): never {
+  contractError(
+    'CP_RUNTIME_INVALID_DISCOVERY_CANONICAL_INPUTS',
+    `${path} must match the closed strict v1 discovery canonical-input contract.`,
+  );
+}
+
+function validateCanonicalInputEnvelope(
+  value: ControlPlaneDiscoveryCanonicalInputs,
+): void {
+  if (!isRecord(value)) invalidCanonicalInputs('canonicalInputs');
+  for (const key of Object.keys(value)) {
+    if (!CANONICAL_INPUT_KEYS.has(key)) {
+      invalidCanonicalInputs(`canonicalInputs.${key}`);
+    }
+  }
+  if (
+    value.runtimeSurface !== 'mcp_stdio' &&
+    value.runtimeSurface !== 'mcp_http'
+  ) {
+    invalidCanonicalInputs('canonicalInputs.runtimeSurface');
+  }
+  if (
+    value.environmentClass !== undefined &&
+    !CONTROL_PLANE_ENVIRONMENT_CLASSES.includes(value.environmentClass)
+  ) {
+    invalidCanonicalInputs('canonicalInputs.environmentClass');
+  }
+}
+
+function canonicalStringSet(value: unknown, path: string): readonly string[] {
+  if (!Array.isArray(value)) invalidDestinationScopeState(path);
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') {
+      invalidDestinationScopeState(path);
+    }
+  }
+  return Object.freeze(
+    [...new Set(value as readonly string[])].sort(compareStrings),
+  );
+}
+
+function nullableNonEmptyString(value: unknown, path: string): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string' || value.trim() === '') {
+    invalidDestinationScopeState(path);
+  }
+  return value;
+}
+
+function normalizeDestinationScopeState(
+  value: unknown,
+): ControlPlaneDiscoveryDestinationScopeState | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value))
+    invalidDestinationScopeState('canonicalInputs.destinationScopeState');
+  for (const key of Object.keys(value)) {
+    if (PROHIBITED_TRANSIENT_QUOTA_KEYS.has(key)) {
+      contractError(
+        'CP_RUNTIME_TRANSIENT_QUOTA_PRUNING_INPUT',
+        'canonicalInputs.destinationScopeState must not carry transient quota exhaustion as a pruning input.',
+      );
+    }
+    if (!DESTINATION_SCOPE_STATE_KEYS.has(key)) {
+      invalidDestinationScopeState(
+        `canonicalInputs.destinationScopeState.${key}`,
+      );
+    }
+  }
+  return freezeControlPlaneData({
+    classes: canonicalStringSet(
+      value.classes,
+      'canonicalInputs.destinationScopeState.classes',
+    ),
+    destinationKeys: canonicalStringSet(
+      value.destinationKeys,
+      'canonicalInputs.destinationScopeState.destinationKeys',
+    ),
+    scopedOperationClass: nullableNonEmptyString(
+      value.scopedOperationClass,
+      'canonicalInputs.destinationScopeState.scopedOperationClass',
+    ),
+    scopedToolNames: canonicalStringSet(
+      value.scopedToolNames,
+      'canonicalInputs.destinationScopeState.scopedToolNames',
+    ),
+    safeExecuteOperationId: nullableNonEmptyString(
+      value.safeExecuteOperationId,
+      'canonicalInputs.destinationScopeState.safeExecuteOperationId',
+    ),
+  });
+}
+
+function canonicalOperationKey(
+  operation: ControlPlaneExactOperationRef,
+): string {
+  return canonicalizeControlPlaneJson([
+    operation.surface,
+    operation.operation,
+    operation.action ?? null,
+  ]);
+}
+
+export function controlPlaneDiscoveryFingerprint(input: {
+  readonly snapshot: ControlPlaneAuthorizationSnapshot;
+  readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
+}): string {
+  validateCanonicalInputEnvelope(input.canonicalInputs);
+  assertHexDigest(
+    input.canonicalInputs.staticPolicyDigest,
+    'canonicalInputs.staticPolicyDigest',
+  );
+  const destinationScopeState = normalizeDestinationScopeState(
+    input.canonicalInputs.destinationScopeState,
+  );
+  const tuple = [
+    input.canonicalInputs.runtimeSurface,
+    input.canonicalInputs.staticPolicyDigest,
+    input.snapshot.bundleGeneration ?? null,
+    input.snapshot.principal,
+    input.snapshot.effectiveRoleFingerprint,
+    input.snapshot.roleAssignments
+      .map((assignment) => assignment.generation)
+      .sort((left, right) => left - right),
+    destinationScopeState ?? null,
+    input.canonicalInputs.environmentClass ??
+      input.snapshot.deployment.environmentClass ??
+      null,
+    CONTROL_PLANE_PRUNING_SCHEMA_VERSION,
+  ];
+  return digestControlPlaneJson(tuple);
+}
+
+type VisibilityRule = ControlPlanePruningRule['visibility'];
+
+interface ProjectionBasis {
+  readonly fingerprint: string;
+  readonly visibilityFor: (
+    operation: ControlPlaneExactOperationRef,
+  ) => VisibilityRule | undefined;
+}
+
+function createBasis(
+  snapshot: ControlPlaneAuthorizationSnapshot,
+  canonicalInputs: ControlPlaneDiscoveryCanonicalInputs,
+): ProjectionBasis {
+  const fingerprint = controlPlaneDiscoveryFingerprint({
+    snapshot,
+    canonicalInputs,
+  });
+  const rules = new Map<string, VisibilityRule>();
+  if (snapshot.pruningSurfaces.includes(canonicalInputs.runtimeSurface)) {
+    for (const rule of snapshot.pruningRules) {
+      for (const operation of rule.operations) {
+        rules.set(canonicalOperationKey(operation), rule.visibility);
+      }
+    }
+  }
+  return freezeControlPlaneData({
+    fingerprint,
+    visibilityFor: (operation: ControlPlaneExactOperationRef) =>
+      rules.get(canonicalOperationKey(operation)),
+  });
+}
+
+/**
+ * Bounded LRU cache of non-temporal rule indexing keyed only by canonical
+ * identity-bound fingerprints. Temporal authority is re-evaluated outside the
+ * cached basis on every projection, while distinct principals cannot grow this
+ * process-local cache without limit.
+ */
+function isValidProjectionCacheBound(maxEntries: number): boolean {
+  if (!Number.isSafeInteger(maxEntries)) return false;
+  return (
+    maxEntries >= 1 &&
+    maxEntries <= ControlPlaneDiscoveryProjectionCache.MAX_ENTRIES_LIMIT
+  );
+}
+
+export class ControlPlaneDiscoveryProjectionCache {
+  static readonly DEFAULT_MAX_ENTRIES = 256;
+  static readonly MAX_ENTRIES_LIMIT = 4096;
+
+  readonly #bases = new Map<string, ProjectionBasis>();
+  readonly #maxEntries: number;
+
+  constructor(options: { readonly maxEntries?: number } = {}) {
+    const maxEntries =
+      options.maxEntries ??
+      ControlPlaneDiscoveryProjectionCache.DEFAULT_MAX_ENTRIES;
+    if (!isValidProjectionCacheBound(maxEntries)) {
+      contractError(
+        'CP_RUNTIME_INVALID_PROJECTION_CACHE_BOUND',
+        `Projection cache maxEntries must be an integer from 1 to ${ControlPlaneDiscoveryProjectionCache.MAX_ENTRIES_LIMIT}.`,
+      );
+    }
+    this.#maxEntries = maxEntries;
+  }
+
+  basis(
+    snapshot: ControlPlaneAuthorizationSnapshot,
+    canonicalInputs: ControlPlaneDiscoveryCanonicalInputs,
+  ): ProjectionBasis {
+    const fingerprint = controlPlaneDiscoveryFingerprint({
+      snapshot,
+      canonicalInputs,
+    });
+    const cached = this.#bases.get(fingerprint);
+    if (cached) {
+      this.#bases.delete(fingerprint);
+      this.#bases.set(fingerprint, cached);
+      return cached;
+    }
+    const basis = createBasis(snapshot, canonicalInputs);
+    this.#bases.set(fingerprint, basis);
+    while (this.#bases.size > this.#maxEntries) {
+      const oldest = this.#bases.keys().next().value;
+      if (oldest === undefined) break;
+      this.#bases.delete(oldest);
+    }
+    return basis;
+  }
+}
+
+function hideForScopeEvidenceMissing(reasonCode: string): boolean {
+  return (
+    reasonCode === 'CONTROL_PLANE_POSITIVE_ROLE_REQUIRED' ||
+    reasonCode === 'CONTROL_PLANE_SCOPE_CONTEXT_MISSING' ||
+    reasonCode === 'CONTROL_PLANE_SAFE_BASELINE_DENIED'
+  );
+}
+
+export function createControlPlaneDiscoveryProjection(input: {
+  readonly snapshot: ControlPlaneAuthorizationSnapshot;
+  readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
+  readonly now: string;
+  readonly cache?: ControlPlaneDiscoveryProjectionCache;
+  /**
+   * Existing local write-safety/scope decision for the exact operation. When
+   * omitted, the transport certifies that no additional local restriction is
+   * being represented in this projection; it must not be used to broaden a
+   * local deny into visibility.
+   */
+  readonly localDecisionForOperation?: (
+    operation: ControlPlaneExactOperationRef,
+  ) => { readonly decision: 'allow' | 'deny' };
+}): ControlPlaneDiscoveryProjection {
+  const basis =
+    input.cache?.basis(input.snapshot, input.canonicalInputs) ??
+    createBasis(input.snapshot, input.canonicalInputs);
+  const isVisible = (operation: ControlPlaneExactOperationRef): boolean => {
+    const authority = evaluateControlPlaneOperationAuthority({
+      context: { invocation: operation },
+      localDecision: input.localDecisionForOperation?.(operation) ?? {
+        decision: 'allow',
+      },
+      snapshot: input.snapshot,
+      now: input.now,
+    });
+    // Dynamic discovery is never broader than current local authority.
+    if (authority.reasonCode === 'CONTROL_PLANE_LOCAL_POLICY_DENIED') {
+      return false;
+    }
+    // Expired or unavailable bundle authority never leaves privileged
+    // discovery entries optimistically visible, independent of stale rules.
+    if (authority.reasonCode === 'CONTROL_PLANE_SAFE_BASELINE_DENIED') {
+      return false;
+    }
+    const visibility = basis.visibilityFor(operation);
+    if (
+      visibility === undefined ||
+      visibility === 'show_when_statically_served'
+    ) {
+      return true;
+    }
+    if (visibility === 'hide_when_role_denied') {
+      return authority.reasonCode !== 'CONTROL_PLANE_ROLE_EXPLICITLY_DENIED';
+    }
+    return !hideForScopeEvidenceMissing(authority.reasonCode);
+  };
+  return freezeControlPlaneData({
+    fingerprint: basis.fingerprint,
+    isVisible,
+  });
+}
+
+/** Deterministic order-preserving narrowing projection over exact operation identities. */
+export function projectControlPlaneDiscoveryOperations(
+  operations: readonly ControlPlaneExactOperationRef[],
+  projection: ControlPlaneDiscoveryProjection,
+): ControlPlaneExactOperationRef[] {
+  return operations.filter((operation) => projection.isVisible(operation));
+}

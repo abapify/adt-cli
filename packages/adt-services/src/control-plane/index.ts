@@ -3,3 +3,8 @@ export * from './canonical';
 export * from './payload-validators';
 export * from './signature';
 export * from './bundle';
+export * from './runtime-types';
+export * from './authorization-snapshot';
+export * from './authority';
+export * from './discovery';
+export * from './bundle-runtime';
