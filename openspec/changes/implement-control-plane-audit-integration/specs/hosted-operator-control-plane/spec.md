@@ -91,6 +91,7 @@ The implementation SHALL define versioned bounded payload contracts for bundle l
 - **GIVEN** bundle validation succeeds or fails
 - **WHEN** deployment-validation audit evidence is emitted
 - **THEN** it carries report digest, artifact digests/generations, check status/code metadata, evidence class, and non-claims digest rather than copying candidate payload content
+- **THEN** passing validation evidence is rejected when positive failure counts or failed-check codes contradict the pass status
 
 #### Scenario: Unwired administration remains explicit
 
@@ -133,7 +134,7 @@ Bundle activation/rejection/rollback rehearsal, dynamic-pruning projection gener
 
 ### Requirement: Local spool durability claims are exact
 
-The local audit envelope sink SHALL be bounded and synchronous. It SHALL claim only append ordering for its own single-process synchronous writes. It SHALL NOT claim fsync or power-loss durability, crash consistency, multi-process append atomicity, immutability, WORM behavior, central availability, or retention management unless separately implemented and tested.
+The local audit envelope sink SHALL be bounded and synchronous. Byte and event-count ceilings SHALL be enforced before accepting synchronous appends as well as when reading spool evidence. It SHALL claim only append ordering for its own single-process synchronous writes. It SHALL NOT claim fsync or power-loss durability, crash consistency, multi-process append atomicity, immutability, WORM behavior, central availability, or retention management unless separately implemented and tested.
 
 #### Scenario: Spool documentation and errors are truthful
 

@@ -548,6 +548,33 @@ function validateFailedCheckCodes(input: Record<string, unknown>): void {
   }
 }
 
+function validationFailureEvidencePresent(
+  input: Record<string, unknown>,
+): boolean {
+  const counts = Object.getOwnPropertyDescriptor(input, 'checkStatusCounts')
+    ?.value as { readonly fail?: unknown } | undefined;
+  const failedCheckCodes = Object.getOwnPropertyDescriptor(
+    input,
+    'failedCheckCodes',
+  )?.value;
+  const failureCount = typeof counts?.fail === 'number' ? counts.fail : 0;
+  const failureCodeCount = Array.isArray(failedCheckCodes)
+    ? failedCheckCodes.length
+    : 0;
+  return failureCount > 0 || failureCodeCount > 0;
+}
+
+function requirePassingValidationWithoutFailureEvidence(
+  input: Record<string, unknown>,
+): void {
+  if (input.status !== 'pass') return;
+  if (!validationFailureEvidencePresent(input)) return;
+  contractError(
+    'CP_AUDIT_STATUS_EVIDENCE_CONTRADICTION',
+    'Passing deployment-validation evidence must not contain contradictory failure evidence.',
+  );
+}
+
 function validateCheckStatusCounts(input: Record<string, unknown>): void {
   const counts = Object.getOwnPropertyDescriptor(
     input,
@@ -603,6 +630,7 @@ function validateValidationPayload(input: Record<string, unknown>): void {
   validateValidationArtifacts(input);
   validateFailedCheckCodes(input);
   validateCheckStatusCounts(input);
+  requirePassingValidationWithoutFailureEvidence(input);
   optionalBoundedString(input, 'environmentFingerprint', 'auditPayload');
 }
 

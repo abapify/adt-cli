@@ -92,16 +92,45 @@ function writeAll(fd: number, text: string): void {
   }
 }
 
-function needsLineSeparator(fd: number, size: number): boolean {
-  if (size === 0) return false;
-  const lastByte = Buffer.alloc(1);
-  const read = readSync(fd, lastByte, 0, 1, size - 1);
-  return read !== 1 || lastByte[0] !== 10;
+function appendState(
+  fd: number,
+  size: number,
+  maxBytes: number,
+): { readonly recordCount: number; readonly needsSeparator: boolean } {
+  if (size === 0) return { recordCount: 0, needsSeparator: false };
+  if (size > maxBytes) {
+    throw new ControlPlaneContractError(
+      'CP_AUDIT_SPOOL_TOO_LARGE',
+      'control-plane audit spool append exceeds the configured local byte bound',
+    );
+  }
+  const content = readDescriptorBounded(fd, size);
+  let newlineCount = 0;
+  for (const byte of content) {
+    if (byte === 10) newlineCount += 1;
+  }
+  const needsSeparator = content[content.length - 1] !== 10;
+  return {
+    recordCount: newlineCount + (needsSeparator ? 1 : 0),
+    needsSeparator,
+  };
 }
 
-function appendLine(fd: number, line: string, maxBytes: number): void {
+function appendLine(
+  fd: number,
+  line: string,
+  maxBytes: number,
+  maxEvents: number,
+): void {
   const startedAt = fstatSync(fd).size;
-  const text = `${needsLineSeparator(fd, startedAt) ? '\n' : ''}${line}`;
+  const state = appendState(fd, startedAt, maxBytes);
+  if (state.recordCount >= maxEvents) {
+    throw new ControlPlaneContractError(
+      'CP_AUDIT_SPOOL_TOO_MANY_EVENTS',
+      'control-plane audit spool append exceeds the configured event-count bound',
+    );
+  }
+  const text = `${state.needsSeparator ? '\n' : ''}${line}`;
   const lineBytes = Buffer.byteLength(text, 'utf8');
   if (startedAt + lineBytes > maxBytes) {
     throw new ControlPlaneContractError(
@@ -124,6 +153,29 @@ function appendLine(fd: number, line: string, maxBytes: number): void {
 export interface CreateControlPlaneAuditSpoolOptions {
   /** Inclusive local byte ceiling enforced before each synchronous append. Cross-process size atomicity is not claimed. */
   readonly maxBytes?: number;
+  /** Inclusive local event-count ceiling enforced before each synchronous append. */
+  readonly maxEvents?: number;
+}
+
+function spoolWriteBounds(options: CreateControlPlaneAuditSpoolOptions): {
+  readonly maxBytes: number;
+  readonly maxEvents: number;
+} {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const maxEvents = options.maxEvents ?? DEFAULT_MAX_EVENTS;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new ControlPlaneContractError(
+      'CP_AUDIT_SPOOL_BOUND_INVALID',
+      'control-plane audit spool maxBytes must be a positive safe integer',
+    );
+  }
+  if (!Number.isSafeInteger(maxEvents) || maxEvents < 1) {
+    throw new ControlPlaneContractError(
+      'CP_AUDIT_SPOOL_BOUND_INVALID',
+      'control-plane audit spool maxEvents must be a positive safe integer',
+    );
+  }
+  return { maxBytes, maxEvents };
 }
 
 /** Create the bounded local JSONL envelope sink documented above. */
@@ -138,19 +190,13 @@ export function createJsonlControlPlaneAuditEnvelopeSink(
       'control-plane audit spool path must be a non-empty absolute file path',
     );
   }
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new ControlPlaneContractError(
-      'CP_AUDIT_SPOOL_BOUND_INVALID',
-      'control-plane audit spool maxBytes must be a positive safe integer',
-    );
-  }
+  const { maxBytes, maxEvents } = spoolWriteBounds(options);
   return {
     append(envelope: CentralizedAuditEnvelope): void {
       const validated = validateCentralizedAuditEnvelope(envelope);
       const fd = openAppend(normalizedPath);
       try {
-        appendLine(fd, `${JSON.stringify(validated)}\n`, maxBytes);
+        appendLine(fd, `${JSON.stringify(validated)}\n`, maxBytes, maxEvents);
       } finally {
         closeBestEffort(fd);
       }

@@ -613,6 +613,23 @@ describe('centralized audit envelope contracts and producer streams', () => {
     ).toThrow(/enumerable/u);
   });
 
+  it('rejects passing deployment-validation evidence that contains failure evidence', () => {
+    expect(() =>
+      validateControlPlaneAuditPayload(
+        deploymentValidationPayload({
+          failedCheckCodes: ['CP_VALIDATION_FAILED'],
+        }),
+      ),
+    ).toThrow(/contradictory/u);
+    expect(() =>
+      validateControlPlaneAuditPayload(
+        deploymentValidationPayload({
+          checkStatusCounts: { pass: 1, fail: 1, unenforced: 0 },
+        }),
+      ),
+    ).toThrow(/contradictory/u);
+  });
+
   it('blocks write-safety reentry from the trusted event-id factory before consuming identity', () => {
     const sink = new MemoryEnvelopeSink();
     const event = writeSafetyEvent('corr-reentrant-factory');
@@ -676,6 +693,30 @@ describe('centralized audit envelope contracts and producer streams', () => {
       const fileSink = createJsonlControlPlaneAuditEnvelopeSink(path);
       capturePayload(createProducer(fileSink, { streamId: 'stream-second' }));
       expect(readJsonlControlPlaneAuditSpool(path)).toHaveLength(2);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects spool appends beyond the configured event-count bound', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-events-'));
+    try {
+      const path = join(directory, 'audit.jsonl');
+      const memorySink = new MemoryEnvelopeSink();
+      const existing = capturePayload(createProducer(memorySink));
+      const lines = Array.from({ length: 1024 }, () =>
+        JSON.stringify(existing),
+      );
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test writes the exact temporary spool path it created.
+      writeFileSync(path, `${lines.join('\n')}\n`, 'utf8');
+      const fileSink = createJsonlControlPlaneAuditEnvelopeSink(path, {
+        maxBytes: 2 * 1024 * 1024,
+        maxEvents: 1024,
+      });
+      expect(() => fileSink.append(existing)).toThrow(/event-count/u);
+      expect(
+        readJsonlControlPlaneAuditSpool(path, { maxBytes: 2 * 1024 * 1024 }),
+      ).toHaveLength(1024);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
