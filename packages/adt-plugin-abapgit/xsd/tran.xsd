@@ -2,8 +2,8 @@
 <!--
   abapGit TRAN (Transaction) Schema
 
-  Defines TSTC (transaction code), TSTCC (GUI attributes) and
-  TSTCT (texts) structures used in *.tran.xml files.
+  Defines TSTC (transaction code), TSTCC (GUI attributes), TSTCT (texts) and
+  TSTCP (parameter transaction) structures used in *.tran.xml files.
 
   Uses xs:redefine to extend AbapValuesType with TRAN-specific elements.
 -->
@@ -16,6 +16,7 @@
   <xs:include schemaLocation="types/tstc.xsd"/>
   <xs:include schemaLocation="types/tstcc.xsd"/>
   <xs:include schemaLocation="types/tstct.xsd"/>
+  <xs:include schemaLocation="types/tstcp.xsd"/>
 
   <!-- Redefine AbapValuesType to include TRAN-specific elements -->
   <xs:redefine schemaLocation="asx.xsd">
@@ -26,6 +27,7 @@
             <xs:element name="TSTC" type="asx:TstcType" minOccurs="0"/>
             <xs:element name="TSTCC" type="asx:TstccType" minOccurs="0"/>
             <xs:element name="TSTCT" type="asx:TstctTabType" minOccurs="0"/>
+            <xs:element name="TSTCP" type="asx:TstcpType" minOccurs="0"/>
           </xs:sequence>
         </xs:extension>
       </xs:complexContent>

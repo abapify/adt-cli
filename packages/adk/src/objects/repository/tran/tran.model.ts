@@ -20,18 +20,29 @@ function invalidTransactionMetadata(): never {
 
 function unsupportedTransactionType(type: string): never {
   const error = new Error(
-    `Transaction type ${type} is outside the fail-closed dialog/report snapshot slice.`,
+    `Transaction type ${type} is outside the fail-closed dialog/report/parameter snapshot slice.`,
   ) as Error & { code?: string };
   error.code = 'TRANSACTION_TYPE_UNSUPPORTED';
   throw error;
 }
 
+/** Normalized parameter-transaction evidence (AFF `parameterTransaction`). */
+export interface TransactionParameterData {
+  parentTransactionCode: string;
+  skipInitialScreen: boolean;
+  parameterValues?: Array<{ name: string; value?: string }>;
+}
+
 export interface TransactionData extends AdkMainObjectData {
   type: 'TRAN/T';
-  programName: string;
-  dynproNumber: string;
-  transactionType: 'D' | 'R';
-  transactionFamily: 'dialogTransaction' | 'reportTransaction';
+  /** Present for dialog/report transactions; omitted for parameter transactions. */
+  programName?: string;
+  /** Present for dialog/report transactions; omitted for parameter transactions. */
+  dynproNumber?: string;
+  transactionType: 'D' | 'R' | 'P';
+  transactionFamily:
+    'dialogTransaction' | 'reportTransaction' | 'parameterTransaction';
+  parameterTransaction?: TransactionParameterData;
   texts?: Array<{ language?: string; text?: string }>;
 }
 
@@ -92,10 +103,22 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
       responsible: payload.responsible,
       abapLanguageVersion:
         source.header.abapLanguageVersion ?? payload.abapLanguageVersion,
-      transactionType: family === 'dialogTransaction' ? 'D' : 'R',
+      transactionType:
+        family === 'dialogTransaction'
+          ? 'D'
+          : family === 'reportTransaction'
+            ? 'R'
+            : 'P',
       transactionFamily: family,
-      programName: details.programName,
-      dynproNumber: details.dynproNumber,
+      ...(details.programName !== undefined
+        ? { programName: details.programName }
+        : {}),
+      ...(details.dynproNumber !== undefined
+        ? { dynproNumber: details.dynproNumber }
+        : {}),
+      ...(details.parameterTransaction !== undefined
+        ? { parameterTransaction: details.parameterTransaction }
+        : {}),
       texts: [
         {
           language: source.header.originalLanguage,
@@ -116,9 +139,13 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
 
   private supportedFamily(
     source: TransactionAffV1,
-  ): 'dialogTransaction' | 'reportTransaction' {
+  ): 'dialogTransaction' | 'reportTransaction' | 'parameterTransaction' {
     const family = source.generalInformation?.transactionType;
-    if (family === 'dialogTransaction' || family === 'reportTransaction') {
+    if (
+      family === 'dialogTransaction' ||
+      family === 'reportTransaction' ||
+      family === 'parameterTransaction'
+    ) {
       return family;
     }
     if (typeof family === 'string') unsupportedTransactionType(family);
@@ -127,9 +154,40 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
 
   private snapshotDetails(
     source: TransactionAffV1,
-    family: 'dialogTransaction' | 'reportTransaction',
-  ): { programName: string; dynproNumber: string } {
+    family: 'dialogTransaction' | 'reportTransaction' | 'parameterTransaction',
+  ): {
+    programName?: string;
+    dynproNumber?: string;
+    parameterTransaction?: TransactionParameterData;
+  } {
     const general = source.generalInformation;
+    if (family === 'parameterTransaction') {
+      const parameter = general?.parameterTransaction;
+      if (!isPresent(parameter?.parParentTransactionCode)) {
+        invalidTransactionMetadata();
+      }
+      return {
+        parameterTransaction: {
+          parentTransactionCode: parameter.parParentTransactionCode
+            .trim()
+            .toUpperCase(),
+          // SAP AFF v1 defaults skipInitialScreenMode to 'skip' when the
+          // optional field is omitted; only an explicit 'show' maps to false.
+          skipInitialScreen: parameter.skipInitialScreenMode !== 'show',
+          parameterValues: (parameter.parameterValues ?? [])
+            .filter((entry) => isPresent(entry.parameterName))
+            .map((entry) => ({
+              name: entry.parameterName.trim(),
+              // Preserve any non-empty value, including whitespace-only
+              // strings — only truly absent values stay valueless.
+              ...(typeof entry.parameterValue === 'string' &&
+              entry.parameterValue.length > 0
+                ? { value: entry.parameterValue }
+                : {}),
+            })),
+        },
+      };
+    }
     const dialog = general?.dialogTransaction;
     const report = general?.reportTransaction;
     const programName =

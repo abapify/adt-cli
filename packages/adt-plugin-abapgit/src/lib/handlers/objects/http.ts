@@ -17,7 +17,13 @@ type HttpServiceLike = {
   masterLanguage?: string;
   handlerClass?: string;
   serviceOrder?: string;
-  handlers?: Array<{ handler?: string; serviceOrder?: string }>;
+  /** ADK SICF-style evidence for the primary handler order. */
+  handlerOrder?: string;
+  handlers?: Array<{
+    handler?: string;
+    serviceOrder?: string;
+    order?: string;
+  }>;
 };
 
 export const httpServiceHandler = createHandler<HttpServiceLike, typeof http>(
@@ -41,7 +47,7 @@ export const httpServiceHandler = createHandler<HttpServiceLike, typeof http>(
               {
                 ID: name,
                 VERSION: 'A',
-                SERVICEORDER: obj.serviceOrder ?? '01',
+                SERVICEORDER: obj.serviceOrder ?? obj.handlerOrder ?? '01',
                 SERVICEHANDLER: obj.handlerClass,
               },
             ],
@@ -60,7 +66,8 @@ export const httpServiceHandler = createHandler<HttpServiceLike, typeof http>(
               UCONSERVHANDLER: obj.handlers.map((h, i) => ({
                 ID: name,
                 VERSION: 'A',
-                SERVICEORDER: h.serviceOrder ?? String(i + 1).padStart(2, '0'),
+                SERVICEORDER:
+                  h.serviceOrder ?? h.order ?? String(i + 1).padStart(2, '0'),
                 SERVICEHANDLER: h.handler,
               })),
             }

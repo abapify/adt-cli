@@ -153,6 +153,45 @@ describe('SUSH handler metadata snapshot serialization', () => {
     assert.match(files[0]!.content, /<OBJECT>S_DEMO_A<\/OBJECT>/);
   });
 
+  it('serializes namespaced SUSH keys through the legacy # namespace escaping', async () => {
+    const handler = authHierarchyHandler;
+    const namespacedName = `${'/DEMO/ZFM_AUTH'.padEnd(30)}RF`;
+    const files = await handler.serialize(
+      {
+        name: namespacedName,
+        dataSync: {
+          ...authorizationDefaultData,
+          name: namespacedName,
+          usobx: [
+            {
+              name: '/DEMO/ZFM_AUTH',
+              type: 'RF',
+              object: 'S_DEMO_A',
+              okFlag: 'X',
+            },
+          ],
+          usobt: [
+            {
+              name: '/DEMO/ZFM_AUTH',
+              type: 'RF',
+              object: 'S_DEMO_A',
+              field: 'ACTVT',
+              low: '01',
+            },
+          ],
+        },
+      },
+      { sources: {} },
+    );
+
+    assert.deepEqual(
+      files.map((file) => file.path),
+      [`#demo#zfm_auth${'%20'.repeat(16)}rf.sush.xml`],
+    );
+    assert.match(files[0]!.content, /<NAME>\/DEMO\/ZFM_AUTH<\/NAME>/);
+    assert.match(files[0]!.content, /<TYPE>RF<\/TYPE>/);
+  });
+
   it('rejects a SUSH key whose literal % cannot round-trip through the %20 space encoding', async () => {
     const handler = authHierarchyHandler;
     await assert.rejects(

@@ -61,6 +61,9 @@ export const scalarFunctionImplementationHandler = createHandler<
   version: 'v1.0.0',
   serializer: 'LCL_OBJECT_DSFI',
   serializer_version: 'v1.0.0',
+  // DSFI carries exactly one AFF JSON source component (`main`); explicit
+  // caller-supplied sources are honored instead of re-reading source/main.
+  supportsExplicitSources: true,
   toAbapGit: (obj) => ({
     SKEY: { TYPE: 'DSFI', NAME: String(obj?.name ?? '').toUpperCase() },
   }),
@@ -75,11 +78,22 @@ export const scalarFunctionImplementationHandler = createHandler<
       abapLanguageVersion: def?.header?.abapLanguageVersion,
     };
   },
-  async serialize(object, ctx): Promise<SerializedFile[]> {
+  async serialize(object, ctx, options): Promise<SerializedFile[]> {
+    const unsupportedKeys = Object.keys(options?.sources ?? {}).filter(
+      (key) => key !== 'main',
+    );
+    if (unsupportedKeys.length > 0) {
+      throw new FormatMaterializationError(
+        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+        `DSFI supports only the 'main' source component; unsupported keys: ${unsupportedKeys.join(', ')}.`,
+      );
+    }
     const definition = parseDsfiDefinition(
-      typeof object.getSource === 'function'
-        ? await object.getSource()
-        : undefined,
+      options?.sources !== undefined
+        ? options.sources.main
+        : typeof object.getSource === 'function'
+          ? await object.getSource()
+          : undefined,
     );
     return [
       ctx.createFile(

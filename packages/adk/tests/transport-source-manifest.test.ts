@@ -4911,6 +4911,42 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  it('represents direct R3TR HTTP as an explicit inexact active-head snapshot', async () => {
+    const object = transportObject({
+      name: 'ZHTTP_DEMO',
+      type: 'HTTP',
+      objectUri: '/sap/bc/adt/ucon/httpservices/zhttp_demo',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: {
+        pgmid: 'R3TR',
+        type: 'HTTP',
+        name: 'ZHTTP_DEMO',
+        packageName: 'ZPACKAGE',
+      },
+      component: { id: 'metadata' },
+      changeKind: 'metadata-snapshot',
+      exact: false,
+      diagnostic: { code: 'METADATA_SNAPSHOT_ACTIVE_HEAD' },
+    });
+    expect(factoryGet).toHaveBeenCalledWith('ZHTTP_DEMO', 'HTTP');
+    const model = factoryObjects.get(object.name) as { load: unknown };
+    expect(model.load).toHaveBeenCalledTimes(1);
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('keeps non-direct SICF rows outside the metadata snapshot policy', async () => {
     const object = transportObject({
       name: 'ZSICF_INDIRECT',
@@ -7743,6 +7779,7 @@ describe('buildTransportSourceManifest', () => {
       'DOMA',
       'DTEL',
       'ENHO',
+      'HTTP',
       'MSAG',
       'PARA',
       'SICF',
@@ -7758,6 +7795,7 @@ describe('buildTransportSourceManifest', () => {
     expect('clear' in METADATA_SNAPSHOT_OBJECT_TYPES).toBe(false);
     expect(Object.isFrozen(METADATA_SNAPSHOT_OBJECT_TYPES)).toBe(true);
     expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('DEVC')).toBe(false);
+    expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('HTTP')).toBe(true);
   });
 
   it('does not materialize a deleted metadata-only object as an active-head snapshot', async () => {

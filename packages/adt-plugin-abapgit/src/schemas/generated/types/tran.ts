@@ -30,6 +30,10 @@ export type TranSchema = {
                         TTEXT?: string | undefined;
                     }[];
                 };
+                TSTCP?: undefined | {
+                    TCODE?: string | undefined;
+                    PARAM?: string | undefined;
+                };
             };
             version?: string | undefined;
         };
@@ -60,6 +64,10 @@ export type TranSchema = {
                 TTEXT?: string | undefined;
             }[];
         };
+        TSTCP?: undefined | {
+            TCODE?: string | undefined;
+            PARAM?: string | undefined;
+        };
     };
 } | {
     abap: {
@@ -84,6 +92,10 @@ export type TranSchema = {
                     TCODE?: string | undefined;
                     TTEXT?: string | undefined;
                 }[];
+            };
+            TSTCP?: undefined | {
+                TCODE?: string | undefined;
+                PARAM?: string | undefined;
             };
         };
         version?: string | undefined;
