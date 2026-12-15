@@ -352,16 +352,13 @@ function scanDistributionObject(
   }
 }
 
-function leadingDashCount(value: string): number {
-  let count = 0;
-  while (value.charAt(count) === '-') count += 1;
-  return count;
-}
-
-function trailingDashCount(value: string): number {
-  let count = 0;
-  while (value.charAt(value.length - count - 1) === '-') count += 1;
-  return count;
+function isArmorWhitespace(character: string): boolean {
+  return (
+    character === ' ' ||
+    character === '\t' ||
+    character === '\r' ||
+    character === '\n'
+  );
 }
 
 function isArmorLabelCharacter(character: string): boolean {
@@ -377,13 +374,16 @@ function isArmorDashCount(count: number): boolean {
   return count === 4 || count === 5;
 }
 
-function armorBody(line: string): string | undefined {
-  const trimmed = line.trim();
-  const leadingDashes = leadingDashCount(trimmed);
-  const trailingDashes = trailingDashCount(trimmed);
-  if (!isArmorDashCount(leadingDashes)) return undefined;
-  if (!isArmorDashCount(trailingDashes)) return undefined;
-  return trimmed.slice(leadingDashes, trimmed.length - trailingDashes).trim();
+function dashRunLength(value: string, startIndex: number): number {
+  let endIndex = startIndex;
+  while (value.charAt(endIndex) === '-') endIndex += 1;
+  return endIndex - startIndex;
+}
+
+function armorWhitespaceEnd(value: string, startIndex: number): number {
+  let endIndex = startIndex;
+  while (isArmorWhitespace(value.charAt(endIndex))) endIndex += 1;
+  return endIndex;
 }
 
 function isArmorLabel(label: string): boolean {
@@ -394,15 +394,31 @@ function isArmorLabel(label: string): boolean {
   return true;
 }
 
-function armorLabel(line: string): string | undefined {
-  const body = armorBody(line);
-  if (body === undefined || !body.startsWith('BEGIN ')) return undefined;
-  const label = body.slice('BEGIN '.length).trim();
+function armorLabelEnd(value: string, startIndex: number): number {
+  let endIndex = startIndex;
+  while (endIndex < value.length && value.charAt(endIndex) !== '-') {
+    endIndex += 1;
+  }
+  return endIndex;
+}
+
+function armorLabelAt(value: string, startIndex: number): string | undefined {
+  if (!isArmorDashCount(dashRunLength(value, startIndex))) return undefined;
+  let index = armorWhitespaceEnd(
+    value,
+    startIndex + dashRunLength(value, startIndex),
+  );
+  if (!value.startsWith('BEGIN', index)) return undefined;
+  index += 'BEGIN'.length;
+  if (!isArmorWhitespace(value.charAt(index))) return undefined;
+  const labelStart = armorWhitespaceEnd(value, index);
+  const labelEnd = armorLabelEnd(value, labelStart);
+  if (!isArmorDashCount(dashRunLength(value, labelEnd))) return undefined;
+  const label = value.slice(labelStart, labelEnd).trimEnd();
   return isArmorLabel(label) ? label : undefined;
 }
 
-function isPrivateKeyArmorLine(line: string): boolean {
-  const label = armorLabel(line);
+function isPrivateKeyArmorLabel(label: string | undefined): boolean {
   return (
     label !== undefined &&
     (label.endsWith('PRIVATE KEY') || label.endsWith('PRIVATE KEY BLOCK'))
@@ -410,7 +426,13 @@ function isPrivateKeyArmorLine(line: string): boolean {
 }
 
 function hasPrivateKeyMaterial(value: string): boolean {
-  return value.split('\n').some(isPrivateKeyArmorLine);
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charAt(index) !== '-' || value.charAt(index - 1) === '-') {
+      continue;
+    }
+    if (isPrivateKeyArmorLabel(armorLabelAt(value, index))) return true;
+  }
+  return false;
 }
 
 function scanDistributionScalar(value: unknown): void {

@@ -312,6 +312,11 @@ describe('control-plane bundle validation', () => {
         'redacted',
         `---- END SSH2 ENCRYPTED ${syntheticKeyType} ----`,
       ],
+      [
+        `metadata prefix -----BEGIN ${syntheticKeyType}----- metadata suffix`,
+        'redacted',
+        `-----END ${syntheticKeyType}-----`,
+      ],
     ];
     for (const armoredLines of armoredFixtures) {
       const keyMaterial = signMutation(fixture, (unsigned) => {
