@@ -1,3 +1,13 @@
+## 0.4.197 (2026-12-15)
+
+### 🩹 Fixes
+
+- **adk,flow:** classify CORR/MERG non-source, partial format omissions, and bounded unsupported diagnostics ([#577](https://github.com/abapify/adt-cli/pull/577))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.196 (2026-12-15)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.
