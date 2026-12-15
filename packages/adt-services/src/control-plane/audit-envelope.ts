@@ -48,10 +48,10 @@ export function digestCentralizedAuditEnvelopePreimage(
 export function completeCentralizedAuditEnvelope(
   envelope: Omit<CentralizedAuditEnvelope, 'eventDigest'>,
 ): CentralizedAuditEnvelope {
-  const completed = freezeControlPlaneData({
+  const completed = {
     ...envelope,
     eventDigest: digestCentralizedAuditEnvelopePreimage(envelope),
-  });
+  };
   // Construction is a trust-boundary helper too: reject malformed or
   // internally inconsistent evidence instead of minting a structurally
   // digested but invalid envelope.
@@ -171,7 +171,7 @@ function validateCaptureRecoveryPosition(
   if (captureRecovery === undefined) return;
   const invalidPosition = [
     producerSequence === 1,
-    captureRecovery.lastMissingSequence >= producerSequence,
+    captureRecovery.lastMissingSequence !== producerSequence - 1,
     captureRecovery.firstMissingSequence >= producerSequence,
   ].some(Boolean);
   if (invalidPosition) {

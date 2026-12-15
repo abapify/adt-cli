@@ -120,6 +120,7 @@ export class ReferenceControlPlaneAuditCollector {
   readonly #redeliveries = new Map<string, string>();
   readonly #streams = new Map<string, StreamState>();
   readonly #quarantine: ControlPlaneAuditQuarantineEvidence[] = [];
+  #ingesting = false;
 
   constructor(
     options: {
@@ -243,6 +244,14 @@ export class ReferenceControlPlaneAuditCollector {
       const expectedPrevious =
         previous?.eventDigest ?? persisted?.lastEventDigest;
       if (event.producerSequence === previousSequence + 1) {
+        if (event.captureRecovery !== undefined) {
+          this.#quarantineAndThrow(
+            'conflict',
+            'reference collector observed capture recovery on a contiguous stream transition',
+            batch.manifest.batchDigest,
+            'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
+          );
+        }
         if (event.previousEventDigest !== expectedPrevious) {
           this.#quarantineAndThrow(
             'digest-mismatch',
@@ -335,6 +344,22 @@ export class ReferenceControlPlaneAuditCollector {
 
   /** Ingest one batch atomically into the reference in-memory adapter. */
   ingest(input: unknown): ControlPlaneAuditCollectorReceipt {
+    if (this.#ingesting) {
+      throw new ControlPlaneAuditIngestError(
+        'conflict',
+        'reference collector ingestion is not reentrant',
+        false,
+      );
+    }
+    this.#ingesting = true;
+    try {
+      return this.#ingestReentrant(input);
+    } finally {
+      this.#ingesting = false;
+    }
+  }
+
+  #ingestReentrant(input: unknown): ControlPlaneAuditCollectorReceipt {
     const batch = this.#validateBatch(input);
     const duplicates = this.#duplicateAnalysis(batch);
     if (duplicates.conflictingTuple) {

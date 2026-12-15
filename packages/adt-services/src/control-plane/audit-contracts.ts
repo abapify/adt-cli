@@ -499,6 +499,10 @@ export function controlPlaneAuditRedeliveryTuple(input: {
   }
   return Object.freeze({
     tupleVersion: CENTRALIZED_AUDIT_REDELIVERY_TUPLE_VERSION,
-    ...input,
+    deploymentId: input.deploymentId,
+    instanceId: input.instanceId,
+    streamId: input.streamId,
+    producerSequence: input.producerSequence,
+    eventId: input.eventId,
   });
 }

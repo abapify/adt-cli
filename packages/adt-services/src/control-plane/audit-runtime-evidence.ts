@@ -16,6 +16,19 @@ import {
   validateCentralizedAuditEnvelope,
 } from './audit-envelope';
 
+function omitExplicitUndefined(value: unknown): unknown {
+  if (Array.isArray(value))
+    return value.map((item) => omitExplicitUndefined(item));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .map(([key, item]) => [key, omitExplicitUndefined(item)]),
+    );
+  }
+  return value;
+}
+
 /** Deployment-scoped pseudonymous principal correlation digest; never raw principal identity. */
 export function controlPlaneAuditPrincipalDigest(input: {
   readonly deployment: ControlPlaneAuthorizationSnapshot['deployment'];
@@ -23,8 +36,8 @@ export function controlPlaneAuditPrincipalDigest(input: {
 }): string {
   return digestControlPlaneJson({
     pseudonymVersion: 'control-plane-audit-principal/v1',
-    deployment: input.deployment,
-    principal: input.principal,
+    deployment: omitExplicitUndefined(input.deployment),
+    principal: omitExplicitUndefined(input.principal),
   });
 }
 
@@ -57,13 +70,9 @@ function evidenceForResult(
   }
   return Object.freeze({
     status: 'capture-failed',
-    ...(result.failure
-      ? {
-          eventId: result.failure.eventId,
-          producerSequence: result.failure.producerSequence,
-          errorCode: result.failure.code,
-        }
-      : { errorCode: 'CP_AUDIT_LOCAL_CAPTURE_FAILED' as const }),
+    eventId: result.failure.eventId,
+    producerSequence: result.failure.producerSequence,
+    errorCode: result.failure.code,
   });
 }
 

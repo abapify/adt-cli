@@ -99,6 +99,11 @@ function validateCommonDigestFields(
 }
 
 function validateBundleRuntimeTruth(input: Record<string, unknown>): void {
+  const mutatedRuntime = optionalBoolean(
+    input,
+    'mutatedRuntime',
+    'auditPayload',
+  );
   const runtimeAction = [
     'activation',
     'rejection',
@@ -106,11 +111,6 @@ function validateBundleRuntimeTruth(input: Record<string, unknown>): void {
   ].includes(input.action as string);
   if (!runtimeAction) return;
   requireDigestField(input, 'reportDigest', 'auditPayload');
-  const mutatedRuntime = optionalBoolean(
-    input,
-    'mutatedRuntime',
-    'auditPayload',
-  );
   if (mutatedRuntime === undefined) {
     contractError(
       'CP_AUDIT_MUTATION_TRUTH_REQUIRED',
@@ -511,12 +511,12 @@ function validateValidationArtifacts(input: Record<string, unknown>): void {
       'auditPayload.artifactEvidence must be a bounded array.',
     );
   }
-  artifacts.forEach((artifact, index) =>
+  artifacts.forEach((artifact, index) => {
     validateArtifactEvidence(
       artifact,
       `auditPayload.artifactEvidence/${index}`,
-    ),
-  );
+    );
+  });
 }
 
 function validateFailedCheckCodes(input: Record<string, unknown>): void {

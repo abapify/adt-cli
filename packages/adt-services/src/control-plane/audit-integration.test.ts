@@ -6,6 +6,7 @@ import {
   CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
   CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS,
   ControlPlaneAuditIngestError,
+  ControlPlaneContractError,
   ControlPlaneBundleRuntime,
   ControlPlaneDiscoveryProjectionCache,
   ControlPlaneQuotaAccountant,
@@ -13,6 +14,7 @@ import {
   InMemoryControlPlaneQuotaStore,
   ReferenceControlPlaneAuditCollector,
   composeControlPlaneAuditExportMode,
+  controlPlaneAuditPrincipalDigest,
   controlPlaneAuditRedeliveryDigest,
   createControlPlaneAuditBatch,
   createControlPlaneDiscoveryProjection,
@@ -38,7 +40,10 @@ import {
   CONTROL_PLANE_FIXTURE_NOW,
 } from './fixtures';
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
-import { controlPlaneQuotaAuditCorrelation } from './audit-quota-evidence';
+import {
+  controlPlaneQuotaAuditCorrelation,
+  controlPlaneQuotaDecisionAuditPayload,
+} from './audit-quota-evidence';
 
 class MemoryEnvelopeSink {
   readonly events: CentralizedAuditEnvelope[] = [];
@@ -58,7 +63,7 @@ class MemoryEnvelopeSink {
 }
 
 function createProducer(
-  sink: MemoryEnvelopeSink,
+  sink: { append(envelope: CentralizedAuditEnvelope): void },
   options: { readonly streamId?: string; readonly clock?: () => string } = {},
 ) {
   let nextId = 0;
@@ -115,8 +120,36 @@ function capturePayload(
 ): CentralizedAuditEnvelope {
   const result = producer.capture(payload);
   expect(result.status).toBe('captured');
-  expect(result.envelope).toBeDefined();
-  return result.envelope!;
+  if (result.status !== 'captured') {
+    throw new Error('expected successful control-plane audit capture');
+  }
+  return result.envelope;
+}
+
+function requiredAt<T>(values: readonly T[], index: number): T {
+  const value = values.at(index);
+  if (value === undefined) {
+    throw new Error(`test expected index ${index} to exist`);
+  }
+  return value;
+}
+
+function withRecovery(
+  envelope: CentralizedAuditEnvelope,
+  firstMissingSequence: number,
+  lastMissingSequence: number,
+): CentralizedAuditEnvelope {
+  const { eventDigest: _eventDigest, ...preimage } = envelope;
+  return completeCentralizedAuditEnvelope({
+    ...preimage,
+    captureRecovery: {
+      firstMissingSequence,
+      lastMissingSequence,
+      missingCount: lastMissingSequence - firstMissingSequence + 1,
+      reasonCode: 'CP_AUDIT_LOCAL_CAPTURE_FAILED',
+      observedAt: '2026-12-14T12:00:00Z',
+    },
+  });
 }
 
 function writeSafetyEvent(correlationId = 'corr-1'): WriteSafetyAuditEvent {
@@ -181,14 +214,120 @@ describe('centralized audit envelope contracts and producer streams', () => {
     expect([...sequences].sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual(
       Array.from({ length: 30 }, (_, index) => index + 1),
     );
-    const bySequence = [...sink.events].sort(
-      (a, b) => a.producerSequence - b.producerSequence,
+    expect(sink.events.map((event) => event.producerSequence)).toEqual(
+      Array.from({ length: 30 }, (_, index) => index + 1),
     );
+    const bySequence = sink.events;
     for (let index = 1; index < bySequence.length; index += 1) {
-      expect(bySequence[index]?.previousEventDigest).toBe(
-        bySequence[index - 1]?.eventDigest,
+      expect(bySequence.at(index)?.previousEventDigest).toBe(
+        bySequence.at(index - 1)?.eventDigest,
       );
     }
+  });
+
+  it('validates mutatedRuntime type for non-runtime bundle actions', () => {
+    expect(() =>
+      validateControlPlaneAuditPayload({
+        ...bundlePayload(),
+        action: 'publication',
+        mutatedRuntime: { rawInput: 'untrusted' },
+      }),
+    ).toThrow(/mutatedRuntime/u);
+  });
+
+  it('treats asynchronous sink acceptance as capture failure with explicit recovery', () => {
+    const events: CentralizedAuditEnvelope[] = [];
+    let asynchronous = true;
+    const sink = {
+      append(envelope: CentralizedAuditEnvelope): void {
+        if (asynchronous) {
+          asynchronous = false;
+          return Promise.resolve() as never;
+        }
+        events.push(envelope);
+      },
+    };
+    const producer = createProducer(sink);
+    expect(producer.capture(bundlePayload({ generation: 1 })).status).toBe(
+      'capture-failed',
+    );
+    const recovered = producer.capture(bundlePayload({ generation: 2 }));
+    expect(recovered.status).toBe('captured');
+    expect(recovered.envelope?.captureRecovery).toMatchObject({
+      firstMissingSequence: 1,
+      lastMissingSequence: 1,
+    });
+  });
+
+  it('rejects reentrant producer capture without breaking the outer chain', () => {
+    const events: CentralizedAuditEnvelope[] = [];
+    let nestedError: unknown;
+    let reentered = false;
+    const sink = {
+      append(envelope: CentralizedAuditEnvelope): void {
+        if (!reentered) {
+          reentered = true;
+          try {
+            producer.capture(bundlePayload({ generation: 99 }));
+          } catch (error) {
+            nestedError = error;
+          }
+        }
+        events.push(envelope);
+      },
+    };
+    const producer = createProducer(sink);
+    const first = producer.capture(bundlePayload({ generation: 1 }));
+    const second = producer.capture(bundlePayload({ generation: 2 }));
+    expect(first.status).toBe('captured');
+    expect(second.status).toBe('captured');
+    expect(nestedError).toBeInstanceOf(Error);
+    expect(String(nestedError)).toContain('not reentrant');
+    expect(events.map((event) => event.producerSequence)).toEqual([1, 2]);
+  });
+
+  it('does not poison write-safety retry when event id construction fails first', () => {
+    const sink = new MemoryEnvelopeSink();
+    let failFactory = true;
+    const producer = new ControlPlaneAuditProducer({
+      producer: {
+        deploymentId: 'deployment-fixture',
+        instanceId: 'instance-test',
+        streamId: 'stream-test',
+      },
+      clock: () => '2026-12-14T12:00:00Z',
+      eventIdFactory: () => {
+        if (failFactory) {
+          failFactory = false;
+          throw new Error('factory outage');
+        }
+        return 'event-after-factory-recovery';
+      },
+      sink,
+    });
+    const event = writeSafetyEvent('corr-retry');
+    expect(() => producer.captureWriteSafetyEvent(event)).toThrow(
+      /factory outage/u,
+    );
+    expect(producer.captureWriteSafetyEvent(event).status).toBe('captured');
+    expect(sink.events).toHaveLength(1);
+  });
+
+  it('normalizes explicit undefined optional principal and deployment fields before pseudonym hashing', () => {
+    expect(() =>
+      controlPlaneAuditPrincipalDigest({
+        deployment: {
+          deploymentId: 'deployment-fixture',
+          environmentClass: undefined,
+        },
+        principal: {
+          kind: 'service',
+          issuer: 'issuer-test',
+          subject: 'subject-test',
+          tenant: undefined,
+        },
+      }),
+    ).not.toThrow();
   });
 
   it('requires an explicit sink rather than treating construction as captured evidence', () => {
@@ -391,6 +530,8 @@ describe('centralized audit envelope contracts and producer streams', () => {
       });
       const result = producer.capture(bundlePayload());
       expect(result.status).toBe('capture-failed');
+      // Test inspects the exact temporary spool path it created.
+      // codacy-disable-next-line
       expect(statSync(path).size).toBe(0);
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -474,6 +615,32 @@ describe('deterministic batches retry and reference collector', () => {
     expect(JSON.stringify(result)).not.toContain('collector.example.test');
   });
 
+  it('does not retry deterministic contract rejection as transient transport failure', async () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer);
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-permanent-rejection',
+    });
+    let attempts = 0;
+    await expect(
+      deliverControlPlaneAuditBatchWithRetry({
+        batch,
+        maxAttempts: 3,
+        deliver: async () => {
+          attempts += 1;
+          throw new ControlPlaneContractError(
+            'CP_AUDIT_TEST_PERMANENT',
+            'permanent rejection',
+          );
+        },
+      }),
+    ).rejects.toThrow(ControlPlaneContractError);
+    expect(attempts).toBe(1);
+  });
+
   it('does not collapse distinct events sharing invocation correlation identity', () => {
     const sink = new MemoryEnvelopeSink();
     const producer = createProducer(sink);
@@ -510,8 +677,8 @@ describe('deterministic batches retry and reference collector', () => {
     expect(collector.quarantines.at(-1)?.classification).toBe('malformed');
 
     const tamperedEvent = {
-      ...batch.events[0]!,
-      payload: { ...batch.events[0]!.payload, generation: 99 },
+      ...requiredAt(batch.events, 0),
+      payload: { ...requiredAt(batch.events, 0).payload, generation: 99 },
     };
     expect(() =>
       collector.ingest({ ...batch, events: [tamperedEvent] }),
@@ -545,7 +712,7 @@ describe('deterministic batches retry and reference collector', () => {
       'capture_gap_present',
     );
 
-    const original = sink.events[1]!;
+    const original = requiredAt(sink.events, 1);
     const { eventDigest: _eventDigest, ...preimage } = original;
     const tampered = completeCentralizedAuditEnvelope({
       ...preimage,
@@ -553,7 +720,7 @@ describe('deterministic batches retry and reference collector', () => {
     });
     expect(() =>
       createControlPlaneAuditBatch({
-        events: [sink.events[0]!, tampered],
+        events: [requiredAt(sink.events, 0), tampered],
         exportedAt: '2026-12-14T12:01:00Z',
         exportAttemptId: 'attempt-tampered-gap-chain',
       }),
@@ -562,13 +729,13 @@ describe('deterministic batches retry and reference collector', () => {
     const validCollector = new ReferenceControlPlaneAuditCollector();
     validCollector.ingest(
       createControlPlaneAuditBatch({
-        events: [sink.events[0]!],
+        events: [requiredAt(sink.events, 0)],
         exportedAt: '2026-12-14T12:01:00Z',
         exportAttemptId: 'attempt-valid-chain-first',
       }),
     );
     const validSecondBatch = createControlPlaneAuditBatch({
-      events: [sink.events[1]!],
+      events: [requiredAt(sink.events, 1)],
       exportedAt: '2026-12-14T12:02:00Z',
       exportAttemptId: 'attempt-valid-chain-second',
     });
@@ -579,7 +746,7 @@ describe('deterministic batches retry and reference collector', () => {
     const collector = new ReferenceControlPlaneAuditCollector();
     collector.ingest(
       createControlPlaneAuditBatch({
-        events: [sink.events[0]!],
+        events: [requiredAt(sink.events, 0)],
         exportedAt: '2026-12-14T12:01:00Z',
         exportAttemptId: 'attempt-chain-first',
       }),
@@ -595,6 +762,68 @@ describe('deterministic batches retry and reference collector', () => {
     expect(collector.quarantines.at(-1)?.classification).toBe(
       'digest-mismatch',
     );
+  });
+
+  it('rejects contradictory recovery markers on contiguous transitions in batches and across batches', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    capturePayload(producer, bundlePayload({ generation: 3 }));
+    const contradictory = withRecovery(requiredAt(sink.events, 2), 2, 2);
+    expect(() =>
+      createControlPlaneAuditBatch({
+        events: [requiredAt(sink.events, 1), contradictory],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-contradictory-recovery',
+      }),
+    ).toThrow(/contiguous captured transition/u);
+
+    const collector = new ReferenceControlPlaneAuditCollector();
+    collector.ingest(
+      createControlPlaneAuditBatch({
+        events: [requiredAt(sink.events, 0), requiredAt(sink.events, 1)],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-contiguous-first',
+      }),
+    );
+    const secondBatch = createControlPlaneAuditBatch({
+      events: [contradictory],
+      exportedAt: '2026-12-14T12:02:00Z',
+      exportAttemptId: 'attempt-contiguous-second',
+    });
+    expect(() => collector.ingest(secondBatch)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(collector.quarantines.at(-1)).toMatchObject({
+      classification: 'conflict',
+      reasonCode: 'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
+    });
+  });
+
+  it('blocks reentrant collector ingest from receipt callbacks before commit', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer);
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-reentrant-collector',
+    });
+    let reentryError: unknown;
+    const collector = new ReferenceControlPlaneAuditCollector({
+      receiptIdFactory: () => {
+        try {
+          collector.ingest(batch);
+        } catch (error) {
+          reentryError = error;
+        }
+        throw new Error('receipt callback failed');
+      },
+    });
+    expect(() => collector.ingest(batch)).toThrow(/receipt callback failed/u);
+    expect(reentryError).toBeInstanceOf(ControlPlaneAuditIngestError);
+    expect(collector.acceptedEventCount).toBe(0);
   });
 
   it('does not partially commit collector redelivery state when receipt inputs fail', () => {
@@ -638,6 +867,9 @@ describe('deterministic batches retry and reference collector', () => {
       exportedAt: '2026-12-14T12:01:00Z',
       exportAttemptId: 'attempt-gap',
     });
+    expect(batch.manifest.producerStreams[0]?.continuity).toBe(
+      'capture_gap_present',
+    );
     const collector = new ReferenceControlPlaneAuditCollector();
     const receipt = collector.ingest(batch);
     expect(receipt.chainVerification).toBe('partial_capture_gap');
@@ -650,13 +882,13 @@ describe('deterministic batches retry and reference collector', () => {
     const rejecting = new ReferenceControlPlaneAuditCollector();
     rejecting.ingest(
       createControlPlaneAuditBatch({
-        events: [contiguousSink.events[0]!],
+        events: [requiredAt(contiguousSink.events, 0)],
         exportedAt: '2026-12-14T12:01:00Z',
         exportAttemptId: 'attempt-unmarked-gap-first',
       }),
     );
     const unmarkedBatch = createControlPlaneAuditBatch({
-      events: [contiguousSink.events[2]!],
+      events: [requiredAt(contiguousSink.events, 2)],
       exportedAt: '2026-12-14T12:02:00Z',
       exportAttemptId: 'attempt-unmarked-gap',
     });
@@ -674,12 +906,12 @@ describe('deterministic batches retry and reference collector', () => {
     const collector = new ReferenceControlPlaneAuditCollector();
     collector.ingest(
       createControlPlaneAuditBatch({
-        events: [sink.events[0]!],
+        events: [requiredAt(sink.events, 0)],
         exportedAt: '2026-12-14T12:01:00Z',
         exportAttemptId: 'attempt-producer-first',
       }),
     );
-    const second = sink.events[1]!;
+    const second = requiredAt(sink.events, 1);
     const { eventDigest: originalDigest, ...preimage } = second;
     expect(originalDigest).toBe(second.eventDigest);
     const changedProducerEvent = completeCentralizedAuditEnvelope({
@@ -1000,7 +1232,7 @@ describe('quota runtime audit emission', () => {
           weightedCosts: unknown[];
         };
       };
-      payloads.quotaPolicy.profiles[0]!.dimensions = [
+      requiredAt(payloads.quotaPolicy.profiles, 0).dimensions = [
         {
           dimension: 'invocation_dispatch',
           mode: 'strict_governed',
@@ -1047,6 +1279,50 @@ describe('quota runtime audit emission', () => {
     expect(JSON.stringify(sink.events)).not.toContain('FIXK900001');
   });
 
+  it('classifies approximate usage only from enforced constraints in the current admission', () => {
+    const applicability = [
+      {
+        status: 'not_applicable' as const,
+        policyFamily: 'quotaPolicy' as const,
+        dimension: 'sap_network_start' as const,
+        profileId: 'profile-test',
+        surface: 'mcp_http' as const,
+        mode: 'bounded_local_approximation' as const,
+        reasonCode:
+          'CONTROL_PLANE_QUOTA_ADMISSION_KIND_NOT_APPLICABLE' as const,
+        enforcementEvidence: 'bounded_local_approximation' as const,
+      },
+    ];
+    const payload = controlPlaneQuotaDecisionAuditPayload({
+      baseAction: 'invocation_admission',
+      admissionKind: 'invocation_dispatch',
+      decision: {
+        decision: 'allow',
+        reasonCode: 'CONTROL_PLANE_QUOTA_ALLOWED',
+        reason: 'allowed',
+        applicability,
+      },
+    });
+    expect(payload.action).toBe('invocation_admission');
+    const enforcedPayload = controlPlaneQuotaDecisionAuditPayload({
+      baseAction: 'invocation_admission',
+      admissionKind: 'invocation_dispatch',
+      decision: {
+        decision: 'allow',
+        reasonCode: 'CONTROL_PLANE_QUOTA_ALLOWED',
+        reason: 'allowed',
+        applicability: [
+          {
+            ...requiredAt(applicability, 0),
+            status: 'enforced' as const,
+            reasonCode: 'CONTROL_PLANE_QUOTA_ENFORCED' as const,
+          },
+        ],
+      },
+    });
+    expect(enforcedPayload.action).toBe('approximate_mode_usage');
+  });
+
   it('captures reservation commit void reconciliation and preserves decisions when capture fails', async () => {
     const fixture = createControlPlaneTestFixture();
     const bundle = signedQuotaFixture(fixture, (unsigned) => {
@@ -1056,7 +1332,7 @@ describe('quota runtime audit emission', () => {
           weightedCosts: unknown[];
         };
       };
-      payloads.quotaPolicy.profiles[0]!.dimensions = [
+      requiredAt(payloads.quotaPolicy.profiles, 0).dimensions = [
         {
           dimension: 'mutation_dispatch',
           mode: 'strict_governed',

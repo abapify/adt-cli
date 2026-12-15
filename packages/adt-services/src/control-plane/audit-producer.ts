@@ -55,6 +55,8 @@ export interface ControlPlaneAuditCapture {
   ): ControlPlaneAuditCaptureResult;
 }
 
+const MAX_TRACKED_EVENT_IDS = 4096;
+
 export interface ControlPlaneAuditProducerOptions {
   readonly producer: ControlPlaneAuditProducerIdentity;
   readonly clock?: () => string;
@@ -62,6 +64,46 @@ export interface ControlPlaneAuditProducerOptions {
   readonly eventIdFactory?: () => string;
   /** Explicit synchronous local capture sink. Omitting a sink is invalid because construction alone is not capture evidence. */
   readonly sink: ControlPlaneAuditEnvelopeSink;
+}
+
+interface EnvelopeConstructionInput {
+  readonly payload: ControlPlaneAuditPayload | WriteSafetyAuditEvent;
+  readonly payloadFamily?: ControlPlaneAuditPayload['payloadFamily'];
+  readonly correlation?: ControlPlaneAuditCorrelation;
+  readonly emittedAt: string;
+  readonly eventId: string;
+}
+
+function envelopePreimage(input: {
+  readonly construction: EnvelopeConstructionInput;
+  readonly producer: ControlPlaneAuditProducerIdentity;
+  readonly sequence: number;
+  readonly captureRecovery?: ControlPlaneAuditCaptureRecovery;
+  readonly previousEventDigest?: string;
+}): Omit<CentralizedAuditEnvelope, 'eventDigest'> {
+  return {
+    schemaVersion: CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
+    eventId: input.construction.eventId,
+    producer: input.producer,
+    producerSequence: input.sequence,
+    emittedAt: input.construction.emittedAt,
+    emissionClock: { trust: 'producer-local-observation' },
+    ...(input.construction.correlation
+      ? { correlation: input.construction.correlation }
+      : {}),
+    payloadSchemaVersion: input.construction.payload.schemaVersion,
+    ...(input.construction.payloadFamily
+      ? { payloadFamily: input.construction.payloadFamily }
+      : {}),
+    payloadDigest: digestControlPlaneAuditPayload(input.construction.payload),
+    ...(input.previousEventDigest
+      ? { previousEventDigest: input.previousEventDigest }
+      : {}),
+    ...(input.captureRecovery
+      ? { captureRecovery: input.captureRecovery }
+      : {}),
+    payload: input.construction.payload,
+  };
 }
 
 interface PendingGap {
@@ -99,6 +141,7 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
   #pendingGap?: PendingGap;
   readonly #wrappedWriteSafetyObjects = new WeakSet<object>();
   readonly #usedEventIds = new Set<string>();
+  #appendInProgress = false;
 
   constructor(options: ControlPlaneAuditProducerOptions) {
     this.#producer = validateControlPlaneAuditProducerIdentity(
@@ -106,12 +149,14 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     );
     this.#clock = options.clock ?? (() => new Date().toISOString());
     this.#eventIdFactory = options.eventIdFactory ?? randomUUID;
-    if (!options.sink) {
+    const sink = Object.getOwnPropertyDescriptor(options, 'sink')?.value as
+      ControlPlaneAuditEnvelopeSink | undefined;
+    if (!sink || typeof sink.append !== 'function') {
       throw new Error(
         'control-plane audit capture requires an explicit synchronous local sink',
       );
     }
-    this.#sink = options.sink;
+    this.#sink = sink;
     validClockNow(this.#clock);
   }
 
@@ -138,13 +183,24 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     this.#pendingGap = { first: sequence, last: sequence, observedAt };
   }
 
-  #construct(input: {
-    readonly payload: ControlPlaneAuditPayload | WriteSafetyAuditEvent;
-    readonly payloadFamily?: ControlPlaneAuditPayload['payloadFamily'];
-    readonly correlation?: ControlPlaneAuditCorrelation;
-    readonly emittedAt: string;
-    readonly eventId: string;
-  }): CentralizedAuditEnvelope {
+  #rememberEventId(eventId: string): void {
+    if (this.#usedEventIds.has(eventId)) {
+      throw new Error(
+        'audit eventIdFactory repeated an event id within one producer stream',
+      );
+    }
+    this.#usedEventIds.add(eventId);
+    while (this.#usedEventIds.size > MAX_TRACKED_EVENT_IDS) {
+      const oldest = this.#usedEventIds.values().next().value;
+      if (oldest === undefined) break;
+      this.#usedEventIds.delete(oldest);
+    }
+  }
+
+  #construct(input: EnvelopeConstructionInput): CentralizedAuditEnvelope {
+    if (this.#appendInProgress) {
+      throw new Error('control-plane audit capture is not reentrant');
+    }
     if (this.#usedEventIds.has(input.eventId)) {
       throw new Error(
         'audit eventIdFactory repeated an event id within one producer stream',
@@ -152,30 +208,22 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     }
     const sequence = this.#sequence + 1;
     const captureRecovery = this.#recoveryForNextCapture();
-    const preimage = {
-      schemaVersion:
-        CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION as typeof CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
-      eventId: input.eventId,
-      producer: this.#producer,
-      producerSequence: sequence,
-      emittedAt: input.emittedAt,
-      emissionClock: { trust: 'producer-local-observation' as const },
-      ...(input.correlation ? { correlation: input.correlation } : {}),
-      payloadSchemaVersion: input.payload.schemaVersion,
-      ...(input.payloadFamily ? { payloadFamily: input.payloadFamily } : {}),
-      payloadDigest: digestControlPlaneAuditPayload(input.payload),
-      ...(this.#lastCapturedDigest
-        ? { previousEventDigest: this.#lastCapturedDigest }
-        : {}),
-      ...(captureRecovery ? { captureRecovery } : {}),
-      payload: input.payload,
-    };
-    const envelope = completeCentralizedAuditEnvelope(preimage);
+    const envelope = completeCentralizedAuditEnvelope(
+      envelopePreimage({
+        construction: input,
+        producer: this.#producer,
+        sequence,
+        ...(this.#lastCapturedDigest
+          ? { previousEventDigest: this.#lastCapturedDigest }
+          : {}),
+        ...(captureRecovery ? { captureRecovery } : {}),
+      }),
+    );
     // Sequence assignment is intentionally synchronous and atomic with
     // construction. The chain head advances only after accepted capture in
     // #append, so a failed capture never becomes hidden chain evidence.
     this.#sequence = sequence;
-    this.#usedEventIds.add(input.eventId);
+    this.#rememberEventId(input.eventId);
     return envelope;
   }
 
@@ -213,7 +261,6 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
       );
     }
     const payload = validateWriteSafetyAuditPayload(eventInput);
-    this.#wrappedWriteSafetyObjects.add(eventInput);
     const emittedAt = validClockNow(this.#clock);
     const correlation = validateControlPlaneAuditCorrelation({
       invocationId: payload.correlationId,
@@ -225,6 +272,10 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
       emittedAt,
       eventId: validEventId(this.#eventIdFactory),
     });
+    // Identity and sequence were consumed once construction succeeded. Keep
+    // the object marked even if local append fails, but do not poison retry
+    // when the trusted id factory or validation failed before construction.
+    this.#wrappedWriteSafetyObjects.add(eventInput);
     return this.#append(envelope, emittedAt);
   }
 
@@ -233,7 +284,17 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     observedAt: string,
   ): ControlPlaneAuditCaptureResult {
     try {
-      this.#sink.append(envelope);
+      this.#appendInProgress = true;
+      try {
+        const acceptance = this.#sink.append(envelope) as unknown;
+        if (acceptance !== undefined) {
+          throw new Error(
+            'control-plane audit sink append must complete synchronously and return undefined',
+          );
+        }
+      } finally {
+        this.#appendInProgress = false;
+      }
       this.#lastCapturedDigest = envelope.eventDigest;
       this.#pendingGap = undefined;
       return Object.freeze({ status: 'captured', envelope });

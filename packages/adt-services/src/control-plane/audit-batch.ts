@@ -108,6 +108,12 @@ function validateStreamTransition(
     );
   }
   if (current.producerSequence === previous.producerSequence + 1) {
+    if (current.captureRecovery !== undefined) {
+      throw new ControlPlaneContractError(
+        'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
+        'audit event stream carries capture recovery for a contiguous captured transition',
+      );
+    }
     if (current.previousEventDigest !== previous.eventDigest) {
       throw new ControlPlaneContractError(
         'CP_AUDIT_CHAIN_DIGEST_CONFLICT',
@@ -140,6 +146,55 @@ interface MutableStreamEvidence {
   identity: CentralizedAuditEnvelope['producer'];
 }
 
+function initialStreamEvidence(
+  envelope: CentralizedAuditEnvelope,
+): MutableStreamEvidence {
+  return {
+    firstSequence: envelope.producerSequence,
+    lastSequence: envelope.producerSequence,
+    eventCount: 1,
+    firstEventDigest: envelope.eventDigest,
+    lastEventDigest: envelope.eventDigest,
+    continuity: envelope.captureRecovery ? 'capture_gap_present' : 'complete',
+    previous: envelope,
+    identity: envelope.producer,
+  };
+}
+
+function assertSameProducerIdentity(
+  current: MutableStreamEvidence,
+  envelope: CentralizedAuditEnvelope,
+): void {
+  if (
+    canonicalizeControlPlaneJson(envelope.producer) ===
+    canonicalizeControlPlaneJson(current.identity)
+  ) {
+    return;
+  }
+  throw new ControlPlaneContractError(
+    'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
+    'audit event stream auxiliary producer identity changed within one stream',
+  );
+}
+
+function applyStreamTransition(
+  current: MutableStreamEvidence,
+  envelope: CentralizedAuditEnvelope,
+): void {
+  const previous = current.previous;
+  if (!previous) {
+    throw new Error('audit stream evidence lost its preceding envelope');
+  }
+  const transition = validateStreamTransition(previous, envelope);
+  if (transition === 'capture_gap_present') {
+    current.continuity = 'capture_gap_present';
+  }
+  current.lastSequence = envelope.producerSequence;
+  current.lastEventDigest = envelope.eventDigest;
+  current.eventCount += 1;
+  current.previous = envelope;
+}
+
 function streamEvidence(events: readonly CentralizedAuditEnvelope[]): {
   readonly streams: readonly ControlPlaneAuditStreamBatchEvidence[];
 } {
@@ -149,41 +204,13 @@ function streamEvidence(events: readonly CentralizedAuditEnvelope[]): {
     const key = streamIdentityKey(envelope);
     let current = byKey.get(key);
     if (!current) {
-      current = {
-        firstSequence: envelope.producerSequence,
-        lastSequence: envelope.producerSequence,
-        eventCount: 1,
-        firstEventDigest: envelope.eventDigest,
-        lastEventDigest: envelope.eventDigest,
-        continuity: 'complete',
-        previous: envelope,
-        identity: envelope.producer,
-      };
+      current = initialStreamEvidence(envelope);
       byKey.set(key, current);
       ordered.push(current);
       continue;
     }
-    if (
-      canonicalizeControlPlaneJson(envelope.producer) !==
-      canonicalizeControlPlaneJson(current.identity)
-    ) {
-      throw new ControlPlaneContractError(
-        'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
-        'audit event stream auxiliary producer identity changed within one stream',
-      );
-    }
-    const previous = current.previous;
-    if (!previous) {
-      throw new Error('audit stream evidence lost its preceding envelope');
-    }
-    const transition = validateStreamTransition(previous, envelope);
-    if (transition === 'capture_gap_present') {
-      current.continuity = 'capture_gap_present';
-    }
-    current.lastSequence = envelope.producerSequence;
-    current.lastEventDigest = envelope.eventDigest;
-    current.eventCount += 1;
-    current.previous = envelope;
+    assertSameProducerIdentity(current, envelope);
+    applyStreamTransition(current, envelope);
   }
   return {
     streams: Object.freeze(
@@ -395,6 +422,64 @@ export function controlPlaneAuditBatchForAttempt(
   });
 }
 
+function validMaxAttempts(value: number | undefined): number {
+  const maxAttempts = value ?? 3;
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
+    throw new RangeError('maxAttempts must be a positive safe integer');
+  }
+  return maxAttempts;
+}
+
+function exportMetadataForAttempt(input: {
+  readonly attempt: number;
+  readonly clock: () => string;
+  readonly attemptIdFactory?: () => string;
+}): ControlPlaneAuditExportMetadata {
+  return {
+    retryCount: input.attempt - 1,
+    exportedAt: input.clock(),
+    exportAttemptId: (input.attemptIdFactory ?? randomUUID)(),
+  };
+}
+
+function assertRetryableDeliveryError(
+  error: unknown,
+  isRetryable?: (error: unknown) => boolean,
+): void {
+  if (error instanceof ControlPlaneContractError) throw error;
+  if (isRetryable && !isRetryable(error)) throw error;
+}
+
+function deliverySuccess<Receipt>(input: {
+  readonly attempts: number;
+  readonly batch: CentralizedAuditBatch;
+  readonly receipt: Receipt;
+}): ControlPlaneAuditExportResult<Receipt> {
+  return Object.freeze({
+    delivered: true,
+    attempts: input.attempts,
+    batch: input.batch,
+    receipt: input.receipt,
+  });
+}
+
+function deliveryExhausted<Receipt>(input: {
+  readonly attempts: number;
+  readonly batch: CentralizedAuditBatch;
+}): ControlPlaneAuditExportResult<Receipt> {
+  return Object.freeze({
+    delivered: false,
+    attempts: input.attempts,
+    batch: input.batch,
+    failure: Object.freeze({
+      classification: 'retryable-exhausted' as const,
+      // Transport error text is intentionally not copied here: it can contain
+      // endpoint URLs, credentials, or caller-controlled payload fragments.
+      message: 'audit export delivery failed after bounded retry',
+    }),
+  });
+}
+
 export interface ControlPlaneAuditExportResult<Receipt = unknown> {
   readonly delivered: boolean;
   readonly attempts: number;
@@ -416,39 +501,33 @@ export async function deliverControlPlaneAuditBatchWithRetry<Receipt>(input: {
   readonly maxAttempts?: number;
   readonly clock?: () => string;
   readonly attemptIdFactory?: () => string;
+  /** Transport-owned transient-error classification. Deterministic contract errors never retry. */
+  readonly isRetryable?: (error: unknown) => boolean;
 }): Promise<ControlPlaneAuditExportResult<Receipt>> {
-  const maxAttempts = input.maxAttempts ?? 3;
-  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
-    throw new RangeError('maxAttempts must be a positive safe integer');
-  }
+  const maxAttempts = validMaxAttempts(input.maxAttempts);
   const clock = input.clock ?? (() => new Date().toISOString());
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const attemptBatch = controlPlaneAuditBatchForAttempt(input.batch, {
-      retryCount: attempt - 1,
-      exportedAt: clock(),
-      exportAttemptId: (input.attemptIdFactory ?? randomUUID)(),
-    });
+    const attemptBatch = controlPlaneAuditBatchForAttempt(
+      input.batch,
+      exportMetadataForAttempt({
+        attempt,
+        clock,
+        ...(input.attemptIdFactory
+          ? { attemptIdFactory: input.attemptIdFactory }
+          : {}),
+      }),
+    );
     try {
       const receipt = await input.deliver(attemptBatch);
-      return Object.freeze({
-        delivered: true,
+      return deliverySuccess({
         attempts: attempt,
         batch: attemptBatch,
         receipt,
       });
-    } catch {
+    } catch (error) {
+      assertRetryableDeliveryError(error, input.isRetryable);
       // Retry exhaustion is classified below without copying transport error text.
     }
   }
-  return Object.freeze({
-    delivered: false,
-    attempts: maxAttempts,
-    batch: input.batch,
-    failure: Object.freeze({
-      classification: 'retryable-exhausted' as const,
-      // Transport error text is intentionally not copied here: it can contain
-      // endpoint URLs, credentials, or caller-controlled payload fragments.
-      message: 'audit export delivery failed after bounded retry',
-    }),
-  });
+  return deliveryExhausted({ attempts: maxAttempts, batch: input.batch });
 }

@@ -5,7 +5,9 @@
  * performed synchronously through this object in one process. This primitive
  * does not claim fsync/power-loss durability, crash consistency, multi-process
  * append atomicity, immutability, WORM behavior, retention management, central
- * availability, or production collector evidence.
+ * availability, or production collector evidence. Acceptance means the
+ * synchronous write calls accepted the bytes; close is resource cleanup and
+ * never rewrites that acceptance because deferred-write durability is not claimed.
  */
 
 import {
@@ -14,8 +16,7 @@ import {
   fstatSync,
   ftruncateSync,
   openSync,
-  readFileSync,
-  statSync,
+  readSync,
   writeSync,
 } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -35,7 +36,17 @@ function nonBlockingFlag(): number {
   return 'O_NONBLOCK' in constants ? constants.O_NONBLOCK : 0;
 }
 
+function assertRegularFileDescriptor(fd: number): void {
+  if (fstatSync(fd).isFile()) return;
+  throw new ControlPlaneContractError(
+    'CP_AUDIT_SPOOL_NOT_REGULAR_FILE',
+    'control-plane audit spool path must be a regular file',
+  );
+}
+
 function openAppend(path: string): number {
+  // Operator-configured absolute spool paths are the explicit purpose of this primitive; validation bounds them to regular files.
+  // codacy-disable-next-line
   const fd = openSync(
     path,
     constants.O_CREAT |
@@ -46,12 +57,7 @@ function openAppend(path: string): number {
     0o600,
   );
   try {
-    if (!fstatSync(fd).isFile()) {
-      throw new ControlPlaneContractError(
-        'CP_AUDIT_SPOOL_NOT_REGULAR_FILE',
-        'control-plane audit spool path must be a regular file',
-      );
-    }
+    assertRegularFileDescriptor(fd);
     return fd;
   } catch (error) {
     try {
@@ -60,6 +66,16 @@ function openAppend(path: string): number {
       // Open/type failure remains authoritative.
     }
     throw error;
+  }
+}
+
+function closeBestEffort(fd: number): void {
+  try {
+    closeSync(fd);
+  } catch {
+    // Close is resource cleanup for this primitive. Capture acceptance is the
+    // synchronous write returning byte counts; no deferred-write durability is
+    // claimed, so cleanup failure must not retroactively rewrite acceptance.
   }
 }
 
@@ -127,7 +143,7 @@ export function createJsonlControlPlaneAuditEnvelopeSink(
       try {
         appendLine(fd, `${JSON.stringify(validated)}\n`, maxBytes);
       } finally {
-        closeSync(fd);
+        closeBestEffort(fd);
       }
     },
   };
@@ -149,15 +165,48 @@ function positiveBound(value: number | undefined, fallback: number): number {
   return bound;
 }
 
-function readBoundedText(filePath: string, maxBytes: number): string {
-  const size = statSync(filePath).size;
-  if (size > maxBytes) {
-    throw new ControlPlaneContractError(
-      'CP_AUDIT_SPOOL_TOO_LARGE',
-      'control-plane audit spool exceeds the configured local read bound',
-    );
+function openRead(path: string): number {
+  // Operator-configured absolute spool paths are the explicit purpose of this primitive; validation bounds reads to a bounded regular file.
+  // codacy-disable-next-line
+  const fd = openSync(path, constants.O_RDONLY | noFollowFlag());
+  try {
+    assertRegularFileDescriptor(fd);
+    return fd;
+  } catch (error) {
+    closeBestEffort(fd);
+    throw error;
   }
-  return readFileSync(filePath, 'utf8');
+}
+
+function throwSpoolTooLarge(): never {
+  throw new ControlPlaneContractError(
+    'CP_AUDIT_SPOOL_TOO_LARGE',
+    'control-plane audit spool exceeds the configured local read bound',
+  );
+}
+
+function readDescriptorBounded(fd: number, capacity: number): Buffer {
+  const buffer = Buffer.alloc(capacity);
+  let offset = 0;
+  while (offset < capacity) {
+    const read = readSync(fd, buffer, offset, capacity - offset, null);
+    if (read === 0) break;
+    offset += read;
+  }
+  return buffer.subarray(0, offset);
+}
+
+function readBoundedText(filePath: string, maxBytes: number): string {
+  const fd = openRead(filePath);
+  try {
+    if (fstatSync(fd).size > maxBytes) throwSpoolTooLarge();
+    const capacity = Math.min(fstatSync(fd).size + 1, maxBytes + 1);
+    const content = readDescriptorBounded(fd, capacity);
+    if (content.length > maxBytes) throwSpoolTooLarge();
+    return content.toString('utf8');
+  } finally {
+    closeBestEffort(fd);
+  }
 }
 
 function parseSpoolLine(line: string, index: number): CentralizedAuditEnvelope {

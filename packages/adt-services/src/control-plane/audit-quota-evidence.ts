@@ -29,7 +29,9 @@ function quotaAction(input: {
     return 'strict_failure';
   }
   const approximate = input.decision?.applicability.some(
-    (entry) => entry.mode === 'bounded_local_approximation',
+    (entry) =>
+      entry.status === 'enforced' &&
+      entry.mode === 'bounded_local_approximation',
   );
   if (input.decision?.decision === 'allow' && approximate) {
     return 'approximate_mode_usage';
