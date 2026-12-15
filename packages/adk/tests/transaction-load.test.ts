@@ -50,16 +50,84 @@ describe('AdkTransaction', () => {
     });
   });
 
-  it('fails parameter transactions closed', async () => {
+  it('loads parameter transaction evidence into the snapshot model', async () => {
+    const { ctx, getWithSource } = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'parameterTransaction',
+        parameterTransaction: {
+          parParentTransactionCode: ' zdemo_parent ',
+          skipInitialScreenMode: 'skip',
+          parameterValues: [
+            { parameterName: ' P_SOURCE ', parameterValue: 'X' },
+            { parameterName: 'P_EMPTY', parameterValue: '' },
+            { parameterName: '   ' },
+            { parameterName: 'P_DYNNR' },
+          ],
+        },
+      },
+    });
+    const object = await new AdkTransaction(ctx, 'ZTRAN_TEST').load();
+    expect(getWithSource).toHaveBeenCalledWith('ZTRAN_TEST');
+    expect(object.dataSync).toMatchObject({
+      type: 'TRAN/T',
+      transactionType: 'P',
+      transactionFamily: 'parameterTransaction',
+      parameterTransaction: {
+        parentTransactionCode: 'ZDEMO_PARENT',
+        skipInitialScreen: true,
+        parameterValues: [
+          { name: 'P_SOURCE', value: 'X' },
+          { name: 'P_EMPTY' },
+          { name: 'P_DYNNR' },
+        ],
+      },
+    });
+    expect(object.dataSync).not.toHaveProperty('programName');
+    expect(object.dataSync).not.toHaveProperty('dynproNumber');
+  });
+
+  it('maps show mode parameter transactions to skipInitialScreen false', async () => {
+    const { ctx } = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'parameterTransaction',
+        parameterTransaction: {
+          parParentTransactionCode: 'ZDEMO_PARENT',
+          skipInitialScreenMode: 'show',
+        },
+      },
+    });
+    const object = await new AdkTransaction(ctx, 'ZTRAN_TEST').load();
+    expect(object.dataSync.parameterTransaction).toEqual({
+      parentTransactionCode: 'ZDEMO_PARENT',
+      skipInitialScreen: false,
+      parameterValues: [],
+    });
+  });
+
+  it('fails parameter transactions without parent evidence closed', async () => {
     const { ctx } = ctxFor({
       ...dialogSource,
       generalInformation: { transactionType: 'parameterTransaction' },
     });
-    await expect(
-      new AdkTransaction(ctx, 'ZTRAN_TEST').load(),
-    ).rejects.toMatchObject({
-      code: 'TRANSACTION_TYPE_UNSUPPORTED',
-    });
+    await expect(new AdkTransaction(ctx, 'ZTRAN_TEST').load()).rejects.toThrow(
+      /invalid or incomplete/,
+    );
+  });
+
+  it('fails unsupported transaction families closed', async () => {
+    for (const family of ['ooTransaction', 'variantTransaction', 'bogus']) {
+      const { ctx } = ctxFor({
+        ...dialogSource,
+        generalInformation: { transactionType: family },
+      });
+      await expect(
+        new AdkTransaction(ctx, 'ZTRAN_TEST').load(),
+      ).rejects.toMatchObject({
+        code: 'TRANSACTION_TYPE_UNSUPPORTED',
+      });
+    }
   });
 
   it('fails missing dynpro evidence closed', async () => {

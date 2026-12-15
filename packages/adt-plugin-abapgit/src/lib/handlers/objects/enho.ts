@@ -16,7 +16,7 @@
  */
 
 import { enho } from '../../../schemas/generated';
-import { createHandler, normalizeItems } from '../base';
+import { createHandler, normalizeItems, unwrapData } from '../base';
 
 type BadiImplData = {
   SPOT_NAME?: string;
@@ -50,6 +50,11 @@ type EnhancementImplementationLike = {
   name: string;
   type?: string;
   description?: string;
+  /**
+   * ADK-like wrappers carry the loaded payload under `dataSync`;
+   * `unwrapData` unwraps it before mapping. Plain data literals omit it.
+   */
+  dataSync?: EnhancementImplementationLike | Record<string, unknown>;
   tool?: string;
   spotName?: string;
   badiName?: string;
@@ -129,21 +134,23 @@ export const enhancementImplementationHandler = createHandler<
   serializer: 'LCL_OBJECT_ENHO',
   serializer_version: 'v1.0.0',
 
-  toAbapGit: (obj) => {
+  toAbapGit: (raw) => {
+    // ADK-like wrappers carry the loaded payload under `dataSync`;
+    // `unwrapData` unwraps it before mapping. A raw AdkBadi instance's
+    // `description` getter would otherwise fall back to the object name and
+    // fabricate a SHORTTEXT for a blank loaded description.
+    const obj = unwrapData<EnhancementImplementationLike>(raw);
     // ENHO/XHH maps to the abapGit BADI_IMPL serializer variant. Do not
     // default ambiguous objects to that variant: hook, class, and other ENHO
     // subtypes have incompatible payload evidence.
     const tool = resolveEnhancementTool(obj);
-    if (!obj.description?.trim()) {
-      throw new Error(
-        'ENHO abapGit serialization requires typed metadata description (SHORTTEXT)',
-      );
+    // `adtcore:description` is optional on ENHO/XHH (enho.xsd marks
+    // SHORTTEXT minOccurs="0"): missing or blank descriptions omit the
+    // SHORTTEXT element instead of failing serialization closed.
+    const result: Record<string, unknown> = { TOOL: tool };
+    if (obj.description?.trim()) {
+      result.SHORTTEXT = obj.description;
     }
-
-    const result: Record<string, unknown> = {
-      TOOL: tool,
-      SHORTTEXT: obj.description,
-    };
 
     if (tool === 'BADI_IMPL') {
       const toImplXml = (i: BadiImplLike): BadiImplData => ({

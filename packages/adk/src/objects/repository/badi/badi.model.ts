@@ -19,7 +19,8 @@ import { registerObjectType } from '../../../base/registry';
 export interface BadiEnhancementImplementationData {
   name: string;
   type: string;
-  description: string;
+  /** Optional: ADT may return a missing or blank `adtcore:description`. */
+  description?: string;
   language?: string;
   masterLanguage?: string;
   responsible?: string;
@@ -84,14 +85,15 @@ function toEnhancementImplementationData(
   if (!isPresent(payload.packageRef?.name)) {
     invalidEnhancementImplementationMetadata();
   }
-  if (!isPresent(payload.description)) {
-    invalidEnhancementImplementationMetadata();
-  }
+  // `adtcore:description` is optional on ENHO/XHH: ADT may return a missing
+  // or blank description, which serializes as an empty string instead of
+  // failing the whole metadata load closed.
+  const description = payload.description?.trim() ? payload.description : '';
 
   return {
     name: payload.name,
     type: payload.type,
-    description: payload.description,
+    description,
     packageRef: { name: payload.packageRef.name },
     ...compactDefined({
       language: payload.language,

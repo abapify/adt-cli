@@ -168,6 +168,57 @@ describe('authorization default load', () => {
     expect(result.dataSync).not.toHaveProperty('serviceType');
   });
 
+  it('loads a namespaced classic key with evidenced USOB service identity', async () => {
+    // Namespaced service names keep the 30+2 CTS key shape: the
+    // `/DEMO/...` name is padded to 30 with internal spaces before RF.
+    const namespacedName = `${'/DEMO/ZFM_AUTH'.padEnd(30)}RF`;
+    const namespacedXml = authorizationDefaultXml
+      .replace(/adtcore:name="[^"]*"/, `adtcore:name="${namespacedName}"`)
+      .replace(
+        '<sush:name>ZFM_DEMO_AUTH</sush:name>',
+        '<sush:name>/DEMO/ZFM_AUTH</sush:name>',
+      )
+      .replace(/ZFM_DEMO_AUTH/g, 'ZFM_AUTH')
+      .replaceAll('zfm_demo_auth', 'zfm_auth');
+    const get = vi.fn(async (name: string) => {
+      expect(name).toBe(namespacedName);
+      return {
+        response: authorizationDefaultResponse(namespacedXml),
+        collectionUri: '/sap/bc/adt/discovered/sush',
+        objectUri: `/sap/bc/adt/discovered/sush/${encodeURIComponent(
+          name.toLowerCase(),
+        )}`,
+      };
+    });
+    const object = new AdkAuthorizationDefault(
+      usingService(get),
+      namespacedName,
+    );
+
+    const result = await object.load();
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(result.objectUri).toBe(
+      `/sap/bc/adt/discovered/sush/${encodeURIComponent(
+        namespacedName.toLowerCase(),
+      )}`,
+    );
+    expect(result.dataSync).toMatchObject({
+      name: namespacedName,
+      type: 'SUSH',
+      displayName: 'Demo authorization default',
+      packageRef: { name: 'ZTEST_PACKAGE' },
+      usobx: [
+        {
+          name: '/DEMO/ZFM_AUTH',
+          type: 'RF',
+          object: 'S_DEMO_A',
+          okFlag: 'X',
+        },
+      ],
+    });
+  });
+
   it('loads a 32-character hash key with evidenced USOBHASH service identity', async () => {
     const hashName = '00112233445566778899AABBCCDDEEHT';
     const hashXml = `<?xml version="1.0" encoding="UTF-8"?>

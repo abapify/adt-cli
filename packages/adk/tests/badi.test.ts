@@ -141,6 +141,58 @@ describe('AdkBadi (ENHO/XHH)', () => {
       expect(obj.metadataSnapshot()).toBeUndefined();
     });
 
+    it('accepts a missing or blank adtcore:description as empty', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHH',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(obj.metadataSnapshot()).toMatchObject({
+        name: 'ZE_MY_BADI',
+        type: 'ENHO/XHH',
+        description: '',
+        packageRef: { name: 'ZTEST' },
+      });
+      // The accessor falls back to the object name for display.
+      expect(obj.description).toBe('ZE_MY_BADI');
+    });
+
+    it('keeps a blank-string description empty instead of throwing', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHH',
+            description: '   ',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(obj.metadataSnapshot()).toMatchObject({ description: '' });
+    });
+
     it('normalizes a singleton metadata link', async () => {
       const { ctx } = createCtx();
       const link = {

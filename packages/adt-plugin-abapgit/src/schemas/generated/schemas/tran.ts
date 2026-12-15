@@ -75,6 +75,11 @@ export default {
             type: "asx:TstctTabType",
             minOccurs: "0",
           },
+          {
+            name: "TSTCP",
+            type: "asx:TstcpType",
+            minOccurs: "0",
+          },
         ],
       },
     },
@@ -172,6 +177,23 @@ export default {
             type: "TstctType",
             minOccurs: "0",
             maxOccurs: "unbounded",
+          },
+        ],
+      },
+    },
+    {
+      name: "TstcpType",
+      all: {
+        element: [
+          {
+            name: "TCODE",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "PARAM",
+            type: "xs:string",
+            minOccurs: "0",
           },
         ],
       },

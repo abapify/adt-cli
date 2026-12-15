@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TSTCP - Parameter transaction type (SAP DDIC table TSTCP) -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <xs:complexType name="TstcpType">
+    <xs:all>
+      <xs:element name="TCODE" type="xs:string" minOccurs="0"/>
+      <xs:element name="PARAM" type="xs:string" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+</xs:schema>
