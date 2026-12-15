@@ -1,3 +1,4 @@
+import { deriveInputEffects } from '../write-safety/policy-input-effects';
 import { findExactInventoryMatches } from '../write-safety/policy-inventory';
 import { matchesWriteSafetyPackagePattern } from '../write-safety/policy-validation';
 import type { WriteSafetyRiskClass } from '../write-safety/types';
@@ -111,9 +112,12 @@ function riskClassesForInvocation(
 ): readonly WriteSafetyRiskClass[] {
   const risks = new Set<WriteSafetyRiskClass>();
   for (const match of findExactInventoryMatches(invocation)) {
-    risks.add(match.entry.riskClass);
-    for (const additional of match.binding.additionalRiskClasses ?? []) {
-      risks.add(additional);
+    const effects = deriveInputEffects(match.entry, invocation.input, [
+      match.entry.riskClass,
+      ...(match.binding.additionalRiskClasses ?? []),
+    ]);
+    for (const riskClass of effects.riskClasses) {
+      risks.add(riskClass);
     }
   }
   return [...risks];

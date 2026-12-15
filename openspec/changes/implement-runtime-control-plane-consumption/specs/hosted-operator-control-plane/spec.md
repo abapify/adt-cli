@@ -84,6 +84,12 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 - **WHEN** no positive unexpired unrevoked matching role scope exists for the canonical principal
 - **THEN** effective authority is denied even if local write policy otherwise allows the operation
 
+#### Scenario: Documented input effects shape invocation risk
+
+- **GIVEN** exact inventory documents that an input flag suppresses mutation or changes effective risk
+- **WHEN** control-plane authority evaluates that exact invocation input
+- **THEN** the documented effective risk classes are used instead of only the static inventory risk class
+
 #### Scenario: Positive scope context fails closed when missing
 
 - **GIVEN** a matching role scope requires exact object, package, transport, destination, deployment-class, environment-class, or risk-class context

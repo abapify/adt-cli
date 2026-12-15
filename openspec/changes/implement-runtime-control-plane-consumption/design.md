@@ -76,6 +76,9 @@ layer:
 - local denial remains denial;
 - exact inventory mutation-risk operations require positive current matching
   role evidence when bundle authority is valid;
+- documented input-dependent inventory effects shape invocation risk before
+  that requirement (for example, a check-in dry run is read-shaped rather than
+  a suppressed mutation requiring activation privilege);
 - exact read operations do not require positive role evidence by default;
 - explicit role denies and exact scope constraints narrow further;
 - unknown or ambiguous operations receive no control-plane allow and remain

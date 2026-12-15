@@ -245,6 +245,36 @@ describe('control-plane immutable authorization snapshots and authority', () => 
     );
   });
 
+  it('honors documented mutation-suppressing input when calculating invocation risk', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    activateFixtureBundle(fixture, runtime);
+    const snapshot = runtime.createAuthorizationSnapshot({});
+    const evaluateCheckin = (input: Readonly<Record<string, unknown>>) =>
+      evaluateControlPlaneOperationAuthority({
+        context: {
+          invocation: {
+            surface: 'mcp',
+            operation: 'sap_write',
+            action: 'checkin_dry_run',
+            input,
+          },
+        },
+        localDecision: { decision: 'allow' },
+        snapshot,
+        now: CONTROL_PLANE_FIXTURE_NOW,
+      });
+
+    const dryRun = evaluateCheckin({ dryRun: true });
+    expect(dryRun.decision).toBe('allow');
+    expect(dryRun.reasonCode).toBe('CONTROL_PLANE_AUTHORITY_ALLOWED');
+
+    const mutating = evaluateCheckin({ dryRun: false });
+    expect(mutating.decision).toBe('deny');
+    expect(mutating.reasonCode).toBe('CONTROL_PLANE_POSITIVE_ROLE_REQUIRED');
+  });
+
   it('allows exact positive privileged scope evidence and fails closed for missing context', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
