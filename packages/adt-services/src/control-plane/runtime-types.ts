@@ -8,7 +8,9 @@ import type {
   ControlPlaneRoleAssignment,
   ControlPlaneSafeBaselineOverlay,
   ControlPlanePruningRule,
+  ControlPlaneQuotaPayload,
   ControlPlaneRuntimeSurface,
+  ControlPlaneServerCeilingsPayload,
   ControlPlaneValidationReport,
 } from './types';
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
@@ -124,10 +126,19 @@ export interface ControlPlaneAuthorizationSnapshot {
   readonly bundleExpiresAt?: string;
   readonly bundleMaxOfflineUseSeconds?: number;
   readonly roleAssignments: readonly ControlPlaneRoleAssignment[];
+  /**
+   * Signed assignments matching the stable quota-accounting principal identity.
+   * They select restrictive quota profiles only; write authority still uses
+   * `roleAssignments` matched against the full authenticated principal.
+   */
+  readonly quotaRoleAssignments: readonly ControlPlaneRoleAssignment[];
   readonly identityRoleScopesGeneration?: number;
   readonly safeBaselineOverlay?: ControlPlaneSafeBaselineOverlay;
   readonly pruningRules: readonly ControlPlanePruningRule[];
   readonly pruningSurfaces: readonly ControlPlaneRuntimeSurface[];
+  /** Validated typed policy payloads used by narrowing runtime admission layers. */
+  readonly quotaPolicy?: ControlPlaneQuotaPayload;
+  readonly serverCeilings?: ControlPlaneServerCeilingsPayload;
   readonly effectiveRoleFingerprint: string;
 }
 

@@ -305,6 +305,7 @@ function guardedRegistrationServer(
           invocationHooks: (input) => {
             const prepared = controlPlaneIntegration.prepareInvocation(input);
             return {
+              beforeWriteSafety: () => prepared.admitDispatch(),
               afterWriteSafety: () => prepared.interceptDirectCall(),
               effectiveInvocationEnforcers: () =>
                 prepared.effectiveInvocationEnforcers,
@@ -443,6 +444,38 @@ function createMcpToolContext(
   };
 }
 
+function createServerControlPlaneIntegration(
+  serverOptions: McpServerOptions,
+  effectiveWriteSafetyPolicy: ResolvedWriteSafetyPolicy,
+  effectiveToolSurface: McpToolSurface,
+) {
+  if (
+    serverOptions.destinationRegistry !== undefined &&
+    serverOptions.controlPlane?.quotaAccountant !== undefined
+  ) {
+    throw new Error(
+      'Control-plane quota dispatch wiring is not supported for destination-scoped MCP registration in this slice; use the non-destination write-safety boundary or omit quotaAccountant.',
+    );
+  }
+  if (!serverOptions.controlPlane) return undefined;
+  return createMcpControlPlaneIntegration({
+    ...serverOptions.controlPlane,
+    trustToolArgumentDestination:
+      serverOptions.controlPlane.trustToolArgumentDestination ??
+      serverOptions.destinationRegistry !== undefined,
+    staticPolicyDigest: digestControlPlaneJson({
+      writeSafetyPolicy: effectiveWriteSafetyPolicy,
+      toolSurface: effectiveToolSurface,
+    }),
+    localDecisionForOperation: (operation) =>
+      evaluateMcpDiscoveryWriteSafety(
+        operation.operation,
+        operation.action === undefined ? {} : { action: operation.action },
+        effectiveWriteSafetyPolicy,
+      ),
+  });
+}
+
 export function createMcpServer(options?: McpServerOptions): McpServer {
   const serverOptions = options ?? {};
   const sapRequestSemaphore = resolveSapRequestSemaphore({
@@ -478,24 +511,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
     serverOptions.writeSafetyAuditLogPath,
     serverOptions.requestIdentity,
   );
-  const controlPlaneIntegration = serverOptions.controlPlane
-    ? createMcpControlPlaneIntegration({
-        ...serverOptions.controlPlane,
-        trustToolArgumentDestination:
-          serverOptions.controlPlane.trustToolArgumentDestination ??
-          serverOptions.destinationRegistry !== undefined,
-        staticPolicyDigest: digestControlPlaneJson({
-          writeSafetyPolicy: effectiveWriteSafetyPolicy,
-          toolSurface: effectiveToolSurface,
-        }),
-        localDecisionForOperation: (operation) =>
-          evaluateMcpDiscoveryWriteSafety(
-            operation.operation,
-            operation.action === undefined ? {} : { action: operation.action },
-            effectiveWriteSafetyPolicy,
-          ),
-      })
-    : undefined;
+  const controlPlaneIntegration = createServerControlPlaneIntegration(
+    serverOptions,
+    effectiveWriteSafetyPolicy,
+    effectiveToolSurface,
+  );
 
   registerGuardedTools(
     server,

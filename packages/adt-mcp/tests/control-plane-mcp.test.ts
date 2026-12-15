@@ -6,6 +6,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ControlPlaneBundleRuntime,
+  ControlPlaneQuotaAccountant,
+  InMemoryControlPlaneQuotaStore,
   type ControlPlaneTrustedPrincipalEvidence,
 } from '@abapify/adt-services';
 import {
@@ -15,6 +17,7 @@ import {
 import { createMcpServer } from '../src/lib/server';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
 import { createMcpControlPlaneIntegration } from '../src/lib/tools/control-plane';
+import type { McpToolCallAdmissionHook } from '../src/lib/tools/tool-admission';
 import { createMockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient } from '@abapify/adt-client';
 import type { ConnectionParams } from '../src/lib/types';
@@ -81,6 +84,7 @@ function facadeScopedBundle(
       'update_source' | 'atc_run' | 'checkin_dry_run' | 'run_abap';
     readonly riskClasses?: readonly string[];
     readonly denyObjectTypes?: readonly string[];
+    readonly quotaInvocationDispatchLimit?: number;
   } = {},
 ): Record<string, unknown> {
   const unsigned = structuredClone(fixture.unsignedBundle);
@@ -128,6 +132,22 @@ function facadeScopedBundle(
     quotaProfileRefs: ['quota-default'],
     serverCeilingProfileRefs: ['ceiling-default'],
   };
+  if (options.quotaInvocationDispatchLimit !== undefined) {
+    const quota = payloads.quotaPolicy as {
+      profiles: {
+        dimensions: Record<string, unknown>[];
+      }[];
+    };
+    quota.profiles[0].dimensions = quota.profiles[0].dimensions.map(
+      (dimension) =>
+        dimension.dimension === 'invocation_dispatch'
+          ? {
+              ...dimension,
+              limit: options.quotaInvocationDispatchLimit,
+            }
+          : dimension,
+    );
+  }
   const pruning = payloads.pruningPolicy as {
     rules: { operations: unknown[] }[];
   };
@@ -165,6 +185,7 @@ function activatedRuntime(
       'update_source' | 'atc_run' | 'checkin_dry_run' | 'run_abap';
     readonly riskClasses?: readonly string[];
     readonly denyObjectTypes?: readonly string[];
+    readonly quotaInvocationDispatchLimit?: number;
     readonly clock?: () => string;
   } = {},
 ) {
@@ -209,29 +230,38 @@ function fixturePrincipalEvidence(): ControlPlaneTrustedPrincipalEvidence {
 function createControlPlaneServer(options: {
   runtime: ControlPlaneBundleRuntime;
   trustedEvidence: boolean;
+  allowWrites?: boolean;
   toolSurface?: 'facade' | 'hyperfocused' | 'full';
   allowDestructiveDelete?: boolean;
   clientFactory?: (
     params: ConnectionParams,
   ) => ReturnType<typeof createAdtClient>;
+  quotaAccountant?: ControlPlaneQuotaAccountant;
+  toolCallAdmission?: McpToolCallAdmissionHook;
 }) {
   return createMcpServer({
     toolSurface: options.toolSurface ?? 'facade',
     writeSafetyAuditLogPath: null,
     writeSafetyPolicy: {
       readOnly: false,
-      allowWrites: true,
+      allowWrites: options.allowWrites ?? true,
       allowActivation: true,
       allowTransportMutation: true,
       allowDestructiveDelete: options.allowDestructiveDelete ?? true,
       allowExternalSideEffects: true,
       denyActions: [],
     },
+    ...(options.toolCallAdmission
+      ? { toolCallAdmission: options.toolCallAdmission }
+      : {}),
     controlPlane: {
       runtime: options.runtime,
       runtimeSurface: 'mcp_http',
       requestPrincipalEvidence: () =>
         options.trustedEvidence ? fixturePrincipalEvidence() : undefined,
+      ...(options.quotaAccountant
+        ? { quotaAccountant: options.quotaAccountant }
+        : {}),
     },
     clientFactory:
       options.clientFactory ??
@@ -298,6 +328,143 @@ describe('control-plane MCP integration', () => {
         );
       });
     });
+  });
+
+  it('admits dispatch before downstream write-safety denial and consumes the ordinary retry separately', async () => {
+    const { fixture, runtime } = activatedRuntime({
+      quotaInvocationDispatchLimit: 1,
+    });
+    const quotaAccountant = new ControlPlaneQuotaAccountant({
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: fixture.validationInput.deployment,
+      clock: () => CONTROL_PLANE_FIXTURE_NOW,
+      runtimeInstanceId: 'mcp-quota-test-instance',
+      wiredSurfaces: ['mcp_http'],
+      strictAccountingMaxStalenessSeconds: 0,
+    });
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: true,
+      allowWrites: false,
+      quotaAccountant,
+    });
+
+    await withClient(server, async (client) => {
+      const invocation = {
+        name: 'sap_write',
+        arguments: {
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      };
+      const first = await client.callTool(invocation);
+      assert.equal(first.isError, true);
+      assert.match(errorCode(first), /^WRITE_SAFETY_/);
+
+      const ordinaryRetry = await client.callTool(invocation);
+      assert.equal(ordinaryRetry.isError, true);
+      assert.equal(errorCode(ordinaryRetry), 'CONTROL_PLANE_QUOTA_DENIED');
+      const body = JSON.parse(
+        (ordinaryRetry.content as Array<{ text: string }>)[0]?.text ?? '{}',
+      ) as { controlPlane?: { reasonCode?: string } };
+      assert.equal(
+        body.controlPlane?.reasonCode,
+        'CONTROL_PLANE_QUOTA_EXHAUSTED',
+      );
+      assert.equal(
+        JSON.stringify(body).includes('applicability') ||
+          JSON.stringify(body).includes('quota-default'),
+        false,
+        'caller-facing quota denial must not leak central policy applicability evidence',
+      );
+    });
+  });
+
+  it('runs trusted outer admission before quota so edge denial cannot burn dispatch allowance', async () => {
+    const { fixture, runtime } = activatedRuntime({
+      quotaInvocationDispatchLimit: 1,
+    });
+    const quotaAccountant = new ControlPlaneQuotaAccountant({
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: fixture.validationInput.deployment,
+      clock: () => CONTROL_PLANE_FIXTURE_NOW,
+      runtimeInstanceId: 'mcp-quota-test-instance',
+      wiredSurfaces: ['mcp_http'],
+      strictAccountingMaxStalenessSeconds: 0,
+    });
+    let edgeDenials = 1;
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: true,
+      allowWrites: false,
+      quotaAccountant,
+      toolCallAdmission: () => {
+        if (edgeDenials-- <= 0) return undefined;
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: { code: 'EDGE_DENIED' } }),
+            },
+          ],
+        };
+      },
+    });
+
+    await withClient(server, async (client) => {
+      const invocation = {
+        name: 'sap_write',
+        arguments: {
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      };
+      const edgeDenied = await client.callTool(invocation);
+      assert.equal(errorCode(edgeDenied), 'EDGE_DENIED');
+
+      // If the edge-denied first call had consumed the limit-one dispatch
+      // quota, this first trusted admitted call would already be quota-denied.
+      const admitted = await client.callTool(invocation);
+      assert.match(errorCode(admitted), /^WRITE_SAFETY_/);
+      const retry = await client.callTool(invocation);
+      assert.equal(errorCode(retry), 'CONTROL_PLANE_QUOTA_DENIED');
+    });
+  });
+
+  it('fails loudly instead of pretending destination-scoped quota wiring exists', async () => {
+    const { fixture, runtime } = activatedRuntime();
+    const destinations = destinationRegistry();
+    await withCleanup(
+      async () => {
+        assert.throws(
+          () =>
+            createMcpServer({
+              toolSurface: 'facade',
+              destinationRegistry: destinations,
+              writeSafetyAuditLogPath: null,
+              controlPlane: {
+                runtime,
+                runtimeSurface: 'mcp_http',
+                requestPrincipalEvidence: () => fixturePrincipalEvidence(),
+                quotaAccountant: new ControlPlaneQuotaAccountant({
+                  store: new InMemoryControlPlaneQuotaStore(),
+                  deployment: fixture.validationInput.deployment,
+                  clock: () => CONTROL_PLANE_FIXTURE_NOW,
+                  runtimeInstanceId: 'destination-quota-test-instance',
+                  wiredSurfaces: ['mcp_http'],
+                }),
+              },
+            }),
+          /not supported for destination-scoped MCP registration/,
+        );
+      },
+      () => destinations.shutdown(),
+    );
   });
 
   it('uses transport-owned evidence for role-dependent visibility and never reads principal identity from tool arguments', async () => {

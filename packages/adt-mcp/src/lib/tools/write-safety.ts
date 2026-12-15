@@ -38,11 +38,8 @@ import {
   projectWriteSafetyDeniedToolListEntriesWithMatchers,
   projectWriteSafetyDeniedToolListEntry,
 } from './write-safety-projection';
-import type {
-  McpToolCallAdmissionHook,
-  McpToolCallAdmissionInput,
-} from './tool-admission';
 import { canonicalizeHyperfocusedInvocation } from './hyperfocused-actions';
+import { runMcpPrewriteAdmissionHooks } from './write-safety-admission';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
 
@@ -62,45 +59,15 @@ export interface McpWriteSafetyAuditOptions {
   ) => McpWriteSafetyIdentity | undefined;
 }
 
-export type McpEffectiveInvocationEnforcersHook = (
-  input: McpToolCallAdmissionInput,
-) => readonly WriteSafetyEffectiveInvocationEnforcer[] | undefined;
-
-/** Per-invocation composition hooks that must share invocation-scoped state. */
-export interface McpWriteSafetyInvocationHooks {
-  readonly afterWriteSafety?: McpToolCallAdmissionHook;
-  readonly effectiveInvocationEnforcers?: McpEffectiveInvocationEnforcersHook;
-}
-
-/** Backward-compatible composition seams around write-safety admission. */
-export interface McpWriteSafetyCompositionOptions {
-  /**
-   * Creates hooks once for an admitted invocation. Use this when separate
-   * post-admission and effective-transport checks must bind the same
-   * invocation-scoped evidence; it takes precedence over the corresponding
-   * top-level hook for that invocation.
-   */
-  readonly invocationHooks?: (
-    input: McpToolCallAdmissionInput,
-  ) => McpWriteSafetyInvocationHooks;
-  /**
-   * Runs inside registered tool dispatch before write-safety audit runtime
-   * creation or policy evaluation. A defined result is terminal; undefined
-   * continues normal write-safety admission.
-   */
-  readonly beforeWriteSafety?: McpToolCallAdmissionHook;
-  /**
-   * Runs after write-safety evaluation/audit admits the invocation and before
-   * downstream runtime context activation or handler dispatch. A defined
-   * result is terminal; undefined continues normal dispatch.
-   */
-  readonly afterWriteSafety?: McpToolCallAdmissionHook;
-  /**
-   * Additional conjunctive enforcement re-evaluated when the shared ADT
-   * transport reveals the effective correlation before mutation dispatch.
-   */
-  readonly effectiveInvocationEnforcers?: McpEffectiveInvocationEnforcersHook;
-}
+export type {
+  McpEffectiveInvocationEnforcersHook,
+  McpWriteSafetyCompositionOptions,
+  McpWriteSafetyInvocationHooks,
+} from './write-safety-composition';
+import type {
+  McpEffectiveInvocationEnforcersHook,
+  McpWriteSafetyCompositionOptions,
+} from './write-safety-composition';
 
 interface WriteSafetyHandlerOptions extends McpWriteSafetyCompositionOptions {
   readonly policy: WriteSafetyPolicy;
@@ -1777,13 +1744,17 @@ function wrapHandler(
       async () => {
         const toolArguments = parseToolArguments(handlerArgs[0]);
         const extra = parseToolExtra(handlerArgs[1]);
-        const beforeWriteSafetyResult = await options.beforeWriteSafety?.({
-          name,
-          toolArguments,
-          extra,
-        });
-        if (beforeWriteSafetyResult !== undefined) {
-          return beforeWriteSafetyResult;
+        const admissionInput = { name, toolArguments, extra };
+        // Construct hooks early enough to share invocation-scoped evidence;
+        // execute trusted outer admission before central quota admission.
+        const invocationHooks = options.invocationHooks?.(admissionInput);
+        const prewriteAdmissionResult = await runMcpPrewriteAdmissionHooks(
+          admissionInput,
+          invocationHooks,
+          options.beforeWriteSafety,
+        );
+        if (prewriteAdmissionResult !== undefined) {
+          return prewriteAdmissionResult;
         }
         const canonical = canonicalMcpWriteSafetyInput(name, toolArguments);
         const audit = createMcpAuditRuntime(
@@ -1811,11 +1782,6 @@ function wrapHandler(
             evaluation.decision,
           );
         }
-        const invocationHooks = options.invocationHooks?.({
-          name,
-          toolArguments,
-          extra,
-        });
         const afterWriteSafety =
           invocationHooks?.afterWriteSafety ?? options.afterWriteSafety;
         const effectiveInvocationEnforcers =

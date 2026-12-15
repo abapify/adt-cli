@@ -2,6 +2,7 @@ import { deriveInputEffects } from '../write-safety/policy-input-effects';
 import { findExactInventoryMatches } from '../write-safety/policy-inventory';
 import { matchesWriteSafetyPackagePattern } from '../write-safety/policy-validation';
 import type { WriteSafetyRiskClass } from '../write-safety/types';
+import { controlPlaneAssignmentIsCurrent } from './assignment-current';
 import { isSafeBaselineFloorOperation } from './bundle-metadata';
 import { normalizeSapIdentifier } from './payload-shared';
 import type {
@@ -11,9 +12,9 @@ import type {
 } from './runtime-types';
 import type {
   ControlPlaneExactOperationRef,
-  ControlPlaneRoleAssignment,
   ControlPlaneRoleScope,
 } from './types';
+import { isoTimestampAtMs } from './iso-timestamp';
 import { parseIsoTimestamp } from './validate-core';
 
 /** Bounded denial raised immediately before a correlated mutation is dispatched. */
@@ -287,67 +288,6 @@ function assessRoleScope(input: {
   };
 }
 
-function timeIsWithinWindow(input: {
-  readonly nowMs: number;
-  readonly notBefore: string;
-  readonly expiresAt: string;
-}): boolean {
-  const notBeforeMs = parseIsoTimestamp(
-    input.notBefore,
-    'assignment.notBefore',
-  );
-  const expiresAtMs = parseIsoTimestamp(
-    input.expiresAt,
-    'assignment.expiresAt',
-  );
-  return input.nowMs >= notBeforeMs && input.nowMs < expiresAtMs;
-}
-
-function assignmentOfflineEvidenceIsFresh(
-  assignment: ControlPlaneRoleAssignment,
-  snapshot: ControlPlaneAuthorizationSnapshot,
-  nowMs: number,
-): boolean {
-  if (snapshot.lastSuccessfulSyncAt === undefined) return false;
-  const syncedAtMs = parseIsoTimestamp(
-    snapshot.lastSuccessfulSyncAt,
-    'snapshot.lastSuccessfulSyncAt',
-  );
-  if (syncedAtMs > nowMs) return false;
-  return (nowMs - syncedAtMs) / 1000 <= assignment.maxOfflineUseSeconds;
-}
-
-function assignmentIsRevoked(
-  assignment: ControlPlaneRoleAssignment,
-  snapshot: ControlPlaneAuthorizationSnapshot,
-): boolean {
-  if (assignment.revocationGeneration === undefined) return false;
-  if (snapshot.identityRoleScopesGeneration === undefined) return false;
-  return (
-    snapshot.identityRoleScopesGeneration >= assignment.revocationGeneration
-  );
-}
-
-function assignmentIsCurrent(
-  assignment: ControlPlaneRoleAssignment,
-  snapshot: ControlPlaneAuthorizationSnapshot,
-  nowMs: number,
-): boolean {
-  if (
-    !timeIsWithinWindow({
-      nowMs,
-      notBefore: assignment.notBefore,
-      expiresAt: assignment.expiresAt,
-    })
-  ) {
-    return false;
-  }
-  if (!assignmentOfflineEvidenceIsFresh(assignment, snapshot, nowMs)) {
-    return false;
-  }
-  return !assignmentIsRevoked(assignment, snapshot);
-}
-
 type SnapshotWithBundleTemporalEvidence = ControlPlaneAuthorizationSnapshot & {
   readonly bundleActivationAt: string;
   readonly bundleExpiresAt: string;
@@ -373,6 +313,24 @@ function authorityTimeWindowIsCurrent(input: {
   if (input.nowMs < input.activationMs) return false;
   if (input.nowMs >= input.expiryMs) return false;
   return input.syncedAtMs <= input.nowMs;
+}
+
+/** Exclusive deterministic instant at which bundle authority can no longer be current. */
+export function controlPlaneBundleAuthorityValidBefore(
+  snapshot: ControlPlaneAuthorizationSnapshot,
+): string | undefined {
+  if (!hasCompleteBundleTemporalEvidence(snapshot)) return undefined;
+  const expiryMs = parseIsoTimestamp(
+    snapshot.bundleExpiresAt,
+    'snapshot.bundleExpiresAt',
+  );
+  const syncedAtMs = parseIsoTimestamp(
+    snapshot.lastSuccessfulSyncAt,
+    'snapshot.lastSuccessfulSyncAt',
+  );
+  const inclusiveOfflineExpiryMs =
+    syncedAtMs + snapshot.bundleMaxOfflineUseSeconds * 1000;
+  return isoTimestampAtMs(Math.min(expiryMs, inclusiveOfflineExpiryMs + 1));
 }
 
 export function controlPlaneBundleAuthorityIsCurrent(
@@ -498,7 +456,7 @@ export function evaluateControlPlaneOperationAuthority(input: {
 
   const risks = riskClassesForInvocation(context.invocation);
   const currentAssignments = snapshot.roleAssignments.filter((assignment) =>
-    assignmentIsCurrent(assignment, snapshot, nowMs),
+    controlPlaneAssignmentIsCurrent(assignment, snapshot, nowMs),
   );
   const assessments = currentAssignments.map((assignment) =>
     assessRoleScope({

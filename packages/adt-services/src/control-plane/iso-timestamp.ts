@@ -189,3 +189,15 @@ export function parseIsoTimestamp(value: string, path: string): number {
   if (!Number.isFinite(time)) invalidTimestamp(path);
   return time;
 }
+
+const MIN_REPRESENTABLE_TIMESTAMP_MS = Date.parse('0000-01-01T00:00:00.000Z');
+const MAX_REPRESENTABLE_TIMESTAMP_MS = Date.parse('9999-12-31T23:59:59.999Z');
+
+/** Canonical timestamp bounded to the strict four-digit-year grammar accepted by parseIsoTimestamp. */
+export function isoTimestampAtMs(ms: number): string {
+  const clamped = Math.min(
+    Math.max(ms, MIN_REPRESENTABLE_TIMESTAMP_MS),
+    MAX_REPRESENTABLE_TIMESTAMP_MS,
+  );
+  return new Date(clamped).toISOString();
+}
