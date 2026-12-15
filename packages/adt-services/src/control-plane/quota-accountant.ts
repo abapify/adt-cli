@@ -29,6 +29,18 @@ import type {
 import { ControlPlaneQuotaStoreUnavailableError } from './quota-runtime-types';
 import { isoTimestampAtMs } from './iso-timestamp';
 import { parseIsoTimestamp } from './validate-core';
+import {
+  controlPlaneQuotaAuditCorrelation,
+  controlPlaneQuotaDecisionAuditPayload,
+  controlPlaneQuotaReconciliationAuditPayload,
+} from './audit-quota-evidence';
+import {
+  appendAuditCaptureFailure,
+  captureControlPlaneRuntimeAudit,
+  type ControlPlaneAuditCaptureEvidence,
+  type ControlPlaneAuditCaptureHealth,
+} from './audit-runtime-evidence';
+import { CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS } from './audit-contracts';
 
 export { controlPlaneInvocationsAreMutationRelevant } from './quota-cost';
 
@@ -100,9 +112,50 @@ function isoAfterSeconds(now: string, seconds: number): string {
   return isoTimestampAtMs(parseIsoTimestamp(now, 'quota.now') + seconds * 1000);
 }
 
+function quotaAuditEvidence(input: {
+  readonly accountantOptions: ControlPlaneQuotaAccountantOptions;
+  readonly admission: ControlPlaneQuotaAdmissionInput;
+  readonly admissionKind: ControlPlaneQuotaAdmissionKind;
+  readonly baseAction:
+    | 'invocation_admission'
+    | 'mutation_reservation'
+    | 'reservation_commit'
+    | 'reservation_void'
+    | 'network_start_admission';
+  readonly decision: ControlPlaneQuotaDecision;
+  readonly reservationId?: string;
+  readonly reservationOutcome?:
+    | 'committed'
+    | 'voided'
+    | 'not_voided'
+    | 'unavailable'
+    | 'expired_unreconciled';
+}): ControlPlaneQuotaDecision {
+  const capture = captureControlPlaneRuntimeAudit({
+    capture: input.accountantOptions.auditCapture,
+    payload: controlPlaneQuotaDecisionAuditPayload({
+      baseAction: input.baseAction,
+      admissionKind: input.admissionKind,
+      decision: input.decision,
+      ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+      ...(input.reservationOutcome
+        ? { reservationOutcome: input.reservationOutcome }
+        : {}),
+    }),
+    correlation: controlPlaneQuotaAuditCorrelation({
+      snapshot: input.admission.snapshot,
+      ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+    }),
+  });
+  if (!capture) return input.decision;
+  return Object.freeze({ ...input.decision, auditCapture: [capture] });
+}
+
 /** Central quota accounting adapter. It is a narrowing layer and never evaluates write-safety authority itself. */
 export class ControlPlaneQuotaAccountant {
   readonly #options: ControlPlaneQuotaAccountantOptions;
+  #auditCaptureFailures: readonly ControlPlaneAuditCaptureEvidence[] =
+    Object.freeze([]);
 
   constructor(options: ControlPlaneQuotaAccountantOptions) {
     if (options.runtimeInstanceId.trim() === '') {
@@ -117,6 +170,32 @@ export class ControlPlaneQuotaAccountant {
       );
     }
     this.#options = Object.freeze({ ...options });
+  }
+
+  /** Truthful best-effort audit-capture health for primitive APIs that return only lifecycle values. */
+  auditCaptureHealth(): ControlPlaneAuditCaptureHealth {
+    if (!this.#options.auditCapture) {
+      return Object.freeze({
+        status: 'disabled' as const,
+        failures: Object.freeze([]),
+      });
+    }
+    return Object.freeze({
+      status:
+        this.#auditCaptureFailures.length === 0
+          ? ('no-capture-failure' as const)
+          : ('capture-failed' as const),
+      failures: this.#auditCaptureFailures,
+    });
+  }
+
+  #recordPrimitiveAuditCapture(
+    evidence: ControlPlaneAuditCaptureEvidence | undefined,
+  ): void {
+    this.#auditCaptureFailures = appendAuditCaptureFailure(
+      this.#auditCaptureFailures,
+      evidence,
+    );
   }
 
   #now(): string {
@@ -709,7 +788,7 @@ export class ControlPlaneQuotaAccountant {
   async admitInvocationDispatch(
     input: ControlPlaneQuotaAdmissionInput,
   ): Promise<ControlPlaneQuotaDecision> {
-    return (
+    const quota = (
       await this.#admitOrReserve({
         admissionKind: 'invocation_dispatch',
         admission: input,
@@ -717,6 +796,13 @@ export class ControlPlaneQuotaAccountant {
         validBefore: controlPlaneBundleAuthorityValidBefore(input.snapshot),
       })
     ).quota;
+    return quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input,
+      admissionKind: 'invocation_dispatch',
+      baseAction: 'invocation_admission',
+      decision: quota,
+    });
   }
 
   /** Reserve mutation allowance only after write-safety and exact role authority establish a mutation boundary. */
@@ -734,14 +820,43 @@ export class ControlPlaneQuotaAccountant {
       result.expiresAt !== undefined &&
       result.quota.storeEvidence !== undefined;
     if (result.quota.decision === 'deny') {
-      return Object.freeze({ decision: 'deny', quota: result.quota });
+      return Object.freeze({
+        decision: 'deny',
+        quota: quotaAuditEvidence({
+          accountantOptions: this.#options,
+          admission: input,
+          admissionKind: 'mutation_dispatch',
+          baseAction: 'mutation_reservation',
+          decision: result.quota,
+          ...(result.reservationId
+            ? { reservationId: result.reservationId }
+            : {}),
+        }),
+      });
     }
     if (!complete) {
       // No applicable mutation window means there is nothing to reserve; this
       // is explicit unenforced evidence, not a silent denial of an otherwise
       // authorized mutation.
-      return Object.freeze({ decision: 'allow', quota: result.quota });
+      return Object.freeze({
+        decision: 'allow',
+        quota: quotaAuditEvidence({
+          accountantOptions: this.#options,
+          admission: input,
+          admissionKind: 'mutation_dispatch',
+          baseAction: 'mutation_reservation',
+          decision: result.quota,
+        }),
+      });
     }
+    const quota = quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input,
+      admissionKind: 'mutation_dispatch',
+      baseAction: 'mutation_reservation',
+      decision: result.quota,
+      reservationId: result.reservationId,
+    });
     return Object.freeze({
       decision: 'allow',
       reservation: Object.freeze({
@@ -750,7 +865,7 @@ export class ControlPlaneQuotaAccountant {
         applicability: result.quota.applicability,
         storeEvidence: result.quota.storeEvidence,
       }),
-      quota: result.quota,
+      quota,
     });
   }
 
@@ -983,6 +1098,98 @@ export class ControlPlaneQuotaAccountant {
     }
   }
 
+  async #denyNetworkStartWithoutAuthority(
+    input: ControlPlaneQuotaAdmissionInput,
+    view: ControlPlaneQuotaPolicyView,
+  ): Promise<ControlPlaneQuotaDecision> {
+    if (input.reservationId) {
+      const quota = await this.#voidAndDeny({
+        reservationId: input.reservationId,
+        decision: {
+          reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+          reason:
+            'Control-plane authority expired before SAP network start; network dispatch is denied.',
+          applicability: view.applicability,
+        },
+      });
+      return quotaAuditEvidence({
+        accountantOptions: this.#options,
+        admission: input,
+        admissionKind: 'sap_network_start',
+        baseAction: 'network_start_admission',
+        decision: quota,
+        reservationId: input.reservationId,
+      });
+    }
+    return quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input,
+      admissionKind: 'sap_network_start',
+      baseAction: 'network_start_admission',
+      decision: this.#deny({
+        reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+        reason:
+          'No current validated control-plane authority exists; network dispatch is denied and central SAP-start quota is unenforced rather than green evidence.',
+        applicability: view.applicability,
+      }),
+    });
+  }
+
+  async #admitUnreservedNetworkStart(
+    input: ControlPlaneQuotaAdmissionInput,
+  ): Promise<ControlPlaneQuotaDecision> {
+    const quota = (
+      await this.#admitOrReserve({
+        admissionKind: 'sap_network_start',
+        admission: input,
+        reserve: false,
+        validBefore: controlPlaneBundleAuthorityValidBefore(input.snapshot),
+      })
+    ).quota;
+    return quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input,
+      admissionKind: 'sap_network_start',
+      baseAction: 'network_start_admission',
+      decision: quota,
+    });
+  }
+
+  async #admitReservedNetworkStart(input: {
+    readonly admission: ControlPlaneQuotaAdmissionInput;
+    readonly view: ControlPlaneQuotaPolicyView;
+    readonly now: string;
+    readonly nowMs: number;
+  }): Promise<ControlPlaneQuotaDecision> {
+    const reservationId = input.admission.reservationId;
+    if (!reservationId) {
+      throw new Error(
+        'reserved network-start admission requires reservationId',
+      );
+    }
+    const quota = await this.#commitReservedNetworkStart({
+      admission: input.admission,
+      reservationId,
+      view: input.view,
+      now: input.now,
+      nowMs: input.nowMs,
+    });
+    return quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input.admission,
+      admissionKind: 'sap_network_start',
+      baseAction:
+        quota.decision === 'allow'
+          ? 'reservation_commit'
+          : 'network_start_admission',
+      decision: quota,
+      reservationId,
+      ...(quota.decision === 'allow'
+        ? { reservationOutcome: 'committed' as const }
+        : {}),
+    });
+  }
+
   /**
    * Admit one actual SAP network start. When a mutation reservation is supplied,
    * SAP-start consumption and reservation commit are one atomic store transaction.
@@ -998,37 +1205,13 @@ export class ControlPlaneQuotaAccountant {
       now,
     });
     if (!view.authorityCurrent) {
-      if (input.reservationId) {
-        return await this.#voidAndDeny({
-          reservationId: input.reservationId,
-          decision: {
-            reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
-            reason:
-              'Control-plane authority expired before SAP network start; network dispatch is denied.',
-            applicability: view.applicability,
-          },
-        });
-      }
-      return this.#deny({
-        reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
-        reason:
-          'No current validated control-plane authority exists; network dispatch is denied and central SAP-start quota is unenforced rather than green evidence.',
-        applicability: view.applicability,
-      });
+      return await this.#denyNetworkStartWithoutAuthority(input, view);
     }
     if (!input.reservationId) {
-      return (
-        await this.#admitOrReserve({
-          admissionKind: 'sap_network_start',
-          admission: input,
-          reserve: false,
-          validBefore: controlPlaneBundleAuthorityValidBefore(input.snapshot),
-        })
-      ).quota;
+      return await this.#admitUnreservedNetworkStart(input);
     }
-    return await this.#commitReservedNetworkStart({
+    return await this.#admitReservedNetworkStart({
       admission: input,
-      reservationId: input.reservationId,
       view,
       now,
       nowMs,
@@ -1051,17 +1234,31 @@ export class ControlPlaneQuotaAccountant {
       now,
     });
     if (!view.authorityCurrent) {
-      return this.#deny({
-        reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
-        reason:
-          'Control-plane authority expired after admission but before the network-start callback. Network dispatch is denied; any already committed accounting is conservative exposure evidence, not green network-start evidence.',
-        applicability: view.applicability,
+      return quotaAuditEvidence({
+        accountantOptions: this.#options,
+        admission: input,
+        admissionKind: 'sap_network_start',
+        baseAction: 'network_start_admission',
+        decision: this.#deny({
+          reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+          reason:
+            'Control-plane authority expired after admission but before the network-start callback. Network dispatch is denied; any already committed accounting is conservative exposure evidence, not green network-start evidence.',
+          applicability: view.applicability,
+        }),
+        ...(input.reservationId ? { reservationId: input.reservationId } : {}),
       });
     }
-    return this.#allow({
-      reason:
-        'Control-plane authority remained current at the immediate pre-network boundary.',
-      applicability: view.applicability,
+    return quotaAuditEvidence({
+      accountantOptions: this.#options,
+      admission: input,
+      admissionKind: 'sap_network_start',
+      baseAction: 'network_start_admission',
+      decision: this.#allow({
+        reason:
+          'Control-plane authority remained current at the immediate pre-network boundary.',
+        applicability: view.applicability,
+      }),
+      ...(input.reservationId ? { reservationId: input.reservationId } : {}),
     });
   }
 
@@ -1073,16 +1270,49 @@ export class ControlPlaneQuotaAccountant {
       | 'voided_after_denial'
       | 'voided_after_cancellation',
   ): Promise<boolean> {
-    return await this.#options.store.voidReservation({
+    const voided = await this.#options.store.voidReservation({
       reservationId,
       reason,
       transactionNow: this.#options.clock,
     });
+    this.#recordPrimitiveAuditCapture(
+      captureControlPlaneRuntimeAudit({
+        capture: this.#options.auditCapture,
+        payload: Object.freeze({
+          schemaVersion:
+            CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS['quota-accounting'],
+          payloadFamily: 'quota-accounting' as const,
+          action: 'reservation_void' as const,
+          evidenceClass:
+            this.#options.store.evidenceClass === 'mock'
+              ? ('mock' as const)
+              : ('local_runtime' as const),
+          admissionKind: 'mutation_dispatch' as const,
+          reservationId,
+          reservationOutcome: voided
+            ? ('voided' as const)
+            : ('not_voided' as const),
+        }),
+        correlation: { reservationId },
+      }),
+    );
+    return voided;
   }
 
   async reconcileExpiredReservations() {
-    return await this.#options.store.reconcileExpiredReservations({
-      transactionNow: this.#options.clock,
-    });
+    const reconciliations =
+      await this.#options.store.reconcileExpiredReservations({
+        transactionNow: this.#options.clock,
+      });
+    this.#recordPrimitiveAuditCapture(
+      captureControlPlaneRuntimeAudit({
+        capture: this.#options.auditCapture,
+        payload: controlPlaneQuotaReconciliationAuditPayload({
+          reconciliations,
+          storeEvidenceClass: this.#options.store.evidenceClass,
+        }),
+      }),
+    );
+    return reconciliations;
   }
 }

@@ -14,6 +14,8 @@ import type {
   ControlPlaneValidationReport,
 } from './types';
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
+import type { ControlPlaneAuditCapture } from './audit-producer';
+import type { ControlPlaneAuditCaptureEvidence } from './audit-runtime-evidence';
 
 /** Injectable deterministic clock used by runtime activation and authority evaluation. */
 export type ControlPlaneClock = () => string;
@@ -35,6 +37,8 @@ export interface ControlPlaneRuntimeOptions {
     ControlPlaneBundleValidationInput['unsupportedRuntimeSurfaces']
   >;
   readonly environmentFingerprint?: string;
+  /** Optional best-effort centralized-audit capture seam. Capture failure is reported and never changes activation behavior. */
+  readonly auditCapture?: ControlPlaneAuditCapture;
 }
 
 export interface ControlPlaneRuntimeActivationEvidence {
@@ -60,6 +64,8 @@ export interface ControlPlaneBundleActivationResult {
   readonly activated: boolean;
   readonly report: ControlPlaneValidationReport;
   readonly rejectionCode?: string;
+  /** Present when audit capture is configured; capture failure is explicit evidence. */
+  readonly auditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
 }
 
 export interface ControlPlaneRuntimeState {
@@ -84,6 +90,8 @@ export interface ControlPlaneRollbackRehearsalResult {
   readonly mutatedRuntime: false;
   readonly supersededGenerationReactivated: boolean;
   readonly expiredLastKnownGoodResurrected: boolean;
+  /** Present when audit capture is configured; rehearsal evidence remains mock/non-mutating. */
+  readonly auditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
 }
 
 export const CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES = Object.freeze([
@@ -188,4 +196,6 @@ export interface ControlPlaneDiscoveryCanonicalInputs {
 export interface ControlPlaneDiscoveryProjection {
   readonly fingerprint: string;
   readonly isVisible: (operation: ControlPlaneExactOperationRef) => boolean;
+  /** Present when optional dynamic-pruning audit capture is configured. */
+  readonly auditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
 }

@@ -1,0 +1,1172 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
+  CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS,
+  ControlPlaneAuditIngestError,
+  ControlPlaneBundleRuntime,
+  ControlPlaneDiscoveryProjectionCache,
+  ControlPlaneQuotaAccountant,
+  ControlPlaneAuditProducer,
+  InMemoryControlPlaneQuotaStore,
+  ReferenceControlPlaneAuditCollector,
+  composeControlPlaneAuditExportMode,
+  controlPlaneAuditRedeliveryDigest,
+  createControlPlaneAuditBatch,
+  createControlPlaneDiscoveryProjection,
+  captureControlPlaneRuntimeAudit,
+  completeCentralizedAuditEnvelope,
+  createJsonlControlPlaneAuditEnvelopeSink,
+  deliverControlPlaneAuditBatchWithRetry,
+  digestControlPlaneAuditPayload,
+  digestControlPlaneJson,
+  readJsonlControlPlaneAuditSpool,
+  unwiredControlPlaneAuditPayload,
+  validateCentralizedAuditEnvelope,
+  validateControlPlaneAuditPayload,
+  type CentralizedAuditEnvelope,
+  type ControlPlaneAuditBundleLifecyclePayload,
+  type ControlPlaneAuditCapture,
+  type ControlPlaneAuditPayload,
+  type ControlPlaneQuotaAdmissionInput,
+} from './index';
+import type { WriteSafetyAuditEvent } from '../write-safety/audit';
+import {
+  createControlPlaneTestFixture,
+  CONTROL_PLANE_FIXTURE_NOW,
+} from './fixtures';
+import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
+import { controlPlaneQuotaAuditCorrelation } from './audit-quota-evidence';
+
+class MemoryEnvelopeSink {
+  readonly events: CentralizedAuditEnvelope[] = [];
+  #failNext = false;
+
+  failNext(): void {
+    this.#failNext = true;
+  }
+
+  append(envelope: CentralizedAuditEnvelope): void {
+    if (this.#failNext) {
+      this.#failNext = false;
+      throw new Error('injected capture failure');
+    }
+    this.events.push(envelope);
+  }
+}
+
+function createProducer(
+  sink: MemoryEnvelopeSink,
+  options: { readonly streamId?: string; readonly clock?: () => string } = {},
+) {
+  let nextId = 0;
+  return new ControlPlaneAuditProducer({
+    producer: {
+      deploymentId: 'deployment-fixture',
+      deploymentClass: 'mcp_http',
+      environmentClass: 'test',
+      nodeId: 'node-test',
+      instanceId: 'instance-test',
+      streamId: options.streamId ?? 'stream-test',
+      surface: 'mcp_http',
+      runtimeVersion: 'test-runtime',
+    },
+    clock: options.clock ?? (() => '2026-12-14T12:00:00Z'),
+    eventIdFactory: () => `event-${++nextId}`,
+    sink,
+  });
+}
+
+function digest(value: unknown): string {
+  return digestControlPlaneJson(value);
+}
+
+function bundlePayload(
+  input: {
+    readonly generation?: number;
+    readonly reverseKeys?: boolean;
+  } = {},
+): ControlPlaneAuditBundleLifecyclePayload {
+  const generation = input.generation ?? 1;
+  const fields = {
+    schemaVersion:
+      CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS['bundle-lifecycle'],
+    payloadFamily: 'bundle-lifecycle' as const,
+    action: 'activation' as const,
+    evidenceClass: 'static' as const,
+    status: 'success' as const,
+    bundleId: 'bundle-test',
+    generation,
+    bundleDigest: digest({ bundle: generation }),
+    reportDigest: digest({ report: generation }),
+    mutatedRuntime: true,
+  };
+  if (!input.reverseKeys) return Object.freeze(fields);
+  return Object.freeze(
+    Object.fromEntries(Object.entries(fields).reverse()),
+  ) as unknown as ControlPlaneAuditBundleLifecyclePayload;
+}
+
+function capturePayload(
+  producer: ControlPlaneAuditProducer,
+  payload: ControlPlaneAuditPayload = bundlePayload(),
+): CentralizedAuditEnvelope {
+  const result = producer.capture(payload);
+  expect(result.status).toBe('captured');
+  expect(result.envelope).toBeDefined();
+  return result.envelope!;
+}
+
+function writeSafetyEvent(correlationId = 'corr-1'): WriteSafetyAuditEvent {
+  return {
+    schemaVersion: 'write-safety-audit/v1',
+    timestamp: '2026-12-14T12:00:00Z',
+    correlationId,
+    surface: 'mcp',
+    operation: 'update_source',
+    decision: 'deny',
+    reasonCode: 'WRITE_SAFETY_MUTATION_DENIED',
+    reason: 'denied',
+    policyVersion: 'write-safety-policy/v1',
+    evaluationPoint: 'surface',
+    effectiveRiskClasses: ['write'],
+    unknownOperation: false,
+    inputDependent: false,
+    mutationSuppressed: false,
+  };
+}
+
+describe('centralized audit envelope contracts and producer streams', () => {
+  it('produces canonical digests stable across hostile key insertion order and sensitive to content', () => {
+    const leftSink = new MemoryEnvelopeSink();
+    const rightSink = new MemoryEnvelopeSink();
+    const left = capturePayload(
+      createProducer(leftSink),
+      bundlePayload({ reverseKeys: false }),
+    );
+    const right = capturePayload(
+      createProducer(rightSink),
+      bundlePayload({ reverseKeys: true }),
+    );
+    expect(left.eventDigest).toBe(right.eventDigest);
+    expect(left.payloadDigest).toBe(right.payloadDigest);
+    expect(validateCentralizedAuditEnvelope(left).eventDigest).toBe(
+      left.eventDigest,
+    );
+
+    const changed = capturePayload(
+      createProducer(new MemoryEnvelopeSink()),
+      bundlePayload({ generation: 2 }),
+    );
+    expect(changed.payloadDigest).not.toBe(left.payloadDigest);
+    expect(changed.eventDigest).not.toBe(left.eventDigest);
+  });
+
+  it('assigns unique monotonic sequences under async interleaving within one stream', async () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const results = await Promise.all(
+      Array.from({ length: 30 }, (_, index) =>
+        Promise.resolve().then(() =>
+          producer.capture(bundlePayload({ generation: index + 1 })),
+        ),
+      ),
+    );
+    const sequences = results.map(
+      (result) => result.envelope?.producerSequence,
+    );
+    expect(new Set(sequences).size).toBe(30);
+    expect([...sequences].sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual(
+      Array.from({ length: 30 }, (_, index) => index + 1),
+    );
+    const bySequence = [...sink.events].sort(
+      (a, b) => a.producerSequence - b.producerSequence,
+    );
+    for (let index = 1; index < bySequence.length; index += 1) {
+      expect(bySequence[index]?.previousEventDigest).toBe(
+        bySequence[index - 1]?.eventDigest,
+      );
+    }
+  });
+
+  it('requires an explicit sink rather than treating construction as captured evidence', () => {
+    expect(
+      () =>
+        new ControlPlaneAuditProducer({
+          producer: {
+            deploymentId: 'deployment-fixture',
+            instanceId: 'instance-test',
+            streamId: 'stream-test',
+          },
+          sink: undefined as never,
+        }),
+    ).toThrow(/explicit synchronous local sink/u);
+  });
+
+  it('rejects invalid producer identity and correlation before consuming sequence', () => {
+    const sink = new MemoryEnvelopeSink();
+    expect(
+      () =>
+        new ControlPlaneAuditProducer({
+          producer: {
+            deploymentId: '',
+            instanceId: 'instance-test',
+            streamId: 'stream-test',
+          },
+          sink,
+        }),
+    ).toThrow(/bounded string/u);
+
+    const producer = createProducer(sink);
+    expect(() =>
+      producer.capture(bundlePayload(), {
+        correlation: { invocationId: '' },
+      }),
+    ).toThrow(/bounded string/u);
+    expect(sink.events).toHaveLength(0);
+    const recovered = producer.capture(bundlePayload());
+    expect(recovered.status).toBe('captured');
+    expect(recovered.envelope?.producerSequence).toBe(1);
+  });
+
+  it('rejects a custom capture result that claims success without a valid envelope', () => {
+    const capture = {
+      capture: () => ({ status: 'captured' }) as never,
+    } as ControlPlaneAuditCapture;
+    const evidence = captureControlPlaneRuntimeAudit({
+      capture,
+      payload: bundlePayload(),
+    });
+    expect(evidence).toMatchObject({
+      status: 'capture-failed',
+      errorCode: 'CP_AUDIT_CAPTURE_EXCEPTION',
+    });
+  });
+
+  it('rejects a custom capture result whose valid envelope carries different payload evidence', () => {
+    const wrongPayload = bundlePayload({ generation: 2 });
+    const wrongEnvelope = completeCentralizedAuditEnvelope({
+      schemaVersion: CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
+      eventId: 'wrong-payload-envelope',
+      producer: {
+        deploymentId: 'deployment-fixture',
+        instanceId: 'instance-test',
+        streamId: 'stream-test',
+      },
+      producerSequence: 1,
+      emittedAt: '2026-12-14T12:00:00Z',
+      emissionClock: { trust: 'producer-local-observation' },
+      payloadSchemaVersion: wrongPayload.schemaVersion,
+      payloadFamily: wrongPayload.payloadFamily,
+      payloadDigest: digestControlPlaneAuditPayload(wrongPayload),
+      payload: wrongPayload,
+    });
+    const capture = {
+      capture: () => ({ status: 'captured', envelope: wrongEnvelope }),
+    } as ControlPlaneAuditCapture;
+    const evidence = captureControlPlaneRuntimeAudit({
+      capture,
+      payload: bundlePayload({ generation: 1 }),
+    });
+    expect(evidence).toMatchObject({
+      status: 'capture-failed',
+      errorCode: 'CP_AUDIT_CAPTURE_EXCEPTION',
+    });
+  });
+
+  it('rejects contradictory partially unwired role assignment evidence', () => {
+    expect(() =>
+      validateControlPlaneAuditPayload({
+        schemaVersion:
+          CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS['role-assignment'],
+        payloadFamily: 'role-assignment',
+        action: 'creation',
+        evidenceClass: 'static',
+        wired: false,
+        outcome: 'unwired',
+        principalDigest: digest('principal'),
+      }),
+    ).toThrow(/explicit unwired semantics/u);
+  });
+
+  it('rejects repeated trusted event ids within one producer stream', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = new ControlPlaneAuditProducer({
+      producer: {
+        deploymentId: 'deployment-fixture',
+        instanceId: 'instance-test',
+        streamId: 'stream-test',
+      },
+      eventIdFactory: () => 'repeated-event-id',
+      sink,
+    });
+    expect(producer.capture(bundlePayload()).status).toBe('captured');
+    expect(() => producer.capture(bundlePayload())).toThrow(
+      /repeated an event id/u,
+    );
+    expect(sink.events).toHaveLength(1);
+  });
+
+  it('wraps write-safety payloads without rewriting them and rejects rewrapping one emission object', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const event = writeSafetyEvent();
+    const wrapped = producer.captureWriteSafetyEvent(event);
+    expect(wrapped.status).toBe('captured');
+    expect(wrapped.envelope?.payload).toEqual(event);
+    expect(wrapped.envelope?.payloadFamily).toBeUndefined();
+    expect(wrapped.envelope?.correlation?.invocationId).toBe('corr-1');
+    expect(() => producer.captureWriteSafetyEvent(event)).toThrow(
+      /same trusted write-safety event object/u,
+    );
+    const distinctSameFields = writeSafetyEvent();
+    expect(producer.captureWriteSafetyEvent(distinctSameFields).status).toBe(
+      'captured',
+    );
+  });
+
+  it('keeps contract-only administration families explicitly unwired', () => {
+    const role = unwiredControlPlaneAuditPayload(
+      'role-assignment',
+      'role-administration',
+    );
+    const operator = unwiredControlPlaneAuditPayload(
+      'operator-administration',
+      'operator-configuration',
+    );
+    expect(role).toMatchObject({
+      action: 'unwired',
+      wired: false,
+      outcome: 'unwired',
+    });
+    expect(operator).toMatchObject({
+      action: 'unwired',
+      wired: false,
+      outcome: 'unwired',
+    });
+  });
+
+  it('reads bounded local JSONL spool envelopes without stronger durability claims', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-'));
+    try {
+      const path = join(directory, 'audit.jsonl');
+      const fileSink = createJsonlControlPlaneAuditEnvelopeSink(path);
+      const producer = new ControlPlaneAuditProducer({
+        producer: {
+          deploymentId: 'deployment-fixture',
+          instanceId: 'instance-file',
+          streamId: 'stream-file',
+        },
+        clock: () => '2026-12-14T12:00:00Z',
+        sink: fileSink,
+      });
+      producer.capture(bundlePayload());
+      const events = readJsonlControlPlaneAuditSpool(path);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.schemaVersion).toBe(
+        CENTRALIZED_AUDIT_ENVELOPE_SCHEMA_VERSION,
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces the local spool append byte bound as capture failure evidence', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-bound-'));
+    try {
+      const path = join(directory, 'audit.jsonl');
+      const fileSink = createJsonlControlPlaneAuditEnvelopeSink(path, {
+        maxBytes: 16,
+      });
+      const producer = new ControlPlaneAuditProducer({
+        producer: {
+          deploymentId: 'deployment-fixture',
+          instanceId: 'instance-file',
+          streamId: 'stream-file',
+        },
+        clock: () => '2026-12-14T12:00:00Z',
+        sink: fileSink,
+      });
+      const result = producer.capture(bundlePayload());
+      expect(result.status).toBe('capture-failed');
+      expect(statSync(path).size).toBe(0);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('deterministic batches retry and reference collector', () => {
+  it('preserves event and batch identity across export retry and deduplicates exact redelivery', async () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    const initial = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-initial',
+    });
+    const collector = new ReferenceControlPlaneAuditCollector({
+      clock: () => '2026-12-14T12:02:00Z',
+      receiptIdFactory: () => 'receipt-1',
+    });
+    let deliveries = 0;
+    const result = await deliverControlPlaneAuditBatchWithRetry({
+      batch: initial,
+      maxAttempts: 2,
+      clock: () => '2026-12-14T12:03:00Z',
+      attemptIdFactory: () => `attempt-${deliveries + 1}`,
+      deliver: async (batch) => {
+        deliveries += 1;
+        if (deliveries === 1) throw new Error('retryable outage');
+        return collector.ingest(batch);
+      },
+    });
+    expect(result.delivered).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(result.batch.exportMetadata.retryCount).toBe(1);
+    expect(result.batch.manifest.batchDigest).toBe(
+      initial.manifest.batchDigest,
+    );
+    expect(result.batch.events.map((event) => event.eventId)).toEqual(
+      initial.events.map((event) => event.eventId),
+    );
+    expect(result.receipt?.persisted).toBe(true);
+    expect(result.receipt?.storage).toEqual({
+      kind: 'in-memory-reference',
+      evidenceClass: 'mock',
+      durability: 'process-memory-only',
+    });
+
+    const duplicate = collector.ingest(result.batch);
+    expect(duplicate.duplicateRedelivery).toBe(true);
+    expect(collector.acceptedEventCount).toBe(2);
+    const redeliveryDigests = result.batch.events.map((event) =>
+      controlPlaneAuditRedeliveryDigest(event),
+    );
+    expect(new Set(redeliveryDigests).size).toBe(2);
+  });
+
+  it('does not copy raw transport error text into export failure evidence', async () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer);
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-raw-error',
+    });
+    const result = await deliverControlPlaneAuditBatchWithRetry({
+      batch,
+      maxAttempts: 1,
+      deliver: async () => {
+        throw new Error('https://collector.example.test/?token=secret');
+      },
+    });
+    expect(result.delivered).toBe(false);
+    expect(result.failure?.message).toBe(
+      'audit export delivery failed after bounded retry',
+    );
+    expect(JSON.stringify(result)).not.toContain('secret');
+    expect(JSON.stringify(result)).not.toContain('collector.example.test');
+  });
+
+  it('does not collapse distinct events sharing invocation correlation identity', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    for (const generation of [1, 2]) {
+      const result = producer.capture(bundlePayload({ generation }), {
+        correlation: { invocationId: 'shared-invocation' },
+      });
+      expect(result.status).toBe('captured');
+    }
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-shared-correlation',
+    });
+    const collector = new ReferenceControlPlaneAuditCollector();
+    const receipt = collector.ingest(batch);
+    expect(receipt.eventCount).toBe(2);
+    expect(collector.acceptedEventCount).toBe(2);
+  });
+
+  it('rejects malformed or digest-conflicting batches loudly with quarantine evidence', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer);
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-malformed',
+    });
+    const collector = new ReferenceControlPlaneAuditCollector();
+    expect(() =>
+      collector.ingest({ ...batch, events: batch.events.slice(1) }),
+    ).toThrow(ControlPlaneAuditIngestError);
+    expect(collector.quarantines.at(-1)?.classification).toBe('malformed');
+
+    const tamperedEvent = {
+      ...batch.events[0]!,
+      payload: { ...batch.events[0]!.payload, generation: 99 },
+    };
+    expect(() =>
+      collector.ingest({ ...batch, events: [tamperedEvent] }),
+    ).toThrow(ControlPlaneAuditIngestError);
+    expect(collector.quarantines.at(-1)?.classification).toBe(
+      'digest-mismatch',
+    );
+    expect(collector.acceptedEventCount).toBe(0);
+  });
+
+  it('verifies chain digest continuity across explicitly marked capture gaps', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    sink.failNext();
+    expect(producer.capture(bundlePayload({ generation: 2 })).status).toBe(
+      'capture-failed',
+    );
+    capturePayload(producer, bundlePayload({ generation: 3 }));
+    expect(sink.events.map((event) => event.producerSequence)).toEqual([1, 3]);
+    expect(sink.events[1]?.previousEventDigest).toBe(
+      sink.events[0]?.eventDigest,
+    );
+
+    const validGapBatch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-valid-gap-chain',
+    });
+    expect(validGapBatch.manifest.producerStreams[0]?.continuity).toBe(
+      'capture_gap_present',
+    );
+
+    const original = sink.events[1]!;
+    const { eventDigest: _eventDigest, ...preimage } = original;
+    const tampered = completeCentralizedAuditEnvelope({
+      ...preimage,
+      previousEventDigest: '0'.repeat(64),
+    });
+    expect(() =>
+      createControlPlaneAuditBatch({
+        events: [sink.events[0]!, tampered],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-tampered-gap-chain',
+      }),
+    ).toThrow(/chain digest/u);
+
+    const validCollector = new ReferenceControlPlaneAuditCollector();
+    validCollector.ingest(
+      createControlPlaneAuditBatch({
+        events: [sink.events[0]!],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-valid-chain-first',
+      }),
+    );
+    const validSecondBatch = createControlPlaneAuditBatch({
+      events: [sink.events[1]!],
+      exportedAt: '2026-12-14T12:02:00Z',
+      exportAttemptId: 'attempt-valid-chain-second',
+    });
+    expect(validCollector.ingest(validSecondBatch).chainVerification).toBe(
+      'partial_capture_gap',
+    );
+
+    const collector = new ReferenceControlPlaneAuditCollector();
+    collector.ingest(
+      createControlPlaneAuditBatch({
+        events: [sink.events[0]!],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-chain-first',
+      }),
+    );
+    const tamperedSecondBatch = createControlPlaneAuditBatch({
+      events: [tampered],
+      exportedAt: '2026-12-14T12:02:00Z',
+      exportAttemptId: 'attempt-chain-second',
+    });
+    expect(() => collector.ingest(tamperedSecondBatch)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(collector.quarantines.at(-1)?.classification).toBe(
+      'digest-mismatch',
+    );
+  });
+
+  it('does not partially commit collector redelivery state when receipt inputs fail', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer);
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-atomicity',
+    });
+    let failReceiptFactory = true;
+    const collector = new ReferenceControlPlaneAuditCollector({
+      receiptIdFactory: () => {
+        if (failReceiptFactory) throw new Error('injected receipt failure');
+        return 'receipt-after-retry';
+      },
+    });
+    expect(() => collector.ingest(batch)).toThrow(/injected receipt failure/u);
+    failReceiptFactory = false;
+    expect(collector.ingest(batch).eventCount).toBe(1);
+    expect(collector.acceptedEventCount).toBe(1);
+  });
+
+  it('accepts only explicitly marked capture-recovery gaps as partial chain evidence', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    sink.failNext();
+    const failed = producer.capture(bundlePayload({ generation: 1 }));
+    expect(failed.status).toBe('capture-failed');
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    expect(sink.events).toHaveLength(1);
+    expect(sink.events[0]?.producerSequence).toBe(2);
+    expect(sink.events[0]?.captureRecovery).toMatchObject({
+      firstMissingSequence: 1,
+      lastMissingSequence: 1,
+      missingCount: 1,
+    });
+    const batch = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-gap',
+    });
+    const collector = new ReferenceControlPlaneAuditCollector();
+    const receipt = collector.ingest(batch);
+    expect(receipt.chainVerification).toBe('partial_capture_gap');
+
+    const contiguousSink = new MemoryEnvelopeSink();
+    const contiguousProducer = createProducer(contiguousSink);
+    for (const generation of [1, 2, 3]) {
+      capturePayload(contiguousProducer, bundlePayload({ generation }));
+    }
+    const rejecting = new ReferenceControlPlaneAuditCollector();
+    rejecting.ingest(
+      createControlPlaneAuditBatch({
+        events: [contiguousSink.events[0]!],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-unmarked-gap-first',
+      }),
+    );
+    const unmarkedBatch = createControlPlaneAuditBatch({
+      events: [contiguousSink.events[2]!],
+      exportedAt: '2026-12-14T12:02:00Z',
+      exportAttemptId: 'attempt-unmarked-gap',
+    });
+    expect(() => rejecting.ingest(unmarkedBatch)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(rejecting.quarantines.at(-1)?.classification).toBe('sequence-gap');
+  });
+
+  it('rejects changed auxiliary producer identity across batches in one stream', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    const collector = new ReferenceControlPlaneAuditCollector();
+    collector.ingest(
+      createControlPlaneAuditBatch({
+        events: [sink.events[0]!],
+        exportedAt: '2026-12-14T12:01:00Z',
+        exportAttemptId: 'attempt-producer-first',
+      }),
+    );
+    const second = sink.events[1]!;
+    const { eventDigest: originalDigest, ...preimage } = second;
+    expect(originalDigest).toBe(second.eventDigest);
+    const changedProducerEvent = completeCentralizedAuditEnvelope({
+      ...preimage,
+      producer: { ...second.producer, surface: 'cli' as const },
+    });
+    const changedBatch = createControlPlaneAuditBatch({
+      events: [changedProducerEvent],
+      exportedAt: '2026-12-14T12:02:00Z',
+      exportAttemptId: 'attempt-producer-changed',
+    });
+    expect(() => collector.ingest(changedBatch)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(collector.quarantines.at(-1)).toMatchObject({
+      classification: 'conflict',
+      reasonCode: 'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
+    });
+  });
+
+  it('makes disabled export explicit and fails fast for unwired operator-configured export', () => {
+    const base = {
+      schemaVersion: 'control-plane-audit-export/v1' as const,
+      envelopeLineage: 'centralized-audit-envelope/v1' as const,
+      payloadFamilies: ['bundle-lifecycle' as const],
+      sequenceGapMode: 'marker_required' as const,
+      prohibitedFields: [
+        'credentials',
+        'signingPrivateKeys',
+        'sourceCode',
+        'arbitraryToolInput',
+        'sapPasswords',
+        'bearerTokens',
+        'rawUrls',
+        'unverifiedPrincipalClaims',
+      ] as const,
+    };
+    expect(
+      composeControlPlaneAuditExportMode({ ...base, exportMode: 'disabled' }),
+    ).toMatchObject({
+      enforced: false,
+      reasonCode: 'CP_AUDIT_EXPORT_DISABLED_BY_OPERATOR',
+    });
+    expect(
+      composeControlPlaneAuditExportMode({
+        ...base,
+        exportMode: 'local_spool',
+      }),
+    ).toMatchObject({ reasonCode: 'CP_AUDIT_EXPORT_LOCAL_SPOOL_ONLY' });
+    expect(() =>
+      composeControlPlaneAuditExportMode({
+        ...base,
+        exportMode: 'operator_configured',
+        endpointRef: 'operator-endpoint',
+      }),
+    ).toThrow(/no remote endpoint implementation/u);
+  });
+});
+
+function mutableClock(initial = CONTROL_PLANE_FIXTURE_NOW) {
+  let current = initial;
+  return {
+    clock: () => current,
+    set(value: string) {
+      current = value;
+    },
+    addSeconds(seconds: number) {
+      current = new Date(Date.parse(current) + seconds * 1000).toISOString();
+    },
+  };
+}
+
+type Fixture = ReturnType<typeof createControlPlaneTestFixture>;
+
+function fixtureRuntime(
+  fixture: Fixture,
+  clock: () => string,
+  auditCapture?: ControlPlaneAuditCapture,
+) {
+  return new ControlPlaneBundleRuntime({
+    deployment: fixture.validationInput.deployment,
+    trustAnchors: fixture.validationInput.trustAnchors,
+    implementationCeilingMaxima: {
+      ...fixture.validationInput.implementationCeilingMaxima,
+      sap_concurrency: 1000,
+      sap_request_rate: 1000,
+      mutation_admission: 1000,
+      session_concurrency: 1000,
+      edge_admission_rate: 1000,
+      queue_occupancy: 1000,
+      queue_wait: 1000,
+    },
+    clock,
+    ...(auditCapture ? { auditCapture } : {}),
+  });
+}
+
+function activateFixture(
+  fixture: Fixture,
+  runtime: ControlPlaneBundleRuntime,
+  bundle: unknown = fixture.bundle,
+) {
+  return runtime.activateBundle(bundle, {
+    lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+  });
+}
+
+function payloadActions(sink: MemoryEnvelopeSink): readonly string[] {
+  return sink.events.map((event) =>
+    event.payloadFamily
+      ? (event.payload as { action: string }).action
+      : 'write-safety',
+  );
+}
+
+describe('runtime control-plane audit emission', () => {
+  it('captures bundle activation and rejection evidence without changing runtime behavior', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const runtime = fixtureRuntime(fixture, time.clock, producer);
+    const activated = activateFixture(fixture, runtime);
+    expect(activated.activated).toBe(true);
+    expect(activated.auditCapture?.map((entry) => entry.status)).toEqual([
+      'captured',
+      'captured',
+    ]);
+    expect(payloadActions(sink)).toEqual([
+      'activation',
+      'activation_validation',
+    ]);
+    for (const envelope of sink.events) {
+      expect(
+        (envelope.payload as { evidenceClass?: string }).evidenceClass,
+      ).toBe('local_runtime');
+    }
+    const stateAfterActivation = runtime.state();
+
+    const invalid = structuredClone(fixture.bundle) as Record<string, unknown>;
+    invalid.generation = 8;
+    const rejected = activateFixture(fixture, runtime, invalid);
+    expect(rejected.activated).toBe(false);
+    expect(rejected.auditCapture?.map((entry) => entry.status)).toEqual([
+      'captured',
+      'captured',
+    ]);
+    expect(payloadActions(sink).slice(-2)).toEqual([
+      'rejection',
+      'activation_validation',
+    ]);
+    expect(runtime.state()).toEqual(stateAfterActivation);
+  });
+
+  it('emits only explicit mock rehearsal evidence for rollback rehearsal', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const runtime = fixtureRuntime(fixture, time.clock, producer);
+    activateFixture(fixture, runtime);
+    sink.events.length = 0;
+    const rehearsal = runtime.rehearseRollback(fixture.bundle, {
+      lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+    });
+    expect(rehearsal.activated).toBe(true);
+    expect(rehearsal.evidenceClass).toBe('mock');
+    expect(rehearsal.mutatedRuntime).toBe(false);
+    expect(payloadActions(sink)).toEqual([
+      'rollback_rehearsal',
+      'rollback_rehearsal',
+    ]);
+    for (const envelope of sink.events) {
+      const payload = envelope.payload as {
+        evidenceClass?: string;
+        mutatedRuntime?: boolean;
+      };
+      expect(payload.evidenceClass).toBe('mock');
+      if ('mutatedRuntime' in payload)
+        expect(payload.mutatedRuntime).toBe(false);
+    }
+  });
+
+  it('captures dynamic pruning projection generation and activation evidence without invocation input', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const runtime = fixtureRuntime(fixture, time.clock);
+    activateFixture(fixture, runtime);
+    const snapshot = runtime.createAuthorizationSnapshot({
+      trustedPrincipalEvidence: {
+        evidenceType: 'trusted-proxy',
+        principal: {
+          kind: 'person',
+          issuer: 'https://issuer.example.test',
+          subject: 'subject-1',
+          tenant: 'tenant-fixture',
+        },
+        authenticatedAt: '2026-12-14T11:50:00Z',
+      },
+    });
+    const cache = new ControlPlaneDiscoveryProjectionCache();
+    const canonicalInputs = {
+      runtimeSurface: 'mcp_http' as const,
+      staticPolicyDigest: digest('static-policy'),
+    };
+    const projection = createControlPlaneDiscoveryProjection({
+      snapshot,
+      now: snapshot.createdAt,
+      cache,
+      auditCapture: producer,
+      canonicalInputs,
+    });
+    expect(projection.auditCapture?.map((entry) => entry.status)).toEqual([
+      'captured',
+    ]);
+    expect(payloadActions(sink)).toEqual(['projection_generated']);
+    const cacheHitProjection = createControlPlaneDiscoveryProjection({
+      snapshot,
+      now: snapshot.createdAt,
+      cache,
+      auditCapture: producer,
+      canonicalInputs,
+    });
+    expect(cacheHitProjection.auditCapture).toHaveLength(1);
+    expect(payloadActions(sink)).toEqual([
+      'projection_generated',
+      'projection_cache_hit',
+    ]);
+    for (const envelope of sink.events) {
+      expect(JSON.stringify(envelope)).not.toContain('ZFIXTURE_PROGRAM');
+      expect(JSON.stringify(envelope)).not.toContain('transportRequest');
+    }
+  });
+});
+
+function signedQuotaFixture(
+  fixture: Fixture,
+  mutate: (unsigned: Record<string, unknown>) => void,
+) {
+  const unsigned = structuredClone(fixture.unsignedBundle) as Record<
+    string,
+    unknown
+  >;
+  mutate(unsigned);
+  return fixture.signBundle(unsigned);
+}
+
+function quotaAdmissionInput(
+  snapshot: ReturnType<
+    ControlPlaneBundleRuntime['createAuthorizationSnapshot']
+  >,
+  reservationId?: string,
+): ControlPlaneQuotaAdmissionInput {
+  const invocation: WriteSafetyOperationInvocation = {
+    surface: 'mcp',
+    operation: 'update_source',
+    objectType: 'PROG',
+    objectName: 'ZFIXTURE_PROGRAM',
+    packageName: 'ZFIXTURE_CORE',
+    transportRequest: 'FIXK900001',
+  };
+  return {
+    snapshot,
+    runtimeSurface: 'mcp_http',
+    invocationEvidence: { invocations: [invocation] },
+    ...(reservationId ? { reservationId } : {}),
+  };
+}
+
+function quotaRuntimeAndSnapshot(
+  fixture: Fixture,
+  time: ReturnType<typeof mutableClock>,
+  bundle: unknown = fixture.bundle,
+) {
+  const runtime = fixtureRuntime(fixture, time.clock);
+  expect(activateFixture(fixture, runtime, bundle).activated).toBe(true);
+  return runtime.createAuthorizationSnapshot({
+    trustedPrincipalEvidence: {
+      evidenceType: 'trusted-proxy',
+      principal: {
+        kind: 'person',
+        issuer: 'https://issuer.example.test',
+        subject: 'subject-1',
+        tenant: 'tenant-fixture',
+      },
+      authenticatedAt: '2026-12-14T11:50:00Z',
+    },
+  });
+}
+
+describe('quota runtime audit emission', () => {
+  it('scopes quota principal correlation pseudonyms to deployment evidence', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = quotaRuntimeAndSnapshot(fixture, time);
+    const same = controlPlaneQuotaAuditCorrelation({ snapshot });
+    const otherDeployment = controlPlaneQuotaAuditCorrelation({
+      snapshot: {
+        ...snapshot,
+        deployment: {
+          ...snapshot.deployment,
+          deploymentId: 'deployment-other',
+        },
+      },
+    });
+    expect(same.principalDigest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(same.principalDigest).not.toBe(otherDeployment.principalDigest);
+  });
+
+  it('captures invocation allow/deny decisions with typed digest evidence and no raw tool input', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const bundle = signedQuotaFixture(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as {
+        quotaPolicy: {
+          profiles: { dimensions: Record<string, unknown>[] }[];
+          weightedCosts: unknown[];
+        };
+      };
+      payloads.quotaPolicy.profiles[0]!.dimensions = [
+        {
+          dimension: 'invocation_dispatch',
+          mode: 'strict_governed',
+          limit: 1,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      payloads.quotaPolicy.weightedCosts = [];
+    });
+    const time = mutableClock();
+    const snapshot = quotaRuntimeAndSnapshot(fixture, time, bundle);
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const accountant = new ControlPlaneQuotaAccountant({
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: snapshot.deployment,
+      clock: time.clock,
+      runtimeInstanceId: 'runtime-test',
+      wiredSurfaces: ['mcp_http'],
+      auditCapture: producer,
+    });
+    const first = await accountant.admitInvocationDispatch(
+      quotaAdmissionInput(snapshot),
+    );
+    const second = await accountant.admitInvocationDispatch(
+      quotaAdmissionInput(snapshot),
+    );
+    expect(first.decision).toBe('allow');
+    expect(second.decision).toBe('deny');
+    expect(first.auditCapture?.[0]?.status).toBe('captured');
+    expect(second.auditCapture?.[0]?.status).toBe('captured');
+    expect(payloadActions(sink)).toEqual([
+      'invocation_admission',
+      'invocation_admission',
+    ]);
+    const denyPayload = sink.events[1]?.payload as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(denyPayload.reasonCode).toBe('CONTROL_PLANE_QUOTA_EXHAUSTED');
+    expect(denyPayload.applicabilityDigest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(JSON.stringify(sink.events)).not.toContain('ZFIXTURE_PROGRAM');
+    expect(JSON.stringify(sink.events)).not.toContain('FIXK900001');
+  });
+
+  it('captures reservation commit void reconciliation and preserves decisions when capture fails', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const bundle = signedQuotaFixture(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as {
+        quotaPolicy: {
+          profiles: { dimensions: Record<string, unknown>[] }[];
+          weightedCosts: unknown[];
+        };
+      };
+      payloads.quotaPolicy.profiles[0]!.dimensions = [
+        {
+          dimension: 'mutation_dispatch',
+          mode: 'strict_governed',
+          limit: 10,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+        {
+          dimension: 'sap_network_start',
+          mode: 'strict_governed',
+          limit: 10,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+        {
+          dimension: 'invocation_dispatch',
+          mode: 'strict_governed',
+          limit: 1,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      payloads.quotaPolicy.weightedCosts = [];
+    });
+    const time = mutableClock();
+    const snapshot = quotaRuntimeAndSnapshot(fixture, time, bundle);
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const store = new InMemoryControlPlaneQuotaStore();
+    const accountant = new ControlPlaneQuotaAccountant({
+      store,
+      deployment: snapshot.deployment,
+      clock: time.clock,
+      runtimeInstanceId: 'runtime-test',
+      wiredSurfaces: ['mcp_http'],
+      auditCapture: producer,
+      defaultMutationReservationTtlSeconds: 2,
+    });
+    expect(
+      (await accountant.admitInvocationDispatch(quotaAdmissionInput(snapshot)))
+        .decision,
+    ).toBe('allow');
+    const reserved = await accountant.reserveMutationDispatch(
+      quotaAdmissionInput(snapshot),
+    );
+    expect(reserved.decision).toBe('allow');
+    const reservationId = reserved.reservation?.reservationId;
+    expect(reservationId).toBeDefined();
+    const committed = await accountant.admitSapNetworkStart(
+      quotaAdmissionInput(snapshot, reservationId),
+    );
+    expect(committed.decision).toBe('allow');
+    expect(committed.auditCapture?.[0]?.status).toBe('captured');
+
+    const secondReservation = await accountant.reserveMutationDispatch(
+      quotaAdmissionInput(snapshot),
+    );
+    const secondId = secondReservation.reservation?.reservationId;
+    expect(secondId).toBeDefined();
+    expect(
+      await accountant.voidMutationReservation(
+        secondId ?? '',
+        'voided_before_dispatch',
+      ),
+    ).toBe(true);
+
+    const expiring = await accountant.reserveMutationDispatch(
+      quotaAdmissionInput(snapshot),
+    );
+    expect(expiring.reservation).toBeDefined();
+    time.addSeconds(3);
+    const reconciled = await accountant.reconcileExpiredReservations();
+    expect(
+      reconciled.some((entry) => entry.reason === 'expired_unreconciled'),
+    ).toBe(true);
+    expect(payloadActions(sink)).toEqual(
+      expect.arrayContaining([
+        'mutation_reservation',
+        'reservation_commit',
+        'reservation_void',
+        'reservation_reconciliation',
+      ]),
+    );
+
+    sink.failNext();
+    const readOnlyInput = quotaAdmissionInput(snapshot);
+    const deniedCapture = await accountant.reserveMutationDispatch({
+      ...readOnlyInput,
+      invocationEvidence: {
+        invocations: [
+          {
+            surface: 'mcp' as const,
+            operation: 'get_source',
+            objectType: 'PROG',
+            objectName: 'ZFIXTURE_PROGRAM',
+          },
+        ],
+      },
+    });
+    expect(deniedCapture.decision).toBe('deny');
+    expect(deniedCapture.quota.decision).toBe('deny');
+    expect(deniedCapture.quota.auditCapture?.[0]?.status).toBe(
+      'capture-failed',
+    );
+    sink.failNext();
+    await accountant.voidMutationReservation(
+      'unknown-runtime-reservation',
+      'voided_after_cancellation',
+    );
+    expect(accountant.auditCaptureHealth().status).toBe('capture-failed');
+    expect(accountant.auditCaptureHealth().failures.length).toBeGreaterThan(0);
+  });
+});

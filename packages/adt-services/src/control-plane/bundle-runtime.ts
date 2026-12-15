@@ -20,6 +20,16 @@ import {
   type ControlPlaneObservedBundleState,
 } from './types';
 import { finalizeReport } from './validation-report';
+import {
+  controlPlaneBundleAuditCorrelation,
+  controlPlaneBundleLifecycleAuditPayload,
+  controlPlaneValidationAuditPayload,
+} from './audit-bundle-evidence';
+import {
+  appendAuditEvidence,
+  captureControlPlaneRuntimeAudit,
+  type ControlPlaneAuditCaptureEvidence,
+} from './audit-runtime-evidence';
 import { parseIsoTimestamp } from './validate-core';
 
 function observedFromActivation(
@@ -123,15 +133,26 @@ function activationArtifacts(input: {
 function rejectedActivation(
   candidate: unknown,
   validationInput: ControlPlaneBundleValidationInput,
+  runtime?: ControlPlaneRuntimeOptions,
 ): ControlPlaneBundleActivationResult {
   const report = validateControlPlaneBundle(candidate, validationInput);
   const rejectionCode = report.checks.find(
     (check) => check.status === 'fail',
   )?.code;
+  const auditCapture = runtime
+    ? captureBundleLifecycleEvidence({
+        runtime,
+        report,
+        action: 'rejection',
+        ...(rejectionCode ? { rejectionCode } : {}),
+        mutatedRuntime: false,
+      })
+    : undefined;
   return Object.freeze({
     activated: false,
     report,
     ...optionalField('rejectionCode', rejectionCode),
+    ...(auditCapture ? { auditCapture } : {}),
   });
 }
 
@@ -145,6 +166,7 @@ function shouldReplaceHighestObserved(
 
 function rejectedRollbackRehearsal(
   result: ControlPlaneBundleActivationResult,
+  runtime?: ControlPlaneRuntimeOptions,
 ): ControlPlaneRollbackRehearsalResult {
   return Object.freeze({
     activated: false,
@@ -153,6 +175,19 @@ function rejectedRollbackRehearsal(
     mutatedRuntime: false,
     supersededGenerationReactivated: false,
     expiredLastKnownGoodResurrected: false,
+    ...(runtime?.auditCapture
+      ? {
+          auditCapture: captureBundleLifecycleEvidence({
+            runtime,
+            report: result.report,
+            action: 'rollback_rehearsal',
+            ...(result.rejectionCode
+              ? { rejectionCode: result.rejectionCode }
+              : {}),
+            mutatedRuntime: false,
+          }),
+        }
+      : {}),
   });
 }
 
@@ -185,6 +220,48 @@ function expiredLastKnownGoodResurrected(
 ): boolean {
   if (activation?.bundle.rollback === undefined) return false;
   return rollbackTargetExpiredAt(evidence, activationNow);
+}
+
+function captureBundleLifecycleEvidence(input: {
+  readonly runtime: ControlPlaneRuntimeOptions;
+  readonly report: ControlPlaneBundleActivationResult['report'];
+  readonly action: 'activation' | 'rejection' | 'rollback_rehearsal';
+  readonly rejectionCode?: string;
+  readonly mutatedRuntime?: boolean;
+}): readonly ControlPlaneAuditCaptureEvidence[] | undefined {
+  if (!input.runtime.auditCapture) return undefined;
+  const correlation = controlPlaneBundleAuditCorrelation(input.report);
+  let evidence: readonly ControlPlaneAuditCaptureEvidence[] = Object.freeze([]);
+  evidence = appendAuditEvidence(
+    evidence,
+    captureControlPlaneRuntimeAudit({
+      capture: input.runtime.auditCapture,
+      payload: controlPlaneBundleLifecycleAuditPayload({
+        report: input.report,
+        action: input.action,
+        ...(input.rejectionCode ? { rejectionCode: input.rejectionCode } : {}),
+        ...(input.mutatedRuntime === undefined
+          ? {}
+          : { mutatedRuntime: input.mutatedRuntime }),
+      }),
+      correlation,
+    }),
+  );
+  evidence = appendAuditEvidence(
+    evidence,
+    captureControlPlaneRuntimeAudit({
+      capture: input.runtime.auditCapture,
+      payload: controlPlaneValidationAuditPayload({
+        report: input.report,
+        action:
+          input.action === 'rollback_rehearsal'
+            ? 'rollback_rehearsal'
+            : 'activation_validation',
+      }),
+      correlation,
+    }),
+  );
+  return evidence;
 }
 
 /**
@@ -297,12 +374,20 @@ export class ControlPlaneBundleRuntime {
       ) {
         this.#highestObserved = artifacts.highestObserved;
       }
+      const report = artifacts.report;
+      const auditCapture = captureBundleLifecycleEvidence({
+        runtime: this.#options,
+        report,
+        action: 'activation',
+        mutatedRuntime: true,
+      });
       return Object.freeze({
         activated: true,
-        report: artifacts.report,
+        report,
+        ...(auditCapture ? { auditCapture } : {}),
       });
     } catch {
-      return rejectedActivation(candidate, validationInput);
+      return rejectedActivation(candidate, validationInput, this.#options);
     }
   }
 
@@ -353,7 +438,13 @@ export class ControlPlaneBundleRuntime {
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
   ): ControlPlaneRollbackRehearsalResult {
-    const rehearsal = new ControlPlaneBundleRuntime(this.#options);
+    // The rehearsal clone must not emit real activation/rejection evidence.
+    // Only the outer rehearsal result emits explicitly mock non-mutating
+    // rollback-rehearsal audit evidence.
+    const rehearsal = new ControlPlaneBundleRuntime({
+      ...this.#options,
+      auditCapture: undefined,
+    });
     rehearsal.#current = this.#current;
     rehearsal.#highestObserved = this.#highestObserved;
     const beforeHighest = this.#highestObserved?.generation;
@@ -363,7 +454,15 @@ export class ControlPlaneBundleRuntime {
       evidence,
       activationNow,
     );
-    if (!result.activated) return rejectedRollbackRehearsal(result);
+    if (!result.activated) {
+      return rejectedRollbackRehearsal(result, this.#options);
+    }
+    const auditCapture = captureBundleLifecycleEvidence({
+      runtime: this.#options,
+      report: result.report,
+      action: 'rollback_rehearsal',
+      mutatedRuntime: false,
+    });
     return Object.freeze({
       activated: result.activated,
       report: result.report,
@@ -378,6 +477,7 @@ export class ControlPlaneBundleRuntime {
         evidence,
         activationNow,
       ),
+      ...(auditCapture ? { auditCapture } : {}),
     });
   }
 }

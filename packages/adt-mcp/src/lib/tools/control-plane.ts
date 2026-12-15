@@ -9,6 +9,8 @@ import {
   ControlPlaneEffectiveAuthorityDenialError,
   createControlPlaneDiscoveryProjection,
   evaluateControlPlaneOperationAuthority,
+  type ControlPlaneAuditCapture,
+  type ControlPlaneAuditCaptureEvidence,
   type ControlPlaneAuthorizationSnapshot,
   type ControlPlaneBundleRuntime,
   type ControlPlaneDeploymentContext,
@@ -65,6 +67,8 @@ export interface McpControlPlaneIntegrationOptions {
    * wiring exists in MCP.
    */
   readonly quotaAccountant?: ControlPlaneQuotaAccountant;
+  /** Optional best-effort audit seam passed to real dynamic-pruning projection generation. No central collector is implied. */
+  readonly auditCapture?: ControlPlaneAuditCapture;
 }
 
 type McpControlPlaneInterceptionResult =
@@ -103,6 +107,8 @@ export interface McpControlPlaneIntegration {
     extra: McpToolExtra,
     destinationScopeState?: ControlPlaneDiscoveryDestinationScopeState,
   ) => Entry[];
+  /** Bounded recent projection-capture evidence, including explicit failures. */
+  readonly auditCaptureEvidence: () => readonly ControlPlaneAuditCaptureEvidence[];
 }
 
 function controlPlaneDenialResult(reasonCode: string): {
@@ -287,6 +293,19 @@ export function createMcpControlPlaneIntegration(
 ): McpControlPlaneIntegration {
   const cache =
     options.projectionCache ?? new ControlPlaneDiscoveryProjectionCache();
+  const recentAuditCaptureEvidence: ControlPlaneAuditCaptureEvidence[] = [];
+  const rememberAuditCaptureEvidence = (
+    evidence: readonly ControlPlaneAuditCaptureEvidence[] | undefined,
+  ): void => {
+    if (!evidence) return;
+    recentAuditCaptureEvidence.push(...evidence);
+    if (recentAuditCaptureEvidence.length > 64) {
+      recentAuditCaptureEvidence.splice(
+        0,
+        recentAuditCaptureEvidence.length - 64,
+      );
+    }
+  };
 
   const snapshotFor = (
     extra: McpToolExtra,
@@ -318,6 +337,7 @@ export function createMcpControlPlaneIntegration(
     createControlPlaneDiscoveryProjection({
       snapshot,
       cache,
+      ...(options.auditCapture ? { auditCapture: options.auditCapture } : {}),
       now: snapshot.createdAt,
       canonicalInputs: {
         runtimeSurface: options.runtimeSurface,
@@ -464,10 +484,15 @@ export function createMcpControlPlaneIntegration(
     projectToolListEntries(entries, extra, destinationScopeState) {
       const snapshot = snapshotFor(extra);
       const projection = projectionFor(snapshot, destinationScopeState);
+      rememberAuditCaptureEvidence(projection.auditCapture);
       return entries.flatMap((entry) => {
         const projected = projectEntry(entry, projection.isVisible);
         return projected ? [projected] : [];
       });
+    },
+
+    auditCaptureEvidence() {
+      return Object.freeze([...recentAuditCaptureEvidence]);
     },
   };
 }
