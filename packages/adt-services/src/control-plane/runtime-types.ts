@@ -1,0 +1,180 @@
+import type {
+  ControlPlaneBundle,
+  ControlPlaneBundleValidationInput,
+  ControlPlaneCanonicalPrincipal,
+  ControlPlaneDeploymentContext,
+  ControlPlaneExactOperationRef,
+  ControlPlanePayloadFamily,
+  ControlPlaneRoleAssignment,
+  ControlPlaneSafeBaselineOverlay,
+  ControlPlanePruningRule,
+  ControlPlaneRuntimeSurface,
+  ControlPlaneValidationReport,
+} from './types';
+import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
+
+/** Injectable deterministic clock used by runtime activation and authority evaluation. */
+export type ControlPlaneClock = () => string;
+
+export interface ControlPlaneRuntimeOptions {
+  readonly deployment: ControlPlaneDeploymentContext;
+  readonly trustAnchors: ControlPlaneBundleValidationInput['trustAnchors'];
+  readonly clock: ControlPlaneClock;
+  readonly implementationCeilingMaxima?: NonNullable<
+    ControlPlaneBundleValidationInput['implementationCeilingMaxima']
+  >;
+  readonly unsupportedQuotaDimensions?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedQuotaDimensions']
+  >;
+  readonly unsupportedCeilingDimensions?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedCeilingDimensions']
+  >;
+  readonly unsupportedRuntimeSurfaces?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedRuntimeSurfaces']
+  >;
+  readonly environmentFingerprint?: string;
+}
+
+export interface ControlPlaneRuntimeActivationEvidence {
+  /** Explicit distribution/synchronization evidence. This phase has no network sync client. */
+  readonly lastSuccessfulSyncAt: string;
+  readonly rollbackValidation?: NonNullable<
+    ControlPlaneBundleValidationInput['rollbackValidation']
+  >;
+  readonly rotationContinuity?: NonNullable<
+    ControlPlaneBundleValidationInput['rotationContinuity']
+  >;
+}
+
+export interface ControlPlaneActiveBundleAuthority {
+  readonly bundle: ControlPlaneBundle;
+  readonly digest: string;
+  readonly payloadDigests: Readonly<Record<ControlPlanePayloadFamily, string>>;
+  readonly activatedAt: string;
+  readonly lastSuccessfulSyncAt: string;
+}
+
+export interface ControlPlaneBundleActivationResult {
+  readonly activated: boolean;
+  readonly report: ControlPlaneValidationReport;
+  readonly rejectionCode?: string;
+}
+
+export interface ControlPlaneRuntimeState {
+  readonly current?: {
+    readonly generation: number;
+    readonly canonicalDigest: string;
+    readonly bundleId: string;
+    readonly expiresAt: string;
+  };
+  readonly highestObserved?: {
+    readonly generation: number;
+    readonly canonicalDigest: string;
+    readonly bundleId?: string;
+    readonly expiresAt?: string;
+  };
+}
+
+export interface ControlPlaneRollbackRehearsalResult {
+  readonly activated: boolean;
+  readonly report: ControlPlaneValidationReport;
+  readonly evidenceClass: 'mock';
+  readonly mutatedRuntime: false;
+  readonly supersededGenerationReactivated: boolean;
+  readonly expiredLastKnownGoodResurrected: boolean;
+}
+
+export const CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES = Object.freeze([
+  'oidc-jwt',
+  'trusted-proxy',
+  'deployment-workload-credential',
+] as const);
+
+export type ControlPlaneTrustedPrincipalEvidenceType =
+  (typeof CONTROL_PLANE_TRUSTED_PRINCIPAL_EVIDENCE_TYPES)[number];
+
+/**
+ * Secret-free trusted transport evidence. This object must come from the
+ * transport/authentication boundary; invocation/tool arguments are never a
+ * source for any of these fields.
+ */
+export interface ControlPlaneTrustedPrincipalEvidence {
+  readonly evidenceType: ControlPlaneTrustedPrincipalEvidenceType;
+  readonly principal: ControlPlaneCanonicalPrincipal;
+  readonly authenticatedAt: string;
+  /** Optional operator/transport-owned credential assurance reference, never a secret. */
+  readonly credentialReference?: string;
+}
+
+export interface ControlPlaneAuthorizationSnapshot {
+  readonly principal: ControlPlaneCanonicalPrincipal;
+  readonly principalEvidencePresent: boolean;
+  readonly principalEvidenceDigest?: string;
+  readonly principalEvidenceType?: ControlPlaneTrustedPrincipalEvidenceType;
+  readonly authenticatedAt?: string;
+  readonly createdAt: string;
+  readonly bundleGeneration?: number;
+  readonly bundleDigest?: string;
+  readonly policyGenerations?: Readonly<
+    Record<ControlPlanePayloadFamily, number>
+  >;
+  readonly deployment: ControlPlaneDeploymentContext;
+  readonly lastSuccessfulSyncAt?: string;
+  readonly bundleActivationAt?: string;
+  readonly bundleExpiresAt?: string;
+  readonly bundleMaxOfflineUseSeconds?: number;
+  readonly roleAssignments: readonly ControlPlaneRoleAssignment[];
+  readonly identityRoleScopesGeneration?: number;
+  readonly safeBaselineOverlay?: ControlPlaneSafeBaselineOverlay;
+  readonly pruningRules: readonly ControlPlanePruningRule[];
+  readonly pruningSurfaces: readonly ControlPlaneRuntimeSurface[];
+  readonly effectiveRoleFingerprint: string;
+}
+
+export interface ControlPlaneOperationEvaluationContext {
+  readonly invocation: WriteSafetyOperationInvocation;
+  readonly destinationRef?: string;
+}
+
+export interface ControlPlaneAuthorityDecision {
+  readonly decision: 'allow' | 'deny';
+  readonly reasonCode:
+    | 'CONTROL_PLANE_AUTHORITY_ALLOWED'
+    | 'CONTROL_PLANE_LOCAL_POLICY_DENIED'
+    | 'CONTROL_PLANE_SAFE_BASELINE_ALLOWED'
+    | 'CONTROL_PLANE_SAFE_BASELINE_DENIED'
+    | 'CONTROL_PLANE_POSITIVE_ROLE_REQUIRED'
+    | 'CONTROL_PLANE_SCOPE_CONTEXT_MISSING'
+    | 'CONTROL_PLANE_ROLE_EXPLICITLY_DENIED'
+    | 'CONTROL_PLANE_UNKNOWN_OPERATION_LOCAL_GOVERNANCE';
+  readonly reason: string;
+  readonly bundleGeneration?: number;
+  readonly effectiveRoleFingerprint: string;
+}
+
+/**
+ * Stable non-secret destination/scope projection state. Arrays are canonicalized
+ * by deterministic UTF-16 ordering before fingerprinting; the closed shape makes
+ * transient quota or implementation-specific keys impossible to smuggle in.
+ */
+export interface ControlPlaneDiscoveryDestinationScopeState {
+  readonly classes: readonly string[];
+  readonly destinationKeys: readonly string[];
+  readonly scopedOperationClass: string | null;
+  readonly scopedToolNames: readonly string[];
+  readonly safeExecuteOperationId: string | null;
+}
+
+export interface ControlPlaneDiscoveryCanonicalInputs {
+  readonly runtimeSurface: 'mcp_stdio' | 'mcp_http';
+  readonly staticPolicyDigest: string;
+  readonly destinationScopeState?: ControlPlaneDiscoveryDestinationScopeState;
+  readonly environmentClass?: NonNullable<
+    ControlPlaneDeploymentContext['environmentClass']
+  >;
+}
+
+export interface ControlPlaneDiscoveryProjection {
+  readonly fingerprint: string;
+  readonly isVisible: (operation: ControlPlaneExactOperationRef) => boolean;
+}

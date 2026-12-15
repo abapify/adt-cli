@@ -238,7 +238,7 @@ function createValidationInput(
   };
 }
 
-/** Create deterministic contract fixtures with Ed25519 keys generated only in memory. */
+/** Create self-contained contract fixtures with Ed25519 keys generated only in memory. */
 export function createControlPlaneTestFixture(): ControlPlaneTestFixture {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const publicKeySpkiBase64 = publicKey

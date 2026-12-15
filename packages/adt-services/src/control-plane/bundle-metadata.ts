@@ -152,7 +152,7 @@ const SAFE_BASELINE_SESSION_OPERATIONS = new Set([
   'sap.session.disconnect',
 ]);
 
-function isSafeBaselineFloorOperation(
+export function isSafeBaselineFloorOperation(
   operation: ControlPlaneExactOperationRef,
 ): boolean {
   const entry = findExactWriteSafetyBinding(
