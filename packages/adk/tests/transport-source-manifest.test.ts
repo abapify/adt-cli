@@ -3893,6 +3893,7 @@ describe('buildTransportSourceManifest', () => {
     { pgmid: 'LIMU', type: 'VARX', name: 'ZREPORT_VARIANT' },
     { pgmid: 'LIMU', type: 'ADIR', name: 'R3TRPROGZPROGRAM' },
     { pgmid: 'CORR', type: 'RELE', name: 'DEVK900001' },
+    { pgmid: 'CORR', type: 'MERG', name: 'DEVK900001' },
   ] as const)(
     'excludes evidence-backed non-source $pgmid/$type rows before source discovery',
     async ({ pgmid, type, name }) => {
@@ -3923,7 +3924,7 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
-  it('does not classify SVIM as non-source even when unsupported', async () => {
+  it('fails SVIM closed on the repository unresolved path, not as non-source', async () => {
     const row = transportObject({
       name: 'ZSVIM_MAINTENANCE',
       type: 'SVIM',
@@ -3938,17 +3939,24 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(factoryGet).toHaveBeenCalledWith('ZSVIM_MAINTENANCE', 'SVIM');
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
     expect(manifest.inventoryResolutions).toEqual([
       expect.objectContaining({
-        outcome: 'resolved',
+        outcome: 'unresolved',
         object: {
           pgmid: 'R3TR',
           type: 'SVIM',
           name: 'ZSVIM_MAINTENANCE',
         },
+        diagnostic: expect.objectContaining({
+          code: 'VIEW_MAINTENANCE_OBJECT_UNSUPPORTED',
+        }),
       }),
     ]);
+    // SVIM is a repository object, not transport data: it must stay on the
+    // unresolved path rather than being silently classified as non-source.
+    expect(manifest.inventoryResolutions[0]?.outcome).not.toBe('non-source');
     expect(manifest.entries).toEqual([
       expect.objectContaining({
         object: expect.objectContaining({
@@ -3958,9 +3966,64 @@ describe('buildTransportSourceManifest', () => {
         }),
         changeKind: 'unsupported',
         exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'VIEW_MAINTENANCE_OBJECT_UNSUPPORTED',
+        }),
       }),
     ]);
   });
+
+  it.each([
+    {
+      type: 'TEXT',
+      name: 'ZSAPSCRIPT_TEXT',
+      code: 'SAPSCRIPT_TEXT_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'SUCU',
+      name: 'ZAUTH_GROUP',
+      code: 'AUTH_GROUP_OBJECT_UNSUPPORTED',
+    },
+    {
+      type: 'PDWS',
+      name: 'ZWORKFLOW_OBJECT',
+      code: 'WORKFLOW_OBJECT_UNSUPPORTED',
+    },
+  ] as const)(
+    'fails R3TR $type closed on the repository unresolved path',
+    async ({ type, name, code }) => {
+      const row = transportObject({ name, type });
+      mockResolution([row], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+      expect(manifest.inventoryResolutions).toEqual([
+        expect.objectContaining({
+          outcome: 'unresolved',
+          object: { pgmid: 'R3TR', type, name },
+          diagnostic: expect.objectContaining({ code }),
+        }),
+      ]);
+      // Repository objects stay on the unresolved path, never non-source.
+      expect(manifest.inventoryResolutions[0]?.outcome).not.toBe('non-source');
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({
+          object: expect.objectContaining({ pgmid: 'R3TR', type, name }),
+          changeKind: 'unsupported',
+          exact: false,
+          diagnostic: expect.objectContaining({ code }),
+        }),
+      ]);
+    },
+  );
 
   it('discovers and selects composite components independently', async () => {
     const object = transportObject({
@@ -4334,7 +4397,7 @@ describe('buildTransportSourceManifest', () => {
       object: { type: 'SUSH', name: 'ZSUSH_NO_DISCOVERY' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'AUTH_DEFAULT_OBJECT_UNSUPPORTED' },
     });
     expect(manifest.entries[0]?.diagnostic?.message).toContain(
       'SUSH_DISCOVERY_COLLECTION_MISSING',
@@ -4366,13 +4429,55 @@ describe('buildTransportSourceManifest', () => {
       object: { type: 'SUSH', name: 'ZSUSH_BAD_NAME' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'AUTH_DEFAULT_OBJECT_UNSUPPORTED' },
     });
     expect(manifest.entries[0]?.diagnostic?.message).toContain(
       'SUSH_OBJECT_NAME_INVALID',
     );
     expect(manifest.entries[0]?.changeKind).not.toBe('metadata-snapshot');
   });
+
+  it.each([
+    'SUSH_DISCOVERY_COLLECTION_MISSING',
+    'SUSH_DISCOVERY_COLLECTION_AMBIGUOUS',
+    'SUSH_DISCOVERY_HREF_UNSAFE',
+    'SUSH_OBJECT_NAME_INVALID',
+  ] as const)(
+    'classifies %s as AUTH_DEFAULT_OBJECT_UNSUPPORTED before snapshot classification',
+    async (code) => {
+      const failure = Object.assign(new Error('unsupported sush'), { code });
+      mockResolution(
+        [
+          transportObject({
+            name: 'ZSUSH_NO_DISCOVERY',
+            type: 'SUSH',
+            objectUri: '/sap/bc/adt/discovered/sush/zsush_no_discovery',
+            metadata: { packageRef: { name: 'ZPACKAGE' } },
+            load: vi.fn().mockRejectedValue(failure),
+          }),
+        ],
+        ['DEVK900002'],
+      );
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries[0]).toMatchObject({
+        object: { type: 'SUSH', name: 'ZSUSH_NO_DISCOVERY' },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'AUTH_DEFAULT_OBJECT_UNSUPPORTED',
+        }),
+      });
+      expect(manifest.entries[0]?.diagnostic?.message).toContain(code);
+    },
+  );
 
   it('represents direct PARA with a versionless source-like component as an active-head snapshot', async () => {
     const object = transportObject({
@@ -4919,9 +5024,54 @@ describe('buildTransportSourceManifest', () => {
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'TRANSACTION_OBJECT_UNSUPPORTED' },
     });
   });
+
+  it.each([
+    'TRAN_DISCOVERY_COLLECTION_MISSING',
+    'TRAN_DISCOVERY_COLLECTION_AMBIGUOUS',
+    'TRAN_DISCOVERY_HREF_UNSAFE',
+    'TRAN_OBJECT_NAME_INVALID',
+    'TRANSACTION_TYPE_UNSUPPORTED',
+  ] as const)(
+    'classifies %s as TRANSACTION_OBJECT_UNSUPPORTED before snapshot classification',
+    async (code) => {
+      const failure = Object.assign(new Error('unsupported transaction'), {
+        code,
+      });
+      mockResolution(
+        [
+          transportObject({
+            name: 'ZTRAN_NO_DISCOVERY',
+            type: 'TRAN',
+            objectUri: '/sap/bc/adt/discovered/transactions/ztran_no_discovery',
+            metadata: { packageRef: { name: 'ZPACKAGE' } },
+            load: vi.fn().mockRejectedValue(failure),
+          }),
+        ],
+        ['DEVK900002'],
+      );
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries[0]).toMatchObject({
+        object: { type: 'TRAN', name: 'ZTRAN_NO_DISCOVERY' },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'TRANSACTION_OBJECT_UNSUPPORTED',
+        }),
+      });
+      expect(manifest.entries[0]?.diagnostic?.message).toContain(code);
+    },
+  );
 
   it('represents direct R3TR MSAG as an explicit inexact active-head snapshot', async () => {
     const object = transportObject({
@@ -7329,7 +7479,7 @@ describe('buildTransportSourceManifest', () => {
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
     });
     expect(factoryGet).not.toHaveBeenCalled();
   });
@@ -7367,7 +7517,7 @@ describe('buildTransportSourceManifest', () => {
         component: { id: 'object' },
         changeKind: 'unsupported',
         exact: false,
-        diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+        diagnostic: { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
       });
     }
   });
@@ -7443,7 +7593,7 @@ describe('buildTransportSourceManifest', () => {
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
     });
     expect(listVersions).not.toHaveBeenCalled();
   });
@@ -7505,7 +7655,86 @@ describe('buildTransportSourceManifest', () => {
       component: { id: 'object' },
       changeKind: 'unsupported',
       exact: false,
-      diagnostic: { code: 'OBJECT_TYPE_UNSUPPORTED' },
+      diagnostic: { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
+    });
+  });
+
+  it.each([
+    'ENHO_DISCOVERY_COLLECTION_MISSING',
+    'ENHO_DISCOVERY_COLLECTION_AMBIGUOUS',
+    'ENHO_DISCOVERY_HREF_UNSAFE',
+    'ENHO_OBJECT_NAME_INVALID',
+  ] as const)(
+    'classifies %s as ENHO_SUBTYPE_UNSUPPORTED before snapshot classification',
+    async (code) => {
+      const failure = Object.assign(new Error('unsupported enho'), { code });
+      mockResolution(
+        [
+          transportObject({
+            name: 'ZE_ENHO_NO_DISCOVERY',
+            type: 'ENHO',
+            wbtype: 'ENHO/XHH',
+            objectUri: '/sap/bc/adt/enhancements/enhoxhh/ze_enho_no_discovery',
+            metadata: { packageRef: { name: 'ZPACKAGE' } },
+            load: vi.fn().mockRejectedValue(failure),
+          }),
+        ],
+        ['DEVK900002'],
+      );
+      const { ctx } = contextWithVersions(vi.fn());
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries[0]).toMatchObject({
+        object: { type: 'ENHO', name: 'ZE_ENHO_NO_DISCOVERY' },
+        component: { id: 'object' },
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'ENHO_SUBTYPE_UNSUPPORTED',
+        }),
+      });
+      expect(manifest.entries[0]?.diagnostic?.message).toContain(code);
+    },
+  );
+
+  it('classifies a bounded ENHO subtype rejection from the model as ENHO_SUBTYPE_UNSUPPORTED', async () => {
+    // Mirrors the ADK BAdI model: a present-but-non-XHH response subtype is
+    // rejected with a typed code, not an untyped metadata-load failure.
+    const failure = Object.assign(new Error('unsupported subtype'), {
+      code: 'ENHO_SUBTYPE_UNSUPPORTED',
+    });
+    mockResolution(
+      [
+        transportObject({
+          name: 'ZE_ENHO_WRONG_TYPE',
+          type: 'ENHO',
+          wbtype: 'ENHO/XHH',
+          objectUri: '/sap/bc/adt/enhancements/enhoxhh/ze_enho_wrong_type',
+          metadata: { packageRef: { name: 'ZPACKAGE' } },
+          load: vi.fn().mockRejectedValue(failure),
+        }),
+      ],
+      ['DEVK900002'],
+    );
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries[0]).toMatchObject({
+      object: { type: 'ENHO', name: 'ZE_ENHO_WRONG_TYPE' },
+      component: { id: 'object' },
+      changeKind: 'unsupported',
+      exact: false,
+      diagnostic: { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
     });
   });
 

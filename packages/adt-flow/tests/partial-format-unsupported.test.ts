@@ -42,9 +42,21 @@ const TRANSPORT = 'DEVK900101';
 const FIXTURE_PROG_TEXTPOOL_ERROR =
   'The PROG handler of this fixture format cannot serialize text-pool components.';
 
+const FIXTURE_INTF_ERROR =
+  'The INTF handler of this fixture format is not implemented at all.';
+
 function formatUnsupportedError(message: string): FormatMaterializationError {
   return new FormatMaterializationError(
     'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    message,
+  );
+}
+
+function materializationUnsupportedError(
+  message: string,
+): FormatMaterializationError {
+  return new FormatMaterializationError(
+    'FORMAT_MATERIALIZATION_UNSUPPORTED',
     message,
   );
 }
@@ -60,7 +72,7 @@ function legacyFormat(): FormatPlugin {
   return {
     id: 'abapgit',
     description: 'legacy abapgit fixture',
-    supportedTypes: ['PROG', 'PROG/PX', 'TABL'],
+    supportedTypes: ['PROG', 'PROG/PX', 'TABL', 'INTF'],
     getHandler: () => undefined,
     parseFilename(filename) {
       const textPool =
@@ -130,6 +142,9 @@ function legacyFormat(): FormatPlugin {
             },
           ],
         };
+      }
+      if (input.objectType === 'INTF') {
+        throw materializationUnsupportedError(FIXTURE_INTF_ERROR);
       }
       if (input.objectType === 'PROG') {
         const textPoolComponent = Object.keys(input.sources ?? {}).find(
@@ -238,6 +253,23 @@ function tableEntry(): TransportSourceManifest['entries'][number] {
     exact: true,
     base: version('tabl-base'),
     head: version('tabl-head'),
+  };
+}
+
+function intfEntry(): TransportSourceManifest['entries'][number] {
+  return {
+    object: {
+      pgmid: 'R3TR',
+      type: 'INTF',
+      name: 'ZDEMO_INTERFACE',
+      packageName: 'ZROOT_FEATURE',
+    },
+    component: { id: 'main' },
+    sourceTransport: TRANSPORT,
+    changeKind: 'modified',
+    exact: true,
+    base: version('intf-base'),
+    head: version('intf-head'),
   };
 }
 
@@ -517,5 +549,69 @@ describe('partial checkout with FORMAT_SOURCE_COMPONENT_UNSUPPORTED', () => {
       },
     ]);
     expect(result.absentObjects).toEqual([]);
+  });
+});
+
+describe('partial checkout with FORMAT_MATERIALIZATION_UNSUPPORTED', () => {
+  it('records a FORMAT_MATERIALIZATION_UNSUPPORTED failure as an omission under --partial', async () => {
+    const workspace = await root();
+    const current = manifest([intfEntry(), progEntry()]);
+    const ports = dependencies(() => current);
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config: legacyConfig,
+      partial: true,
+    });
+
+    expect(result.changed).toEqual(['src/feature/zdemo_report.prog.abap']);
+    expect(result.skipped).toEqual([
+      {
+        object: 'INTF/ZDEMO_INTERFACE',
+        component: 'main',
+        diagnostic: 'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    const omitted = JSON.parse(
+      await readFile(
+        join(workspace, '.adt/objects/INTF/zdemo_interface.intf.adt.json'),
+        'utf8',
+      ),
+    );
+    expect(omitted).toMatchObject({
+      state: 'omitted',
+      identity: { canonical: 'R3TR/INTF/ZDEMO_INTERFACE' },
+      omissions: [
+        {
+          component: 'main',
+          diagnostic: 'FORMAT_MATERIALIZATION_UNSUPPORTED',
+          sourceTransport: TRANSPORT,
+        },
+      ],
+    });
+    const transport = JSON.parse(
+      await readFile(join(workspace, `.adt/tr/${TRANSPORT}.json`), 'utf8'),
+    );
+    expect(transport.incomplete).toBe(true);
+  });
+
+  it('still fails closed for a FORMAT_MATERIALIZATION_UNSUPPORTED failure without --partial', async () => {
+    const workspace = await root();
+    const current = manifest([intfEntry()]);
+    const ports = dependencies(() => current);
+
+    await expect(
+      createAdtFlowService(ports).checkout({
+        root: workspace,
+        transports: [TRANSPORT],
+        config: legacyConfig,
+      }),
+    ).rejects.toMatchObject({
+      name: 'FormatMaterializationError',
+      code: 'FORMAT_MATERIALIZATION_UNSUPPORTED',
+      message: FIXTURE_INTF_ERROR,
+    });
   });
 });

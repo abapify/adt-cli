@@ -9,6 +9,9 @@ export type ObjectSourceHistoryErrorCode =
   | 'OBJECT_METADATA_TRANSPORT_ERROR'
   | 'OBJECT_METADATA_UNAVAILABLE'
   | 'OBJECT_TYPE_UNSUPPORTED'
+  | 'TRANSACTION_OBJECT_UNSUPPORTED'
+  | 'AUTH_DEFAULT_OBJECT_UNSUPPORTED'
+  | 'ENHO_SUBTYPE_UNSUPPORTED'
   | 'SOURCE_COMPONENT_NOT_FOUND'
   | 'SOURCE_COMPONENTS_UNAVAILABLE';
 
@@ -41,27 +44,43 @@ export function errorChain(error: unknown): Record<string, unknown>[] {
   return chain;
 }
 
-const DISCOVERY_OBJECT_UNSUPPORTED_CODES = new Set([
-  'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
-  'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
-  'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
-  'SUSH_DISCOVERY_COLLECTION_MISSING',
-  'SUSH_DISCOVERY_COLLECTION_AMBIGUOUS',
-  'SUSH_DISCOVERY_HREF_UNSAFE',
-  'SUSH_OBJECT_NAME_INVALID',
-  'SICF_DISCOVERY_COLLECTION_MISSING',
-  'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
-  'SICF_DISCOVERY_HREF_UNSAFE',
-  'SICF_OBJECT_NAME_INVALID',
-  'ENHO_DISCOVERY_COLLECTION_MISSING',
-  'ENHO_DISCOVERY_COLLECTION_AMBIGUOUS',
-  'ENHO_DISCOVERY_HREF_UNSAFE',
-  'ENHO_OBJECT_NAME_INVALID',
+/** Transaction (TRAN) discovery and identity failures resolve to a bounded
+ * transaction-specific unsupported code instead of the generic bucket. */
+const TRANSACTION_UNSUPPORTED_CODES = new Set([
   'TRAN_DISCOVERY_COLLECTION_MISSING',
   'TRAN_DISCOVERY_COLLECTION_AMBIGUOUS',
   'TRAN_DISCOVERY_HREF_UNSAFE',
   'TRAN_OBJECT_NAME_INVALID',
   'TRANSACTION_TYPE_UNSUPPORTED',
+]);
+
+/** SUSH discovery and identity failures resolve to a bounded authorization
+ * default-object code instead of the generic bucket. */
+const AUTH_DEFAULT_UNSUPPORTED_CODES = new Set([
+  'SUSH_DISCOVERY_COLLECTION_MISSING',
+  'SUSH_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SUSH_DISCOVERY_HREF_UNSAFE',
+  'SUSH_OBJECT_NAME_INVALID',
+]);
+
+/** ENHO discovery, identity, and subtype failures resolve to a bounded
+ * enhancement-implementation code instead of the generic bucket. */
+const ENHO_SUBTYPE_UNSUPPORTED_CODES = new Set([
+  'ENHO_DISCOVERY_COLLECTION_MISSING',
+  'ENHO_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'ENHO_DISCOVERY_HREF_UNSAFE',
+  'ENHO_OBJECT_NAME_INVALID',
+  'ENHO_SUBTYPE_UNSUPPORTED',
+]);
+
+const DISCOVERY_OBJECT_UNSUPPORTED_CODES = new Set([
+  'SETGETPARAMETERS_DISCOVERY_COLLECTION_MISSING',
+  'SETGETPARAMETERS_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SETGETPARAMETERS_DISCOVERY_HREF_UNSAFE',
+  'SICF_DISCOVERY_COLLECTION_MISSING',
+  'SICF_DISCOVERY_COLLECTION_AMBIGUOUS',
+  'SICF_DISCOVERY_HREF_UNSAFE',
+  'SICF_OBJECT_NAME_INVALID',
   'SKTD_DISCOVERY_COLLECTION_MISSING',
   'SKTD_DISCOVERY_COLLECTION_AMBIGUOUS',
   'SKTD_DISCOVERY_HREF_UNSAFE',
@@ -99,8 +118,20 @@ function classifyErrorCode(
     // transport failure) but cannot be trusted as the requested class.
     return { code: 'OBJECT_METADATA_INVALID', detail: transportCode };
   }
-  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(code.toUpperCase())) {
-    return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: code };
+  if (TRANSACTION_UNSUPPORTED_CODES.has(transportCode)) {
+    return { code: 'TRANSACTION_OBJECT_UNSUPPORTED', detail: transportCode };
+  }
+  if (AUTH_DEFAULT_UNSUPPORTED_CODES.has(transportCode)) {
+    return {
+      code: 'AUTH_DEFAULT_OBJECT_UNSUPPORTED',
+      detail: transportCode,
+    };
+  }
+  if (ENHO_SUBTYPE_UNSUPPORTED_CODES.has(transportCode)) {
+    return { code: 'ENHO_SUBTYPE_UNSUPPORTED', detail: transportCode };
+  }
+  if (DISCOVERY_OBJECT_UNSUPPORTED_CODES.has(transportCode)) {
+    return { code: 'OBJECT_TYPE_UNSUPPORTED', detail: transportCode };
   }
   return undefined;
 }
