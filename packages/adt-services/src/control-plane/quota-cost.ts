@@ -76,7 +76,14 @@ export function resolveControlPlaneInventoryCost(input: {
   // weighted cost or one unweighted inventory-backed unit.
   let cost = 0;
   for (const inventoryEntryId of ids) {
-    cost += weightedForEntry(inventoryEntryId)?.cost ?? 1;
+    const contribution = weightedForEntry(inventoryEntryId)?.cost ?? 1;
+    if (cost > Number.MAX_SAFE_INTEGER - contribution) {
+      return {
+        indeterminateReason:
+          'Weighted composite cost exceeds the safe integer range and cannot be represented exactly.',
+      };
+    }
+    cost += contribution;
   }
   return { cost };
 }
@@ -100,11 +107,13 @@ export function controlPlaneInvocationsAreMutationRelevant(
   invocations: readonly WriteSafetyOperationInvocation[],
 ): boolean | undefined {
   let sawKnownReadOnly = false;
+  let sawUnknown = false;
   for (const invocation of invocations) {
     const mutation = invocationHasMutationRisk(invocation);
-    if (mutation === undefined) return undefined;
-    if (mutation) return true;
-    sawKnownReadOnly = true;
+    if (mutation === true) return true;
+    if (mutation === undefined) sawUnknown = true;
+    else sawKnownReadOnly = true;
   }
+  if (sawUnknown) return undefined;
   return sawKnownReadOnly ? false : undefined;
 }

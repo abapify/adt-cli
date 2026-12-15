@@ -90,6 +90,10 @@ export interface ControlPlaneQuotaStoreAdmissionResult {
   readonly rejection?: ControlPlaneQuotaConsumptionRejection;
   /** True when the atomic transaction did not mutate state because evidence freshness failed. */
   readonly staleEvidence?: boolean;
+  /** True when the transaction was not executed before its exclusive validity deadline. */
+  readonly transactionExpired?: boolean;
+  /** True when expiry came from the deterministic authority valid-before boundary rather than fixed-window input. */
+  readonly authorityExpired?: boolean;
 }
 
 export interface ControlPlaneQuotaReservationPart {
@@ -100,6 +104,8 @@ export interface ControlPlaneQuotaReservationPart {
   readonly windowStartSeconds: number;
   readonly windowSeconds: number;
   readonly cost: number;
+  /** True when this reserved part must keep strict freshness enforcement at commit even if current role selection has expired. */
+  readonly strictAccounting?: boolean;
 }
 
 export interface ControlPlaneQuotaStoreReservationResult {
@@ -107,6 +113,10 @@ export interface ControlPlaneQuotaStoreReservationResult {
   readonly evidence: ControlPlaneQuotaStoreEvidence;
   readonly rejection?: ControlPlaneQuotaConsumptionRejection;
   readonly staleEvidence?: boolean;
+  /** True when the reservation transaction was not executed before fixed-window, reservation, or authority validity expired. */
+  readonly transactionExpired?: boolean;
+  /** True when expiry came from the deterministic authority valid-before boundary rather than fixed-window input. */
+  readonly authorityExpired?: boolean;
 }
 
 export type ControlPlaneQuotaReservationTerminalReason =
@@ -131,13 +141,21 @@ export interface ControlPlaneQuotaReservationCommitResult {
   readonly staleEvidence?: boolean;
 }
 
+export interface ControlPlaneQuotaConsumptionInput {
+  readonly parts: readonly ControlPlaneQuotaReservationPart[];
+  readonly now: string;
+  readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+  /** Optional trusted clock evaluated inside the serialized transaction rather than at caller submission time. */
+  readonly transactionNow?: () => string;
+  /** Exclusive instant before which the transaction must execute, such as deterministic authority expiry. */
+  readonly validBefore?: string;
+}
+
 export interface ControlPlaneQuotaWindowedStore {
   readonly evidenceKind: ControlPlaneQuotaStoreEvidence['storeKind'];
   readonly evidenceClass: ControlPlaneQuotaStoreEvidence['evidenceClass'];
   consumeAtomically(
-    parts: readonly ControlPlaneQuotaReservationPart[],
-    now: string,
-    evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement,
+    input: ControlPlaneQuotaConsumptionInput,
   ): Promise<ControlPlaneQuotaStoreAdmissionResult>;
   reserveAtomically(input: {
     readonly reservationId: string;
@@ -145,6 +163,12 @@ export interface ControlPlaneQuotaWindowedStore {
     readonly expiresAt: string;
     readonly now: string;
     readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+    /** Persisted strict-evidence horizon for the reserved constraints, reapplied at commit time. */
+    readonly strictEvidenceMaxStalenessSeconds?: number;
+    /** Optional trusted clock evaluated inside the serialized transaction rather than at caller submission time. */
+    readonly transactionNow?: () => string;
+    /** Exclusive instant before which the reservation transaction must execute, such as deterministic authority expiry. */
+    readonly validBefore?: string;
   }): Promise<ControlPlaneQuotaStoreReservationResult>;
   /** Atomically consume SAP-start windows and commit an existing mutation reservation. */
   consumeAndCommitReservationAtomically(input: {
@@ -152,9 +176,15 @@ export interface ControlPlaneQuotaWindowedStore {
     readonly parts: readonly ControlPlaneQuotaReservationPart[];
     readonly now: string;
     readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+    /** Optional trusted clock evaluated inside the serialized transaction rather than at caller submission time. */
+    readonly transactionNow?: () => string;
+    /** Exclusive instant before which the transaction must execute, such as deterministic authority expiry. */
+    readonly validBefore?: string;
   }): Promise<
     ControlPlaneQuotaReservationCommitResult & {
       readonly rejection?: ControlPlaneQuotaConsumptionRejection;
+      readonly transactionExpired?: boolean;
+      readonly authorityExpired?: boolean;
     }
   >;
   voidReservation(
@@ -194,7 +224,8 @@ export interface ControlPlaneQuotaApplicabilityEvidence {
     | 'CONTROL_PLANE_QUOTA_OPERATOR_DISABLED'
     | 'CONTROL_PLANE_QUOTA_POLICY_INACTIVE'
     | 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY'
-    | 'CONTROL_PLANE_QUOTA_ADMISSION_KIND_NOT_APPLICABLE';
+    | 'CONTROL_PLANE_QUOTA_ADMISSION_KIND_NOT_APPLICABLE'
+    | 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE';
   readonly enforcementEvidence?:
     | 'process_local_exact'
     | 'bounded_local_approximation'

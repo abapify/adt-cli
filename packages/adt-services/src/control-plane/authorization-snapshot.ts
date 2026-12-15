@@ -4,6 +4,7 @@ import {
   digestControlPlaneJson,
 } from './canonical';
 import { validateControlPlaneCanonicalPrincipal } from './identity-roles';
+import { controlPlaneAccountingPrincipalIdentity } from './quota-principal';
 import { freezeControlPlaneData } from './runtime-freeze';
 import type {
   ControlPlaneActiveBundleAuthority,
@@ -43,6 +44,16 @@ function sameCanonicalPrincipal(
   right: ControlPlaneCanonicalPrincipal,
 ): boolean {
   return canonicalPrincipalKey(left) === canonicalPrincipalKey(right);
+}
+
+function sameAccountingPrincipalIdentity(
+  left: ControlPlaneCanonicalPrincipal,
+  right: ControlPlaneCanonicalPrincipal,
+): boolean {
+  return (
+    canonicalPrincipalKey(controlPlaneAccountingPrincipalIdentity(left)) ===
+    canonicalPrincipalKey(controlPlaneAccountingPrincipalIdentity(right))
+  );
 }
 
 function isSupportedEvidenceType(
@@ -156,17 +167,29 @@ export function computeControlPlaneEffectiveRoleFingerprint(input: {
   });
 }
 
-function matchingRoleAssignments(input: {
+function matchingAssignments(input: {
   readonly activation?: ControlPlaneActiveBundleAuthority;
   readonly evidence?: ControlPlaneTrustedPrincipalEvidence;
   readonly principal: ControlPlaneCanonicalPrincipal;
+  readonly matches: (
+    assignment: ControlPlaneCanonicalPrincipal,
+    principal: ControlPlaneCanonicalPrincipal,
+  ) => boolean;
 }): readonly ControlPlaneRoleAssignment[] {
   if (input.evidence === undefined) return [];
   const assignments =
     input.activation?.bundle.payloads.identityRoleScopes.assignments ?? [];
   return assignments.filter((assignment) =>
-    sameCanonicalPrincipal(assignment.principal, input.principal),
+    input.matches(assignment.principal, input.principal),
   );
+}
+
+function matchingRoleAssignments(input: {
+  readonly activation?: ControlPlaneActiveBundleAuthority;
+  readonly evidence?: ControlPlaneTrustedPrincipalEvidence;
+  readonly principal: ControlPlaneCanonicalPrincipal;
+}): readonly ControlPlaneRoleAssignment[] {
+  return matchingAssignments({ ...input, matches: sameCanonicalPrincipal });
 }
 
 type EvidenceSnapshotFields =
@@ -256,6 +279,12 @@ export function createControlPlaneAuthorizationSnapshot(input: {
     evidence,
     principal,
   });
+  const quotaAssignments = matchingAssignments({
+    activation: input.activation,
+    evidence,
+    principal,
+    matches: sameAccountingPrincipalIdentity,
+  });
   const effectiveRoleFingerprint = computeControlPlaneEffectiveRoleFingerprint({
     principal,
     assignments,
@@ -269,6 +298,7 @@ export function createControlPlaneAuthorizationSnapshot(input: {
     createdAt: input.now,
     deployment: input.deployment,
     roleAssignments: assignments,
+    quotaRoleAssignments: quotaAssignments,
     effectiveRoleFingerprint,
   };
   if (input.activation === undefined) {

@@ -105,9 +105,10 @@ export class ControlPlaneConcurrencyLeaseAllocator {
     requirements: readonly ControlPlaneConcurrencyLeaseRequirement[],
   ): readonly ControlPlaneConcurrencyLeaseRequirement[] {
     const unique = new Map(
-      requirements.map(
-        (requirement) => [requirement.keyDigest, requirement] as const,
-      ),
+      requirements.map((requirement) => {
+        const captured = Object.freeze({ ...requirement });
+        return [captured.keyDigest, captured] as const;
+      }),
     );
     return Object.freeze([...unique.values()]);
   }
@@ -218,7 +219,7 @@ function selectedLeaseRefs(
 } {
   const ceilingRefs = new Set<string>();
   const quotaRefs = new Set<string>();
-  for (const assignment of snapshot.roleAssignments) {
+  for (const assignment of snapshot.quotaRoleAssignments) {
     if (!controlPlaneAssignmentIsCurrent(assignment, snapshot, nowMs)) {
       continue;
     }

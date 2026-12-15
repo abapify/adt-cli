@@ -35,9 +35,15 @@ export class ControlPlaneSapNetworkStartAdmissionRunner {
     if (decision.decision === 'deny') {
       throw new ControlPlaneSapNetworkStartDeniedError(decision);
     }
-    // Admission is immediately before caller-owned network work. If the
-    // attempt fails after this point, consumption stands because network work
-    // was actually started; denial before this line consumes no SAP-start unit.
+    const authorityBoundary =
+      await this.accountant.revalidateSapNetworkStartAuthority(admission);
+    if (authorityBoundary.decision === 'deny') {
+      throw new ControlPlaneSapNetworkStartDeniedError(authorityBoundary);
+    }
+    // The final authority check and this call have no intervening await. If
+    // the attempt fails after this point, consumption stands because network
+    // work was actually started; denial before this line consumes no SAP-start
+    // unit unless admission already committed conservative exposure evidence.
     return await startNetworkAttempt();
   }
 }

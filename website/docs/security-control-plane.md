@@ -212,10 +212,13 @@ The proposed admission order is:
 9. SAP network start.
 
 Windowed ceilings and quotas covering the same event are one atomic admission
-decision, not independent partial consumes. Distributed strict modes need a
-single reservation envelope or compensating void/reconciliation evidence; a
-partial commit must not leak allowance or make a denied invocation look
-admitted. Concurrency and session slots are acquire/release leases, not
+decision, not independent partial consumes. Evidence freshness, fixed-window
+currency, deterministic authority expiry, and capacity are evaluated at
+serialized transaction execution time rather than merely caller submission
+time. Distributed strict modes need a single reservation envelope or
+compensating void/reconciliation evidence; a partial commit must not leak
+allowance or make a denied invocation look admitted. Concurrency and session
+slots are acquire/release leases captured immutably at acquisition, not
 windowed quota refunds.
 
 A client retry is a new invocation unless a future versioned idempotency
@@ -248,9 +251,11 @@ is local to one runtime instance. If several independent instances use the
 same nominal limit, aggregate exposure is approximately the number of instances
 multiplied by each instance's configured `localAllocation` or local ceiling,
 plus explicitly labeled reconciliation lag; it must never be presented as exact
-global usage. The mock distributed store proves transaction semantics only in
-an emulator. Unknown global usage after an offline evidence window expires is
-unknown, not zero.
+global usage. The mock distributed store and its failure controls are exposed
+only through the explicit `@abapify/adt-services/testing` test surface, not the
+production root API. It proves transaction semantics only in an emulator.
+Unknown global usage after an offline evidence window expires is unknown, not
+zero.
 
 The in-memory ledger is exact only while that process remains alive. A process
 restart or crash loses local window and reservation state; that restart is an
@@ -263,9 +268,14 @@ MCP invocation-dispatch quota can run as an additional pre-write-safety
 narrowing layer only after trusted outer admission has passed, so an
 unauthenticated or edge-denied caller cannot burn a victim principal's quota.
 Mutation-reservation finalization and SAP network-start production transport
-wiring are not claimed there. The explicit network-start
-adapter is tested at a mock transport seam and must be composed once per real
-network attempt by any future production transport integration.
+wiring are not claimed there. The explicit network-start adapter is tested at a
+mock transport seam and must be composed once per real network attempt by any
+future production transport integration. It enforces deterministic authority
+expiry inside the serialized accounting transaction and performs a final
+post-admission authority check before invoking caller-owned network work. If
+authority expires in that final gap, dispatch is denied; already committed
+accounting is conservative exposure evidence, not proof that network work
+started, and rollback is not fabricated.
 
 ## Dynamic tool pruning
 

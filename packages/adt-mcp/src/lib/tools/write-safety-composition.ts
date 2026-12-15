@@ -18,10 +18,12 @@ export interface McpWriteSafetyInvocationHooks {
 /** Backward-compatible composition seams around write-safety admission. */
 export interface McpWriteSafetyCompositionOptions {
   /**
-   * Creates hooks once for an admitted invocation. Use this when separate
-   * post-admission and effective-transport checks must bind the same
-   * invocation-scoped evidence; it takes precedence over the corresponding
-   * top-level hook for that invocation.
+   * Creates hooks once at the start of registered tool dispatch, before any
+   * pre-write admission hook runs. Use this when pre-write, post-write-safety,
+   * and effective-transport checks must bind the same invocation-scoped
+   * evidence; the resulting per-invocation hook takes precedence over the
+   * corresponding top-level hook. Trusted outer `beforeWriteSafety` still runs
+   * before the invocation-scoped pre-write hook.
    */
   readonly invocationHooks?: (
     input: McpToolCallAdmissionInput,

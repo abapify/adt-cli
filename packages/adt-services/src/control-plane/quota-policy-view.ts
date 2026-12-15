@@ -55,10 +55,12 @@ function ceilingDimensionForAdmissionKind(
   return 'invocation_dispatch';
 }
 
-const WINDOWED_QUOTA_DIMENSIONS = new Set<ControlPlanePolicyDimension>([
+const WINDOWED_ACCOUNTING_DIMENSIONS = new Set<ControlPlanePolicyDimension>([
   'invocation_dispatch',
   'sap_network_start',
   'mutation_dispatch',
+  'sap_request_rate',
+  'mutation_admission',
 ]);
 
 const LEASE_DIMENSIONS = new Set<ControlPlanePolicyDimension>([
@@ -79,7 +81,7 @@ function selectedRefs(
   key: 'quotaProfileRefs' | 'serverCeilingProfileRefs',
 ): ReadonlySet<string> {
   const refs = new Set<string>();
-  for (const assignment of snapshot.roleAssignments) {
+  for (const assignment of snapshot.quotaRoleAssignments) {
     if (!controlPlaneAssignmentIsCurrent(assignment, snapshot, nowMs)) {
       continue;
     }
@@ -154,14 +156,28 @@ function policyDimensionRecords(
   ]);
 }
 
-function relevantWindowedDimension(
+export function windowedDimensionRelevantForAdmissionKind(input: {
+  readonly policyFamily: 'quotaPolicy' | 'serverCeilings';
+  readonly dimension: ControlPlanePolicyDimension;
+  readonly admissionKind: ControlPlaneQuotaAdmissionKind;
+}): boolean {
+  if (input.policyFamily === 'serverCeilings') {
+    return (
+      input.dimension === ceilingDimensionForAdmissionKind(input.admissionKind)
+    );
+  }
+  return input.dimension === input.admissionKind;
+}
+
+export function relevantWindowedDimension(
   record: ControlPlanePolicyDimensionRecord,
   admissionKind: ControlPlaneQuotaAdmissionKind,
 ): boolean {
-  if (record.policyFamily === 'serverCeilings') {
-    return record.dimension === ceilingDimensionForAdmissionKind(admissionKind);
-  }
-  return record.dimension === admissionKind;
+  return windowedDimensionRelevantForAdmissionKind({
+    policyFamily: record.policyFamily,
+    dimension: record.dimension,
+    admissionKind,
+  });
 }
 
 function constraintCandidate(
@@ -205,8 +221,7 @@ function dimensionImplementedButNotForAdmission(
 ): boolean {
   return (
     LEASE_DIMENSIONS.has(record.dimension) ||
-    (record.policyFamily === 'quotaPolicy' &&
-      WINDOWED_QUOTA_DIMENSIONS.has(record.dimension))
+    WINDOWED_ACCOUNTING_DIMENSIONS.has(record.dimension)
   );
 }
 

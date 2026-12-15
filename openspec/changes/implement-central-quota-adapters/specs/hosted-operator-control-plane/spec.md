@@ -2,7 +2,7 @@
 
 ### Requirement: Atomic governed admission accounting
 
-The runtime SHALL evaluate applicable windowed ceilings and quotas for one admission event atomically. Only role-referenced active profiles apply, and denial SHALL leave no partial durable consumption.
+The runtime SHALL evaluate applicable windowed ceilings and quotas for one admission event atomically. Only role-referenced active profiles apply, and denial SHALL leave no partial durable consumption. Evidence freshness, fixed-window currency, deterministic authority deadlines, and capacity SHALL be evaluated at serialized transaction execution time rather than merely at caller submission time.
 
 #### Scenario: Atomic multi-constraint success
 
@@ -18,6 +18,13 @@ The runtime SHALL evaluate applicable windowed ceilings and quotas for one admis
 - **WHEN** invocation dispatch admission is evaluated
 - **THEN** the decision is denied
 - **THEN** no applicable constraint records durable consumption for that denied event
+
+#### Scenario: Serialized transaction-time expiry consumes nothing
+
+- **GIVEN** caller-computed fixed-window accounting input was current when admission started
+- **WHEN** the serialized store transaction executes after that fixed window or deterministic authority deadline expired
+- **THEN** the transaction fails closed without consumption or commit
+- **THEN** stale-window allowance is not consumed as though submission time were transaction time
 
 #### Scenario: Ordinary client retry is a separate admission
 
@@ -55,7 +62,8 @@ Windowed accounting keys SHALL be canonical collision-resistant tuples or digest
 - **GIVEN** the same kind/issuer/proxy namespace/tenant/subject principal consumes allowance in one fixed window
 - **WHEN** a later admission presents different credential assurance or client attestation metadata for that same stable subject
 - **THEN** principal-scoped accounting uses the same allowance bucket
-- **THEN** reauthentication metadata does not reset or duplicate the principal's allowance
+- **THEN** quota/ceiling profile selection continues to use the stable accounting principal identity while write-authority role matching remains exact
+- **THEN** reauthentication metadata does not reset, duplicate, or silently remove the principal's restrictive allowance
 
 #### Scenario: Expired buckets are bounded without resetting live windows
 
@@ -71,9 +79,16 @@ Windowed accounting keys SHALL be canonical collision-resistant tuples or digest
 - **THEN** the transaction fails closed before any consumption
 - **THEN** existing live buckets are not evicted or reset to make room
 
+#### Scenario: Outstanding reservation capacity fails closed
+
+- **GIVEN** deterministic outstanding-reservation capacity is fully occupied
+- **WHEN** another mutation reservation transaction is evaluated
+- **THEN** the transaction fails closed before creating reservation state
+- **THEN** memory growth is bounded without silently dropping or rewriting existing reservation evidence
+
 ### Requirement: Baseline and weighted accounting costs
 
-Each dimension SHALL have an inherent baseline cost of one unit per admission event. Exact inventory SHALL be required only for weighted override resolution. Indeterminate weighted applicability SHALL fail closed before consumption.
+Each dimension SHALL have an inherent baseline cost of one unit per admission event. Exact inventory SHALL be required only for weighted override resolution. Indeterminate, overflowing, or order-dependent weighted cost evidence SHALL fail closed before consumption and SHALL NOT remain green enforcement evidence.
 
 #### Scenario: Server-ceiling-only admission uses baseline cost
 
@@ -109,9 +124,16 @@ Each dimension SHALL have an inherent baseline cost of one unit per admission ev
 - **THEN** admission is denied before consumption
 - **THEN** the operation is not admitted as zero-cost
 
+#### Scenario: Weighted overflow and unknown evidence fail closed deterministically
+
+- **GIVEN** weighted exact costs cannot be summed within the safe integer range or unknown evidence precedes a later exact mutation entry
+- **WHEN** admission accounting derives cost or mutation relevance
+- **THEN** overflow is cost-indeterminate and mutation relevance does not depend on input ordering
+- **THEN** admission cannot proceed with arbitrary, truncated, or falsely green cost evidence
+
 ### Requirement: Mutation reservation lifecycle is truthful and runtime-owned
 
-Mutation reservations SHALL use trusted runtime-generated IDs and truthful reserve, commit, void, expire, and reconcile semantics. Commit SHALL occur only for actual admitted SAP network-start evidence.
+Mutation reservations SHALL use trusted runtime-generated IDs and truthful reserve, commit, void, expire, and reconcile semantics. Commit SHALL occur only for actual admitted SAP network-start evidence. A reservation SHALL contain at least one windowed part, SHALL persist strict-evidence requirements for commit even if assignment selection later expires, and SHALL report cleanup outcomes truthfully rather than claiming a void that the store did not confirm.
 
 #### Scenario: Reservation commits only at actual network start
 
@@ -143,6 +165,26 @@ Mutation reservations SHALL use trusted runtime-generated IDs and truthful reser
 - **THEN** the terminal evidence remains `expired_unreconciled`
 - **THEN** the later finalization does not rewrite history as though the reservation had been active until that later instant
 
+#### Scenario: Reserved strict freshness survives assignment-selection expiry
+
+- **GIVEN** a strict mutation reservation was created while its selecting assignment was current
+- **WHEN** commit is evaluated after that assignment-selection freshness boundary expires but before reservation expiry
+- **THEN** the strict accounting freshness requirement persisted with the reservation still applies inside the atomic commit transaction
+- **THEN** stale evidence cannot commit merely because current role selection no longer recomputes that constraint
+
+#### Scenario: Cleanup outcome is truthful
+
+- **GIVEN** network-start or downstream admission is denied for an existing reservation
+- **WHEN** reservation cleanup succeeds, finds the reservation already expired/unknown, or cannot be confirmed because accounting is unavailable
+- **THEN** denial evidence describes the actual cleanup outcome
+- **THEN** the primary denial is preserved and unconfirmed cleanup remains pending rather than being reported as a successful void
+
+#### Scenario: Empty reservation is invalid
+
+- **GIVEN** mutation reservation creation is attempted
+- **WHEN** no windowed accounting part would be reserved
+- **THEN** the implementation does not create empty untracked reservation state
+
 #### Scenario: No applicable mutation window requires no reservation
 
 - **GIVEN** current authority exists and exact inventory evidence proves mutation relevance
@@ -167,7 +209,7 @@ Mutation reservations SHALL use trusted runtime-generated IDs and truthful reser
 
 ### Requirement: SAP network-start accounting is temporal and evidence-bound
 
-SAP network-start allowance SHALL be consumed only for actual SAP network starts. Internal SAP transport retries SHALL consume additional network-start cost or explicit retry reservation cost. Before consuming network-start allowance or committing a mutation reservation, the implementation SHALL re-evaluate current bundle authority at actual network-start time. Expired or stale authority SHALL deny and void the reservation rather than commit it.
+SAP network-start allowance SHALL be consumed only for actual SAP network starts. Internal retries SHALL consume additional cost or explicit retry reservation cost. Bundle authority SHALL be re-evaluated at network-start time and inside the serialized accounting transaction. Stale authority SHALL deny every network start and SHALL void or truthfully reconcile a reservation rather than commit it. The explicit runner SHALL recheck authority immediately before caller-owned network work.
 
 #### Scenario: Pre-client denial consumes no SAP-start unit
 
@@ -180,7 +222,21 @@ SAP network-start allowance SHALL be consumed only for actual SAP network starts
 - **GIVEN** a mutation reservation was created while authority was current
 - **WHEN** actual SAP network-start admission runs after bundle authority or its permitted offline window expired
 - **THEN** the network start is denied
-- **THEN** the mutation reservation is voided rather than committed
+- **THEN** the mutation reservation is voided or truthfully reported as already expired/pending reconciliation rather than committed
+
+#### Scenario: Unreserved network start is also denied when authority is stale
+
+- **GIVEN** no mutation reservation is attached to a network-start admission
+- **WHEN** bundle authority or its permitted offline window is no longer current at network-start time
+- **THEN** the network start is denied
+- **THEN** stale authority is not treated as unenforced permission to dispatch
+
+#### Scenario: Post-admission authority boundary is rechecked before network work
+
+- **GIVEN** SAP network-start accounting was admitted in an awaited async transaction
+- **WHEN** authority expires before the explicit runner invokes caller-owned network work
+- **THEN** the runner denies the network callback
+- **THEN** any already committed accounting is reported as conservative exposure evidence rather than green proof that network work started
 
 #### Scenario: Internal retry is not invisible
 
@@ -264,9 +320,16 @@ Applicability evidence SHALL enumerate relevant policy dimensions and declared s
 - **THEN** the dimension is reported as unenforced because the surface is unwired
 - **THEN** the evidence does not claim green enforcement
 
+#### Scenario: Implemented windowed ceiling is not misreported unsupported for another admission kind
+
+- **GIVEN** a server-ceiling dimension has implemented windowed accounting for SAP request rate or mutation admission
+- **WHEN** evidence is produced for a different admission kind
+- **THEN** it is reported as not applicable for that admission kind
+- **THEN** it is not misreported as an unsupported unimplemented dimension
+
 ### Requirement: Instantaneous concurrency uses additive acquire-release leases
 
-SAP and session concurrency controls SHALL use acquire/release leases rather than windowed quota refunds. Multi-resource lease acquisition SHALL be atomic, ordered deterministically, exactly-once release, and composable with existing local SAP concurrency mechanisms. Cancellation while queued SHALL consume no lease. Central lease composition SHALL NOT replace or weaken existing local semaphores.
+SAP and session concurrency controls SHALL use acquire/release leases rather than windowed quota refunds. Multi-resource lease acquisition SHALL be atomic, deterministic, exactly-once release, immutable after capture, and composable with existing local SAP concurrency mechanisms. Cancellation while queued SHALL consume no lease. Central lease composition SHALL NOT replace or weaken existing local semaphores.
 
 #### Scenario: Lease release is exactly once
 
@@ -319,4 +382,5 @@ Central quota accounting SHALL remain an additional narrowing layer after or aro
 - **GIVEN** tests pass against the reference mock distributed-store adapter
 - **WHEN** implementation evidence is reported
 - **THEN** the evidence is labeled as mock or emulator adapter evidence
+- **THEN** the mock store and failure controls remain outside the production root API surface
 - **THEN** no production distributed-service availability, consistency, or deployment readiness is claimed

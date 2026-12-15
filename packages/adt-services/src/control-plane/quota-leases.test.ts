@@ -43,6 +43,27 @@ describe('control-plane concurrency leases', () => {
     expect(allocator.waiting).toBe(0);
   });
 
+  it('copies caller-owned requirement objects before retaining them', async () => {
+    const allocator = new ControlPlaneConcurrencyLeaseAllocator();
+    const callerOwned = {
+      keyDigest: 'mutable-a',
+      limit: 1,
+      dimension: 'sap_concurrency' as const,
+      profileId: 'fixture-profile',
+    };
+    const lease = await allocator.acquire([callerOwned]);
+    callerOwned.keyDigest = 'mutated-after-acquire';
+    callerOwned.limit = 0;
+
+    expect(lease.requirements).toEqual([
+      expect.objectContaining({ keyDigest: 'mutable-a', limit: 1 }),
+    ]);
+    lease.release();
+    await expect(
+      allocator.acquire([requirement('mutable-a')]),
+    ).resolves.toBeDefined();
+  });
+
   it('queued cancellation consumes no lease and does not erase another grant', async () => {
     const allocator = new ControlPlaneConcurrencyLeaseAllocator();
     const held = await allocator.acquire([requirement('a')]);
@@ -129,6 +150,22 @@ describe('control-plane concurrency leases', () => {
     expect(
       controlPlaneConcurrencyLeaseRequirements({
         ...input,
+        now: CONTROL_PLANE_FIXTURE_NOW,
+      }).length,
+    ).toBeGreaterThan(0);
+    const rotatedEvidenceSnapshot = runtime.createAuthorizationSnapshot({
+      trustedPrincipalEvidence: {
+        ...trustedPrincipalEvidence,
+        principal: {
+          ...trustedPrincipalEvidence.principal,
+          credentialAssurance: 'rotated-assurance',
+        },
+      },
+    });
+    expect(
+      controlPlaneConcurrencyLeaseRequirements({
+        ...input,
+        snapshot: rotatedEvidenceSnapshot,
         now: CONTROL_PLANE_FIXTURE_NOW,
       }).length,
     ).toBeGreaterThan(0);

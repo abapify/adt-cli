@@ -3,7 +3,6 @@ import {
   ControlPlaneBundleRuntime,
   ControlPlaneQuotaAccountant,
   InMemoryControlPlaneQuotaStore,
-  MockDistributedControlPlaneQuotaStore,
   controlPlaneInvocationsAreMutationRelevant,
   ControlPlaneSapNetworkStartAdmissionRunner,
   ControlPlaneSapNetworkStartDeniedError,
@@ -11,6 +10,7 @@ import {
   type ControlPlaneQuotaAdmissionInput,
   type ControlPlaneTrustedPrincipalEvidence,
 } from './index';
+import { MockDistributedControlPlaneQuotaStore } from './quota-store-mock';
 import {
   createControlPlaneTestFixture,
   CONTROL_PLANE_FIXTURE_NOW,
@@ -160,11 +160,58 @@ function admissionInput(
   };
 }
 
+class ClockAdvancingAfterTransactionStore extends InMemoryControlPlaneQuotaStore {
+  #advanceNextTransaction = false;
+
+  constructor(private readonly advanceClock: () => void) {
+    super();
+  }
+
+  advanceNextTransaction(): void {
+    this.#advanceNextTransaction = true;
+  }
+
+  protected override async serialized<T>(operation: () => T): Promise<T> {
+    return await super.serialized(() => {
+      const result = operation();
+      if (this.#advanceNextTransaction) {
+        this.#advanceNextTransaction = false;
+        this.advanceClock();
+      }
+      return result;
+    });
+  }
+}
+
+class ClockAdvancingTransactionStore extends InMemoryControlPlaneQuotaStore {
+  #advanceNextTransaction = false;
+
+  constructor(private readonly advanceClock: () => void) {
+    super();
+  }
+
+  advanceNextTransaction(): void {
+    this.#advanceNextTransaction = true;
+  }
+
+  protected override async serialized<T>(operation: () => T): Promise<T> {
+    return await super.serialized(() => {
+      if (this.#advanceNextTransaction) {
+        this.#advanceNextTransaction = false;
+        this.advanceClock();
+      }
+      return operation();
+    });
+  }
+}
+
 function createAccountant(input: {
   fixture: Fixture;
   clock: () => string;
   store?:
-    InMemoryControlPlaneQuotaStore | MockDistributedControlPlaneQuotaStore;
+    | InMemoryControlPlaneQuotaStore
+    | MockDistributedControlPlaneQuotaStore
+    | ClockAdvancingTransactionStore;
   reservationIdFactory?: () => string;
 }) {
   return new ControlPlaneQuotaAccountant({
@@ -182,6 +229,29 @@ function createAccountant(input: {
 }
 
 describe('control-plane quota windowed accounting', () => {
+  it('rejects non-finite strict accounting staleness configuration', () => {
+    const fixture = createControlPlaneTestFixture();
+    const base = {
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: fixture.validationInput.deployment,
+      clock: () => CONTROL_PLANE_FIXTURE_NOW,
+      runtimeInstanceId: 'runtime-test-instance',
+      wiredSurfaces: ['mcp_http' as const],
+    };
+    for (const strictAccountingMaxStalenessSeconds of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      expect(
+        () =>
+          new ControlPlaneQuotaAccountant({
+            ...base,
+            strictAccountingMaxStalenessSeconds,
+          }),
+      ).toThrow('finite and non-negative');
+    }
+  });
+
   it('counts each ordinary client retry as a separate dispatch admission', async () => {
     const fixture = createControlPlaneTestFixture();
     const bundle = signedMutation(fixture, (unsigned) => {
@@ -391,7 +461,7 @@ describe('control-plane quota windowed accounting', () => {
       const payloads = payloadsOf(unsigned);
       payloads.serverCeilings.profiles[0].ceilings = [
         {
-          dimension: 'edge_admission_rate',
+          dimension: 'sap_request_rate',
           limit: 10,
           windowSeconds: 60,
           surfaces: ['mcp_http'],
@@ -448,6 +518,11 @@ describe('control-plane quota windowed accounting', () => {
         }),
         expect.objectContaining({
           reasonCode: 'CONTROL_PLANE_QUOTA_SURFACE_NOT_APPLICABLE',
+          status: 'not_applicable',
+        }),
+        expect.objectContaining({
+          dimension: 'sap_request_rate',
+          reasonCode: 'CONTROL_PLANE_QUOTA_ADMISSION_KIND_NOT_APPLICABLE',
           status: 'not_applicable',
         }),
       ]),
@@ -554,6 +629,17 @@ describe('control-plane quota windowed accounting', () => {
       decision: 'deny',
       reasonCode: 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
     });
+    expect(
+      unknown.applicability.find(
+        (entry) =>
+          entry.dimension === 'invocation_dispatch' &&
+          entry.policyFamily === 'quotaPolicy' &&
+          entry.surface === 'mcp_http',
+      ),
+    ).toMatchObject({
+      status: 'unenforced',
+      reasonCode: 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
+    });
     await expect(
       accountant.admitInvocationDispatch(admissionInput(snapshot)),
     ).resolves.toMatchObject({ decision: 'allow' });
@@ -566,6 +652,50 @@ describe('control-plane quota windowed accounting', () => {
     expect(compositeUnknown.reasonCode).toBe(
       'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
     );
+  });
+
+  it('fails closed before a weighted composite cost exceeds safe integer representation', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const bundle = signedMutation(fixture, (unsigned) => {
+      const payloads = payloadsOf(unsigned);
+      payloads.serverCeilings.profiles[0].ceilings = [INERT_CEILING];
+      payloads.quotaPolicy.profiles[0].dimensions = [
+        {
+          dimension: 'invocation_dispatch',
+          mode: 'strict_governed',
+          limit: 10,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      payloads.quotaPolicy.weightedCosts = [
+        {
+          inventoryEntryId: 'sap.repository.object.write',
+          dimension: 'invocation_dispatch',
+          cost: Number.MAX_SAFE_INTEGER,
+        },
+        {
+          inventoryEntryId: 'sap.repository.object.create',
+          dimension: 'invocation_dispatch',
+          cost: Number.MAX_SAFE_INTEGER,
+        },
+      ];
+    });
+    const time = mutableClock();
+    const snapshot = createSnapshot(fixture, time.clock, bundle);
+    const accountant = createAccountant({ fixture, clock: time.clock });
+
+    await expect(
+      accountant.admitInvocationDispatch(
+        admissionInput(snapshot, [
+          updateSourceInvocation,
+          createPackageInvocation,
+        ]),
+      ),
+    ).resolves.toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
+    });
   });
 
   it('does not merge deployment-scoped accounting keys across distinct deployments', async () => {
@@ -631,34 +761,29 @@ describe('control-plane quota windowed accounting', () => {
 
   it('does not split principal quota across credential assurance metadata', async () => {
     const fixture = createControlPlaneTestFixture();
-    const bundleForAssurance = (credentialAssurance: string) =>
-      signedMutation(fixture, (unsigned) => {
-        const payloads = payloadsOf(unsigned);
-        payloads.quotaPolicy.profiles[0].dimensions = [
-          {
-            dimension: 'invocation_dispatch',
-            mode: 'strict_governed',
-            limit: 1,
-            windowSeconds: 60,
-            surfaces: ['mcp_http'],
-          },
-        ];
-        const roles = (unsigned.payloads as Record<string, unknown>)
-          .identityRoleScopes as {
-          assignments: { principal: Record<string, unknown> }[];
-        };
-        roles.assignments[0].principal = {
-          ...roles.assignments[0].principal,
-          credentialAssurance,
-        };
-      });
+    const bundle = signedMutation(fixture, (unsigned) => {
+      const payloads = payloadsOf(unsigned);
+      payloads.quotaPolicy.profiles[0].dimensions = [
+        {
+          dimension: 'invocation_dispatch',
+          mode: 'strict_governed',
+          limit: 1,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      const roles = (unsigned.payloads as Record<string, unknown>)
+        .identityRoleScopes as {
+        assignments: { principal: Record<string, unknown> }[];
+      };
+      roles.assignments[0].principal = {
+        ...roles.assignments[0].principal,
+        credentialAssurance: 'password',
+      };
+    });
     const time = mutableClock();
     const snapshotForAssurance = (credentialAssurance: string) => {
-      const runtime = createRuntime(
-        fixture,
-        time.clock,
-        bundleForAssurance(credentialAssurance),
-      );
+      const runtime = createRuntime(fixture, time.clock, bundle);
       const base = fixturePrincipalEvidence();
       return runtime.createAuthorizationSnapshot({
         trustedPrincipalEvidence: {
@@ -687,7 +812,11 @@ describe('control-plane quota windowed accounting', () => {
 });
 
 describe('control-plane mutation reservation accounting', () => {
-  function mutationBundle(fixture: Fixture, mutationLimit = 4) {
+  function mutationBundle(
+    fixture: Fixture,
+    mutationLimit = 4,
+    postMutate?: (unsigned: Record<string, unknown>) => void,
+  ) {
     return signedMutation(fixture, (unsigned) => {
       const payloads = payloadsOf(unsigned);
       payloads.serverCeilings.profiles[0].ceilings = [
@@ -720,6 +849,7 @@ describe('control-plane mutation reservation accounting', () => {
           surfaces: ['mcp_http'],
         },
       ];
+      postMutate?.(unsigned);
     });
   }
 
@@ -766,6 +896,24 @@ describe('control-plane mutation reservation accounting', () => {
       quota: { decision: 'allow', reasonCode: 'CONTROL_PLANE_QUOTA_ALLOWED' },
     });
     expect(result.reservation).toBeUndefined();
+  });
+
+  it('clamps very large reservation TTLs before calendar serialization', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock });
+
+    await expect(
+      accountant.reserveMutationDispatch({
+        ...admissionInput(snapshot),
+        reservationTtlSeconds: Number.MAX_SAFE_INTEGER,
+      }),
+    ).resolves.toMatchObject({ decision: 'allow' });
   });
 
   it('uses runtime-generated reservation ids rather than caller-supplied identity', async () => {
@@ -935,6 +1083,188 @@ describe('control-plane mutation reservation accounting', () => {
     );
   });
 
+  it('keeps reserved strict freshness after assignment selection expires', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const bundle = signedMutation(fixture, (unsigned) => {
+      const payloads = payloadsOf(unsigned);
+      payloads.serverCeilings.profiles[0].ceilings = [
+        {
+          dimension: 'mutation_admission',
+          limit: 4,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      payloads.quotaPolicy.profiles[0].dimensions = [
+        {
+          dimension: 'mutation_dispatch',
+          mode: 'strict_governed',
+          limit: 4,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      const roles = (unsigned.payloads as Record<string, unknown>)
+        .identityRoleScopes as { assignments: { expiresAt: string }[] };
+      roles.assignments[0].expiresAt = '2026-12-14T12:00:03Z';
+    });
+    const time = mutableClock();
+    const snapshot = createSnapshot(fixture, time.clock, bundle);
+    const store = new MockDistributedControlPlaneQuotaStore();
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+    const reserved = await accountant.reserveMutationDispatch({
+      ...admissionInput(snapshot),
+      reservationTtlSeconds: 10,
+    });
+    expect(reserved.decision).toBe('allow');
+
+    time.set('2026-12-14T12:00:04Z');
+    store.overrideEvidenceAt('2026-12-14T11:59:59Z');
+    const network = await accountant.admitSapNetworkStart({
+      ...admissionInput(snapshot),
+      reservationId: reserved.reservation?.reservationId ?? '',
+    });
+    expect(network).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_ACCOUNTING_STALE',
+    });
+  });
+
+  it('uses transaction-time freshness when a reservation expires while commit is serialized', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture),
+    );
+    const store = new ClockAdvancingTransactionStore(() =>
+      time.set('2026-12-14T12:00:06Z'),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+    const reserved = await accountant.reserveMutationDispatch(
+      admissionInput(snapshot),
+    );
+    expect(reserved.decision).toBe('allow');
+
+    store.advanceNextTransaction();
+    const network = await accountant.admitSapNetworkStart({
+      ...admissionInput(snapshot),
+      reservationId: reserved.reservation?.reservationId ?? '',
+    });
+    expect(network).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_RESERVATION_INVALID',
+    });
+    expect(network.reason).toContain('not voided');
+    expect(store.reconciliationHistory()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'expired_unreconciled' }),
+      ]),
+    );
+  });
+
+  it('marks SAP-start applicability unenforced when network-start cost is indeterminate', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const bundle = mutationBundle(fixture, 4, (unsigned) => {
+      payloadsOf(unsigned).quotaPolicy.weightedCosts.push({
+        inventoryEntryId: 'sap.repository.object.write',
+        dimension: 'sap_network_start',
+        cost: 2,
+      });
+    });
+    const snapshot = createSnapshot(fixture, time.clock, bundle);
+    const accountant = createAccountant({ fixture, clock: time.clock });
+    const reserved = await accountant.reserveMutationDispatch(
+      admissionInput(snapshot),
+    );
+    expect(reserved.decision).toBe('allow');
+
+    const network = await accountant.admitSapNetworkStart({
+      ...admissionInput(snapshot, [
+        { surface: 'mcp', operation: 'not_in_inventory' },
+      ]),
+      reservationId: reserved.reservation?.reservationId ?? '',
+    });
+    expect(network).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
+    });
+    expect(
+      network.applicability.find(
+        (entry) =>
+          entry.dimension === 'sap_network_start' &&
+          entry.policyFamily === 'quotaPolicy' &&
+          entry.surface === 'mcp_http',
+      ),
+    ).toMatchObject({
+      status: 'unenforced',
+      reasonCode: 'CONTROL_PLANE_QUOTA_COST_INDETERMINATE',
+    });
+  });
+
+  it('enforces the deterministic authority deadline inside the serialized reservation transaction', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture, 4, (unsigned) => {
+        unsigned.maxOfflineUseSeconds = 920;
+      }),
+    );
+    const store = new ClockAdvancingTransactionStore(() =>
+      time.set('2026-12-14T12:00:21Z'),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+
+    store.advanceNextTransaction();
+    const reserved = await accountant.reserveMutationDispatch({
+      ...admissionInput(snapshot),
+      reservationTtlSeconds: 30,
+    });
+    expect(reserved).toMatchObject({
+      decision: 'deny',
+      quota: { reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY' },
+    });
+    expect(reserved.quota.reason).toContain(
+      'serialized reservation transaction',
+    );
+  });
+
+  it('enforces the deterministic authority deadline inside the serialized commit transaction', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture, 4, (unsigned) => {
+        unsigned.maxOfflineUseSeconds = 920;
+      }),
+    );
+    const store = new ClockAdvancingTransactionStore(() =>
+      time.set('2026-12-14T12:00:21Z'),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+    const reserved = await accountant.reserveMutationDispatch({
+      ...admissionInput(snapshot),
+      reservationTtlSeconds: 30,
+    });
+    expect(reserved.decision).toBe('allow');
+
+    store.advanceNextTransaction();
+    const network = await accountant.admitSapNetworkStart({
+      ...admissionInput(snapshot),
+      reservationId: reserved.reservation?.reservationId ?? '',
+    });
+    expect(network).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+    });
+    expect(network.reason).toContain('serialized network-start transaction');
+  });
+
   it('denies and voids at network start when bundle authority expired after reservation', async () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
@@ -1018,7 +1348,13 @@ describe('control-plane mutation reservation accounting', () => {
         createPackageInvocation,
       ]),
     );
-    expect(second.decision).toBe('deny');
+    expect(second).toMatchObject({
+      decision: 'deny',
+      quota: {
+        usageBefore: 3,
+        cost: 3,
+      },
+    });
   });
 
   it('detects mutation relevance only from exact inventory/input evidence', () => {
@@ -1030,13 +1366,18 @@ describe('control-plane mutation reservation accounting', () => {
         { surface: 'mcp', operation: 'not_in_inventory' },
       ]),
     ).toBeUndefined();
+    expect(
+      controlPlaneInvocationsAreMutationRelevant([
+        { surface: 'mcp', operation: 'not_in_inventory' },
+        updateSourceInvocation,
+      ]),
+    ).toBe(true);
   });
 });
 
 describe('control-plane SAP network-start transport adapter', () => {
-  it('consumes each mock transport retry separately and blocks a denied retry before network work', async () => {
-    const fixture = createControlPlaneTestFixture();
-    const bundle = signedMutation(fixture, (unsigned) => {
+  function sapNetworkBundle(fixture: Fixture) {
+    return signedMutation(fixture, (unsigned) => {
       const payloads = payloadsOf(unsigned);
       payloads.serverCeilings.profiles[0].ceilings = [
         {
@@ -1056,6 +1397,11 @@ describe('control-plane SAP network-start transport adapter', () => {
         },
       ];
     });
+  }
+
+  it('consumes each mock transport retry separately and blocks a denied retry before network work', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const bundle = sapNetworkBundle(fixture);
     const time = mutableClock();
     const snapshot = createSnapshot(fixture, time.clock, bundle);
     const accountant = createAccountant({ fixture, clock: time.clock });
@@ -1074,5 +1420,52 @@ describe('control-plane SAP network-start transport adapter', () => {
       runner.run(admissionInput(snapshot), mockTransport),
     ).rejects.toBeInstanceOf(ControlPlaneSapNetworkStartDeniedError);
     expect(networkStarts).toBe(1);
+  });
+
+  it('denies even an unreserved network start when bundle authority is stale', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      sapNetworkBundle(fixture),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock });
+    time.set('2026-12-14T12:16:00Z');
+
+    await expect(
+      accountant.admitSapNetworkStart(admissionInput(snapshot)),
+    ).resolves.toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+    });
+  });
+
+  it('rechecks authority after awaited admission before invoking the network callback', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      sapNetworkBundle(fixture),
+    );
+    const store = new ClockAdvancingAfterTransactionStore(() =>
+      time.set('2026-12-14T12:16:00Z'),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+    const runner = new ControlPlaneSapNetworkStartAdmissionRunner(accountant);
+    let networkStarts = 0;
+    store.advanceNextTransaction();
+
+    await expect(
+      runner.run(admissionInput(snapshot), async () => {
+        networkStarts += 1;
+      }),
+    ).rejects.toMatchObject({
+      decision: {
+        reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+      },
+    });
+    expect(networkStarts).toBe(0);
   });
 });

@@ -314,6 +314,28 @@ function authorityTimeWindowIsCurrent(input: {
   return input.syncedAtMs <= input.nowMs;
 }
 
+/** Exclusive deterministic instant at which bundle authority can no longer be current. */
+export function controlPlaneBundleAuthorityValidBefore(
+  snapshot: ControlPlaneAuthorizationSnapshot,
+): string | undefined {
+  if (!hasCompleteBundleTemporalEvidence(snapshot)) return undefined;
+  const expiryMs = parseIsoTimestamp(
+    snapshot.bundleExpiresAt,
+    'snapshot.bundleExpiresAt',
+  );
+  const syncedAtMs = parseIsoTimestamp(
+    snapshot.lastSuccessfulSyncAt,
+    'snapshot.lastSuccessfulSyncAt',
+  );
+  const offlineExpiryMs =
+    syncedAtMs + snapshot.bundleMaxOfflineUseSeconds * 1000;
+  const validBeforeMs = Math.min(
+    Math.max(Math.min(expiryMs, offlineExpiryMs), -8_640_000_000_000_000),
+    8_640_000_000_000_000,
+  );
+  return new Date(validBeforeMs).toISOString();
+}
+
 export function controlPlaneBundleAuthorityIsCurrent(
   snapshot: ControlPlaneAuthorizationSnapshot,
   now: string,

@@ -30,4 +30,4 @@ This slice implements bounded local quota accounting, a reference/mock store sea
 - **Affected packages**: primarily `packages/adt-services`; MCP/client integration is limited to explicit adapter seams and must not claim production network-start wiring where none exists.
 - **Out of scope**: a real hosted control-plane service, distributed quota service, network synchronization, enrollment, central audit collection, control-plane operator API, SAP/BTP/XSUAA validation, production operations, high availability, disaster recovery, or live-service claims.
 - **Compatibility**: additive narrowing only. Central quota can deny operations that existing controls allow, but can never bypass or weaken existing controls.
-- **Rollback**: remove the additive quota modules, tests, and this change folder. Accounting state is in-memory/test-local in this phase; no migration exists.
+- **Rollback**: remove the additive quota modules, tests, typed exports, MCP adapter wiring, and this change folder. Accounting state is in-memory/test-local in this phase; no migration exists.

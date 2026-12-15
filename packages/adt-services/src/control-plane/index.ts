@@ -9,7 +9,7 @@ export * from './authority';
 export * from './discovery';
 export * from './bundle-runtime';
 export * from './quota-runtime-types';
-export * from './quota-store';
+export { InMemoryControlPlaneQuotaStore } from './quota-store';
 export * from './quota-accountant';
 export * from './quota-leases';
 export * from './quota-network-start';

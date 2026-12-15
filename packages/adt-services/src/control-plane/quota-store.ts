@@ -1,4 +1,5 @@
 import type {
+  ControlPlaneQuotaConsumptionInput,
   ControlPlaneQuotaConsumptionRejection,
   ControlPlaneQuotaEvidenceRequirement,
   ControlPlaneQuotaReservationCommitResult,
@@ -15,6 +16,7 @@ import { parseIsoTimestamp } from './validate-core';
 
 const RECONCILIATION_HISTORY_CAPACITY = 1024;
 const WINDOW_BUCKET_CAPACITY = 4096;
+const OUTSTANDING_RESERVATION_CAPACITY = 4096;
 
 interface BucketReservationState {
   readonly cost: number;
@@ -32,6 +34,7 @@ interface WindowBucketState {
 interface ReservationState {
   readonly parts: readonly ControlPlaneQuotaReservationPart[];
   readonly expiresAtMs: number;
+  readonly strictEvidenceMaxStalenessSeconds?: number;
 }
 
 function createBucket(
@@ -105,6 +108,14 @@ function rejectionFor(
   };
 }
 
+function isoTimestampAtMs(ms: number): string {
+  const clamped = Math.min(
+    Math.max(ms, -8_640_000_000_000_000),
+    8_640_000_000_000_000,
+  );
+  return new Date(clamped).toISOString();
+}
+
 function staleEvidence(
   evidence: ControlPlaneQuotaStoreEvidence,
   requirement: ControlPlaneQuotaEvidenceRequirement | undefined,
@@ -121,6 +132,95 @@ function staleEvidence(
   );
   return evidenceMs < notBeforeMs || evidenceMs > notAfterMs;
 }
+
+function reservationEvidenceRequirement(
+  reservation: ReservationState,
+  nowMs: number,
+): ControlPlaneQuotaEvidenceRequirement | undefined {
+  const maxStaleness = reservation.strictEvidenceMaxStalenessSeconds;
+  if (maxStaleness === undefined) return undefined;
+  return Object.freeze({
+    notBefore: isoTimestampAtMs(nowMs - maxStaleness * 1000),
+    notAfter: isoTimestampAtMs(nowMs),
+  });
+}
+
+function staleEvidenceForAnyRequirement(
+  evidence: ControlPlaneQuotaStoreEvidence,
+  requirements: readonly (ControlPlaneQuotaEvidenceRequirement | undefined)[],
+): boolean {
+  return requirements.some((requirement) =>
+    staleEvidence(evidence, requirement),
+  );
+}
+
+function partsAreCurrentAtTransactionTime(
+  parts: readonly ControlPlaneQuotaReservationPart[],
+  nowMs: number,
+): boolean {
+  const nowSeconds = Math.floor(nowMs / 1000);
+  return parts.every(
+    (part) =>
+      part.windowStartSeconds <= nowSeconds &&
+      nowSeconds < part.windowStartSeconds + part.windowSeconds,
+  );
+}
+
+function authorityExpiredAt(
+  validBefore: string | undefined,
+  nowMs: number,
+): boolean {
+  return (
+    validBefore !== undefined &&
+    nowMs >= parseIsoTimestamp(validBefore, 'quota.validBefore')
+  );
+}
+
+interface CoreConsumeInput {
+  readonly parts: readonly ControlPlaneQuotaReservationPart[];
+  readonly evidence: ControlPlaneQuotaStoreEvidence;
+  readonly nowMs: number;
+  readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+  readonly validBefore?: string;
+}
+
+interface ReservationValidationInput {
+  readonly reservationId: string;
+  readonly parts: readonly ControlPlaneQuotaReservationPart[];
+  readonly expiresAt: string;
+  readonly now: string;
+  readonly strictEvidenceMaxStalenessSeconds?: number;
+  readonly validBefore?: string;
+}
+
+type StoreCommitResult = ControlPlaneQuotaReservationCommitResult & {
+  readonly rejection?: ControlPlaneQuotaConsumptionRejection;
+  readonly staleEvidence?: boolean;
+  readonly transactionExpired?: boolean;
+  readonly authorityExpired?: boolean;
+};
+
+interface ConsumeAndCommitInput {
+  readonly reservationId: string;
+  readonly parts: readonly ControlPlaneQuotaReservationPart[];
+  readonly now: string;
+  readonly evidence: ControlPlaneQuotaStoreEvidence;
+  readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+  readonly validBefore?: string;
+}
+
+interface ReserveAtomicallyInput {
+  readonly reservationId: string;
+  readonly parts: readonly ControlPlaneQuotaReservationPart[];
+  readonly expiresAt: string;
+  readonly now: string;
+  readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+  readonly strictEvidenceMaxStalenessSeconds?: number;
+  readonly transactionNow?: () => string;
+  readonly validBefore?: string;
+}
+
+type CoreReservationInput = Parameters<QuotaStoreCore['reserve']>[0];
 
 class QuotaStoreCore {
   readonly #buckets = new Map<string, WindowBucketState>();
@@ -211,45 +311,76 @@ class QuotaStoreCore {
     }
   }
 
-  consume(
-    parts: readonly ControlPlaneQuotaReservationPart[],
-    evidence: ControlPlaneQuotaStoreEvidence,
-    nowMs: number,
-    evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement,
-  ): ControlPlaneQuotaStoreAdmissionResult {
-    assertValidParts(parts);
-    this.pruneExpiredBuckets(nowMs);
-    if (staleEvidence(evidence, evidenceRequirement)) {
-      return Object.freeze({ admitted: false, evidence, staleEvidence: true });
+  consume(input: CoreConsumeInput): ControlPlaneQuotaStoreAdmissionResult {
+    assertValidParts(input.parts);
+    this.pruneExpiredBuckets(input.nowMs);
+    if (!partsAreCurrentAtTransactionTime(input.parts, input.nowMs)) {
+      return Object.freeze({
+        admitted: false,
+        evidence: input.evidence,
+        transactionExpired: true,
+      });
     }
-    this.#assertBucketCapacity(parts);
-    const blocking = this.#firstBlockingPart(parts);
+    if (authorityExpiredAt(input.validBefore, input.nowMs)) {
+      return Object.freeze({
+        admitted: false,
+        evidence: input.evidence,
+        transactionExpired: true,
+        authorityExpired: true,
+      });
+    }
+    if (staleEvidence(input.evidence, input.evidenceRequirement)) {
+      return Object.freeze({
+        admitted: false,
+        evidence: input.evidence,
+        staleEvidence: true,
+      });
+    }
+    this.#assertBucketCapacity(input.parts);
+    const blocking = this.#firstBlockingPart(input.parts);
     if (blocking) {
       return Object.freeze({
         admitted: false,
-        evidence,
+        evidence: input.evidence,
         rejection: rejectionFor(blocking, this.#usage(blocking)),
       });
     }
-    for (const part of parts) {
+    for (const part of input.parts) {
       this.#bucket(part).committed += part.cost;
     }
-    return Object.freeze({ admitted: true, evidence });
+    return Object.freeze({ admitted: true, evidence: input.evidence });
   }
 
-  #assertValidReservationInput(input: {
-    readonly reservationId: string;
-    readonly parts: readonly ControlPlaneQuotaReservationPart[];
-    readonly expiresAt: string;
-    readonly now: string;
-  }): { readonly expiresAtMs: number; readonly nowMs: number } {
+  #assertReservationIdentity(input: ReservationValidationInput): void {
     if (input.reservationId.trim() === '') {
       throw reservationError('reservationId must be non-empty');
     }
     if (this.#reservations.has(input.reservationId)) {
       throw reservationError('reservationId must be unique');
     }
+  }
+
+  #assertStrictFreshness(input: ReservationValidationInput): void {
+    const value = input.strictEvidenceMaxStalenessSeconds;
+    if (value === undefined) return;
+    if (Number.isFinite(value) && value >= 0) return;
+    throw reservationError(
+      'strictEvidenceMaxStalenessSeconds must be finite and non-negative',
+    );
+  }
+
+  validateReservationInput(input: ReservationValidationInput): {
+    readonly expiresAtMs: number;
+    readonly nowMs: number;
+  } {
+    this.#assertReservationIdentity(input);
+    if (input.parts.length === 0) {
+      throw reservationError('parts must not be empty');
+    }
     assertValidParts(input.parts);
+    if (input.validBefore !== undefined) {
+      parseIsoTimestamp(input.validBefore, 'quota.validBefore');
+    }
     const expiresAtMs = parseIsoTimestamp(
       input.expiresAt,
       'reservation.expiresAt',
@@ -258,6 +389,7 @@ class QuotaStoreCore {
     if (expiresAtMs <= nowMs) {
       throw reservationError('expiresAt must be after now');
     }
+    this.#assertStrictFreshness(input);
     return { expiresAtMs, nowMs };
   }
 
@@ -268,9 +400,19 @@ class QuotaStoreCore {
     readonly now: string;
     readonly evidence: ControlPlaneQuotaStoreEvidence;
     readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+    readonly strictEvidenceMaxStalenessSeconds?: number;
+    readonly validBefore?: string;
   }): ControlPlaneQuotaStoreReservationResult {
-    const { expiresAtMs, nowMs } = this.#assertValidReservationInput(input);
+    const { expiresAtMs, nowMs } = this.validateReservationInput(input);
     this.pruneExpiredBuckets(nowMs);
+    if (authorityExpiredAt(input.validBefore, nowMs)) {
+      return Object.freeze({
+        reserved: false,
+        evidence: input.evidence,
+        transactionExpired: true,
+        authorityExpired: true,
+      });
+    }
     if (staleEvidence(input.evidence, input.evidenceRequirement)) {
       return Object.freeze({
         reserved: false,
@@ -279,6 +421,11 @@ class QuotaStoreCore {
       });
     }
     this.#assertBucketCapacity(input.parts);
+    if (this.#reservations.size >= OUTSTANDING_RESERVATION_CAPACITY) {
+      throw new ControlPlaneQuotaStoreUnavailableError(
+        'Quota outstanding reservation capacity is exhausted; refusing to grow memory without bound.',
+      );
+    }
     const blocking = this.#firstBlockingPart(input.parts);
     if (blocking) {
       return Object.freeze({
@@ -297,7 +444,16 @@ class QuotaStoreCore {
     }
     this.#reservations.set(
       input.reservationId,
-      Object.freeze({ parts: input.parts, expiresAtMs }),
+      Object.freeze({
+        parts: input.parts,
+        expiresAtMs,
+        ...(input.strictEvidenceMaxStalenessSeconds === undefined
+          ? {}
+          : {
+              strictEvidenceMaxStalenessSeconds:
+                input.strictEvidenceMaxStalenessSeconds,
+            }),
+      }),
     );
     return Object.freeze({ reserved: true, evidence: input.evidence });
   }
@@ -329,14 +485,6 @@ class QuotaStoreCore {
         reasonCode: 'CONTROL_PLANE_QUOTA_RESERVATION_UNKNOWN',
       });
     }
-    const nowMs = parseIsoTimestamp(now, 'quota.now');
-    if (nowMs < reservation.expiresAtMs) {
-      return Object.freeze({
-        committed: false,
-        evidence,
-        reasonCode: 'CONTROL_PLANE_QUOTA_RESERVATION_UNKNOWN',
-      });
-    }
     this.#removeReservation(reservationId);
     this.#recordReconciliation(
       Object.freeze({ reservationId, reason: 'expired_unreconciled', at: now }),
@@ -355,26 +503,32 @@ class QuotaStoreCore {
     }
   }
 
-  consumeAndCommit(input: {
-    readonly reservationId: string;
-    readonly parts: readonly ControlPlaneQuotaReservationPart[];
-    readonly now: string;
-    readonly evidence: ControlPlaneQuotaStoreEvidence;
-    readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
-  }): ControlPlaneQuotaReservationCommitResult & {
-    readonly rejection?: ControlPlaneQuotaConsumptionRejection;
-    readonly staleEvidence?: boolean;
-  } {
-    assertValidParts(input.parts);
-    const nowMs = parseIsoTimestamp(input.now, 'quota.now');
-    this.pruneExpiredBuckets(nowMs);
-    if (staleEvidence(input.evidence, input.evidenceRequirement)) {
+  #commitTemporalDenial(
+    input: ConsumeAndCommitInput,
+    nowMs: number,
+  ): StoreCommitResult | undefined {
+    if (!partsAreCurrentAtTransactionTime(input.parts, nowMs)) {
       return Object.freeze({
         committed: false,
         evidence: input.evidence,
-        staleEvidence: true,
+        transactionExpired: true,
       });
     }
+    if (authorityExpiredAt(input.validBefore, nowMs)) {
+      return Object.freeze({
+        committed: false,
+        evidence: input.evidence,
+        transactionExpired: true,
+        authorityExpired: true,
+      });
+    }
+    return undefined;
+  }
+
+  #commitReservationDenial(
+    input: ConsumeAndCommitInput,
+    nowMs: number,
+  ): StoreCommitResult | undefined {
     const reservation = this.#reservations.get(input.reservationId);
     if (!reservation || nowMs >= reservation.expiresAtMs) {
       return this.#reservationFailure(
@@ -383,15 +537,45 @@ class QuotaStoreCore {
         input.evidence,
       );
     }
-    this.#assertBucketCapacity([...input.parts, ...reservation.parts]);
-    const blocking = this.#firstBlockingPart(input.parts);
-    if (blocking) {
-      return Object.freeze({
-        committed: false,
-        evidence: input.evidence,
-        rejection: rejectionFor(blocking, this.#usage(blocking)),
-      });
+    return undefined;
+  }
+
+  #commitEvidenceDenial(
+    input: ConsumeAndCommitInput,
+    nowMs: number,
+  ): StoreCommitResult | undefined {
+    const reservation = this.#reservations.get(input.reservationId);
+    if (!reservation) return undefined;
+    if (
+      !staleEvidenceForAnyRequirement(input.evidence, [
+        input.evidenceRequirement,
+        reservationEvidenceRequirement(reservation, nowMs),
+      ])
+    ) {
+      return undefined;
     }
+    return Object.freeze({
+      committed: false,
+      evidence: input.evidence,
+      staleEvidence: true,
+    });
+  }
+
+  #commitCapacityDenial(
+    input: ConsumeAndCommitInput,
+  ): StoreCommitResult | undefined {
+    const reservation = this.#reservations.get(input.reservationId);
+    this.#assertBucketCapacity([...input.parts, ...(reservation?.parts ?? [])]);
+    const blocking = this.#firstBlockingPart(input.parts);
+    if (!blocking) return undefined;
+    return Object.freeze({
+      committed: false,
+      evidence: input.evidence,
+      rejection: rejectionFor(blocking, this.#usage(blocking)),
+    });
+  }
+
+  #completeCommit(input: ConsumeAndCommitInput): StoreCommitResult {
     const removed = this.#removeReservation(input.reservationId);
     if (!removed) {
       return Object.freeze({
@@ -410,6 +594,19 @@ class QuotaStoreCore {
       }),
     );
     return Object.freeze({ committed: true, evidence: input.evidence });
+  }
+
+  consumeAndCommit(input: ConsumeAndCommitInput): StoreCommitResult {
+    assertValidParts(input.parts);
+    const nowMs = parseIsoTimestamp(input.now, 'quota.now');
+    this.pruneExpiredBuckets(nowMs);
+    return (
+      this.#commitTemporalDenial(input, nowMs) ??
+      this.#commitReservationDenial(input, nowMs) ??
+      this.#commitEvidenceDenial(input, nowMs) ??
+      this.#commitCapacityDenial(input) ??
+      this.#completeCommit(input)
+    );
   }
 
   void(
@@ -482,7 +679,7 @@ class AsyncSerializedQueue {
   }
 }
 
-abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore {
+export abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore {
   protected readonly core = new QuotaStoreCore();
   readonly #queue = new AsyncSerializedQueue();
   #lastTransactionMs = -1;
@@ -509,38 +706,146 @@ abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore 
     return nowMs;
   }
 
+  #evidenceRequirementAtTransactionTime(input: {
+    readonly requirement: ControlPlaneQuotaEvidenceRequirement | undefined;
+    readonly submittedNow: string;
+    readonly effectiveNow: string;
+  }): ControlPlaneQuotaEvidenceRequirement | undefined {
+    if (!input.requirement) return undefined;
+    const shiftMs =
+      parseIsoTimestamp(input.effectiveNow, 'quota.transactionNow') -
+      parseIsoTimestamp(input.submittedNow, 'quota.now');
+    return Object.freeze({
+      notBefore: isoTimestampAtMs(
+        parseIsoTimestamp(
+          input.requirement.notBefore,
+          'quota.evidenceRequirement.notBefore',
+        ) + shiftMs,
+      ),
+      notAfter: isoTimestampAtMs(
+        parseIsoTimestamp(
+          input.requirement.notAfter,
+          'quota.evidenceRequirement.notAfter',
+        ) + shiftMs,
+      ),
+    });
+  }
+
   protected async serialized<T>(operation: () => T): Promise<T> {
     return await this.#queue.run(operation);
   }
 
   async consumeAtomically(
-    parts: readonly ControlPlaneQuotaReservationPart[],
-    now: string,
-    evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement,
+    input: ControlPlaneQuotaConsumptionInput,
   ): Promise<ControlPlaneQuotaStoreAdmissionResult> {
-    return await this.serialized(() =>
-      this.core.consume(
-        parts,
-        this.evidence(now),
-        this.#observeMonotoneTime(now),
-        evidenceRequirement,
-      ),
-    );
+    assertValidParts(input.parts);
+    if (input.validBefore !== undefined) {
+      parseIsoTimestamp(input.validBefore, 'quota.validBefore');
+    }
+    return await this.serialized(() => {
+      const effectiveNow = input.transactionNow?.() ?? input.now;
+      const transactionMs = this.#observeMonotoneTime(effectiveNow);
+      const transactionNow = isoTimestampAtMs(transactionMs);
+      return this.core.consume({
+        parts: input.parts,
+        evidence: this.evidence(transactionNow),
+        nowMs: transactionMs,
+        evidenceRequirement: this.#evidenceRequirementAtTransactionTime({
+          requirement: input.evidenceRequirement,
+          submittedNow: input.now,
+          effectiveNow: transactionNow,
+        }),
+        ...(input.validBefore === undefined
+          ? {}
+          : { validBefore: input.validBefore }),
+      });
+    });
   }
 
-  async reserveAtomically(input: {
-    readonly reservationId: string;
-    readonly parts: readonly ControlPlaneQuotaReservationPart[];
-    readonly expiresAt: string;
-    readonly now: string;
-    readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
-  }): Promise<ControlPlaneQuotaStoreReservationResult> {
-    return await this.serialized(() => {
-      this.#observeMonotoneTime(input.now);
-      return this.core.reserve({
-        ...input,
-        evidence: this.evidence(input.now),
+  #reservationTransactionExpiry(input: {
+    readonly reserveInput: ReserveAtomicallyInput;
+    readonly transactionMs: number;
+    readonly transactionNow: string;
+  }): ControlPlaneQuotaStoreReservationResult | undefined {
+    const expiredResult = (authorityExpired: boolean) =>
+      Object.freeze({
+        reserved: false,
+        evidence: this.evidence(input.transactionNow),
+        transactionExpired: true,
+        ...(authorityExpired ? { authorityExpired: true } : {}),
       });
+    if (
+      !partsAreCurrentAtTransactionTime(
+        input.reserveInput.parts,
+        input.transactionMs,
+      )
+    ) {
+      return expiredResult(false);
+    }
+    if (
+      parseIsoTimestamp(
+        input.reserveInput.expiresAt,
+        'reservation.expiresAt',
+      ) <= input.transactionMs
+    ) {
+      return expiredResult(false);
+    }
+    if (
+      authorityExpiredAt(input.reserveInput.validBefore, input.transactionMs)
+    ) {
+      return expiredResult(true);
+    }
+    return undefined;
+  }
+
+  #coreReservationInput(
+    input: ReserveAtomicallyInput,
+    transactionNow: string,
+  ): CoreReservationInput {
+    return {
+      reservationId: input.reservationId,
+      parts: input.parts,
+      expiresAt: input.expiresAt,
+      now: transactionNow,
+      evidence: this.evidence(transactionNow),
+      ...(input.evidenceRequirement
+        ? {
+            evidenceRequirement: this.#evidenceRequirementAtTransactionTime({
+              requirement: input.evidenceRequirement,
+              submittedNow: input.now,
+              effectiveNow: transactionNow,
+            }),
+          }
+        : {}),
+      ...(input.strictEvidenceMaxStalenessSeconds === undefined
+        ? {}
+        : {
+            strictEvidenceMaxStalenessSeconds:
+              input.strictEvidenceMaxStalenessSeconds,
+          }),
+      ...(input.validBefore === undefined
+        ? {}
+        : { validBefore: input.validBefore }),
+    };
+  }
+
+  async reserveAtomically(
+    input: ReserveAtomicallyInput,
+  ): Promise<ControlPlaneQuotaStoreReservationResult> {
+    this.core.validateReservationInput(input);
+    return await this.serialized(() => {
+      const effectiveNow = input.transactionNow?.() ?? input.now;
+      const transactionMs = this.#observeMonotoneTime(effectiveNow);
+      const transactionNow = isoTimestampAtMs(transactionMs);
+      const expired = this.#reservationTransactionExpiry({
+        reserveInput: input,
+        transactionMs,
+        transactionNow,
+      });
+      if (expired) return expired;
+      return this.core.reserve(
+        this.#coreReservationInput(input, transactionNow),
+      );
     });
   }
 
@@ -549,22 +854,41 @@ abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore 
     readonly parts: readonly ControlPlaneQuotaReservationPart[];
     readonly now: string;
     readonly evidenceRequirement?: ControlPlaneQuotaEvidenceRequirement;
+    readonly transactionNow?: () => string;
+    readonly validBefore?: string;
   }): Promise<
     ControlPlaneQuotaReservationCommitResult & {
       readonly rejection?: ControlPlaneQuotaConsumptionRejection;
       readonly staleEvidence?: boolean;
+      readonly transactionExpired?: boolean;
+      readonly authorityExpired?: boolean;
     }
   > {
+    assertValidParts(input.parts);
+    if (input.validBefore !== undefined) {
+      parseIsoTimestamp(input.validBefore, 'quota.validBefore');
+    }
     return await this.serialized(() => {
-      this.#observeMonotoneTime(input.now);
+      const effectiveNow = input.transactionNow?.() ?? input.now;
+      const transactionMs = this.#observeMonotoneTime(effectiveNow);
+      const transactionNow = isoTimestampAtMs(transactionMs);
       return this.core.consumeAndCommit({
         reservationId: input.reservationId,
         parts: input.parts,
-        now: input.now,
-        evidence: this.evidence(input.now),
+        now: transactionNow,
+        evidence: this.evidence(transactionNow),
         ...(input.evidenceRequirement
-          ? { evidenceRequirement: input.evidenceRequirement }
+          ? {
+              evidenceRequirement: this.#evidenceRequirementAtTransactionTime({
+                requirement: input.evidenceRequirement,
+                submittedNow: input.now,
+                effectiveNow: transactionNow,
+              }),
+            }
           : {}),
+        ...(input.validBefore === undefined
+          ? {}
+          : { validBefore: input.validBefore }),
       });
     });
   }
@@ -575,8 +899,12 @@ abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore 
     reason: ControlPlaneQuotaReservationTerminalReason,
   ): Promise<boolean> {
     return await this.serialized(() => {
-      this.#observeMonotoneTime(now);
-      return this.core.void(reservationId, now, reason);
+      const transactionMs = this.#observeMonotoneTime(now);
+      return this.core.void(
+        reservationId,
+        isoTimestampAtMs(transactionMs),
+        reason,
+      );
     });
   }
 
@@ -584,8 +912,8 @@ abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore 
     now: string,
   ): Promise<readonly ControlPlaneQuotaReservationReconciliation[]> {
     return await this.serialized(() => {
-      this.#observeMonotoneTime(now);
-      return this.core.reconcileExpired(now);
+      const transactionMs = this.#observeMonotoneTime(now);
+      return this.core.reconcileExpired(isoTimestampAtMs(transactionMs));
     });
   }
 
@@ -605,57 +933,4 @@ abstract class BaseQuotaWindowedStore implements ControlPlaneQuotaWindowedStore 
 export class InMemoryControlPlaneQuotaStore extends BaseQuotaWindowedStore {
   override readonly evidenceKind = 'process-local-exact' as const;
   override readonly evidenceClass = 'local_runtime' as const;
-}
-
-export interface MockDistributedQuotaStoreFailureControl {
-  failNextTransactions(count: number): void;
-  overrideEvidenceAt(evidenceAt: string | undefined): void;
-}
-
-/**
- * Serialized async reference store for strict and failure-mode tests. It is a
- * mock/emulator of distributed semantics, not a production distributed service.
- */
-export class MockDistributedControlPlaneQuotaStore
-  extends BaseQuotaWindowedStore
-  implements MockDistributedQuotaStoreFailureControl
-{
-  override readonly evidenceKind = 'mock-distributed-reference' as const;
-  override readonly evidenceClass = 'mock' as const;
-  #failuresRemaining = 0;
-  #evidenceAtOverride: string | undefined;
-
-  failNextTransactions(count: number): void {
-    if (!Number.isSafeInteger(count) || count < 0) {
-      throw new RangeError('failure count must be a non-negative safe integer');
-    }
-    this.#failuresRemaining = count;
-  }
-
-  overrideEvidenceAt(evidenceAt: string | undefined): void {
-    if (evidenceAt !== undefined) {
-      parseIsoTimestamp(evidenceAt, 'mock.evidenceAt');
-    }
-    this.#evidenceAtOverride = evidenceAt;
-  }
-
-  protected override evidence(now: string): ControlPlaneQuotaStoreEvidence {
-    return Object.freeze({
-      storeKind: this.evidenceKind,
-      evidenceClass: this.evidenceClass,
-      evidenceAt: this.#evidenceAtOverride ?? now,
-    });
-  }
-
-  protected override async serialized<T>(operation: () => T): Promise<T> {
-    return await super.serialized(() => {
-      if (this.#failuresRemaining > 0) {
-        this.#failuresRemaining -= 1;
-        throw new ControlPlaneQuotaStoreUnavailableError(
-          'Mock distributed quota store transaction failure.',
-        );
-      }
-      return operation();
-    });
-  }
 }
