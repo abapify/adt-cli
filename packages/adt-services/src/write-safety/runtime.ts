@@ -22,11 +22,20 @@ import type {
   WriteSafetyPolicyDecision,
 } from './policy-types';
 
+export type WriteSafetyEffectiveInvocationEnforcer = (
+  invocation: WriteSafetyOperationInvocation,
+) => void;
+
 export interface WriteSafetyRuntimeContext {
   readonly policy: WriteSafetyPolicy;
   readonly invocations: readonly WriteSafetyOperationInvocation[];
   /** Surface-owned correlation/audit metadata for pre-dispatch decisions. */
   readonly audit?: WriteSafetyAuditRuntimeContext;
+  /**
+   * Additional conjunctive enforcement evaluated with the effective transport
+   * before mutation dispatch. Enforcers throw to deny the materialization.
+   */
+  readonly effectiveInvocationEnforcers?: readonly WriteSafetyEffectiveInvocationEnforcer[];
 }
 
 export interface WriteSafetyRuntimeScope {
@@ -73,6 +82,13 @@ function snapshotRuntimeContext(
     policy: resolveWriteSafetyPolicy(context.policy),
     invocations,
     ...(audit ? { audit } : {}),
+    ...(context.effectiveInvocationEnforcers
+      ? {
+          effectiveInvocationEnforcers: Object.freeze([
+            ...context.effectiveInvocationEnforcers,
+          ]),
+        }
+      : {}),
   });
 }
 
@@ -253,6 +269,9 @@ function effectiveDecision(
     }
     if (decision.decision === 'deny') {
       return { invocation: effectiveInvocation, decision };
+    }
+    for (const enforcer of context.effectiveInvocationEnforcers ?? []) {
+      enforcer(effectiveInvocation);
     }
   }
   return undefined;

@@ -211,6 +211,14 @@ function destinationRegistrationServer(
         writeSafetyPolicy,
         writeSafetyAudit,
         extra,
+        {
+          ...(controlPlaneIntegration
+            ? {
+                effectiveInvocationEnforcers: (input) =>
+                  controlPlaneIntegration.effectiveInvocationEnforcers(input),
+              }
+            : {}),
+        },
       );
       if (writeSafetyResult !== undefined) return writeSafetyResult;
       return controlPlaneIntegration?.interceptDirectCall({
@@ -245,6 +253,8 @@ function guardedRegistrationServer(
       ? {
           afterWriteSafety: (input) =>
             controlPlaneIntegration.interceptDirectCall(input),
+          effectiveInvocationEnforcers: (input) =>
+            controlPlaneIntegration.effectiveInvocationEnforcers(input),
         }
       : {}),
   });

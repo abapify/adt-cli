@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { describe, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -13,6 +14,9 @@ import {
 } from '@abapify/adt-services/testing';
 import { createMcpServer } from '../src/lib/server';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
+import { createMockAdtServer } from '@abapify/adt-fixtures';
+import { createAdtClient } from '@abapify/adt-client';
+import type { ConnectionParams } from '../src/lib/types';
 
 type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
 type Fixture = ReturnType<typeof createControlPlaneTestFixture>;
@@ -71,6 +75,7 @@ function facadeScopedBundle(
   fixture: Fixture,
   options: {
     readonly includeDestinationScope?: boolean;
+    readonly includeTransportScope?: boolean;
     readonly operation?: 'update_source' | 'atc_run';
     readonly denyObjectTypes?: readonly string[];
   } = {},
@@ -102,6 +107,9 @@ function facadeScopedBundle(
       : {}),
     ...(options.includeDestinationScope
       ? { destinationRefs: ['fixture-destination'] }
+      : {}),
+    ...(options.includeTransportScope
+      ? { allowTransports: ['DEVK900002'] }
       : {}),
     deploymentClasses: ['mcp_http'],
     environmentClasses: ['test'],
@@ -140,6 +148,7 @@ function destinationRegistry() {
 function activatedRuntime(
   options: {
     readonly includeDestinationScope?: boolean;
+    readonly includeTransportScope?: boolean;
     readonly operation?: 'update_source' | 'atc_run';
     readonly denyObjectTypes?: readonly string[];
   } = {},
@@ -186,6 +195,9 @@ function createControlPlaneServer(options: {
   runtime: ControlPlaneBundleRuntime;
   trustedEvidence: boolean;
   toolSurface?: 'facade' | 'hyperfocused';
+  clientFactory?: (
+    params: ConnectionParams,
+  ) => ReturnType<typeof createAdtClient>;
 }) {
   return createMcpServer({
     toolSurface: options.toolSurface ?? 'facade',
@@ -205,9 +217,11 @@ function createControlPlaneServer(options: {
       requestPrincipalEvidence: () =>
         options.trustedEvidence ? fixturePrincipalEvidence() : undefined,
     },
-    clientFactory: () => {
-      throw new Error('offline control-plane test must not create a client');
-    },
+    clientFactory:
+      options.clientFactory ??
+      (() => {
+        throw new Error('offline control-plane test must not create a client');
+      }),
   });
 }
 
@@ -362,6 +376,63 @@ describe('control-plane MCP integration', () => {
         'CONTROL_PLANE_ROLE_EXPLICITLY_DENIED',
       );
     });
+  });
+
+  it('re-evaluates signed transport scope with the SAP-effective correlation before mutation dispatch', async () => {
+    const { runtime } = activatedRuntime({ includeTransportScope: true });
+    const mockAdt = createMockAdtServer();
+    const { port } = await mockAdt.start();
+    await withCleanup(
+      async () => {
+        const password = randomBytes(16).toString('hex');
+        const server = createControlPlaneServer({
+          runtime,
+          trustedEvidence: true,
+          clientFactory: (params) =>
+            createAdtClient({
+              baseUrl: params.baseUrl,
+              username: params.username ?? '',
+              password: params.password ?? '',
+              client: params.client,
+            }),
+        });
+        await withClient(server, async (client) => {
+          const result = await client.callTool({
+            name: 'sap_write',
+            arguments: {
+              action: 'update_source',
+              baseUrl: `http://localhost:${port}`,
+              username: 'DEVELOPER',
+              password,
+              client: '100',
+              objectType: 'CLAS',
+              objectName: 'ZCL_EXAMPLE',
+              sourceCode: 'CLASS zcl_example DEFINITION.\nENDCLASS.\n',
+              transport: 'DEVK900002',
+            },
+          });
+          assert.equal(result.isError, true);
+          assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+          const body = JSON.parse(
+            (result.content as Array<{ text: string }>)[0]?.text ?? '{}',
+          ) as { controlPlane?: { reasonCode?: string } };
+          assert.equal(
+            body.controlPlane?.reasonCode,
+            'CONTROL_PLANE_POSITIVE_ROLE_REQUIRED',
+          );
+          assert.equal(
+            mockAdt.requests.some(
+              (request) =>
+                request.method === 'PUT' &&
+                request.url.includes('/source/main'),
+            ),
+            false,
+            'the source mutation must not dispatch after SAP resolves the parent transport',
+          );
+        });
+      },
+      () => mockAdt.stop(),
+    );
   });
 
   it('composes destination access projection before dynamic pruning and denies hidden direct invocation', async () => {

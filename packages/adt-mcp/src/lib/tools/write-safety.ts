@@ -12,6 +12,7 @@ import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { normalizeObjectSchema } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import {
+  ControlPlaneEffectiveAuthorityDenialError,
   createWriteSafetyRuntimeScope,
   evaluateWriteSafetyActionDenial,
   evaluateWriteSafetyInvocationsWithAudit,
@@ -25,6 +26,7 @@ import {
   type WriteSafetyAuditRuntimeContext,
   type WriteSafetyAuditSink,
   type WriteSafetyDenyActionMatcher,
+  type WriteSafetyEffectiveInvocationEnforcer,
   type WriteSafetyOperationInvocation,
   type WriteSafetyPolicy,
   type WriteSafetyPolicyDecision,
@@ -36,7 +38,10 @@ import {
   projectWriteSafetyDeniedToolListEntriesWithMatchers,
   projectWriteSafetyDeniedToolListEntry,
 } from './write-safety-projection';
-import type { McpToolCallAdmissionHook } from './tool-admission';
+import type {
+  McpToolCallAdmissionHook,
+  McpToolCallAdmissionInput,
+} from './tool-admission';
 import { canonicalizeHyperfocusedInvocation } from './hyperfocused-actions';
 
 type ToolHandler = (...handlerArgs: unknown[]) => unknown;
@@ -57,6 +62,10 @@ export interface McpWriteSafetyAuditOptions {
   ) => McpWriteSafetyIdentity | undefined;
 }
 
+export type McpEffectiveInvocationEnforcersHook = (
+  input: McpToolCallAdmissionInput,
+) => readonly WriteSafetyEffectiveInvocationEnforcer[] | undefined;
+
 /** Backward-compatible composition seams around write-safety admission. */
 export interface McpWriteSafetyCompositionOptions {
   /**
@@ -71,6 +80,11 @@ export interface McpWriteSafetyCompositionOptions {
    * result is terminal; undefined continues normal dispatch.
    */
   readonly afterWriteSafety?: McpToolCallAdmissionHook;
+  /**
+   * Additional conjunctive enforcement re-evaluated when the shared ADT
+   * transport reveals the effective correlation before mutation dispatch.
+   */
+  readonly effectiveInvocationEnforcers?: McpEffectiveInvocationEnforcersHook;
 }
 
 interface WriteSafetyHandlerOptions extends McpWriteSafetyCompositionOptions {
@@ -1374,6 +1388,22 @@ export function writeSafetyEffectiveDenialResult(error: unknown):
   | undefined {
   const auditFailure = writeSafetyAuditFailureResult(error);
   if (auditFailure) return auditFailure;
+  if (error instanceof ControlPlaneEffectiveAuthorityDenialError) {
+    const payload = {
+      error: {
+        code: 'CONTROL_PLANE_AUTHORITY_DENIED',
+        message: `Control-plane authority denied MCP operation '${error.operation}' before mutation dispatch (${error.reasonCode}).`,
+      },
+      controlPlane: {
+        decision: 'deny',
+        reasonCode: error.reasonCode,
+      },
+    };
+    return {
+      isError: true,
+      content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+    };
+  }
   if (!(error instanceof WriteSafetyEffectiveTransportDenialError)) {
     return undefined;
   }
@@ -1392,6 +1422,7 @@ export function activateMcpWriteSafetyRuntimeContext(
   runtime?: {
     invocations?: readonly WriteSafetyOperationInvocation[];
     audit?: WriteSafetyAuditRuntimeContext;
+    effectiveInvocationEnforcers?: readonly WriteSafetyEffectiveInvocationEnforcer[];
   },
 ): void {
   const canonical = canonicalMcpWriteSafetyInput(operation, args);
@@ -1401,6 +1432,11 @@ export function activateMcpWriteSafetyRuntimeContext(
       runtime?.invocations ??
       writeSafetyInvocations(canonical.operation, canonical.args),
     ...(runtime?.audit ? { audit: runtime.audit } : {}),
+    ...(runtime?.effectiveInvocationEnforcers
+      ? {
+          effectiveInvocationEnforcers: runtime.effectiveInvocationEnforcers,
+        }
+      : {}),
   });
 }
 
@@ -1414,6 +1450,9 @@ export function writeSafetyInterceptionWithRuntimeContext(
   policy: WriteSafetyPolicy,
   auditOptions: McpWriteSafetyAuditOptions = {},
   extra: McpToolExtra = {},
+  composition: {
+    readonly effectiveInvocationEnforcers?: McpEffectiveInvocationEnforcersHook;
+  } = {},
 ):
   | {
       isError: true;
@@ -1450,6 +1489,16 @@ export function writeSafetyInterceptionWithRuntimeContext(
     {
       invocations: evaluation.invocations,
       audit,
+      ...(composition.effectiveInvocationEnforcers
+        ? {
+            effectiveInvocationEnforcers:
+              composition.effectiveInvocationEnforcers({
+                name: operation,
+                toolArguments: args,
+                extra,
+              }),
+          }
+        : {}),
     },
   );
   return undefined;
@@ -1716,6 +1765,16 @@ function wrapHandler(
           {
             invocations: evaluation.invocations,
             audit,
+            ...(options.effectiveInvocationEnforcers
+              ? {
+                  effectiveInvocationEnforcers:
+                    options.effectiveInvocationEnforcers({
+                      name,
+                      toolArguments,
+                      extra,
+                    }),
+                }
+              : {}),
           },
         );
         return await handler(...handlerArgs);

@@ -158,6 +158,11 @@ export class ControlPlaneBundleRuntime {
     parseIsoTimestamp(options.clock(), 'runtime.clock');
   }
 
+  /** Current deterministic runtime time for invocation-time authority checks. */
+  currentTime(): string {
+    return this.#now();
+  }
+
   #now(): string {
     const now = this.#options.clock();
     parseIsoTimestamp(now, 'runtime.clock');

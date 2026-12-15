@@ -90,6 +90,13 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 - **WHEN** invocation evidence lacks the exact context needed to evaluate that positive constraint
 - **THEN** the role scope does not count as positive evidence
 
+#### Scenario: Effective SAP transport correlation is re-evaluated before mutation dispatch
+
+- **GIVEN** a caller requests a transport that satisfies positive role scope
+- **WHEN** SAP lock/correlation resolution causes the mutation request to carry a different effective `corrNr`
+- **THEN** control-plane authority is evaluated again with that effective transport before mutation dispatch
+- **THEN** a signed role transport deny or missing positive transport match prevents the mutation from dispatching
+
 #### Scenario: Multi-object invocation targets are evaluated conjunctively
 
 - **GIVEN** one invocation targets multiple exact objects

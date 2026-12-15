@@ -6,6 +6,7 @@
 
 import {
   ControlPlaneDiscoveryProjectionCache,
+  ControlPlaneEffectiveAuthorityDenialError,
   createControlPlaneDiscoveryProjection,
   evaluateControlPlaneOperationAuthority,
   type ControlPlaneAuthorizationSnapshot,
@@ -14,6 +15,7 @@ import {
   type ControlPlaneDiscoveryDestinationScopeState,
   type ControlPlaneExactOperationRef,
   type ControlPlaneTrustedPrincipalEvidence,
+  type WriteSafetyEffectiveInvocationEnforcer,
 } from '@abapify/adt-services';
 import {
   inputSchemaWithActionEnum,
@@ -64,6 +66,11 @@ export interface McpControlPlaneIntegration {
         content: [{ type: 'text'; text: string }];
       }
     | undefined;
+  readonly effectiveInvocationEnforcers: (input: {
+    name: string;
+    toolArguments: ToolArguments;
+    extra: McpToolExtra;
+  }) => readonly WriteSafetyEffectiveInvocationEnforcer[];
   readonly projectToolListEntries: <
     Entry extends McpControlPlaneToolListEntryLike,
   >(
@@ -264,7 +271,63 @@ export function createMcpControlPlaneIntegration(
         : {}),
     });
 
+  const unavailableEnforcers =
+    (): readonly WriteSafetyEffectiveInvocationEnforcer[] => [
+      (invocation) => {
+        throw new ControlPlaneEffectiveAuthorityDenialError(
+          invocation.operation,
+          'CONTROL_PLANE_RUNTIME_UNAVAILABLE',
+        );
+      },
+    ];
+
   return {
+    effectiveInvocationEnforcers({ name, toolArguments, extra }) {
+      let snapshot: ControlPlaneAuthorizationSnapshot;
+      try {
+        snapshot = snapshotFor(extra);
+        writeSafetyInvocationsForMcpTool(name, toolArguments);
+      } catch {
+        return unavailableEnforcers();
+      }
+      const destinationRef =
+        options.trustToolArgumentDestination === true &&
+        typeof toolArguments.destination === 'string'
+          ? toolArguments.destination
+          : undefined;
+      return [
+        (invocation) => {
+          let authority: ReturnType<
+            typeof evaluateControlPlaneOperationAuthority
+          >;
+          try {
+            authority = evaluateControlPlaneOperationAuthority({
+              context: {
+                invocation,
+                ...(destinationRef === undefined ? {} : { destinationRef }),
+              },
+              // Effective enforcement runs only after the write-safety
+              // effective transport policy allows this exact materialization.
+              localDecision: { decision: 'allow' },
+              snapshot,
+              now: options.runtime.currentTime(),
+            });
+          } catch {
+            throw new ControlPlaneEffectiveAuthorityDenialError(
+              invocation.operation,
+              'CONTROL_PLANE_RUNTIME_UNAVAILABLE',
+            );
+          }
+          if (authority.decision === 'deny') {
+            throw new ControlPlaneEffectiveAuthorityDenialError(
+              invocation.operation,
+              authority.reasonCode,
+            );
+          }
+        },
+      ];
+    },
+
     interceptDirectCall({ name, toolArguments, extra }) {
       let snapshot: ControlPlaneAuthorizationSnapshot;
       try {

@@ -15,6 +15,20 @@ import type {
 } from './types';
 import { parseIsoTimestamp } from './validate-core';
 
+/** Bounded denial raised immediately before a correlated mutation is dispatched. */
+export class ControlPlaneEffectiveAuthorityDenialError extends Error {
+  override readonly name = 'ControlPlaneEffectiveAuthorityDenialError';
+
+  constructor(
+    readonly operation: string,
+    readonly reasonCode: string,
+  ) {
+    super(
+      `Control-plane authority denied operation '${operation}' before mutation dispatch (${reasonCode}).`,
+    );
+  }
+}
+
 type PositiveConstraintAssessment =
   'unrestricted' | 'missing-context' | 'matched' | 'unmatched';
 

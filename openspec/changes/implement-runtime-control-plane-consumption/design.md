@@ -95,7 +95,13 @@ than or equal to its `revocationGeneration`; phase 1 already rejects a
 revocation generation lower than the assignment generation.
 
 Multi-target operations are evaluated conjunctively for every exact target
-rather than reduced to one misleading singular target.
+rather than reduced to one misleading singular target. For correlated SAP
+mutations, caller-supplied transport input is only requested-transport
+evidence: the runtime composes with the existing effective-correlation
+write-safety request seam and re-evaluates control-plane authority with the
+`corrNr` actually carried before mutation dispatch. This is additional
+narrowing enforcement, not a replacement for the existing write-safety
+effective-transport check.
 
 ### 6. Safe baseline is a narrowing exact-inventory floor
 
