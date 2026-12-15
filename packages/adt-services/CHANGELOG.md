@@ -1,3 +1,14 @@
+## 0.4.194 (2026-12-15)
+
+### 🚀 Features
+
+- **services:** add offline control-plane contracts ([#572](https://github.com/abapify/adt-cli/pull/572))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.193 (2026-12-14)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
