@@ -57,7 +57,7 @@ function unsupportedObjectName(): never {
   throw new AuthorizationDefaultUnsupportedError({
     code: 'SUSH_OBJECT_NAME_INVALID',
     message:
-      'Authorization default name must be a non-empty object name without leading/trailing whitespace, control characters, path separators, or dot segments.',
+      'Authorization default name must be a non-empty object name without leading/trailing whitespace, control characters, backslash or fragment characters, or dot segments.',
   });
 }
 
@@ -66,10 +66,12 @@ function unsupportedObjectName(): never {
  * are 30-character names padded to 30 with internal ASCII spaces plus a
  * two-character type suffix (e.g. `ZFM_DEMO_AUTH                 RF`), so
  * internal spaces are valid and are URI-encoded into the one path segment.
+ * Slash-bearing namespace names (`/NS/NAME`) are equally valid: the whole
+ * key is URI-encoded into exactly one path segment.
  */
-/** Path-separator and fragment characters never appear inside the single
- * encoded SUSH key segment. */
-const SUSH_NAME_UNSAFE_CHARS = /[/\\?#]/;
+/** Path-separator-fragment characters that never appear inside the single
+ * encoded SUSH key segment. `/` is allowed for namespaced keys. */
+const SUSH_NAME_UNSAFE_CHARS = /[\\?#]/;
 
 export function hasInvalidAuthorizationDefaultName(name: unknown): boolean {
   if (typeof name !== 'string') return true;
@@ -78,7 +80,7 @@ export function hasInvalidAuthorizationDefaultName(name: unknown): boolean {
   if (isControlCharacter(name)) return true;
   if (hasUnpairedSurrogate(name)) return true;
   if (SUSH_NAME_UNSAFE_CHARS.test(name)) return true;
-  return name === '.' || name === '..';
+  return name.split('/').some((segment) => segment === '.' || segment === '..');
 }
 
 export function validateAuthorizationDefaultCollectionHref(

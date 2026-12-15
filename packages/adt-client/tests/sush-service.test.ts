@@ -166,7 +166,10 @@ describe('authorization default discovery service', () => {
     'ZDEMO_SUSH ',
     '.',
     '..',
-    'foo/bar',
+    'foo/./bar',
+    'foo/../bar',
+    'foo/.',
+    'foo/..',
     'foo\\bar',
     'foo?bar',
     'foo#bar',
@@ -183,8 +186,30 @@ describe('authorization default discovery service', () => {
     'ZDEMO_SUSH',
     'ZFM_DEMO_AUTH                 RF',
     '00112233445566778899AABBCCDDEEHT',
+    'foo/bar',
+    '/DEMO/ZFM_AUTH                RF',
   ])('accepts the SUSH name %j including internal spaces', (name) => {
     expect(hasInvalidAuthorizationDefaultName(name)).toBe(false);
+  });
+
+  it('encodes namespaced SUSH keys into exactly one URI path segment', async () => {
+    const namespacedName = `${'/DEMO/ZFM_AUTH'.padEnd(30)}RF`;
+    const { adt, get } = clientDouble([
+      { href: '/sap/bc/adt/discovered/sush/' },
+    ]);
+    const service = createAuthorizationDefaultsService(adt);
+
+    const result = await service.get(namespacedName);
+
+    expect(get).toHaveBeenCalledWith({
+      collectionUri: expect.any(String),
+      name: namespacedName,
+    });
+    expect(result.objectUri).toBe(
+      `/sap/bc/adt/discovered/sush/${encodeURIComponent(
+        namespacedName.toLowerCase(),
+      )}`,
+    );
   });
 
   it('trims trailing collection slashes but keeps exactly one object segment', () => {

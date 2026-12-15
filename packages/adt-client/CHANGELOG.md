@@ -1,3 +1,13 @@
+## 0.4.198 (2026-12-15)
+
+### 🚀 Features
+
+- **adk,client,abapgit:** serialize TRAN parameter transactions, namespaced SUSH keys, blank ENHO descriptions, DSFI explicit sources, and HTTP parity ([#578](https://github.com/abapify/adt-cli/pull/578))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.197 (2026-12-15)
 
 This was a version bump only for @abapify/adt-client to align it with other projects, there were no code changes.

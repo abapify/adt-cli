@@ -1588,3 +1588,80 @@ it('materializes direct R3TR TRAN dialog evidence through abapGit with caveats a
   expect(descriptor).not.toContain('0100');
   expect(descriptor).not.toContain('Transaction snapshot');
 });
+
+it('materializes direct R3TR TRAN parameter transactions through abapGit with TSTCP evidence', async () => {
+  const root = await workspace();
+  const manifest = snapshotManifest([
+    { type: 'TRAN', name: 'ZTRAN_PARAM_SNAPSHOT' },
+  ]);
+  const ports = {
+    ...dependencies(manifest),
+    loadObject: vi.fn(async (identity: { type: string; name: string }) => ({
+      object: {
+        name: identity.name,
+        dataSync: {
+          name: identity.name,
+          type: 'TRAN/T',
+          description: 'Parameter transaction snapshot',
+          language: 'en',
+          masterLanguage: 'en',
+          packageRef: { name: PACKAGE },
+          transactionType: 'P',
+          transactionFamily: 'parameterTransaction',
+          parameterTransaction: {
+            parentTransactionCode: 'ZTRAN_SNAPSHOT',
+            skipInitialScreen: true,
+            parameterValues: [
+              { name: 'P_SOURCE', value: 'X' },
+              { name: 'P_DYNNR' },
+            ],
+          },
+          texts: [{ language: 'en', text: 'Parameter transaction snapshot' }],
+        },
+      },
+      packagePath: [PACKAGE],
+      metadataCalls: 1,
+    })),
+  };
+  const service = createAdtFlowService(ports);
+
+  const result = await service.checkout({
+    root,
+    transports: [TRANSPORT],
+    mode: 'head',
+    verifyInventory: true,
+    config,
+  });
+
+  expect(result.skipped).toEqual([]);
+  expect(result.caveats).toEqual([
+    {
+      object: 'TRAN/ZTRAN_PARAM_SNAPSHOT',
+      component: 'metadata',
+      diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+      sourceTransport: TRANSPORT,
+    },
+  ]);
+  const content = await readFile(
+    join(root, 'src/ztran_param_snapshot.tran.xml'),
+    'utf8',
+  );
+  expect(content).toContain('LCL_OBJECT_TRAN');
+  expect(content).toContain('<TCODE>ZTRAN_PARAM_SNAPSHOT</TCODE>');
+  // abapGit selects the parameter-transaction path from the TSTC-CINFO `02`
+  // bitmask discriminator.
+  expect(content).toContain('<CINFO>02</CINFO>');
+  expect(content).not.toContain('<PGMNA>');
+  expect(content).not.toContain('<DYPNO>');
+  expect(content).toContain('<TSTCP>');
+  expect(content).toContain(
+    '<PARAM>/*ZTRAN_SNAPSHOT P_SOURCE=X;P_DYNNR=;</PARAM>',
+  );
+  const descriptor = await readFile(
+    join(root, '.adt/objects/TRAN/ztran_param_snapshot.tran.adt.json'),
+    'utf8',
+  );
+  expect(descriptor).toContain('METADATA_SNAPSHOT_ACTIVE_HEAD');
+  expect(descriptor).not.toContain('ZTRAN_SNAPSHOT');
+  expect(descriptor).not.toContain('P_SOURCE');
+});

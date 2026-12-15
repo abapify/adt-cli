@@ -141,6 +141,61 @@ describe('AdkBadi (ENHO/XHH)', () => {
       expect(obj.metadataSnapshot()).toBeUndefined();
     });
 
+    it('accepts a missing or blank adtcore:description as empty', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHH',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(obj.metadataSnapshot()).toMatchObject({
+        name: 'ZE_MY_BADI',
+        type: 'ENHO/XHH',
+        description: '',
+        packageRef: { name: 'ZTEST' },
+      });
+      // Once loaded, a blank adtcore:description stays blank instead of
+      // falling back to the object name (review thread PRRT_...sYJO).
+      expect(obj.description).toBe('');
+    });
+
+    it('keeps a blank-string description empty instead of throwing', async () => {
+      const { ctx } = createCtx();
+      vi.mocked(
+        ctx.client.services.enhancementImplementations.get,
+      ).mockResolvedValueOnce({
+        response: {
+          enhancementImplementation: {
+            name: 'ZE_MY_BADI',
+            type: 'ENHO/XHH',
+            description: '   ',
+            packageRef: { name: 'ZTEST' },
+          },
+        },
+        collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+        objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+      });
+      const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+      await obj.load();
+
+      expect(obj.metadataSnapshot()).toMatchObject({ description: '' });
+      // A whitespace-only loaded description also stays blank on the getter.
+      expect(obj.description).toBe('');
+    });
+
     it('normalizes a singleton metadata link', async () => {
       const { ctx } = createCtx();
       const link = {
