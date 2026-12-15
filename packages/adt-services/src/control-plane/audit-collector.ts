@@ -217,6 +217,117 @@ export class ReferenceControlPlaneAuditCollector {
     return { duplicateCount, conflictingTuple };
   }
 
+  #assertPersistedProducerIdentity(input: {
+    readonly event: CentralizedAuditEnvelope;
+    readonly persisted: { readonly producerDigest: string } | undefined;
+    readonly batchDigest: string;
+  }): void {
+    if (
+      input.persisted &&
+      input.persisted.producerDigest !==
+        digestControlPlaneJson(input.event.producer)
+    ) {
+      this.#quarantineAndThrow(
+        'conflict',
+        'reference collector observed changed auxiliary producer identity within one stream',
+        input.batchDigest,
+        'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
+      );
+    }
+  }
+
+  #validateStreamOrigin(input: {
+    readonly event: CentralizedAuditEnvelope;
+    readonly batchDigest: string;
+  }): 'complete' | 'partial_capture_gap' {
+    if (input.event.producerSequence === 1) return 'complete';
+    const recovery = input.event.captureRecovery;
+    const originGap =
+      recovery !== undefined &&
+      recovery.firstMissingSequence === 1 &&
+      recovery.lastMissingSequence === input.event.producerSequence - 1 &&
+      recovery.missingCount === input.event.producerSequence - 1;
+    if (!originGap) {
+      this.#quarantineAndThrow(
+        'sequence-gap',
+        'reference collector has no producer-stream history for a non-origin sequence',
+        input.batchDigest,
+        'CP_AUDIT_SEQUENCE_GAP',
+      );
+    }
+    return 'partial_capture_gap';
+  }
+
+  #assertChainDigest(input: {
+    readonly event: CentralizedAuditEnvelope;
+    readonly expectedPrevious: string | undefined;
+    readonly batchDigest: string;
+  }): void {
+    if (input.event.previousEventDigest !== input.expectedPrevious) {
+      this.#quarantineAndThrow(
+        'digest-mismatch',
+        'reference collector observed a chain digest conflict',
+        input.batchDigest,
+        'CP_AUDIT_CHAIN_DIGEST_CONFLICT',
+      );
+    }
+  }
+
+  #validateStreamTransition(input: {
+    readonly event: CentralizedAuditEnvelope;
+    readonly previous: CentralizedAuditEnvelope | undefined;
+    readonly persisted:
+      | { readonly lastSequence: number; readonly lastEventDigest: string }
+      | undefined;
+    readonly batchDigest: string;
+  }): 'complete' | 'partial_capture_gap' {
+    const previousSequence =
+      input.previous?.producerSequence ?? input.persisted?.lastSequence;
+    if (previousSequence === undefined) {
+      return this.#validateStreamOrigin(input);
+    }
+    if (input.event.producerSequence <= previousSequence) {
+      this.#quarantineAndThrow(
+        'conflict',
+        'reference collector observed duplicated or reversed stream sequence',
+        input.batchDigest,
+        'CP_AUDIT_SEQUENCE_CONFLICT',
+      );
+    }
+    const expectedPrevious =
+      input.previous?.eventDigest ?? input.persisted?.lastEventDigest;
+    if (input.event.producerSequence === previousSequence + 1) {
+      if (input.event.captureRecovery !== undefined) {
+        this.#quarantineAndThrow(
+          'conflict',
+          'reference collector observed capture recovery on a contiguous stream transition',
+          input.batchDigest,
+          'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
+        );
+      }
+      this.#assertChainDigest({
+        event: input.event,
+        expectedPrevious,
+        batchDigest: input.batchDigest,
+      });
+      return 'complete';
+    }
+    if (!recoveryMatchesGap(previousSequence, input.event)) {
+      this.#quarantineAndThrow(
+        'sequence-gap',
+        'reference collector observed an unmarked audit sequence gap',
+        input.batchDigest,
+        'CP_AUDIT_SEQUENCE_GAP',
+      );
+    }
+    this.#assertChainDigest({
+      event: input.event,
+      expectedPrevious,
+      batchDigest: input.batchDigest,
+    });
+    return 'partial_capture_gap';
+  }
+
   #validateContinuity(
     batch: CentralizedAuditBatch,
   ): 'complete' | 'partial_capture_gap' {
@@ -226,88 +337,20 @@ export class ReferenceControlPlaneAuditCollector {
       validateCentralizedAuditEnvelope(event);
       const key = streamKey(event);
       const persisted = this.#streams.get(key);
-      if (
-        persisted &&
-        persisted.producerDigest !== digestControlPlaneJson(event.producer)
-      ) {
-        this.#quarantineAndThrow(
-          'conflict',
-          'reference collector observed changed auxiliary producer identity within one stream',
-          batch.manifest.batchDigest,
-          'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
-        );
+      this.#assertPersistedProducerIdentity({
+        event,
+        persisted,
+        batchDigest: batch.manifest.batchDigest,
+      });
+      const transition = this.#validateStreamTransition({
+        event,
+        previous: local.get(key),
+        persisted,
+        batchDigest: batch.manifest.batchDigest,
+      });
+      if (transition === 'partial_capture_gap') {
+        chainVerification = 'partial_capture_gap';
       }
-      const previous = local.get(key);
-      const previousSequence =
-        previous?.producerSequence ?? persisted?.lastSequence;
-      if (previousSequence === undefined) {
-        if (event.producerSequence !== 1) {
-          const recovery = event.captureRecovery;
-          const originGap =
-            recovery !== undefined &&
-            recovery.firstMissingSequence === 1 &&
-            recovery.lastMissingSequence === event.producerSequence - 1 &&
-            recovery.missingCount === event.producerSequence - 1;
-          if (!originGap) {
-            this.#quarantineAndThrow(
-              'sequence-gap',
-              'reference collector has no producer-stream history for a non-origin sequence',
-              batch.manifest.batchDigest,
-              'CP_AUDIT_SEQUENCE_GAP',
-            );
-          }
-          chainVerification = 'partial_capture_gap';
-        }
-        local.set(key, event);
-        continue;
-      }
-      if (event.producerSequence <= previousSequence) {
-        this.#quarantineAndThrow(
-          'conflict',
-          'reference collector observed duplicated or reversed stream sequence',
-          batch.manifest.batchDigest,
-          'CP_AUDIT_SEQUENCE_CONFLICT',
-        );
-      }
-      const expectedPrevious =
-        previous?.eventDigest ?? persisted?.lastEventDigest;
-      if (event.producerSequence === previousSequence + 1) {
-        if (event.captureRecovery !== undefined) {
-          this.#quarantineAndThrow(
-            'conflict',
-            'reference collector observed capture recovery on a contiguous stream transition',
-            batch.manifest.batchDigest,
-            'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
-          );
-        }
-        if (event.previousEventDigest !== expectedPrevious) {
-          this.#quarantineAndThrow(
-            'digest-mismatch',
-            'reference collector observed a chain digest conflict',
-            batch.manifest.batchDigest,
-            'CP_AUDIT_CHAIN_DIGEST_CONFLICT',
-          );
-        }
-        local.set(key, event);
-        continue;
-      }
-      if (!recoveryMatchesGap(previousSequence, event)) {
-        this.#quarantineAndThrow(
-          'sequence-gap',
-          'reference collector observed an unmarked audit sequence gap',
-          batch.manifest.batchDigest,
-          'CP_AUDIT_SEQUENCE_GAP',
-        );
-      }
-      if (event.previousEventDigest !== expectedPrevious) {
-        this.#quarantineAndThrow(
-          'digest-mismatch',
-          'reference collector observed a chain digest conflict',
-          batch.manifest.batchDigest,
-          'CP_AUDIT_CHAIN_DIGEST_CONFLICT',
-        );
-      }
-      chainVerification = 'partial_capture_gap';
       local.set(key, event);
     }
     return chainVerification;
