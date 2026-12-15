@@ -14,6 +14,7 @@ import {
 } from '@abapify/adt-services/testing';
 import { createMcpServer } from '../src/lib/server';
 import { createDestinationContextRegistry } from '../src/lib/session/destination-registry';
+import { createMcpControlPlaneIntegration } from '../src/lib/tools/control-plane';
 import { createMockAdtServer } from '@abapify/adt-fixtures';
 import { createAdtClient } from '@abapify/adt-client';
 import type { ConnectionParams } from '../src/lib/types';
@@ -528,5 +529,22 @@ describe('control-plane MCP integration', () => {
         'CONTROL_PLANE_AUTHORITY_DENIED',
       );
     });
+  });
+
+  it('fails discovery projection loudly for invalid runtime inputs', () => {
+    const { runtime } = activatedRuntime();
+    const integration = createMcpControlPlaneIntegration({
+      runtime,
+      runtimeSurface: 'mcp_http',
+      staticPolicyDigest: 'not-a-digest',
+    });
+
+    assert.throws(
+      () => integration.projectToolListEntries([], {}),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'CP_CONTRACT_INVALID_DIGEST',
+    );
   });
 });

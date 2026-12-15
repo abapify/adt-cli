@@ -367,21 +367,12 @@ export function createMcpControlPlaneIntegration(
     },
 
     projectToolListEntries(entries, extra, destinationScopeState) {
-      let snapshot: ControlPlaneAuthorizationSnapshot;
-      try {
-        snapshot = snapshotFor(extra);
-      } catch {
-        return [];
-      }
-      try {
-        const projection = projectionFor(snapshot, destinationScopeState);
-        return entries.flatMap((entry) => {
-          const projected = projectEntry(entry, projection.isVisible);
-          return projected ? [projected] : [];
-        });
-      } catch {
-        return [];
-      }
+      const snapshot = snapshotFor(extra);
+      const projection = projectionFor(snapshot, destinationScopeState);
+      return entries.flatMap((entry) => {
+        const projected = projectEntry(entry, projection.isVisible);
+        return projected ? [projected] : [];
+      });
     },
   };
 }
