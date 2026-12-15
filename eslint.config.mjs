@@ -1,5 +1,6 @@
 import nx from '@nx/eslint-plugin';
 import * as jsoncParser from 'jsonc-eslint-parser';
+import security from 'eslint-plugin-security';
 
 export default [
   {
@@ -132,6 +133,20 @@ export default [
           destructuredArrayIgnorePattern: '^_',
         },
       ],
+    },
+  },
+  {
+    // Keep the Codacy ESLint security filename rule reproducible locally only
+    // on files whose audit-spool primitives intentionally accept operator paths.
+    files: [
+      'packages/adt-services/src/control-plane/audit-spool.ts',
+      'packages/adt-services/src/control-plane/audit-integration.test.ts',
+    ],
+    plugins: {
+      security,
+    },
+    rules: {
+      'security/detect-non-literal-fs-filename': 'error',
     },
   },
   {

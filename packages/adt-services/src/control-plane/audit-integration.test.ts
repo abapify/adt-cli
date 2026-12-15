@@ -531,7 +531,7 @@ describe('centralized audit envelope contracts and producer streams', () => {
       const result = producer.capture(bundlePayload());
       expect(result.status).toBe('capture-failed');
       // Test inspects the exact temporary spool path it created.
-      // codacy-disable-next-line
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test inspects the exact temporary spool path it created.
       expect(statSync(path).size).toBe(0);
     } finally {
       rmSync(directory, { recursive: true, force: true });

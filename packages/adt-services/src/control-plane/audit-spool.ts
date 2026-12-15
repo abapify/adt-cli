@@ -46,7 +46,7 @@ function assertRegularFileDescriptor(fd: number): void {
 
 function openAppend(path: string): number {
   // Operator-configured absolute spool paths are the explicit purpose of this primitive; validation bounds them to regular files.
-  // codacy-disable-next-line
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Operator-configured spool path is validated and intentionally dynamic.
   const fd = openSync(
     path,
     constants.O_CREAT |
@@ -167,7 +167,7 @@ function positiveBound(value: number | undefined, fallback: number): number {
 
 function openRead(path: string): number {
   // Operator-configured absolute spool paths are the explicit purpose of this primitive; validation bounds reads to a bounded regular file.
-  // codacy-disable-next-line
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Operator-configured spool path is validated and intentionally dynamic.
   const fd = openSync(path, constants.O_RDONLY | noFollowFlag());
   try {
     assertRegularFileDescriptor(fd);

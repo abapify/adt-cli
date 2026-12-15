@@ -286,7 +286,9 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     try {
       this.#appendInProgress = true;
       try {
-        const acceptance = this.#sink.append(envelope) as unknown;
+        const acceptance = Reflect.apply(this.#sink.append, this.#sink, [
+          envelope,
+        ]) as unknown;
         if (acceptance !== undefined) {
           throw new Error(
             'control-plane audit sink append must complete synchronously and return undefined',
