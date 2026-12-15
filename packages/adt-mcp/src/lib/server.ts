@@ -212,7 +212,7 @@ function destinationRegistrationServer(
           extra,
         },
       );
-      const writeSafetyResult = await writeSafetyInterceptionWithRuntimeContext(
+      const writeSafetyResult = writeSafetyInterceptionWithRuntimeContext(
         name,
         toolArguments,
         writeSafetyPolicy,

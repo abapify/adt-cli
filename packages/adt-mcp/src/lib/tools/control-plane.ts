@@ -124,9 +124,11 @@ function controlPlaneDenialResult(reasonCode: string): {
 function sortedStrings(
   values: readonly string[] | undefined,
 ): readonly string[] {
-  return [...(values ?? [])].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
+  return [...(values ?? [])].sort((left, right) => {
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
+  });
 }
 
 /** Canonical non-secret destination/scope state used only as projection input. */

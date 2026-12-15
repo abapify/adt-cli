@@ -98,7 +98,9 @@ function normalizeCanonicalInputs(
     readonly runtimeSurface: 'mcp_stdio' | 'mcp_http';
     readonly staticPolicyDigest: string;
     readonly destinationScopeState?: unknown;
-    readonly environmentClass?: ControlPlaneDiscoveryCanonicalInputs['environmentClass'];
+    readonly environmentClass?: NonNullable<
+      ControlPlaneDiscoveryCanonicalInputs['environmentClass']
+    >;
   };
   const destinationScopeState = normalizeDestinationScopeState(
     input.destinationScopeState,

@@ -20,18 +20,30 @@ export interface ControlPlaneRuntimeOptions {
   readonly deployment: ControlPlaneDeploymentContext;
   readonly trustAnchors: ControlPlaneBundleValidationInput['trustAnchors'];
   readonly clock: ControlPlaneClock;
-  readonly implementationCeilingMaxima?: ControlPlaneBundleValidationInput['implementationCeilingMaxima'];
-  readonly unsupportedQuotaDimensions?: ControlPlaneBundleValidationInput['unsupportedQuotaDimensions'];
-  readonly unsupportedCeilingDimensions?: ControlPlaneBundleValidationInput['unsupportedCeilingDimensions'];
-  readonly unsupportedRuntimeSurfaces?: ControlPlaneBundleValidationInput['unsupportedRuntimeSurfaces'];
+  readonly implementationCeilingMaxima?: NonNullable<
+    ControlPlaneBundleValidationInput['implementationCeilingMaxima']
+  >;
+  readonly unsupportedQuotaDimensions?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedQuotaDimensions']
+  >;
+  readonly unsupportedCeilingDimensions?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedCeilingDimensions']
+  >;
+  readonly unsupportedRuntimeSurfaces?: NonNullable<
+    ControlPlaneBundleValidationInput['unsupportedRuntimeSurfaces']
+  >;
   readonly environmentFingerprint?: string;
 }
 
 export interface ControlPlaneRuntimeActivationEvidence {
   /** Explicit distribution/synchronization evidence. This phase has no network sync client. */
   readonly lastSuccessfulSyncAt: string;
-  readonly rollbackValidation?: ControlPlaneBundleValidationInput['rollbackValidation'];
-  readonly rotationContinuity?: ControlPlaneBundleValidationInput['rotationContinuity'];
+  readonly rollbackValidation?: NonNullable<
+    ControlPlaneBundleValidationInput['rollbackValidation']
+  >;
+  readonly rotationContinuity?: NonNullable<
+    ControlPlaneBundleValidationInput['rotationContinuity']
+  >;
 }
 
 export interface ControlPlaneActiveBundleAuthority {
@@ -157,7 +169,9 @@ export interface ControlPlaneDiscoveryCanonicalInputs {
   readonly runtimeSurface: 'mcp_stdio' | 'mcp_http';
   readonly staticPolicyDigest: string;
   readonly destinationScopeState?: ControlPlaneDiscoveryDestinationScopeState;
-  readonly environmentClass?: ControlPlaneDeploymentContext['environmentClass'];
+  readonly environmentClass?: NonNullable<
+    ControlPlaneDeploymentContext['environmentClass']
+  >;
 }
 
 export interface ControlPlaneDiscoveryProjection {

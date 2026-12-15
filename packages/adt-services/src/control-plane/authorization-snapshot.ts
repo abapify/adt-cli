@@ -141,7 +141,9 @@ export function computeControlPlaneEffectiveRoleFingerprint(input: {
   readonly principal: ControlPlaneCanonicalPrincipal;
   readonly assignments: readonly ControlPlaneRoleAssignment[];
   readonly bundleGeneration?: number;
-  readonly policyGenerations?: ControlPlaneAuthorizationSnapshot['policyGenerations'];
+  readonly policyGenerations?: NonNullable<
+    ControlPlaneAuthorizationSnapshot['policyGenerations']
+  >;
 }): string {
   const assignments = input.assignments
     .map(assignmentFingerprintTuple)
