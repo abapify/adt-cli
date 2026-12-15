@@ -94,6 +94,9 @@ is revoked once the current `identityRoleScopes` payload generation is greater
 than or equal to its `revocationGeneration`; phase 1 already rejects a
 revocation generation lower than the assignment generation.
 
+Multi-target operations are evaluated conjunctively for every exact target
+rather than reduced to one misleading singular target.
+
 ### 6. Safe baseline is a narrowing exact-inventory floor
 
 The built-in safe baseline is independent of bundle validity and contains only

@@ -90,6 +90,12 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 - **WHEN** invocation evidence lacks the exact context needed to evaluate that positive constraint
 - **THEN** the role scope does not count as positive evidence
 
+#### Scenario: Multi-object invocation targets are evaluated conjunctively
+
+- **GIVEN** one invocation targets multiple exact objects
+- **WHEN** any exact target object type, object name, package, or transport evidence violates an explicit role deny or required positive constraint
+- **THEN** the invocation is denied even if another target in the same request would be permitted
+
 #### Scenario: Reads do not require positive role evidence by default
 
 - **GIVEN** bundle authority is currently valid and an exact inventory operation is classified as read

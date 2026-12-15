@@ -961,6 +961,31 @@ function atcObjectTypeInvocations(
   ];
 }
 
+function atcRunScopedInvocations(
+  args: ToolArguments,
+  base: WriteSafetyOperationInvocation,
+): readonly WriteSafetyOperationInvocation[] {
+  const scope = args.scope;
+  if (
+    !isRecord(scope) ||
+    scope.kind !== 'objects' ||
+    !Array.isArray(scope.objects) ||
+    scope.objects.length === 0
+  ) {
+    return atcObjectTypeInvocations(base);
+  }
+  return scope.objects.flatMap((object) => {
+    if (!isRecord(object)) {
+      return [{ ...base, objectType: undefined, objectName: undefined }];
+    }
+    return atcObjectTypeInvocations({
+      ...base,
+      objectType: stringArgument(object, 'objectType'),
+      objectName: stringArgument(object, 'objectName'),
+    });
+  });
+}
+
 function multiTransportInvocations(
   args: ToolArguments,
   base: WriteSafetyOperationInvocation,
@@ -1023,7 +1048,7 @@ function writeSafetyInvocations(
 ): readonly WriteSafetyOperationInvocation[] {
   const base = mcpWriteSafetyInvocation(operation, args);
   if (isAtcRunInvocation(operation, args)) {
-    return atcObjectTypeInvocations(base);
+    return atcRunScopedInvocations(args, base);
   }
   if (operation === 'sap_transport') {
     return transportFacadeInvocations(args, base);

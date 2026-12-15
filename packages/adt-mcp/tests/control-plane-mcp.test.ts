@@ -69,21 +69,37 @@ async function withClient(
 
 function facadeScopedBundle(
   fixture: Fixture,
-  options: { readonly includeDestinationScope?: boolean } = {},
+  options: {
+    readonly includeDestinationScope?: boolean;
+    readonly operation?: 'update_source' | 'atc_run';
+    readonly denyObjectTypes?: readonly string[];
+  } = {},
 ): Record<string, unknown> {
   const unsigned = structuredClone(fixture.unsignedBundle);
   const payloads = unsigned.payloads as Record<string, unknown>;
   const identityRoles = payloads.identityRoleScopes as {
     assignments: { scope: Record<string, unknown> }[];
   };
-  const exactUpdateSource = {
-    surface: 'mcp',
-    operation: 'sap_write',
-    action: 'update_source',
-  };
+  const exactOperation =
+    options.operation === 'atc_run'
+      ? {
+          surface: 'mcp',
+          operation: 'sap_quality',
+          action: 'atc_run',
+        }
+      : {
+          surface: 'mcp',
+          operation: 'sap_write',
+          action: 'update_source',
+        };
   identityRoles.assignments[0].scope = {
-    allowOperations: [exactUpdateSource],
-    riskClasses: ['write'],
+    allowOperations: [exactOperation],
+    riskClasses: [
+      options.operation === 'atc_run' ? 'external_side_effects' : 'write',
+    ],
+    ...(options.denyObjectTypes
+      ? { denyObjectTypes: options.denyObjectTypes }
+      : {}),
     ...(options.includeDestinationScope
       ? { destinationRefs: ['fixture-destination'] }
       : {}),
@@ -95,7 +111,7 @@ function facadeScopedBundle(
   const pruning = payloads.pruningPolicy as {
     rules: { operations: unknown[] }[];
   };
-  pruning.rules[0].operations = [exactUpdateSource];
+  pruning.rules[0].operations = [exactOperation];
   return fixture.signBundle(unsigned);
 }
 
@@ -122,7 +138,11 @@ function destinationRegistry() {
 }
 
 function activatedRuntime(
-  options: { readonly includeDestinationScope?: boolean } = {},
+  options: {
+    readonly includeDestinationScope?: boolean;
+    readonly operation?: 'update_source' | 'atc_run';
+    readonly denyObjectTypes?: readonly string[];
+  } = {},
 ) {
   const fixture = createControlPlaneTestFixture();
   let now = CONTROL_PLANE_FIXTURE_NOW;
@@ -308,6 +328,39 @@ describe('control-plane MCP integration', () => {
       });
       assert.equal(result.isError, true);
       assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+    });
+  });
+
+  it('denies a multi-object ATC direct call when any exact target type is role-denied', async () => {
+    const { runtime } = activatedRuntime({
+      operation: 'atc_run',
+      denyObjectTypes: ['PROG'],
+    });
+    const server = createControlPlaneServer({ runtime, trustedEvidence: true });
+
+    await withClient(server, async (client) => {
+      const result = await client.callTool({
+        name: 'sap_quality',
+        arguments: {
+          action: 'atc_run',
+          scope: {
+            kind: 'objects',
+            objects: [
+              { objectType: 'CLAS', objectName: 'ZCL_EXAMPLE' },
+              { objectType: 'PROG', objectName: 'ZEXAMPLE' },
+            ],
+          },
+        },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+      const body = JSON.parse(
+        (result.content as Array<{ text: string }>)[0]?.text ?? '{}',
+      ) as { controlPlane?: { reasonCode?: string } };
+      assert.equal(
+        body.controlPlane?.reasonCode,
+        'CONTROL_PLANE_ROLE_EXPLICITLY_DENIED',
+      );
     });
   });
 

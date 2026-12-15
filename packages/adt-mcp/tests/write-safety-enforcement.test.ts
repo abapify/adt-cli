@@ -19,6 +19,7 @@ import {
   evaluateMcpWriteSafety,
   mcpWriteSafetyInvocation,
   writeSafetyInterceptionWithRuntimeContext,
+  writeSafetyInvocationsForMcpTool,
   writeSafetyServer,
 } from '../src/lib/tools/write-safety';
 import { destinationModeServer } from '../src/lib/tools/destination-mode';
@@ -3457,6 +3458,30 @@ describe('MCP write-safety enforcement', () => {
     assert.equal(invocation.objectName, undefined);
     assert.equal(invocation.packageName, undefined);
     assert.equal(invocation.transportRequest, undefined);
+  });
+
+  it('expands multi-object ATC scopes into conjunctive exact target invocations', () => {
+    const invocations = writeSafetyInvocationsForMcpTool('sap_quality', {
+      action: 'atc_run',
+      scope: {
+        kind: 'objects',
+        objects: [
+          { objectType: 'CLAS/OO', objectName: 'ZCL_EXAMPLE' },
+          { objectType: 'PROG', objectName: 'ZEXAMPLE' },
+        ],
+      },
+    });
+    assert.deepEqual(
+      invocations.map((invocation) => [
+        invocation.objectType,
+        invocation.objectName,
+      ]),
+      [
+        ['CLAS/OO', 'ZCL_EXAMPLE'],
+        ['CLAS', 'ZCL_EXAMPLE'],
+        ['PROG', 'ZEXAMPLE'],
+      ],
+    );
   });
 
   it('does not carry irrelevant inspect_current transport input as policy evidence', () => {
