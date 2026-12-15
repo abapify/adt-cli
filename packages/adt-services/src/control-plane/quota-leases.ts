@@ -92,12 +92,12 @@ export class ControlPlaneConcurrencyLeaseAllocator {
     // FIFO means a later waiter may not overtake an ungrantable head. When
     // the head is grantable, keep draining while capacity remains because
     // one multi-resource release can make several independent waiters fit.
-    while (true) {
-      const next = this.#queue[0];
-      if (!next || !this.#canGrant(next.requirements)) return;
+    let next = this.#queue[0];
+    while (next && this.#canGrant(next.requirements)) {
       this.#queue.shift();
       this.#increment(next.requirements);
       next.grant();
+      next = this.#queue[0];
     }
   }
 
