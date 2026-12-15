@@ -27,6 +27,7 @@ import {
   requireStringField,
 } from './validate-core';
 import {
+  omitUndefinedProperties,
   optionalBoolean,
   optionalBoundedString,
   optionalDigest,
@@ -634,5 +635,7 @@ export function validateControlPlaneAuditPayload(
   if (family === 'dynamic-pruning') validatePruningPayload(input);
   if (family === 'deployment-validation') validateValidationPayload(input);
   if (family === 'operator-administration') validateOperatorPayload(input);
-  return Object.freeze({ ...input }) as unknown as ControlPlaneAuditPayload;
+  return Object.freeze(
+    omitUndefinedProperties(input),
+  ) as unknown as ControlPlaneAuditPayload;
 }

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import {
   ControlPlaneAuditProducer,
   InMemoryControlPlaneQuotaStore,
   ReferenceControlPlaneAuditCollector,
+  appendAuditCaptureFailure,
   composeControlPlaneAuditExportMode,
   controlPlaneAuditPrincipalDigest,
   controlPlaneAuditRedeliveryDigest,
@@ -370,6 +372,31 @@ describe('centralized audit envelope contracts and producer streams', () => {
     expect(recovered.envelope?.producerSequence).toBe(1);
   });
 
+  it('treats explicitly undefined correlation fields as absent optional evidence', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const evidence = captureControlPlaneRuntimeAudit({
+      capture: producer,
+      payload: { ...bundlePayload(), rejectionCode: undefined },
+      correlation: { invocationId: undefined },
+    });
+    expect(evidence).toMatchObject({ status: 'captured' });
+    expect(sink.events).toHaveLength(1);
+  });
+
+  it('rejects a zero failure-ledger bound instead of unbounded retention', () => {
+    expect(() =>
+      appendAuditCaptureFailure(
+        [],
+        {
+          status: 'capture-failed',
+          errorCode: 'CP_AUDIT_CAPTURE_EXCEPTION',
+        },
+        0,
+      ),
+    ).toThrow(/positive safe integer/u);
+  });
+
   it('rejects a custom capture result that claims success without a valid envelope', () => {
     const capture = {
       capture: () => ({ status: 'captured' }) as never,
@@ -466,6 +493,20 @@ describe('centralized audit envelope contracts and producer streams', () => {
     );
   });
 
+  it('treats explicitly undefined write-safety optional fields as absent', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const event = {
+      ...writeSafetyEvent(),
+      principal: { kind: 'unknown' as const, id: undefined },
+    };
+    const wrapped = producer.captureWriteSafetyEvent(event);
+    expect(wrapped.status).toBe('captured');
+    expect(wrapped.envelope?.payload).toMatchObject({
+      principal: { kind: 'unknown' },
+    });
+  });
+
   it('keeps contract-only administration families explicitly unwired', () => {
     const role = unwiredControlPlaneAuditPayload(
       'role-assignment',
@@ -486,6 +527,22 @@ describe('centralized audit envelope contracts and producer streams', () => {
       outcome: 'unwired',
     });
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects a FIFO spool path without blocking in open',
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-fifo-'));
+      try {
+        const path = join(directory, 'audit.fifo');
+        execFileSync('mkfifo', [path]);
+        expect(() => readJsonlControlPlaneAuditSpool(path)).toThrow(
+          /regular file/u,
+        );
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('reads bounded local JSONL spool envelopes without stronger durability claims', () => {
     const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-'));
@@ -1028,6 +1085,28 @@ function payloadActions(sink: MemoryEnvelopeSink): readonly string[] {
 }
 
 describe('runtime control-plane audit emission', () => {
+  it('preserves stateful plain-object audit capture hooks', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    const statefulCapture: ControlPlaneAuditCapture & { calls: number } = {
+      calls: 0,
+      capture(payload, options) {
+        this.calls += 1;
+        return producer.capture(payload, options);
+      },
+    };
+    const runtime = fixtureRuntime(fixture, time.clock, statefulCapture);
+    const activated = activateFixture(fixture, runtime);
+    expect(activated.activated).toBe(true);
+    expect(statefulCapture.calls).toBe(2);
+    expect(activated.auditCapture?.map((entry) => entry.status)).toEqual([
+      'captured',
+      'captured',
+    ]);
+  });
+
   it('captures bundle activation and rejection evidence without changing runtime behavior', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();

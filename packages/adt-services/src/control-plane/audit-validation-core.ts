@@ -35,6 +35,14 @@ export function requireBoundedString(
   return value;
 }
 
+export function omitUndefinedProperties(
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([, value]) => value !== undefined),
+  );
+}
+
 function optionalValue<T>(
   record: Record<string, unknown>,
   key: string,

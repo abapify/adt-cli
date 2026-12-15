@@ -23,6 +23,7 @@ import {
 import {
   assertExactKeys,
   assertRecord,
+  isRecord,
   contractError,
   requireEnumField,
   requireTimestampField,
@@ -30,6 +31,7 @@ import {
 import {
   auditError,
   boundedStringArray,
+  omitUndefinedProperties,
   optionalBoundedString,
   optionalDigest,
   optionalSafeInteger,
@@ -265,7 +267,13 @@ export function validateWriteSafetyAuditPayload(
   validateWriteSafetyCoreFields(input);
   validateWriteSafetyOptionalFields(input);
   validateWriteSafetyPrincipal(input);
-  return Object.freeze({ ...input }) as unknown as WriteSafetyAuditEvent;
+  const principal = Object.getOwnPropertyDescriptor(input, 'principal')?.value;
+  return Object.freeze({
+    ...omitUndefinedProperties(input),
+    ...(isRecord(principal)
+      ? { principal: omitUndefinedProperties(principal) }
+      : {}),
+  }) as unknown as WriteSafetyAuditEvent;
 }
 
 function optionalEnumValue<Value extends string>(
@@ -405,7 +413,9 @@ export function validateControlPlaneAuditCorrelation(
       }
     }
   }
-  return Object.freeze({ ...input }) as ControlPlaneAuditCorrelation;
+  return Object.freeze(
+    omitUndefinedProperties(input),
+  ) as ControlPlaneAuditCorrelation;
 }
 
 function requiredCaptureSequence(

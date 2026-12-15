@@ -98,6 +98,19 @@ type BundleValidationSuccess = ReturnType<
   typeof requireValidControlPlaneBundle
 >;
 
+function freezeRuntimeOptions(
+  options: ControlPlaneRuntimeOptions,
+): ControlPlaneRuntimeOptions {
+  // Clock and capture are behavioral hooks, not canonical contract data;
+  // deep-freezing a plain-object hook breaks legitimate stateful implementations.
+  const { clock, auditCapture, ...contractData } = options;
+  return Object.freeze({
+    ...freezeControlPlaneData(contractData),
+    clock,
+    ...(auditCapture ? { auditCapture } : {}),
+  });
+}
+
 function activationArtifacts(input: {
   readonly success: BundleValidationSuccess;
   readonly now: string;
@@ -275,7 +288,7 @@ export class ControlPlaneBundleRuntime {
   #highestObserved?: ControlPlaneObservedBundleState;
 
   constructor(options: ControlPlaneRuntimeOptions) {
-    this.#options = freezeControlPlaneData({ ...options });
+    this.#options = freezeRuntimeOptions(options);
     parseIsoTimestamp(options.clock(), 'runtime.clock');
   }
 

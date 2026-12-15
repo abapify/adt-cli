@@ -9,6 +9,7 @@ import type {
   ControlPlaneAuditPayload,
 } from './audit-contracts';
 import { validateControlPlaneAuditCorrelation } from './audit-contracts';
+import { validateControlPlaneAuditPayload } from './audit-payload-validators';
 import { digestControlPlaneJson } from './canonical';
 import type { ControlPlaneAuthorizationSnapshot } from './runtime-types';
 import {
@@ -87,8 +88,9 @@ export function captureControlPlaneRuntimeAudit(input: {
 }): ControlPlaneAuditCaptureEvidence | undefined {
   if (!input.capture) return undefined;
   try {
+    const payload = validateControlPlaneAuditPayload(input.payload);
     return evidenceForResult(
-      input.capture.capture(input.payload, {
+      input.capture.capture(payload, {
         ...(input.correlation
           ? {
               correlation: validateControlPlaneAuditCorrelation(
@@ -97,7 +99,7 @@ export function captureControlPlaneRuntimeAudit(input: {
             }
           : {}),
       }),
-      input.payload,
+      payload,
     );
   } catch {
     return Object.freeze({
@@ -126,6 +128,11 @@ export function appendAuditCaptureFailure(
   evidence: ControlPlaneAuditCaptureEvidence | undefined,
   maxEntries = 16,
 ): readonly ControlPlaneAuditCaptureEvidence[] {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
+    throw new Error(
+      'audit capture failure ledger bound must be a positive safe integer',
+    );
+  }
   if (evidence?.status !== 'capture-failed') return failures;
   return Object.freeze([...failures, evidence].slice(-maxEntries));
 }

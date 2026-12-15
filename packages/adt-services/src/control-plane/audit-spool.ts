@@ -168,7 +168,10 @@ function positiveBound(value: number | undefined, fallback: number): number {
 function openRead(path: string): number {
   // Operator-configured absolute spool paths are the explicit purpose of this primitive; validation bounds reads to a bounded regular file.
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Operator-configured spool path is validated and intentionally dynamic.
-  const fd = openSync(path, constants.O_RDONLY | noFollowFlag());
+  const fd = openSync(
+    path,
+    constants.O_RDONLY | noFollowFlag() | nonBlockingFlag(),
+  );
   try {
     assertRegularFileDescriptor(fd);
     return fd;
