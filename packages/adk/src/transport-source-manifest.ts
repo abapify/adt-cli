@@ -70,6 +70,13 @@ export type SourceHistoryDiagnosticCode =
   | 'OTR_TEXT_OBJECT_UNSUPPORTED'
   | 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED'
   | 'DMEE_FORMAT_TREE_UNSUPPORTED'
+  | 'VIEW_MAINTENANCE_OBJECT_UNSUPPORTED'
+  | 'SAPSCRIPT_TEXT_OBJECT_UNSUPPORTED'
+  | 'AUTH_GROUP_OBJECT_UNSUPPORTED'
+  | 'WORKFLOW_OBJECT_UNSUPPORTED'
+  | 'TRANSACTION_OBJECT_UNSUPPORTED'
+  | 'AUTH_DEFAULT_OBJECT_UNSUPPORTED'
+  | 'ENHO_SUBTYPE_UNSUPPORTED'
   | 'PACKAGE_BOUNDARY_UNSUPPORTED'
   | 'FUNC_SOURCE_OWNER_UNRESOLVED'
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
@@ -256,8 +263,11 @@ const NON_SOURCE_CTS_OBJECT_KEYS = new Set([
   'LIMU/VARX',
   'LIMU/ADIR',
   // CORR/RELE marks the release of a transport request itself, never a
-  // repository object row.
+  // repository object row. CORR/MERG is the transport-merge control entry
+  // created by transport merges: likewise request bookkeeping with no
+  // repository source owner.
   'CORR/RELE',
+  'CORR/MERG',
 ]);
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -2574,6 +2584,65 @@ function resolveDmeeReference(
   });
 }
 
+/** Fail closed: an R3TR SVIM view-maintenance object has no ADT endpoint.
+ * The row stays on the repository unresolved path (it is not transport data),
+ * so consumers see an explicit unsupported diagnostic instead of a silent
+ * non-source classification. */
+function resolveViewMaintenanceReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'SVIM') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'VIEW_MAINTENANCE_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SVIM view-maintenance object has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR TEXT SAPscript text object has no ADT endpoint. */
+function resolveSapscriptTextReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'TEXT') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'SAPSCRIPT_TEXT_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR TEXT SAPscript text object has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR SUCU authorization group has no ADT endpoint. */
+function resolveAuthGroupReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'SUCU') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'AUTH_GROUP_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR SUCU authorization group has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
+/** Fail closed: an R3TR PDWS workflow object has no ADT endpoint. */
+function resolveWorkflowReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'R3TR' || rawType !== 'PDWS') return undefined;
+  return unresolvedRepsReference(reference, {
+    code: 'WORKFLOW_OBJECT_UNSUPPORTED',
+    message:
+      'The R3TR PDWS workflow object has no ADT endpoint, so it cannot be materialized from source history.',
+  });
+}
+
 /**
  * Fail closed: a DDIC LIMU row whose explicit URI or workbench subtype is
  * unsafe or contradicts its CTS identity is never silently re-resolved from
@@ -2858,6 +2927,10 @@ async function repositoryObjectReference(
     resolveOtrTextReference(reference, pgmid, rawType) ??
     resolveTobjReference(reference, pgmid, rawType) ??
     resolveDmeeReference(reference, pgmid, rawType) ??
+    resolveViewMaintenanceReference(reference, pgmid, rawType) ??
+    resolveSapscriptTextReference(reference, pgmid, rawType) ??
+    resolveAuthGroupReference(reference, pgmid, rawType) ??
+    resolveWorkflowReference(reference, pgmid, rawType) ??
     resolveDdicLimuReference(reference, pgmid, rawType) ??
     (await resolveLimuReference(
       reference,

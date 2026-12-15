@@ -241,11 +241,14 @@ function foldLegacyAbapGitIdentity(
  */
 function toFormatUnsupportedSkipped(
   entry: TransportSourceManifestEntry,
+  diagnostic:
+    | 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'
+    | 'FORMAT_MATERIALIZATION_UNSUPPORTED',
 ): FlowSkippedObject {
   return {
     object: `${entry.object.type}/${entry.object.name}`,
     component: entry.component.id,
-    diagnostic: 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+    diagnostic,
     ...(entry.sourceTransport
       ? { sourceTransport: entry.sourceTransport }
       : {}),
@@ -257,6 +260,19 @@ const SOURCE_READ_OMISSION_DIAGNOSTICS = new Set([
   'SOURCE_VERSION_READ_FAILED',
   'SOURCE_VERSION_TOO_LARGE',
 ]);
+
+/** The format-plugin error codes a partial checkout may degrade on. */
+function formatOmissionDiagnostic(
+  diagnostic: string,
+):
+  | 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'
+  | 'FORMAT_MATERIALIZATION_UNSUPPORTED'
+  | undefined {
+  return diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED' ||
+    diagnostic === 'FORMAT_MATERIALIZATION_UNSUPPORTED'
+    ? diagnostic
+    : undefined;
+}
 
 /** Whether the error is the enriched immutable-source retrieval failure. */
 function isSourceRetrievalFailure(error: unknown): error is AdtFlowError {
@@ -1362,20 +1378,21 @@ async function buildMaterializedResult(
   } catch (error) {
     // A deterministic format limitation is a reportable omission for partial
     // checkouts, while non-partial callers keep the fail-closed contract.
-    if (
-      ctx.partial &&
-      error instanceof FormatMaterializationError &&
-      error.code === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED'
-    ) {
-      return {
-        ...emptyGroupResult(),
-        // Keeping ownedPaths empty preserves a previously materialized
-        // object's files: owned-but-not-desired paths are removal
-        // candidates, and the present descriptor stays the authoritative
-        // file map for the next checkout.
-        skippedUnowned: formatSkippedEntries.map(toFormatUnsupportedSkipped),
-        formatUnsupported: true,
-      };
+    if (ctx.partial && error instanceof FormatMaterializationError) {
+      const diagnostic = formatOmissionDiagnostic(error.code);
+      if (diagnostic) {
+        return {
+          ...emptyGroupResult(),
+          // Keeping ownedPaths empty preserves a previously materialized
+          // object's files: owned-but-not-desired paths are removal
+          // candidates, and the present descriptor stays the authoritative
+          // file map for the next checkout.
+          skippedUnowned: formatSkippedEntries.map((entry) =>
+            toFormatUnsupportedSkipped(entry, diagnostic),
+          ),
+          formatUnsupported: true,
+        };
+      }
     }
     throw error;
   }
@@ -2349,6 +2366,17 @@ const PRE_RESOLVED_METADATA_SKIP_CODES = new Set<string>([
   'OTR_TEXT_OBJECT_UNSUPPORTED',
   'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
   'DMEE_FORMAT_TREE_UNSUPPORTED',
+  // Bounded unsupported object boundaries (view maintenance, SAPscript
+  // texts, authorization groups, workflow objects, transactions,
+  // authorization defaults, ENHO subtypes): the manifest already proves
+  // there is nothing to load for application-component filtering.
+  'VIEW_MAINTENANCE_OBJECT_UNSUPPORTED',
+  'SAPSCRIPT_TEXT_OBJECT_UNSUPPORTED',
+  'AUTH_GROUP_OBJECT_UNSUPPORTED',
+  'WORKFLOW_OBJECT_UNSUPPORTED',
+  'TRANSACTION_OBJECT_UNSUPPORTED',
+  'AUTH_DEFAULT_OBJECT_UNSUPPORTED',
+  'ENHO_SUBTYPE_UNSUPPORTED',
   // SNOTE rows have no repository metadata at all: the manifest already
   // proves there is no owner model to load for application-component
   // filtering.
@@ -2955,7 +2983,7 @@ function matchedSkippedEntry(
       item.component === entry.component.id &&
       item.sourceTransport === entry.sourceTransport &&
       (item.diagnostic === omissionDiagnostic(entry) ||
-        item.diagnostic === 'FORMAT_SOURCE_COMPONENT_UNSUPPORTED' ||
+        formatOmissionDiagnostic(item.diagnostic) !== undefined ||
         SOURCE_READ_OMISSION_DIAGNOSTICS.has(item.diagnostic)),
   );
 }

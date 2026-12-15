@@ -56,6 +56,18 @@ function invalidEnhancementImplementationMetadata(): never {
   );
 }
 
+/** A present but non-XHH subtype is a bounded classification, not an untyped
+ * mismatch: the error carries `ENHO_SUBTYPE_UNSUPPORTED` so source-history
+ * consumers can report it as a deterministic object-type boundary. */
+function unsupportedEnhoSubtype(subtype: string): never {
+  throw Object.assign(
+    new Error(
+      `ADT enhancement implementation returned unsupported subtype '${subtype}'; only ENHO/XHH is materialized.`,
+    ),
+    { code: 'ENHO_SUBTYPE_UNSUPPORTED' },
+  );
+}
+
 function toEnhancementImplementationData(
   payload: EnhancementImplementationPayload,
   expectedName: string,
@@ -63,8 +75,11 @@ function toEnhancementImplementationData(
   if (!payload || payload.name?.toUpperCase() !== expectedName.toUpperCase()) {
     invalidEnhancementImplementationMetadata();
   }
-  if (payload.type !== 'ENHO/XHH') {
+  if (!isPresent(payload.type)) {
     invalidEnhancementImplementationMetadata();
+  }
+  if (payload.type !== 'ENHO/XHH') {
+    unsupportedEnhoSubtype(payload.type);
   }
   if (!isPresent(payload.packageRef?.name)) {
     invalidEnhancementImplementationMetadata();
