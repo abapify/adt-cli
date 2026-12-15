@@ -187,14 +187,16 @@ export interface ControlPlaneQuotaWindowedStore {
       readonly authorityExpired?: boolean;
     }
   >;
-  voidReservation(
-    reservationId: string,
-    now: string,
-    reason: ControlPlaneQuotaReservationTerminalReason,
-  ): Promise<boolean>;
-  reconcileExpiredReservations(
-    now: string,
-  ): Promise<readonly ControlPlaneQuotaReservationReconciliation[]>;
+  voidReservation(input: {
+    readonly reservationId: string;
+    readonly reason: ControlPlaneQuotaReservationTerminalReason;
+    /** Trusted clock evaluated inside the serialized transaction. */
+    readonly transactionNow: () => string;
+  }): Promise<boolean>;
+  reconcileExpiredReservations(input: {
+    /** Trusted clock evaluated inside the serialized transaction. */
+    readonly transactionNow: () => string;
+  }): Promise<readonly ControlPlaneQuotaReservationReconciliation[]>;
 }
 
 export class ControlPlaneQuotaStoreUnavailableError extends Error {

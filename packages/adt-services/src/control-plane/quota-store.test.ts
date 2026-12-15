@@ -96,6 +96,38 @@ describe('control-plane quota store bounded capacity', () => {
     });
   });
 
+  it('retains immutable reservation parts rather than caller-owned arrays', async () => {
+    const store = new InMemoryControlPlaneQuotaStore();
+    const mutablePart = { ...part(0), cost: 50 };
+    const mutableParts = [mutablePart];
+    await expect(
+      store.reserveAtomically({
+        reservationId: 'mutable-parts-reservation',
+        parts: mutableParts,
+        expiresAt: '1970-01-01T00:01:00Z',
+        now: '1970-01-01T00:00:00Z',
+      }),
+    ).resolves.toMatchObject({ reserved: true });
+
+    mutableParts.length = 0;
+    await expect(
+      store.voidReservation({
+        reservationId: 'mutable-parts-reservation',
+        reason: 'voided_after_cancellation',
+        transactionNow: () => '1970-01-01T00:00:10Z',
+      }),
+    ).resolves.toBe(true);
+
+    await expect(
+      store.reserveAtomically({
+        reservationId: 'replacement-reservation',
+        parts: [{ ...part(0), cost: 100 }],
+        expiresAt: '1970-01-01T00:01:00Z',
+        now: '1970-01-01T00:00:11Z',
+      }),
+    ).resolves.toMatchObject({ reserved: true });
+  });
+
   it('fails closed at deterministic outstanding reservation capacity', async () => {
     const store = new InMemoryControlPlaneQuotaStore();
     for (let index = 0; index < 4096; index += 1) {

@@ -229,6 +229,34 @@ function createAccountant(input: {
 }
 
 describe('control-plane quota windowed accounting', () => {
+  function strictInvocationBundle(
+    fixture: Fixture,
+    windowSeconds = 60,
+    postMutate?: (unsigned: Record<string, unknown>) => void,
+  ): Record<string, unknown> {
+    return signedMutation(fixture, (unsigned) => {
+      const payloads = payloadsOf(unsigned);
+      payloads.serverCeilings.profiles[0].ceilings = [
+        {
+          dimension: 'invocation_dispatch',
+          limit: 100,
+          windowSeconds: 60,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      payloads.quotaPolicy.profiles[0].dimensions = [
+        {
+          dimension: 'invocation_dispatch',
+          mode: 'strict_governed',
+          limit: 100,
+          windowSeconds,
+          surfaces: ['mcp_http'],
+        },
+      ];
+      postMutate?.(unsigned);
+    });
+  }
+
   it('rejects non-finite strict accounting staleness configuration', () => {
     const fixture = createControlPlaneTestFixture();
     const base = {
@@ -250,6 +278,48 @@ describe('control-plane quota windowed accounting', () => {
           }),
       ).toThrow('finite and non-negative');
     }
+  });
+
+  it('admits at the inclusive offline authority boundary', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      strictInvocationBundle(fixture, 60, (unsigned) => {
+        unsigned.maxOfflineUseSeconds = 900;
+      }),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock });
+
+    const result = await accountant.admitInvocationDispatch(
+      admissionInput(snapshot),
+    );
+
+    expect(result).toMatchObject({ decision: 'allow' });
+    expect(result.storeEvidence).toBeDefined();
+  });
+
+  it('keeps very large strict freshness bounds within the timestamp grammar', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      strictInvocationBundle(fixture),
+    );
+    const accountant = new ControlPlaneQuotaAccountant({
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: fixture.validationInput.deployment,
+      clock: time.clock,
+      runtimeInstanceId: 'runtime-test-instance',
+      wiredSurfaces: ['mcp_http'],
+      strictAccountingMaxStalenessSeconds: Number.MAX_VALUE,
+    });
+
+    await expect(
+      accountant.admitInvocationDispatch(admissionInput(snapshot)),
+    ).resolves.toMatchObject({ decision: 'allow' });
   });
 
   it('counts each ordinary client retry as a separate dispatch admission', async () => {
@@ -310,7 +380,7 @@ describe('control-plane quota windowed accounting', () => {
         },
       ];
     });
-    const time = mutableClock();
+    const time = mutableClock('2026-12-14T11:50:00Z');
     const snapshot = createSnapshot(fixture, time.clock, bundle);
     const accountant = createAccountant({ fixture, clock: time.clock });
 
@@ -325,9 +395,11 @@ describe('control-plane quota windowed accounting', () => {
     // The server ceiling still has exactly one unit available from the first
     // admitted dispatch. If the denied second attempt had leaked into that
     // ceiling, this third admission would be denied.
-    await expect(
-      accountant.admitInvocationDispatch(admissionInput(snapshot)),
-    ).resolves.toMatchObject({ decision: 'allow' });
+    const third = await accountant.admitInvocationDispatch(
+      admissionInput(snapshot),
+    );
+    expect(third).toMatchObject({ decision: 'allow' });
+    expect(third.storeEvidence).toBeDefined();
   });
 
   it('does not reset allowance when only the bundle/policy generation rotates', async () => {
@@ -916,6 +988,36 @@ describe('control-plane mutation reservation accounting', () => {
     ).resolves.toMatchObject({ decision: 'allow' });
   });
 
+  it('clamps reservation expiry when every window horizon exceeds the timestamp grammar', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture, 4, (unsigned) => {
+        const payloads = payloadsOf(unsigned);
+        for (const ceiling of payloads.serverCeilings.profiles[0].ceilings) {
+          if (ceiling.dimension === 'mutation_admission') {
+            ceiling.windowSeconds = Number.MAX_SAFE_INTEGER;
+          }
+        }
+        for (const dimension of payloads.quotaPolicy.profiles[0].dimensions) {
+          if (dimension.dimension === 'mutation_dispatch') {
+            dimension.windowSeconds = Number.MAX_SAFE_INTEGER;
+          }
+        }
+      }),
+    );
+    const accountant = createAccountant({ fixture, clock: time.clock });
+
+    await expect(
+      accountant.reserveMutationDispatch({
+        ...admissionInput(snapshot),
+        reservationTtlSeconds: Number.MAX_SAFE_INTEGER,
+      }),
+    ).resolves.toMatchObject({ decision: 'allow' });
+  });
+
   it('uses runtime-generated reservation ids rather than caller-supplied identity', async () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
@@ -1298,6 +1400,70 @@ describe('control-plane mutation reservation accounting', () => {
         expect.objectContaining({ reason: 'voided_after_denial' }),
       ]),
     );
+  });
+
+  it('denies an unreserved SAP start when a second clock read crosses authority expiry', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const snapshotTime = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      snapshotTime.clock,
+      mutationBundle(fixture, 4, (unsigned) => {
+        unsigned.maxOfflineUseSeconds = 900;
+      }),
+    );
+    let networkClockReads = 0;
+    const boundaryClock = () => {
+      networkClockReads += 1;
+      return networkClockReads === 1
+        ? '2026-12-14T11:59:59.999Z'
+        : '2026-12-14T12:00:00.001Z';
+    };
+    const accountant = createAccountant({
+      fixture,
+      clock: boundaryClock,
+    });
+
+    const result = await accountant.admitSapNetworkStart(
+      admissionInput(snapshot),
+    );
+
+    expect(result).toMatchObject({
+      decision: 'deny',
+      reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY',
+    });
+  });
+
+  it('samples void and reconciliation clocks inside serialized transactions', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = createSnapshot(
+      fixture,
+      time.clock,
+      mutationBundle(fixture),
+    );
+    const store = new ClockAdvancingTransactionStore(() => {
+      time.set('2026-12-14T12:00:03Z');
+    });
+    const accountant = createAccountant({ fixture, clock: time.clock, store });
+    const reserved = await accountant.reserveMutationDispatch(
+      admissionInput(snapshot),
+    );
+    expect(reserved.decision).toBe('allow');
+
+    store.advanceNextTransaction();
+    await expect(
+      accountant.voidMutationReservation(
+        reserved.reservation?.reservationId ?? '',
+        'voided_after_cancellation',
+      ),
+    ).resolves.toBe(true);
+    expect(store.reconciliationHistory()).toEqual([
+      expect.objectContaining({
+        at: '2026-12-14T12:00:03.000Z',
+        reason: 'voided_after_cancellation',
+      }),
+    ]);
   });
 
   it('expires unreconciled reservations with explicit reconciliation evidence', async () => {

@@ -27,6 +27,7 @@ import type {
   ControlPlaneWindowedAccountingDimension,
 } from './quota-runtime-types';
 import { ControlPlaneQuotaStoreUnavailableError } from './quota-runtime-types';
+import { isoTimestampAtMs } from './iso-timestamp';
 import { parseIsoTimestamp } from './validate-core';
 
 export { controlPlaneInvocationsAreMutationRelevant } from './quota-cost';
@@ -93,14 +94,6 @@ function costIndeterminateApplicability(input: {
 
 function positiveWindowStart(nowMs: number, windowSeconds: number): number {
   return Math.floor(nowMs / 1000 / windowSeconds) * windowSeconds;
-}
-
-function isoTimestampAtMs(ms: number): string {
-  const clamped = Math.min(
-    Math.max(ms, -8_640_000_000_000_000),
-    8_640_000_000_000_000,
-  );
-  return new Date(clamped).toISOString();
 }
 
 function isoAfterSeconds(now: string, seconds: number): string {
@@ -290,14 +283,16 @@ export class ControlPlaneQuotaAccountant {
   }
 
   #authorityDecision(input: {
+    readonly admissionKind: ControlPlaneQuotaAdmissionKind;
     readonly reserve: boolean;
     readonly applicability: readonly ControlPlaneQuotaApplicabilityEvidence[];
   }): ControlPlaneQuotaDecision {
+    const deny = input.reserve || input.admissionKind === 'sap_network_start';
     return Object.freeze({
-      decision: input.reserve ? ('deny' as const) : ('allow' as const),
+      decision: deny ? ('deny' as const) : ('allow' as const),
       reasonCode: 'CONTROL_PLANE_QUOTA_NO_CURRENT_AUTHORITY' as const,
-      reason: input.reserve
-        ? 'No current validated control-plane authority exists; mutation reservation fails closed.'
+      reason: deny
+        ? 'No current validated control-plane authority exists; mutation or network dispatch fails closed.'
         : 'No current validated control-plane authority exists; central quota is unenforced rather than green evidence.',
       applicability: input.applicability,
     });
@@ -329,6 +324,7 @@ export class ControlPlaneQuotaAccountant {
   }): ControlPlaneQuotaDecision | undefined {
     if (!input.view.authorityCurrent) {
       return this.#authorityDecision({
+        admissionKind: input.admissionKind,
         reserve: input.reserve,
         applicability: input.view.applicability,
       });
@@ -1077,14 +1073,16 @@ export class ControlPlaneQuotaAccountant {
       | 'voided_after_denial'
       | 'voided_after_cancellation',
   ): Promise<boolean> {
-    return await this.#options.store.voidReservation(
+    return await this.#options.store.voidReservation({
       reservationId,
-      this.#now(),
       reason,
-    );
+      transactionNow: this.#options.clock,
+    });
   }
 
   async reconcileExpiredReservations() {
-    return await this.#options.store.reconcileExpiredReservations(this.#now());
+    return await this.#options.store.reconcileExpiredReservations({
+      transactionNow: this.#options.clock,
+    });
   }
 }

@@ -14,6 +14,7 @@ import type {
   ControlPlaneExactOperationRef,
   ControlPlaneRoleScope,
 } from './types';
+import { isoTimestampAtMs } from './iso-timestamp';
 import { parseIsoTimestamp } from './validate-core';
 
 /** Bounded denial raised immediately before a correlated mutation is dispatched. */
@@ -327,13 +328,9 @@ export function controlPlaneBundleAuthorityValidBefore(
     snapshot.lastSuccessfulSyncAt,
     'snapshot.lastSuccessfulSyncAt',
   );
-  const offlineExpiryMs =
+  const inclusiveOfflineExpiryMs =
     syncedAtMs + snapshot.bundleMaxOfflineUseSeconds * 1000;
-  const validBeforeMs = Math.min(
-    Math.max(Math.min(expiryMs, offlineExpiryMs), -8_640_000_000_000_000),
-    8_640_000_000_000_000,
-  );
-  return new Date(validBeforeMs).toISOString();
+  return isoTimestampAtMs(Math.min(expiryMs, inclusiveOfflineExpiryMs + 1));
 }
 
 export function controlPlaneBundleAuthorityIsCurrent(
