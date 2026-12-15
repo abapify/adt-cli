@@ -161,6 +161,14 @@ Dynamic tools/list pruning SHALL be an order-preserving narrowing projection of 
 - **WHEN** dynamic discovery projection inputs are constructed
 - **THEN** that transient exhaustion does not alter the fingerprint or hide discovery entries
 
+#### Scenario: Destination-scoped discovery uses trusted granted keys existentially
+
+- **GIVEN** a tools/list projection has no invocation destination argument
+- **AND** validated destination access grants at least one trusted destination key matching positive role-scope evidence
+- **WHEN** dynamic pruning projects a destination-scoped operation
+- **THEN** the operation may remain visible for discovery
+- **THEN** direct invocation without that exact destination remains denied
+
 #### Scenario: Hidden direct call remains denied
 
 - **GIVEN** dynamic pruning hides a privileged tool or action for a principal

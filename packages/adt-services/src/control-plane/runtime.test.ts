@@ -534,6 +534,59 @@ describe('control-plane deterministic discovery projection', () => {
     ).toEqual(operations);
   });
 
+  it('uses trusted destination keys as existential discovery evidence without weakening direct invocation', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const bundle = signedMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const roles = payloads.identityRoleScopes as {
+        assignments: { scope: Record<string, unknown> }[];
+      };
+      roles.assignments[0].scope = {
+        allowOperations: [{ surface: 'mcp', operation: 'update_source' }],
+        destinationRefs: ['fixture-destination'],
+      };
+    });
+    activateFixtureBundle(fixture, runtime, bundle);
+    const snapshot = runtime.createAuthorizationSnapshot({
+      trustedPrincipalEvidence: fixturePrincipalEvidence(),
+    });
+    const baseInputs = projectionContext(false).canonicalInputs;
+    const operation = { surface: 'mcp' as const, operation: 'update_source' };
+    const project = (destinationKeys: readonly string[]) =>
+      createControlPlaneDiscoveryProjection({
+        snapshot,
+        canonicalInputs: {
+          ...baseInputs,
+          destinationScopeState: {
+            ...baseInputs.destinationScopeState,
+            destinationKeys,
+          },
+        },
+        now: CONTROL_PLANE_FIXTURE_NOW,
+      });
+
+    expect(
+      projectControlPlaneDiscoveryOperations([operation], project([])),
+    ).toEqual([]);
+    expect(
+      projectControlPlaneDiscoveryOperations(
+        [operation],
+        project(['fixture-destination']),
+      ),
+    ).toEqual([operation]);
+
+    const direct = evaluateControlPlaneOperationAuthority({
+      context: { invocation: operation },
+      localDecision: { decision: 'allow' },
+      snapshot,
+      now: CONTROL_PLANE_FIXTURE_NOW,
+    });
+    expect(direct.decision).toBe('deny');
+    expect(direct.reasonCode).toBe('CONTROL_PLANE_SCOPE_CONTEXT_MISSING');
+  });
+
   it('applies pruning rules only on their declared runtime surfaces', () => {
     const context = projectionContext(false);
     const stdioOnlyBundle = signedMutation(context.fixture, (unsigned) => {

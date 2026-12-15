@@ -143,6 +143,13 @@ apply only when the validated pruning payload's surface applicability contains
 the canonical runtime surface. Direct invocation remains authoritative
 independently of visibility.
 
+A tools/list projection has no invocation destination argument. In validated
+destination mode, destination-scoped visibility is evaluated existentially
+across the trusted destination keys already granted to the request: an entry
+is visible when at least one granted key supplies the required positive scope
+evidence. This only avoids useless hiding; direct invocation still
+re-evaluates the exact destination and remains denied without it.
+
 ### 8. Cache keys use canonical tuples and identity-bound fingerprints
 
 Effective-role fingerprints are SHA-256 digests of canonical JSON-compatible

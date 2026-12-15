@@ -8,6 +8,7 @@ import { assertHexDigest } from './bundle-metadata';
 import { freezeControlPlaneData } from './runtime-freeze';
 import type {
   ControlPlaneAuthorizationSnapshot,
+  ControlPlaneAuthorityDecision,
   ControlPlaneDiscoveryCanonicalInputs,
   ControlPlaneDiscoveryDestinationScopeState,
   ControlPlaneDiscoveryProjection,
@@ -288,6 +289,58 @@ function hideForScopeEvidenceMissing(reasonCode: string): boolean {
   );
 }
 
+const DISCOVERY_DENIAL_PRECEDENCE = [
+  'CONTROL_PLANE_ROLE_EXPLICITLY_DENIED',
+  'CONTROL_PLANE_SAFE_BASELINE_DENIED',
+  'CONTROL_PLANE_LOCAL_POLICY_DENIED',
+  'CONTROL_PLANE_SCOPE_CONTEXT_MISSING',
+  'CONTROL_PLANE_POSITIVE_ROLE_REQUIRED',
+] as const;
+
+/**
+ * tools/list has no invocation destination argument. In validated destination
+ * mode visibility is therefore existential across the trusted destination
+ * keys already granted to the request; direct invocation still re-evaluates
+ * the exact destination authoritatively.
+ */
+function discoveryAuthority(input: {
+  readonly snapshot: ControlPlaneAuthorizationSnapshot;
+  readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
+  readonly now: string;
+  readonly localDecisionForOperation?: (
+    operation: ControlPlaneExactOperationRef,
+  ) => { readonly decision: 'allow' | 'deny' };
+  readonly operation: ControlPlaneExactOperationRef;
+}): ControlPlaneAuthorityDecision {
+  const evaluate = (destinationRef?: string) =>
+    evaluateControlPlaneOperationAuthority({
+      context: {
+        invocation: input.operation,
+        ...(destinationRef === undefined ? {} : { destinationRef }),
+      },
+      localDecision: input.localDecisionForOperation?.(input.operation) ?? {
+        decision: 'allow',
+      },
+      snapshot: input.snapshot,
+      now: input.now,
+    });
+  const destinationKeys =
+    input.canonicalInputs.destinationScopeState?.destinationKeys ?? [];
+  if (destinationKeys.length === 0) return evaluate();
+  const decisions = destinationKeys.map((destinationKey) =>
+    evaluate(destinationKey),
+  );
+  const allowed = decisions.find((decision) => decision.decision === 'allow');
+  if (allowed) return allowed;
+  for (const reasonCode of DISCOVERY_DENIAL_PRECEDENCE) {
+    const decision = decisions.find(
+      (candidate) => candidate.reasonCode === reasonCode,
+    );
+    if (decision) return decision;
+  }
+  return decisions[0];
+}
+
 export function createControlPlaneDiscoveryProjection(input: {
   readonly snapshot: ControlPlaneAuthorizationSnapshot;
   readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
@@ -307,13 +360,14 @@ export function createControlPlaneDiscoveryProjection(input: {
     input.cache?.basis(input.snapshot, input.canonicalInputs) ??
     createBasis(input.snapshot, input.canonicalInputs);
   const isVisible = (operation: ControlPlaneExactOperationRef): boolean => {
-    const authority = evaluateControlPlaneOperationAuthority({
-      context: { invocation: operation },
-      localDecision: input.localDecisionForOperation?.(operation) ?? {
-        decision: 'allow',
-      },
+    const authority = discoveryAuthority({
       snapshot: input.snapshot,
+      canonicalInputs: input.canonicalInputs,
       now: input.now,
+      ...(input.localDecisionForOperation
+        ? { localDecisionForOperation: input.localDecisionForOperation }
+        : {}),
+      operation,
     });
     // Dynamic discovery is never broader than current local authority.
     if (authority.reasonCode === 'CONTROL_PLANE_LOCAL_POLICY_DENIED') {
