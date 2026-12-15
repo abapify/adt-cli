@@ -310,6 +310,82 @@ describe('TRAN handler', () => {
     });
     assert.equal(bareSkipMarker.parameterTransaction, undefined);
   });
+  it('fails closed on mismatched TSTCP.TCODE vs TSTC.TCODE evidence', () => {
+    const handler = transactionHandler;
+    const fromAbapGit = handler.fromAbapGit;
+    assert.ok(fromAbapGit);
+
+    assert.throws(
+      () =>
+        fromAbapGit({
+          TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
+          TSTCP: {
+            TCODE: 'Z_DEMO_OTHER_TRAN',
+            PARAM: '/Z_DEMO_PARENT P_SOURCE=X;',
+          },
+        }),
+      (error: unknown) => {
+        assert.match(
+          (error as Error).message,
+          /TSTCP\.TCODE "Z_DEMO_OTHER_TRAN" does not match TSTC\.TCODE "Z_DEMO_PARAM_TRAN"/,
+        );
+        return true;
+      },
+    );
+  });
+
+  it('fails closed when a parameter value contains the ; separator', async () => {
+    const handler = transactionHandler;
+
+    await assert.rejects(
+      handler.serialize({
+        name: 'Z_DEMO_PARAM_TRAN',
+        transactionType: 'P',
+        transactionFamily: 'parameterTransaction',
+        parameterTransaction: {
+          parentTransactionCode: 'Z_DEMO_PARENT',
+          skipInitialScreen: false,
+          parameterValues: [{ name: 'P_SOURCE', value: 'A;B' }],
+        },
+      }),
+      (error: unknown) => {
+        assert.equal(
+          (error as { code?: string }).code,
+          'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        );
+        assert.match((error as Error).message, /contains ';'/);
+        return true;
+      },
+    );
+  });
+
+  it('fails closed when a parameter name contains = or ; or whitespace', async () => {
+    const handler = transactionHandler;
+
+    for (const name of ['P=X', 'P;X', 'P X']) {
+      await assert.rejects(
+        handler.serialize({
+          name: 'Z_DEMO_PARAM_TRAN',
+          transactionType: 'P',
+          transactionFamily: 'parameterTransaction',
+          parameterTransaction: {
+            parentTransactionCode: 'Z_DEMO_PARENT',
+            skipInitialScreen: false,
+            parameterValues: [{ name, value: 'X' }],
+          },
+        }),
+        (error: unknown) => {
+          assert.equal(
+            (error as { code?: string }).code,
+            'FORMAT_MATERIALIZATION_UNSUPPORTED',
+          );
+          assert.match((error as Error).message, /parameter name/);
+          return true;
+        },
+        `parameter name ${JSON.stringify(name)} must fail closed`,
+      );
+    }
+  });
 });
 
 /** Extract the abapGit values object from a parsed schema document. */

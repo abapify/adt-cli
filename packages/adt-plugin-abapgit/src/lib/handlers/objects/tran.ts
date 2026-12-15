@@ -9,6 +9,7 @@
 
 import { tran } from '../../../schemas/generated';
 import { createHandler, normalizeItems, mapItems, unwrapData } from '../base';
+import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { isoToSapLang, sapLangToIso } from '../lang';
 
 type TransactionParameterLike = {
@@ -90,6 +91,16 @@ function parseTransactionFromAbapGit({
 }): { name: string } & Record<string, unknown> {
   const textItems = normalizeItems(TSTCT?.item);
   const firstText = textItems[0];
+  // Fail closed on cross-transaction evidence: TSTCP.TCODE naming a
+  // different transaction than TSTC.TCODE would silently corrupt the
+  // parameter wiring if parsed into this object.
+  const tcode = (TSTC?.TCODE ?? '').trim().toUpperCase();
+  const tstcpTcode = (TSTCP?.TCODE ?? '').trim().toUpperCase();
+  if (tcode && tstcpTcode && tcode !== tstcpTcode) {
+    throw new Error(
+      `TSTCP.TCODE "${tstcpTcode}" does not match TSTC.TCODE "${tcode}"; refusing to parse mismatched parameter-transaction evidence.`,
+    );
+  }
   const parameter = parseTstcp(TSTCP);
   return {
     name: (TSTC?.TCODE ?? '').toUpperCase(),
@@ -205,6 +216,24 @@ function buildTstcp(obj: TransactionLike, tcode: string) {
       value: entry.value,
     }))
     .filter((entry) => entry.name.length > 0);
+  // SAP TSTCP-PARAM uses ';' as an unescaped field separator and '=' as the
+  // key/value separator, so neither character can appear inside a parameter
+  // name, and ';' cannot appear inside a value — fail closed instead of
+  // corrupting the round-trip on readback.
+  for (const entry of values) {
+    if (/[=;\s]/.test(entry.name)) {
+      throw new FormatMaterializationError(
+        'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        `Parameter transaction parameter name "${entry.name}" contains '=', ';' or whitespace, which the unescaped TSTCP PARAM separators cannot represent unambiguously.`,
+      );
+    }
+    if (entry.value?.includes(';')) {
+      throw new FormatMaterializationError(
+        'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        `Parameter transaction parameter value for "${entry.name}" contains ';', which the unescaped TSTCP PARAM separator cannot represent unambiguously.`,
+      );
+    }
+  }
   return {
     TCODE: tcode,
     PARAM: values.length

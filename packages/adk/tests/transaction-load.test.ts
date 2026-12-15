@@ -106,6 +106,36 @@ describe('AdkTransaction', () => {
     });
   });
 
+  it('preserves whitespace-only parameter values as non-empty strings', async () => {
+    const { ctx } = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'parameterTransaction',
+        parameterTransaction: {
+          parParentTransactionCode: 'ZDEMO_PARENT',
+          skipInitialScreenMode: 'show',
+          parameterValues: [
+            { parameterName: 'P_SPACE', parameterValue: ' ' },
+            { parameterName: 'P_EMPTY', parameterValue: '' },
+            { parameterName: 'P_ABSENT' },
+          ],
+        },
+      },
+    });
+    const object = await new AdkTransaction(ctx, 'ZTRAN_TEST').load();
+    expect(object.dataSync.parameterTransaction).toMatchObject({
+      parentTransactionCode: 'ZDEMO_PARENT',
+      skipInitialScreen: false,
+      parameterValues: [
+        // Whitespace-only values are non-empty strings and stay preserved;
+        // only empty or absent values normalize to the valueless form.
+        { name: 'P_SPACE', value: ' ' },
+        { name: 'P_EMPTY' },
+        { name: 'P_ABSENT' },
+      ],
+    });
+  });
+
   it('fails parameter transactions without parent evidence closed', async () => {
     const { ctx } = ctxFor({
       ...dialogSource,

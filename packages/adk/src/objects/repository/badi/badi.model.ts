@@ -145,8 +145,13 @@ export class AdkBadi {
     return this._data?.type;
   }
 
-  /** Description from the ENHO metadata, falling back to the object name. */
+  /**
+   * Description from the ENHO metadata. Once loaded, a blank
+   * `adtcore:description` stays blank (`''`) instead of falling back to the
+   * object name — only pre-load instances fall back to the name.
+   */
   get description(): string {
+    if (this._data !== undefined) return this._description ?? '';
     return this._description || this.name;
   }
 

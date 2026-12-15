@@ -176,7 +176,10 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
             .filter((entry) => isPresent(entry.parameterName))
             .map((entry) => ({
               name: entry.parameterName.trim(),
-              ...(isPresent(entry.parameterValue)
+              // Preserve any non-empty value, including whitespace-only
+              // strings — only truly absent values stay valueless.
+              ...(typeof entry.parameterValue === 'string' &&
+              entry.parameterValue.length > 0
                 ? { value: entry.parameterValue }
                 : {}),
             })),

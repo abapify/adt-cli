@@ -166,8 +166,9 @@ describe('AdkBadi (ENHO/XHH)', () => {
         description: '',
         packageRef: { name: 'ZTEST' },
       });
-      // The accessor falls back to the object name for display.
-      expect(obj.description).toBe('ZE_MY_BADI');
+      // Once loaded, a blank adtcore:description stays blank instead of
+      // falling back to the object name (review thread PRRT_...sYJO).
+      expect(obj.description).toBe('');
     });
 
     it('keeps a blank-string description empty instead of throwing', async () => {
@@ -191,6 +192,8 @@ describe('AdkBadi (ENHO/XHH)', () => {
       await obj.load();
 
       expect(obj.metadataSnapshot()).toMatchObject({ description: '' });
+      // A whitespace-only loaded description also stays blank on the getter.
+      expect(obj.description).toBe('');
     });
 
     it('normalizes a singleton metadata link', async () => {
