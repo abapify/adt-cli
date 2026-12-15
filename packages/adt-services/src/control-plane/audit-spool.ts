@@ -188,5 +188,5 @@ export function readJsonlControlPlaneAuditSpool(
       'control-plane audit spool exceeds the configured event-count bound',
     );
   }
-  return Object.freeze(lines.map(parseSpoolLine));
+  return Object.freeze(lines.map((line, index) => parseSpoolLine(line, index)));
 }
