@@ -90,6 +90,29 @@ function validateCanonicalInputEnvelope(value: unknown): void {
   }
 }
 
+function normalizeCanonicalInputs(
+  value: unknown,
+): ControlPlaneDiscoveryCanonicalInputs {
+  validateCanonicalInputEnvelope(value);
+  const input = value as {
+    readonly runtimeSurface: 'mcp_stdio' | 'mcp_http';
+    readonly staticPolicyDigest: string;
+    readonly destinationScopeState?: unknown;
+    readonly environmentClass?: ControlPlaneDiscoveryCanonicalInputs['environmentClass'];
+  };
+  const destinationScopeState = normalizeDestinationScopeState(
+    input.destinationScopeState,
+  );
+  return freezeControlPlaneData({
+    runtimeSurface: input.runtimeSurface,
+    staticPolicyDigest: input.staticPolicyDigest,
+    ...(destinationScopeState === undefined ? {} : { destinationScopeState }),
+    ...(input.environmentClass === undefined
+      ? {}
+      : { environmentClass: input.environmentClass }),
+  });
+}
+
 function canonicalStringSet(value: unknown, path: string): readonly string[] {
   if (!Array.isArray(value)) invalidDestinationScopeState(path);
   for (const item of value) {
@@ -309,38 +332,85 @@ const DISCOVERY_DENIAL_PRECEDENCE = [
   'CONTROL_PLANE_POSITIVE_ROLE_REQUIRED',
 ] as const;
 
+const INVOCATION_CONTEXT_REQUIRED_REASON_CODES = new Set<string | undefined>([
+  'WRITE_SAFETY_OBJECT_TYPE_REQUIRED',
+  'WRITE_SAFETY_PACKAGE_REQUIRED',
+  'WRITE_SAFETY_TRANSPORT_REQUIRED',
+]);
+
+interface DiscoveryLocalDecision {
+  readonly decision: 'allow' | 'deny';
+  readonly reasonCode?: string;
+}
+
+function missingInvocationContextDenial(
+  decision: DiscoveryLocalDecision | undefined,
+): boolean {
+  if (decision?.decision !== 'deny') return false;
+  return INVOCATION_CONTEXT_REQUIRED_REASON_CODES.has(decision.reasonCode);
+}
+
+/**
+ * tools/list has no caller-supplied object/package/transport arguments. A
+ * local denial caused only by missing invocation context is therefore
+ * inconclusive for discovery; exact direct invocation still evaluates the
+ * caller's real arguments authoritatively.
+ */
+function discoveryLocalDecision(decision: DiscoveryLocalDecision | undefined): {
+  readonly decision: 'allow' | 'deny';
+} {
+  if (missingInvocationContextDenial(decision)) return { decision: 'allow' };
+  return { decision: decision?.decision ?? 'allow' };
+}
+
+type DiscoveryAuthorityInput = {
+  readonly snapshot: ControlPlaneAuthorizationSnapshot;
+  readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
+  readonly now: string;
+  readonly localDecisionForOperation?: (
+    operation: ControlPlaneExactOperationRef,
+  ) => DiscoveryLocalDecision;
+  readonly inputForOperation?: (
+    operation: ControlPlaneExactOperationRef,
+  ) => Readonly<Record<string, unknown>> | undefined;
+  readonly operation: ControlPlaneExactOperationRef;
+};
+
+function evaluateDiscoveryAuthority(
+  input: DiscoveryAuthorityInput,
+  destinationRef?: string,
+): ControlPlaneAuthorityDecision {
+  const operationInput = input.inputForOperation?.(input.operation);
+  return evaluateControlPlaneOperationAuthority({
+    context: {
+      invocation: {
+        ...input.operation,
+        ...(operationInput === undefined ? {} : { input: operationInput }),
+      },
+      ...(destinationRef === undefined ? {} : { destinationRef }),
+    },
+    localDecision: discoveryLocalDecision(
+      input.localDecisionForOperation?.(input.operation),
+    ),
+    snapshot: input.snapshot,
+    now: input.now,
+  });
+}
+
 /**
  * tools/list has no invocation destination argument. In validated destination
  * mode visibility is therefore existential across the trusted destination
  * keys already granted to the request; direct invocation still re-evaluates
  * the exact destination authoritatively.
  */
-function discoveryAuthority(input: {
-  readonly snapshot: ControlPlaneAuthorizationSnapshot;
-  readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
-  readonly now: string;
-  readonly localDecisionForOperation?: (
-    operation: ControlPlaneExactOperationRef,
-  ) => { readonly decision: 'allow' | 'deny' };
-  readonly operation: ControlPlaneExactOperationRef;
-}): ControlPlaneAuthorityDecision {
-  const evaluate = (destinationRef?: string) =>
-    evaluateControlPlaneOperationAuthority({
-      context: {
-        invocation: input.operation,
-        ...(destinationRef === undefined ? {} : { destinationRef }),
-      },
-      localDecision: input.localDecisionForOperation?.(input.operation) ?? {
-        decision: 'allow',
-      },
-      snapshot: input.snapshot,
-      now: input.now,
-    });
+function discoveryAuthority(
+  input: DiscoveryAuthorityInput,
+): ControlPlaneAuthorityDecision {
   const destinationKeys =
     input.canonicalInputs.destinationScopeState?.destinationKeys ?? [];
-  if (destinationKeys.length === 0) return evaluate();
+  if (destinationKeys.length === 0) return evaluateDiscoveryAuthority(input);
   const decisions = destinationKeys.map((destinationKey) =>
-    evaluate(destinationKey),
+    evaluateDiscoveryAuthority(input, destinationKey),
   );
   const allowed = decisions.find((decision) => decision.decision === 'allow');
   if (allowed) return allowed;
@@ -366,18 +436,30 @@ export function createControlPlaneDiscoveryProjection(input: {
    */
   readonly localDecisionForOperation?: (
     operation: ControlPlaneExactOperationRef,
-  ) => { readonly decision: 'allow' | 'deny' };
+  ) => DiscoveryLocalDecision;
+  /**
+   * Canonical fixed invocation input already implied by the selected tool
+   * action (for example a dry-run-only facade action). Caller-controlled
+   * input must not be supplied here merely to influence discovery.
+   */
+  readonly inputForOperation?: (
+    operation: ControlPlaneExactOperationRef,
+  ) => Readonly<Record<string, unknown>> | undefined;
 }): ControlPlaneDiscoveryProjection {
+  const canonicalInputs = normalizeCanonicalInputs(input.canonicalInputs);
   const basis =
-    input.cache?.basis(input.snapshot, input.canonicalInputs) ??
-    createBasis(input.snapshot, input.canonicalInputs);
+    input.cache?.basis(input.snapshot, canonicalInputs) ??
+    createBasis(input.snapshot, canonicalInputs);
   const isVisible = (operation: ControlPlaneExactOperationRef): boolean => {
     const authority = discoveryAuthority({
       snapshot: input.snapshot,
-      canonicalInputs: input.canonicalInputs,
+      canonicalInputs,
       now: input.now,
       ...(input.localDecisionForOperation
         ? { localDecisionForOperation: input.localDecisionForOperation }
+        : {}),
+      ...(input.inputForOperation
+        ? { inputForOperation: input.inputForOperation }
         : {}),
       operation,
     });

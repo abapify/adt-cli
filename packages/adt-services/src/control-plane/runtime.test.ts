@@ -617,6 +617,76 @@ describe('control-plane deterministic discovery projection', () => {
     expect(direct.reasonCode).toBe('CONTROL_PLANE_SCOPE_CONTEXT_MISSING');
   });
 
+  it('captures normalized destination state once for fingerprint and visibility', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const bundle = signedMutation(fixture, (unsigned) => {
+      const payloads = unsigned.payloads as Record<string, unknown>;
+      const roles = payloads.identityRoleScopes as {
+        assignments: { scope: Record<string, unknown> }[];
+      };
+      roles.assignments[0].scope = {
+        allowOperations: [{ surface: 'mcp', operation: 'update_source' }],
+        destinationRefs: ['fixture-destination'],
+      };
+    });
+    activateFixtureBundle(fixture, runtime, bundle);
+    const snapshot = runtime.createAuthorizationSnapshot({
+      trustedPrincipalEvidence: fixturePrincipalEvidence(),
+    });
+    const { canonicalInputs } = projectionContext(true);
+    const mutableDestinationKeys: string[] = [];
+    const mutableCanonicalInputs = {
+      ...canonicalInputs,
+      destinationScopeState: {
+        classes: ['read', 'write'],
+        destinationKeys: mutableDestinationKeys,
+        scopedOperationClass: null,
+        scopedToolNames: [],
+        safeExecuteOperationId: null,
+      },
+    };
+    const operation = { surface: 'mcp' as const, operation: 'update_source' };
+    const projection = createControlPlaneDiscoveryProjection({
+      snapshot,
+      canonicalInputs: mutableCanonicalInputs,
+      now: CONTROL_PLANE_FIXTURE_NOW,
+    });
+    const fingerprint = projection.fingerprint;
+
+    mutableDestinationKeys.push('fixture-destination');
+
+    expect(projection.fingerprint).toBe(fingerprint);
+    expect(projection.isVisible(operation)).toBe(false);
+  });
+
+  it('treats missing invocation-only local scope context as inconclusive for discovery', () => {
+    const { snapshot, canonicalInputs } = projectionContext(true);
+    const operation = { surface: 'mcp' as const, operation: 'update_source' };
+    const projectWithReason = (reasonCode: string) =>
+      createControlPlaneDiscoveryProjection({
+        snapshot,
+        canonicalInputs,
+        now: CONTROL_PLANE_FIXTURE_NOW,
+        localDecisionForOperation: () => ({
+          decision: 'deny' as const,
+          reasonCode,
+        }),
+      });
+
+    expect(
+      projectWithReason('WRITE_SAFETY_OBJECT_TYPE_REQUIRED').isVisible(
+        operation,
+      ),
+    ).toBe(true);
+    expect(
+      projectWithReason('WRITE_SAFETY_OBJECT_TYPE_NOT_ALLOWED').isVisible(
+        operation,
+      ),
+    ).toBe(false);
+  });
+
   it('applies pruning rules only on their declared runtime surfaces', () => {
     const context = projectionContext(false);
     const stdioOnlyBundle = signedMutation(context.fixture, (unsigned) => {
@@ -886,6 +956,32 @@ describe('control-plane rollback rehearsal', () => {
     expect(rehearsal.supersededGenerationReactivated).toBe(false);
     expect(rehearsal.mutatedRuntime).toBe(false);
     expect(runtime.state().current?.generation).toBe(8);
+  });
+
+  it('does not report resurrection for an ordinary bundle that has no rollback pins', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    activateFixtureBundle(fixture, runtime);
+    const ordinary = generationMutation(fixture, 8);
+    const rehearsal = runtime.rehearseRollback(ordinary, {
+      lastSuccessfulSyncAt: '2026-12-14T11:45:00Z',
+      rollbackValidation: {
+        pins: {
+          targetPayloadGenerations: { identityRoleScopes: 5 },
+          targetPayloadDigests: {
+            identityRoleScopes: digestControlPlaneJson(
+              (fixture.unsignedBundle.payloads as Record<string, unknown>)
+                .identityRoleScopes,
+            ),
+          },
+        },
+        lastKnownGoodBundleExpiresAt: '2026-12-14T11:00:00Z',
+      },
+    });
+
+    expect(rehearsal.activated).toBe(true);
+    expect(rehearsal.expiredLastKnownGoodResurrected).toBe(false);
   });
 
   it('rehearses rollback only through a newly issued higher-generation pinned bundle', () => {

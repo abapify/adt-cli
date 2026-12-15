@@ -51,26 +51,38 @@ export interface McpControlPlaneIntegrationOptions {
   /** Existing local write-safety decision used to keep discovery narrowing-only. */
   readonly localDecisionForOperation?: (
     operation: ControlPlaneExactOperationRef,
-  ) => { readonly decision: 'allow' | 'deny' };
+  ) => { readonly decision: 'allow' | 'deny'; readonly reasonCode?: string };
   readonly projectionCache?: ControlPlaneDiscoveryProjectionCache;
 }
 
+type McpControlPlaneInterceptionResult =
+  | {
+      isError: true;
+      content: [{ type: 'text'; text: string }];
+    }
+  | undefined;
+
+interface McpControlPlaneInvocationInput {
+  readonly name: string;
+  readonly toolArguments: ToolArguments;
+  readonly extra: McpToolExtra;
+}
+
+export interface McpControlPlanePreparedInvocation {
+  readonly interceptDirectCall: () => McpControlPlaneInterceptionResult;
+  readonly effectiveInvocationEnforcers: readonly WriteSafetyEffectiveInvocationEnforcer[];
+}
+
 export interface McpControlPlaneIntegration {
-  readonly interceptDirectCall: (input: {
-    name: string;
-    toolArguments: ToolArguments;
-    extra: McpToolExtra;
-  }) =>
-    | {
-        isError: true;
-        content: [{ type: 'text'; text: string }];
-      }
-    | undefined;
-  readonly effectiveInvocationEnforcers: (input: {
-    name: string;
-    toolArguments: ToolArguments;
-    extra: McpToolExtra;
-  }) => readonly WriteSafetyEffectiveInvocationEnforcer[];
+  readonly prepareInvocation: (
+    input: McpControlPlaneInvocationInput,
+  ) => McpControlPlanePreparedInvocation;
+  readonly interceptDirectCall: (
+    input: McpControlPlaneInvocationInput,
+  ) => McpControlPlaneInterceptionResult;
+  readonly effectiveInvocationEnforcers: (
+    input: McpControlPlaneInvocationInput,
+  ) => readonly WriteSafetyEffectiveInvocationEnforcer[];
   readonly projectToolListEntries: <
     Entry extends McpControlPlaneToolListEntryLike,
   >(
@@ -140,6 +152,22 @@ function exactRef(
     operation,
     ...(action === undefined ? {} : { action }),
   };
+}
+
+function canonicalFixedInputForOperation(
+  operation: ControlPlaneExactOperationRef,
+): Readonly<Record<string, unknown>> | undefined {
+  const toolArguments =
+    operation.action === undefined ? {} : { action: operation.action };
+  return writeSafetyInvocationsForMcpTool(
+    operation.operation,
+    toolArguments,
+  ).find(
+    (invocation) =>
+      invocation.surface === operation.surface &&
+      invocation.operation === operation.operation &&
+      invocation.action === operation.action,
+  )?.input;
 }
 
 function projectHyperfocusedEntry<
@@ -269,6 +297,7 @@ export function createMcpControlPlaneIntegration(
       ...(options.localDecisionForOperation
         ? { localDecisionForOperation: options.localDecisionForOperation }
         : {}),
+      inputForOperation: canonicalFixedInputForOperation,
     });
 
   const unavailableEnforcers =
@@ -281,31 +310,69 @@ export function createMcpControlPlaneIntegration(
       },
     ];
 
-  return {
-    effectiveInvocationEnforcers({ name, toolArguments, extra }) {
-      let snapshot: ControlPlaneAuthorizationSnapshot;
-      try {
-        snapshot = snapshotFor(extra);
-        writeSafetyInvocationsForMcpTool(name, toolArguments);
-      } catch {
-        return unavailableEnforcers();
-      }
-      const destinationRef =
-        options.trustToolArgumentDestination === true &&
-        typeof toolArguments.destination === 'string'
-          ? toolArguments.destination
-          : undefined;
-      return [
+  const prepareInvocation = ({
+    name,
+    toolArguments,
+    extra,
+  }: McpControlPlaneInvocationInput): McpControlPlanePreparedInvocation => {
+    let snapshot: ControlPlaneAuthorizationSnapshot;
+    let invocations: ReturnType<typeof writeSafetyInvocationsForMcpTool>;
+    try {
+      // One immutable authorization snapshot binds every control-plane check
+      // belonging to this invocation, including checks separated by awaited
+      // write-safety admission.
+      snapshot = snapshotFor(extra);
+      invocations = writeSafetyInvocationsForMcpTool(name, toolArguments);
+    } catch {
+      return {
+        interceptDirectCall: () =>
+          controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE'),
+        effectiveInvocationEnforcers: unavailableEnforcers(),
+      };
+    }
+    const destinationRef =
+      options.trustToolArgumentDestination === true &&
+      typeof toolArguments.destination === 'string'
+        ? toolArguments.destination
+        : undefined;
+    const contextFor = (
+      invocation: (typeof invocations)[number],
+    ): Parameters<
+      typeof evaluateControlPlaneOperationAuthority
+    >[0]['context'] => ({
+      invocation,
+      ...(destinationRef === undefined ? {} : { destinationRef }),
+    });
+    return {
+      interceptDirectCall: () => {
+        try {
+          for (const invocation of invocations) {
+            const authority = evaluateControlPlaneOperationAuthority({
+              context: contextFor(invocation),
+              // This hook runs only after existing write-safety/scope admission
+              // has passed; the value is evidence of that composition order,
+              // not a second write-policy evaluation.
+              localDecision: { decision: 'allow' },
+              snapshot,
+              now: snapshot.createdAt,
+            });
+            if (authority.decision === 'deny') {
+              return controlPlaneDenialResult(authority.reasonCode);
+            }
+          }
+          return undefined;
+        } catch {
+          return controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE');
+        }
+      },
+      effectiveInvocationEnforcers: [
         (invocation) => {
           let authority: ReturnType<
             typeof evaluateControlPlaneOperationAuthority
           >;
           try {
             authority = evaluateControlPlaneOperationAuthority({
-              context: {
-                invocation,
-                ...(destinationRef === undefined ? {} : { destinationRef }),
-              },
+              context: contextFor(invocation),
               // Effective enforcement runs only after the write-safety
               // effective transport policy allows this exact materialization.
               localDecision: { decision: 'allow' },
@@ -325,45 +392,18 @@ export function createMcpControlPlaneIntegration(
             );
           }
         },
-      ];
+      ],
+    };
+  };
+
+  return {
+    prepareInvocation,
+    effectiveInvocationEnforcers(input) {
+      return prepareInvocation(input).effectiveInvocationEnforcers;
     },
 
-    interceptDirectCall({ name, toolArguments, extra }) {
-      let snapshot: ControlPlaneAuthorizationSnapshot;
-      try {
-        snapshot = snapshotFor(extra);
-      } catch {
-        return controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE');
-      }
-      try {
-        const invocations = writeSafetyInvocationsForMcpTool(
-          name,
-          toolArguments,
-        );
-        for (const invocation of invocations) {
-          const authority = evaluateControlPlaneOperationAuthority({
-            context: {
-              invocation,
-              ...(options.trustToolArgumentDestination === true &&
-              typeof toolArguments.destination === 'string'
-                ? { destinationRef: toolArguments.destination }
-                : {}),
-            },
-            // This hook runs only after existing write-safety/scope admission
-            // has passed; the value is evidence of that composition order,
-            // not a second write-policy evaluation.
-            localDecision: { decision: 'allow' },
-            snapshot,
-            now: snapshot.createdAt,
-          });
-          if (authority.decision === 'deny') {
-            return controlPlaneDenialResult(authority.reasonCode);
-          }
-        }
-        return undefined;
-      } catch {
-        return controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE');
-      }
+    interceptDirectCall(input) {
+      return prepareInvocation(input).interceptDirectCall();
     },
 
     projectToolListEntries(entries, extra, destinationScopeState) {

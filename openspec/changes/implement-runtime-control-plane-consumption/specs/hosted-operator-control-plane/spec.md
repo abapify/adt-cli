@@ -68,6 +68,13 @@ The runtime SHALL construct immutable authorization snapshots binding canonical 
 - **THEN** the existing snapshot is not mutated or reinterpreted as the later identity
 - **THEN** a new explicit snapshot is required for the later identity
 
+#### Scenario: One invocation binds one authorization snapshot
+
+- **GIVEN** control-plane admission contains checks before and after an awaited write-safety or effective-transport evaluation
+- **WHEN** bundle activation state changes between those checks
+- **THEN** every control-plane check for that invocation still evaluates the same immutable authorization snapshot
+- **THEN** a later invocation may use the newer activated authority
+
 ### Requirement: Control-plane authority is conjunctive and narrowing
 
 Runtime authority evaluation SHALL consume the existing local write-safety/scope enforcement outcome as an input and SHALL only narrow it. Exact inventory operation/action identity SHALL be preserved. Control-plane logic SHALL NOT implement a parallel write-policy engine, bypass explicit deny rules, authorize unknown operations, or substitute for SAP authorization.
@@ -89,6 +96,13 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 - **GIVEN** exact inventory documents that an input flag suppresses mutation or changes effective risk
 - **WHEN** control-plane authority evaluates that exact invocation input
 - **THEN** the documented effective risk classes are used instead of only the static inventory risk class
+
+#### Scenario: Discovery uses canonical fixed input without inventing caller input
+
+- **GIVEN** a tool action has fixed canonical input effects, such as a dry-run-only action
+- **WHEN** dynamic discovery evaluates that action without caller-supplied invocation arguments
+- **THEN** the canonical fixed input is used for input-effect evaluation
+- **THEN** caller-controlled input is not assumed merely to keep the action visible
 
 #### Scenario: Positive scope context fails closed when missing
 
@@ -175,6 +189,21 @@ Dynamic tools/list pruning SHALL be an order-preserving narrowing projection of 
 - **THEN** the operation may remain visible for discovery
 - **THEN** direct invocation without that exact destination remains denied
 
+#### Scenario: Invocation-only local context is inconclusive for discovery
+
+- **GIVEN** local write-safety denies a list-time probe solely because object, package, or transport context exists only in caller invocation arguments
+- **WHEN** dynamic discovery projects that operation
+- **THEN** the missing-context denial does not hide the operation
+- **THEN** explicit denies and argument-independent denials still hide the operation
+- **THEN** direct invocation still evaluates the caller's exact context authoritatively
+
+#### Scenario: Canonical destination state is captured before projection use
+
+- **GIVEN** a caller retains a mutable alias to arrays supplied as discovery canonical inputs
+- **WHEN** those arrays are mutated after projection construction
+- **THEN** visibility evaluation still uses the validated normalized state captured at construction
+- **THEN** the fingerprint and visibility decision cannot diverge because of that later mutation
+
 #### Scenario: Hidden direct call remains denied
 
 - **GIVEN** dynamic pruning hides a privileged tool or action for a principal
@@ -211,6 +240,12 @@ Rollback rehearsal SHALL use mock bundles through the same strict validation and
 - **GIVEN** last-known-good material is expired at rehearsal time
 - **WHEN** a rollback candidate pins that material
 - **THEN** validation fails closed and expired privilege is not resurrected
+
+#### Scenario: Ordinary activation does not report rollback resurrection
+
+- **GIVEN** rollback validation evidence names expired last-known-good material
+- **WHEN** the validated candidate contains no rollback pins and therefore did not activate that material
+- **THEN** rehearsal does not report expired last-known-good resurrection
 
 ### Requirement: Runtime phase evidence remains truthful and bounded
 

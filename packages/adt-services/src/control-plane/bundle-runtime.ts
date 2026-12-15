@@ -143,6 +143,50 @@ function shouldReplaceHighestObserved(
   return generation > current.generation;
 }
 
+function rejectedRollbackRehearsal(
+  result: ControlPlaneBundleActivationResult,
+): ControlPlaneRollbackRehearsalResult {
+  return Object.freeze({
+    activated: false,
+    report: result.report,
+    evidenceClass: 'mock',
+    mutatedRuntime: false,
+    supersededGenerationReactivated: false,
+    expiredLastKnownGoodResurrected: false,
+  });
+}
+
+function supersededGenerationReactivated(
+  beforeHighest: number | undefined,
+  rehearsalGeneration: number | undefined,
+): boolean {
+  if (beforeHighest === undefined) return false;
+  if (rehearsalGeneration === undefined) return false;
+  return rehearsalGeneration < beforeHighest;
+}
+
+function rollbackTargetExpiredAt(
+  evidence: ControlPlaneRuntimeActivationEvidence,
+  activationNow: string,
+): boolean {
+  if (evidence.rollbackValidation === undefined) return false;
+  const nowMs = parseIsoTimestamp(activationNow, 'runtime.now');
+  const expiresAtMs = parseIsoTimestamp(
+    evidence.rollbackValidation.lastKnownGoodBundleExpiresAt,
+    'rollbackValidation.lastKnownGoodBundleExpiresAt',
+  );
+  return nowMs >= expiresAtMs;
+}
+
+function expiredLastKnownGoodResurrected(
+  activation: ControlPlaneActiveBundleAuthority | undefined,
+  evidence: ControlPlaneRuntimeActivationEvidence,
+  activationNow: string,
+): boolean {
+  if (activation?.bundle.rollback === undefined) return false;
+  return rollbackTargetExpiredAt(evidence, activationNow);
+}
+
 /**
  * Process-local runtime consumer for already signed control-plane bundles.
  * The class deliberately has no persistence, network synchronization, or
@@ -319,35 +363,21 @@ export class ControlPlaneBundleRuntime {
       evidence,
       activationNow,
     );
-    if (!result.activated) {
-      return Object.freeze({
-        activated: false,
-        report: result.report,
-        evidenceClass: 'mock',
-        mutatedRuntime: false,
-        supersededGenerationReactivated: false,
-        expiredLastKnownGoodResurrected: false,
-      });
-    }
-    const rehearsalGeneration = rehearsal.#current?.bundle.generation;
-    const nowMs = parseIsoTimestamp(activationNow, 'runtime.now');
-    const rollbackTargetExpired = evidence.rollbackValidation
-      ? nowMs >=
-        parseIsoTimestamp(
-          evidence.rollbackValidation.lastKnownGoodBundleExpiresAt,
-          'rollbackValidation.lastKnownGoodBundleExpiresAt',
-        )
-      : false;
+    if (!result.activated) return rejectedRollbackRehearsal(result);
     return Object.freeze({
       activated: result.activated,
       report: result.report,
       evidenceClass: 'mock',
       mutatedRuntime: false,
-      supersededGenerationReactivated:
-        beforeHighest !== undefined &&
-        rehearsalGeneration !== undefined &&
-        rehearsalGeneration < beforeHighest,
-      expiredLastKnownGoodResurrected: rollbackTargetExpired,
+      supersededGenerationReactivated: supersededGenerationReactivated(
+        beforeHighest,
+        rehearsal.#current?.bundle.generation,
+      ),
+      expiredLastKnownGoodResurrected: expiredLastKnownGoodResurrected(
+        rehearsal.#current,
+        evidence,
+        activationNow,
+      ),
     });
   }
 }

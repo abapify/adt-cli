@@ -66,8 +66,23 @@ export type McpEffectiveInvocationEnforcersHook = (
   input: McpToolCallAdmissionInput,
 ) => readonly WriteSafetyEffectiveInvocationEnforcer[] | undefined;
 
+/** Per-invocation composition hooks that must share invocation-scoped state. */
+export interface McpWriteSafetyInvocationHooks {
+  readonly afterWriteSafety?: McpToolCallAdmissionHook;
+  readonly effectiveInvocationEnforcers?: McpEffectiveInvocationEnforcersHook;
+}
+
 /** Backward-compatible composition seams around write-safety admission. */
 export interface McpWriteSafetyCompositionOptions {
+  /**
+   * Creates hooks once for an admitted invocation. Use this when separate
+   * post-admission and effective-transport checks must bind the same
+   * invocation-scoped evidence; it takes precedence over the corresponding
+   * top-level hook for that invocation.
+   */
+  readonly invocationHooks?: (
+    input: McpToolCallAdmissionInput,
+  ) => McpWriteSafetyInvocationHooks;
   /**
    * Runs inside registered tool dispatch before write-safety audit runtime
    * creation or policy evaluation. A defined result is terminal; undefined
@@ -1750,7 +1765,17 @@ function wrapHandler(
             evaluation.decision,
           );
         }
-        const afterWriteSafetyResult = await options.afterWriteSafety?.({
+        const invocationHooks = options.invocationHooks?.({
+          name,
+          toolArguments,
+          extra,
+        });
+        const afterWriteSafety =
+          invocationHooks?.afterWriteSafety ?? options.afterWriteSafety;
+        const effectiveInvocationEnforcers =
+          invocationHooks?.effectiveInvocationEnforcers ??
+          options.effectiveInvocationEnforcers;
+        const afterWriteSafetyResult = await afterWriteSafety?.({
           name,
           toolArguments,
           extra,
@@ -1765,14 +1790,13 @@ function wrapHandler(
           {
             invocations: evaluation.invocations,
             audit,
-            ...(options.effectiveInvocationEnforcers
+            ...(effectiveInvocationEnforcers
               ? {
-                  effectiveInvocationEnforcers:
-                    options.effectiveInvocationEnforcers({
-                      name,
-                      toolArguments,
-                      extra,
-                    }),
+                  effectiveInvocationEnforcers: effectiveInvocationEnforcers({
+                    name,
+                    toolArguments,
+                    extra,
+                  }),
                 }
               : {}),
           },

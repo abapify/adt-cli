@@ -77,7 +77,7 @@ function facadeScopedBundle(
   options: {
     readonly includeDestinationScope?: boolean;
     readonly includeTransportScope?: boolean;
-    readonly operation?: 'update_source' | 'atc_run';
+    readonly operation?: 'update_source' | 'atc_run' | 'checkin_dry_run';
     readonly denyObjectTypes?: readonly string[];
   } = {},
 ): Record<string, unknown> {
@@ -96,7 +96,10 @@ function facadeScopedBundle(
       : {
           surface: 'mcp',
           operation: 'sap_write',
-          action: 'update_source',
+          action:
+            options.operation === undefined
+              ? 'update_source'
+              : options.operation,
         };
   identityRoles.assignments[0].scope = {
     allowOperations: [exactOperation],
@@ -150,7 +153,7 @@ function activatedRuntime(
   options: {
     readonly includeDestinationScope?: boolean;
     readonly includeTransportScope?: boolean;
-    readonly operation?: 'update_source' | 'atc_run';
+    readonly operation?: 'update_source' | 'atc_run' | 'checkin_dry_run';
     readonly denyObjectTypes?: readonly string[];
   } = {},
 ) {
@@ -556,6 +559,85 @@ describe('control-plane MCP integration', () => {
       assert.ok(actionEnum(tools, 'sap_admin').includes('connect'));
       assert.ok(actionEnum(tools, 'sap_admin').includes('disconnect'));
     });
+  });
+
+  it('keeps fixed dry-run behavior visible in dynamic discovery', async () => {
+    const { runtime } = activatedRuntime({ operation: 'checkin_dry_run' });
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: false,
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.ok(
+        actionEnum(tools, 'sap_write').includes('checkin_dry_run'),
+        'a fixed dry-run-only action is read-shaped and must not be hidden merely because invocation input is absent from tools/list',
+      );
+    });
+  });
+
+  it('keeps actions visible when local object scope is invocation-only', async () => {
+    const { runtime } = activatedRuntime();
+    const server = createMcpServer({
+      toolSurface: 'facade',
+      writeSafetyAuditLogPath: null,
+      writeSafetyPolicy: {
+        readOnly: false,
+        allowWrites: true,
+        allowActivation: true,
+        allowTransportMutation: true,
+        allowDestructiveDelete: true,
+        allowExternalSideEffects: true,
+        allowObjectTypes: ['CLAS'],
+        denyActions: [],
+      },
+      controlPlane: {
+        runtime,
+        runtimeSurface: 'mcp_http',
+        requestPrincipalEvidence: () => fixturePrincipalEvidence(),
+      },
+      clientFactory: () => {
+        throw new Error('offline control-plane test must not create a client');
+      },
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.ok(
+        actionEnum(tools, 'sap_write').includes('update_source'),
+        'missing objectType at list time is inconclusive rather than a static local denial',
+      );
+    });
+  });
+
+  it('binds post-admission and effective checks to one authorization snapshot per invocation', async () => {
+    const { runtime } = activatedRuntime();
+    const createSnapshot = runtime.createAuthorizationSnapshot.bind(runtime);
+    let snapshotCalls = 0;
+    runtime.createAuthorizationSnapshot = (input) => {
+      snapshotCalls += 1;
+      return createSnapshot(input);
+    };
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: false,
+    });
+
+    await withClient(server, async (client) => {
+      const result = await client.callTool({
+        name: 'sap_write',
+        arguments: {
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+    });
+    assert.equal(snapshotCalls, 1);
   });
 
   it('fails discovery projection loudly for invalid runtime inputs', () => {

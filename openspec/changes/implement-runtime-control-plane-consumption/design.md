@@ -63,6 +63,10 @@ gain role-dependent privilege.
 Immutability does not mean expired privilege remains usable. Invocation-time
 evaluation re-checks assignment expiry and offline windows against the
 injected clock while keeping the snapshot's generation/evidence binding fixed.
+All control-plane checks belonging to one invocation bind the same snapshot,
+including checks separated by awaited write-safety admission; a concurrent
+bundle replacement can therefore cause a new invocation to use newer authority,
+but cannot mix generations inside one invocation.
 
 ### 5. Authority composition reuses write safety instead of replacing it
 
@@ -79,6 +83,13 @@ layer:
 - documented input-dependent inventory effects shape invocation risk before
   that requirement (for example, a check-in dry run is read-shaped rather than
   a suppressed mutation requiring activation privilege);
+- tools/list projection uses only canonical fixed input implied by the action
+  itself for that input-effect evaluation; caller-controlled input is never
+  invented merely to keep an entry visible;
+- a local denial caused only by missing invocation-only object, package, or
+  transport context is inconclusive for tools/list because the list has no
+  caller arguments; it does not hide the entry, while exact direct invocation
+  still evaluates the real arguments authoritatively;
 - exact read operations do not require positive role evidence by default;
 - explicit role denies and exact scope constraints narrow further;
 - unknown or ambiguous operations receive no control-plane allow and remain
@@ -163,9 +174,12 @@ tuple: runtime surface, static policy digest, validated bundle generation,
 canonical principal identity, effective-role fingerprint, role assignment
 generation evidence, closed typed destination/scope state, environment class,
 and pruning contract version. Destination/scope state has fixed non-secret
-fields and deterministic UTF-16 ordering. Raw display names, mutable identity
-fields, ambiguous string concatenation, arbitrary extension keys, and transient
-quota exhaustion are never cache inputs.
+fields and deterministic UTF-16 ordering. The validated arrays are normalized
+and captured once before fingerprinting and visibility evaluation, so a
+caller-retained mutable input alias cannot make those two views diverge after
+projection construction. Raw display names, mutable identity fields, ambiguous
+string concatenation, arbitrary extension keys, and transient quota exhaustion
+are never cache inputs.
 
 ### 9. Rollback rehearsal is non-mutating and truthful
 
@@ -174,7 +188,10 @@ candidate through the same fail-closed activation path, and reports whether
 activation would occur plus the underlying pass/fail/unenforced validation
 report. It never mutates the rehearsed runtime, never directly reactivates a
 superseded generation, and never resurrects expired last-known-good privilege.
-Mock evidence remains mock evidence.
+Resurrection reporting is tied to a validated rollback-pinned candidate; an
+ordinary valid activation does not report resurrection merely because unrelated
+operator-supplied rollback evidence named expired material. Mock evidence
+remains mock evidence.
 
 ### 10. MCP integration is optional and thin
 

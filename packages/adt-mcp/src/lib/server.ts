@@ -205,6 +205,13 @@ function destinationRegistrationServer(
     requestAccess,
     ...(toolCallAdmission ? { beforeAdmission: toolCallAdmission } : {}),
     beforeExecution: async ({ name, toolArguments, extra }) => {
+      const controlPlaneInvocation = controlPlaneIntegration?.prepareInvocation(
+        {
+          name,
+          toolArguments,
+          extra,
+        },
+      );
       const writeSafetyResult = await writeSafetyInterceptionWithRuntimeContext(
         name,
         toolArguments,
@@ -212,20 +219,16 @@ function destinationRegistrationServer(
         writeSafetyAudit,
         extra,
         {
-          ...(controlPlaneIntegration
+          ...(controlPlaneInvocation
             ? {
-                effectiveInvocationEnforcers: (input) =>
-                  controlPlaneIntegration.effectiveInvocationEnforcers(input),
+                effectiveInvocationEnforcers: () =>
+                  controlPlaneInvocation.effectiveInvocationEnforcers,
               }
             : {}),
         },
       );
       if (writeSafetyResult !== undefined) return writeSafetyResult;
-      return controlPlaneIntegration?.interceptDirectCall({
-        name,
-        toolArguments,
-        extra,
-      });
+      return controlPlaneInvocation?.interceptDirectCall();
     },
     consumeExecutionAuthorization,
     reportExecutionOutcome,
@@ -251,10 +254,14 @@ function guardedRegistrationServer(
     ...(toolCallAdmission ? { beforeWriteSafety: toolCallAdmission } : {}),
     ...(controlPlaneIntegration
       ? {
-          afterWriteSafety: (input) =>
-            controlPlaneIntegration.interceptDirectCall(input),
-          effectiveInvocationEnforcers: (input) =>
-            controlPlaneIntegration.effectiveInvocationEnforcers(input),
+          invocationHooks: (input) => {
+            const prepared = controlPlaneIntegration.prepareInvocation(input);
+            return {
+              afterWriteSafety: () => prepared.interceptDirectCall(),
+              effectiveInvocationEnforcers: () =>
+                prepared.effectiveInvocationEnforcers,
+            };
+          },
         }
       : {}),
   });
