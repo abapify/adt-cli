@@ -531,6 +531,33 @@ describe('control-plane MCP integration', () => {
     });
   });
 
+  it('uses exact MCP admission semantics for control-plane discovery visibility', async () => {
+    const { runtime } = activatedRuntime();
+    const server = createMcpServer({
+      toolSurface: 'both',
+      writeSafetyAuditLogPath: null,
+      writeSafetyPolicy: { denyActions: [] },
+      controlPlane: {
+        runtime,
+        runtimeSurface: 'mcp_http',
+        requestPrincipalEvidence: () => undefined,
+      },
+      clientFactory: () => {
+        throw new Error('offline control-plane test must not create a client');
+      },
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      const names = tools.map((tool) => tool.name);
+      assert.ok(names.includes('sap_connect'));
+      assert.ok(names.includes('sap_disconnect'));
+      assert.ok(names.includes('pretty_print'));
+      assert.ok(actionEnum(tools, 'sap_admin').includes('connect'));
+      assert.ok(actionEnum(tools, 'sap_admin').includes('disconnect'));
+    });
+  });
+
   it('fails discovery projection loudly for invalid runtime inputs', () => {
     const { runtime } = activatedRuntime();
     const integration = createMcpControlPlaneIntegration({

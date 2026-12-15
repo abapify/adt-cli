@@ -12,6 +12,7 @@ import {
 } from '@abapify/adt-client';
 import { registerToolDefinitions } from './tools/index';
 import {
+  evaluateMcpWriteSafety,
   installWriteSafetyToolListProjection,
   writeSafetyInterceptionWithRuntimeContext,
   writeSafetyServer,
@@ -38,7 +39,6 @@ import {
   createJsonlWriteSafetyAuditSink,
   resolveWriteSafetyAuditLogPath,
   digestControlPlaneJson,
-  evaluateWriteSafetyPolicy,
   type ResolvedWriteSafetyPolicy,
   type WriteSafetyPolicy,
 } from '@abapify/adt-services';
@@ -434,7 +434,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
           toolSurface: effectiveToolSurface,
         }),
         localDecisionForOperation: (operation) =>
-          evaluateWriteSafetyPolicy(operation, effectiveWriteSafetyPolicy),
+          evaluateMcpWriteSafety(
+            operation.operation,
+            operation.action === undefined ? {} : { action: operation.action },
+            effectiveWriteSafetyPolicy,
+          ) ?? { decision: 'allow' },
       })
     : undefined;
 
