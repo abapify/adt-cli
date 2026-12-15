@@ -767,6 +767,23 @@ describe('control-plane deterministic discovery projection', () => {
       }),
     );
   });
+
+  it('rejects non-string static policy digests instead of coercing arrays', () => {
+    const { snapshot, canonicalInputs } = projectionContext(true);
+    expect(() =>
+      controlPlaneDiscoveryFingerprint({
+        snapshot,
+        canonicalInputs: {
+          ...canonicalInputs,
+          staticPolicyDigest: ['a'.repeat(64)],
+        } as never,
+      }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_RUNTIME_INVALID_DISCOVERY_CANONICAL_INPUTS',
+      }),
+    );
+  });
 });
 
 describe('control-plane rollback rehearsal', () => {

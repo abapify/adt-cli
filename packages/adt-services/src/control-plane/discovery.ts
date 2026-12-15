@@ -76,6 +76,9 @@ function validateCanonicalInputEnvelope(value: unknown): void {
       invalidCanonicalInputs(`canonicalInputs.${key}`);
     }
   }
+  if (typeof value.staticPolicyDigest !== 'string') {
+    invalidCanonicalInputs('canonicalInputs.staticPolicyDigest');
+  }
   if (
     value.runtimeSurface !== 'mcp_stdio' &&
     value.runtimeSurface !== 'mcp_http'
