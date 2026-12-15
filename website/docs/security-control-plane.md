@@ -238,6 +238,35 @@ Every quota dimension must declare one of three behaviors:
 - **disabled** — an intentional operator choice visible in validation evidence,
   never a silent fallback.
 
+### Reference accounting adapter evidence boundary
+
+The repository now contains bounded local quota-accounting adapters and a
+mock distributed-store adapter as implementation evidence for these semantics.
+They are not a hosted control-plane service, production distributed quota
+system, enrollment flow, or live SAP/BTP validation. Exact in-memory accounting
+is local to one runtime instance. If several independent instances use the
+same nominal limit, aggregate exposure is approximately the number of instances
+multiplied by each instance's configured `localAllocation` or local ceiling,
+plus explicitly labeled reconciliation lag; it must never be presented as exact
+global usage. The mock distributed store proves transaction semantics only in
+an emulator. Unknown global usage after an offline evidence window expires is
+unknown, not zero.
+
+The in-memory ledger is exact only while that process remains alive. A process
+restart or crash loses local window and reservation state; that restart is an
+operator-visible exposure boundary, not durable crash recovery or proof that
+prior consumption did not exist. Production strict distributed accounting must
+therefore use a real durable consistent store in a later hosted-service phase.
+
+Production MCP wiring in this slice is deliberately narrow: non-destination
+MCP invocation-dispatch quota can run as an additional pre-write-safety
+narrowing layer only after trusted outer admission has passed, so an
+unauthenticated or edge-denied caller cannot burn a victim principal's quota.
+Mutation-reservation finalization and SAP network-start production transport
+wiring are not claimed there. The explicit network-start
+adapter is tested at a mock transport seam and must be composed once per real
+network attempt by any future production transport integration.
+
 ## Dynamic tool pruning
 
 Dynamic pruning is a reduction of what a particular authenticated session sees

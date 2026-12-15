@@ -204,6 +204,8 @@ type ActivationSnapshotFields = Pick<
   | 'identityRoleScopesGeneration'
   | 'pruningRules'
   | 'pruningSurfaces'
+  | 'quotaPolicy'
+  | 'serverCeilings'
 > &
   Partial<Pick<ControlPlaneAuthorizationSnapshot, 'safeBaselineOverlay'>>;
 
@@ -222,6 +224,8 @@ function activationSnapshotFields(
       activation.bundle.policyGenerations.identityRoleScopes,
     pruningRules: activation.bundle.payloads.pruningPolicy.rules,
     pruningSurfaces: activation.bundle.payloads.pruningPolicy.surfaces,
+    quotaPolicy: activation.bundle.payloads.quotaPolicy,
+    serverCeilings: activation.bundle.payloads.serverCeilings,
   };
   if (activation.bundle.safeBaselineOverlay !== undefined) {
     return {

@@ -8,7 +8,9 @@ import type {
   ControlPlaneRoleAssignment,
   ControlPlaneSafeBaselineOverlay,
   ControlPlanePruningRule,
+  ControlPlaneQuotaPayload,
   ControlPlaneRuntimeSurface,
+  ControlPlaneServerCeilingsPayload,
   ControlPlaneValidationReport,
 } from './types';
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
@@ -128,6 +130,9 @@ export interface ControlPlaneAuthorizationSnapshot {
   readonly safeBaselineOverlay?: ControlPlaneSafeBaselineOverlay;
   readonly pruningRules: readonly ControlPlanePruningRule[];
   readonly pruningSurfaces: readonly ControlPlaneRuntimeSurface[];
+  /** Validated typed policy payloads used by narrowing runtime admission layers. */
+  readonly quotaPolicy?: ControlPlaneQuotaPayload;
+  readonly serverCeilings?: ControlPlaneServerCeilingsPayload;
   readonly effectiveRoleFingerprint: string;
 }
 

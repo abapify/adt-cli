@@ -14,6 +14,8 @@ import {
   type ControlPlaneDeploymentContext,
   type ControlPlaneDiscoveryDestinationScopeState,
   type ControlPlaneExactOperationRef,
+  type ControlPlaneQuotaAccountant,
+  type ControlPlaneQuotaDecision,
   type ControlPlaneTrustedPrincipalEvidence,
   type WriteSafetyEffectiveInvocationEnforcer,
 } from '@abapify/adt-services';
@@ -56,6 +58,13 @@ export interface McpControlPlaneIntegrationOptions {
     operation: ControlPlaneExactOperationRef,
   ) => { readonly decision: 'allow' | 'deny'; readonly reasonCode?: string };
   readonly projectionCache?: ControlPlaneDiscoveryProjectionCache;
+  /**
+   * Optional invocation-dispatch quota accountant. This slice wires only the
+   * dispatch boundary that can share one immutable snapshot truthfully; it
+   * does not pretend mutation finalization or SAP network-start production
+   * wiring exists in MCP.
+   */
+  readonly quotaAccountant?: ControlPlaneQuotaAccountant;
 }
 
 type McpControlPlaneInterceptionResult =
@@ -72,6 +81,7 @@ interface McpControlPlaneInvocationInput {
 }
 
 export interface McpControlPlanePreparedInvocation {
+  readonly admitDispatch: () => Promise<McpControlPlaneInterceptionResult>;
   readonly interceptDirectCall: () => McpControlPlaneInterceptionResult;
   readonly effectiveInvocationEnforcers: readonly WriteSafetyEffectiveInvocationEnforcer[];
 }
@@ -114,6 +124,34 @@ function controlPlaneDenialResult(reasonCode: string): {
             controlPlane: {
               decision: 'deny',
               reasonCode,
+            },
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  };
+}
+
+function controlPlaneQuotaDenialResult(decision: ControlPlaneQuotaDecision): {
+  isError: true;
+  content: [{ type: 'text'; text: string }];
+} {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify(
+          {
+            error: {
+              code: 'CONTROL_PLANE_QUOTA_DENIED',
+              message: 'Control-plane quota denied this invocation dispatch.',
+            },
+            controlPlane: {
+              decision: decision.decision,
+              reasonCode: decision.reasonCode,
             },
           },
           null,
@@ -322,6 +360,8 @@ export function createMcpControlPlaneIntegration(
       invocations = writeSafetyInvocationsForMcpTool(name, toolArguments);
     } catch {
       return {
+        admitDispatch: async () =>
+          controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE'),
         interceptDirectCall: () =>
           controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE'),
         effectiveInvocationEnforcers: unavailableEnforcers(),
@@ -341,6 +381,24 @@ export function createMcpControlPlaneIntegration(
       ...(destinationRef === undefined ? {} : { destinationRef }),
     });
     return {
+      admitDispatch: async () => {
+        if (!options.quotaAccountant) return undefined;
+        try {
+          const decision =
+            await options.quotaAccountant.admitInvocationDispatch({
+              snapshot,
+              runtimeSurface: options.runtimeSurface,
+              invocationEvidence: { invocations },
+            });
+          return decision.decision === 'deny'
+            ? controlPlaneQuotaDenialResult(decision)
+            : undefined;
+        } catch {
+          // Quota admission is fail-closed at this mutation-capable boundary;
+          // adapter bugs must not become silent allowance.
+          return controlPlaneDenialResult('CONTROL_PLANE_RUNTIME_UNAVAILABLE');
+        }
+      },
       interceptDirectCall: () => {
         try {
           for (const invocation of invocations) {
