@@ -66,7 +66,9 @@ injected clock while keeping the snapshot's generation/evidence binding fixed.
 All control-plane checks belonging to one invocation bind the same snapshot,
 including checks separated by awaited write-safety admission; a concurrent
 bundle replacement can therefore cause a new invocation to use newer authority,
-but cannot mix generations inside one invocation.
+but cannot mix generations inside one invocation. Snapshot binding does not
+freeze time: direct post-admission and effective pre-dispatch checks evaluate
+expiry/offline windows at the injected clock time when that check runs.
 
 ### 5. Authority composition reuses write safety instead of replacing it
 
@@ -83,13 +85,15 @@ layer:
 - documented input-dependent inventory effects shape invocation risk before
   that requirement (for example, a check-in dry run is read-shaped rather than
   a suppressed mutation requiring activation privilege);
-- tools/list projection uses only canonical fixed input implied by the action
-  itself for that input-effect evaluation; caller-controlled input is never
-  invented merely to keep an entry visible;
+- tools/list projection uses only canonical input fixed by the action itself
+  for that input-effect evaluation; caller-controlled input and
+  caller-overridable defaults are never invented merely to classify risk or
+  keep an entry visible;
 - a local denial caused only by missing invocation-only object, package, or
   transport context is inconclusive for tools/list because the list has no
-  caller arguments; it does not hide the entry, while exact direct invocation
-  still evaluates the real arguments authoritatively;
+  caller arguments; discovery defers only those context-dependent scope checks
+  while preserving argument-independent write/risk denials, and exact direct
+  invocation still evaluates the real arguments authoritatively;
 - exact read operations do not require positive role evidence by default;
 - explicit role denies and exact scope constraints narrow further;
 - unknown or ambiguous operations receive no control-plane allow and remain

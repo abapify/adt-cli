@@ -23,7 +23,10 @@ import {
 } from './action-schema-projection';
 import { parseHyperfocusedAction } from './hyperfocused-actions';
 import type { McpRequestAccess } from './scope-catalogue';
-import { writeSafetyInvocationsForMcpTool } from './write-safety';
+import {
+  writeSafetyFixedInputForMcpTool,
+  writeSafetyInvocationsForMcpTool,
+} from './write-safety';
 
 type McpToolExtra = { sessionId?: string };
 type ToolArguments = Readonly<Record<string, unknown>>;
@@ -161,15 +164,7 @@ function canonicalFixedInputForOperation(
 ): Readonly<Record<string, unknown>> | undefined {
   const toolArguments =
     operation.action === undefined ? {} : { action: operation.action };
-  return writeSafetyInvocationsForMcpTool(
-    operation.operation,
-    toolArguments,
-  ).find(
-    (invocation) =>
-      invocation.surface === operation.surface &&
-      invocation.operation === operation.operation &&
-      invocation.action === operation.action,
-  )?.input;
+  return writeSafetyFixedInputForMcpTool(operation.operation, toolArguments);
 }
 
 function projectHyperfocusedEntry<
@@ -356,7 +351,7 @@ export function createMcpControlPlaneIntegration(
               // not a second write-policy evaluation.
               localDecision: { decision: 'allow' },
               snapshot,
-              now: snapshot.createdAt,
+              now: options.runtime.currentTime(),
             });
             if (authority.decision === 'deny') {
               return controlPlaneDenialResult(authority.reasonCode);

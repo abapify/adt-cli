@@ -77,7 +77,9 @@ function facadeScopedBundle(
   options: {
     readonly includeDestinationScope?: boolean;
     readonly includeTransportScope?: boolean;
-    readonly operation?: 'update_source' | 'atc_run' | 'checkin_dry_run';
+    readonly operation?:
+      'update_source' | 'atc_run' | 'checkin_dry_run' | 'run_abap';
+    readonly riskClasses?: readonly string[];
     readonly denyObjectTypes?: readonly string[];
   } = {},
 ): Record<string, unknown> {
@@ -86,24 +88,30 @@ function facadeScopedBundle(
   const identityRoles = payloads.identityRoleScopes as {
     assignments: { scope: Record<string, unknown> }[];
   };
-  const exactOperation =
-    options.operation === 'atc_run'
-      ? {
-          surface: 'mcp',
-          operation: 'sap_quality',
-          action: 'atc_run',
-        }
-      : {
-          surface: 'mcp',
-          operation: 'sap_write',
-          action:
-            options.operation === undefined
-              ? 'update_source'
-              : options.operation,
-        };
+  const exactOperation = (() => {
+    if (options.operation === 'atc_run') {
+      return {
+        surface: 'mcp',
+        operation: 'sap_quality',
+        action: 'atc_run',
+      };
+    }
+    if (options.operation === 'run_abap') {
+      return {
+        surface: 'mcp',
+        operation: 'run_abap',
+      };
+    }
+    return {
+      surface: 'mcp',
+      operation: 'sap_write',
+      action:
+        options.operation === undefined ? 'update_source' : options.operation,
+    };
+  })();
   identityRoles.assignments[0].scope = {
     allowOperations: [exactOperation],
-    riskClasses: [
+    riskClasses: options.riskClasses ?? [
       options.operation === 'atc_run' ? 'external_side_effects' : 'write',
     ],
     ...(options.denyObjectTypes
@@ -153,8 +161,11 @@ function activatedRuntime(
   options: {
     readonly includeDestinationScope?: boolean;
     readonly includeTransportScope?: boolean;
-    readonly operation?: 'update_source' | 'atc_run' | 'checkin_dry_run';
+    readonly operation?:
+      'update_source' | 'atc_run' | 'checkin_dry_run' | 'run_abap';
+    readonly riskClasses?: readonly string[];
     readonly denyObjectTypes?: readonly string[];
+    readonly clock?: () => string;
   } = {},
 ) {
   const fixture = createControlPlaneTestFixture();
@@ -164,7 +175,7 @@ function activatedRuntime(
     trustAnchors: fixture.validationInput.trustAnchors,
     implementationCeilingMaxima:
       fixture.validationInput.implementationCeilingMaxima,
-    clock: () => now,
+    clock: options.clock ?? (() => now),
   });
   const activation = runtime.activateBundle(
     facadeScopedBundle(fixture, options),
@@ -198,7 +209,7 @@ function fixturePrincipalEvidence(): ControlPlaneTrustedPrincipalEvidence {
 function createControlPlaneServer(options: {
   runtime: ControlPlaneBundleRuntime;
   trustedEvidence: boolean;
-  toolSurface?: 'facade' | 'hyperfocused';
+  toolSurface?: 'facade' | 'hyperfocused' | 'full';
   clientFactory?: (
     params: ConnectionParams,
   ) => ReturnType<typeof createAdtClient>;
@@ -607,6 +618,100 @@ describe('control-plane MCP integration', () => {
       assert.ok(
         actionEnum(tools, 'sap_write').includes('update_source'),
         'missing objectType at list time is inconclusive rather than a static local denial',
+      );
+    });
+  });
+
+  it('does not treat caller-overridable input defaults as fixed discovery input', async () => {
+    const { runtime } = activatedRuntime({
+      operation: 'run_abap',
+      riskClasses: ['external_side_effects', 'activation'],
+    });
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: true,
+      toolSurface: 'full',
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.ok(
+        tools.some((tool) => tool.name === 'run_abap'),
+        'run_abap remains discoverable for a role covering its fixed risks even though cleanup is only a caller-overridable default',
+      );
+    });
+  });
+
+  it('preserves argument-independent local write denials in discovery', async () => {
+    const { runtime } = activatedRuntime();
+    const server = createMcpServer({
+      toolSurface: 'facade',
+      writeSafetyAuditLogPath: null,
+      writeSafetyPolicy: {
+        readOnly: false,
+        allowWrites: true,
+        allowActivation: false,
+        allowTransportMutation: true,
+        allowDestructiveDelete: true,
+        allowExternalSideEffects: true,
+        denyObjectTypes: ['PROG'],
+        denyActions: [],
+      },
+      controlPlane: {
+        runtime,
+        runtimeSurface: 'mcp_http',
+        requestPrincipalEvidence: () => fixturePrincipalEvidence(),
+      },
+      clientFactory: () => {
+        throw new Error('offline control-plane test must not create a client');
+      },
+    });
+
+    await withClient(server, async (client) => {
+      const tools = (await client.listTools()).tools;
+      assert.equal(
+        actionEnum(tools, 'sap_activate').includes('object'),
+        false,
+        'missing objectType defers object-scope evaluation but does not erase the argument-independent activation gate',
+      );
+    });
+  });
+
+  it('re-evaluates bundle expiry when direct authority is checked', async () => {
+    let clockCalls = 0;
+    let validClockCalls = Number.POSITIVE_INFINITY;
+    const { runtime } = activatedRuntime({
+      clock: () => {
+        clockCalls += 1;
+        return clockCalls <= validClockCalls
+          ? CONTROL_PLANE_FIXTURE_NOW
+          : '2026-12-14T13:30:00Z';
+      },
+    });
+    validClockCalls = clockCalls + 1;
+    const server = createControlPlaneServer({
+      runtime,
+      trustedEvidence: true,
+    });
+
+    await withClient(server, async (client) => {
+      const result = await client.callTool({
+        name: 'sap_write',
+        arguments: {
+          action: 'update_source',
+          objectType: 'CLAS',
+          objectName: 'ZCL_OFFLINE',
+          sourceCode: 'CLASS zcl_offline DEFINITION.\nENDCLASS.\n',
+        },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
+      const body = JSON.parse(
+        (result.content as Array<{ text: string }>)[0]?.text ?? '{}',
+      ) as { controlPlane?: { reasonCode?: string } };
+      assert.equal(
+        body.controlPlane?.reasonCode,
+        'CONTROL_PLANE_SAFE_BASELINE_DENIED',
       );
     });
   });

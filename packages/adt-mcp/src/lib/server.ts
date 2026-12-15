@@ -150,6 +150,51 @@ function resolveServerWriteSafetyPolicy(
     : resolveMcpWriteSafetyPolicy(writeSafetyPolicy);
 }
 
+const INVOCATION_CONTEXT_REQUIRED_REASON_CODES = new Set<string | undefined>([
+  'WRITE_SAFETY_OBJECT_TYPE_REQUIRED',
+  'WRITE_SAFETY_PACKAGE_REQUIRED',
+  'WRITE_SAFETY_TRANSPORT_REQUIRED',
+]);
+
+function policyWithoutInvocationScopeRestrictions(
+  policy: ResolvedWriteSafetyPolicy,
+): ResolvedWriteSafetyPolicy {
+  return {
+    ...policy,
+    allowObjectTypes: [],
+    denyObjectTypes: [],
+    allowPackagePatterns: [],
+    denyPackagePatterns: [],
+    allowTransports: [],
+    denyTransports: [],
+  };
+}
+
+/**
+ * tools/list lacks caller object/package/transport arguments. Defer only those
+ * scope checks while preserving argument-independent write/risk denials.
+ */
+function evaluateMcpDiscoveryWriteSafety(
+  operation: string,
+  args: Readonly<Record<string, unknown>>,
+  policy: ResolvedWriteSafetyPolicy,
+): { readonly decision: 'allow' | 'deny'; readonly reasonCode?: string } {
+  const decision = evaluateMcpWriteSafety(operation, args, policy);
+  if (
+    decision?.decision !== 'deny' ||
+    !INVOCATION_CONTEXT_REQUIRED_REASON_CODES.has(decision.reasonCode)
+  ) {
+    return decision ?? { decision: 'allow' };
+  }
+  return (
+    evaluateMcpWriteSafety(
+      operation,
+      args,
+      policyWithoutInvocationScopeRestrictions(policy),
+    ) ?? { decision: 'allow' }
+  );
+}
+
 /**
  * Build an AdtClient from connection parameters using the real HTTP adapter.
  */
@@ -441,11 +486,11 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
           toolSurface: effectiveToolSurface,
         }),
         localDecisionForOperation: (operation) =>
-          evaluateMcpWriteSafety(
+          evaluateMcpDiscoveryWriteSafety(
             operation.operation,
             operation.action === undefined ? {} : { action: operation.action },
             effectiveWriteSafetyPolicy,
-          ) ?? { decision: 'allow' },
+          ),
       })
     : undefined;
 

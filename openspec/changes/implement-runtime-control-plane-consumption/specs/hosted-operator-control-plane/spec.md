@@ -75,6 +75,13 @@ The runtime SHALL construct immutable authorization snapshots binding canonical 
 - **THEN** every control-plane check for that invocation still evaluates the same immutable authorization snapshot
 - **THEN** a later invocation may use the newer activated authority
 
+#### Scenario: Invocation-time checks do not freeze temporal authority
+
+- **GIVEN** an immutable authorization snapshot was created while bundle authority was valid
+- **WHEN** bundle expiry or the offline window has elapsed before a direct post-admission or effective pre-dispatch check runs
+- **THEN** that check evaluates temporal authority at its own injected clock time
+- **THEN** stale privileged authority is not admitted merely because the snapshot was created earlier
+
 ### Requirement: Control-plane authority is conjunctive and narrowing
 
 Runtime authority evaluation SHALL consume the existing local write-safety/scope enforcement outcome as an input and SHALL only narrow it. Exact inventory operation/action identity SHALL be preserved. Control-plane logic SHALL NOT implement a parallel write-policy engine, bypass explicit deny rules, authorize unknown operations, or substitute for SAP authorization.
@@ -102,7 +109,7 @@ Runtime authority evaluation SHALL consume the existing local write-safety/scope
 - **GIVEN** a tool action has fixed canonical input effects, such as a dry-run-only action
 - **WHEN** dynamic discovery evaluates that action without caller-supplied invocation arguments
 - **THEN** the canonical fixed input is used for input-effect evaluation
-- **THEN** caller-controlled input is not assumed merely to keep the action visible
+- **THEN** caller-controlled input and caller-overridable defaults are not assumed merely to classify risk or keep the action visible
 
 #### Scenario: Positive scope context fails closed when missing
 
@@ -194,7 +201,7 @@ Dynamic tools/list pruning SHALL be an order-preserving narrowing projection of 
 - **GIVEN** local write-safety denies a list-time probe solely because object, package, or transport context exists only in caller invocation arguments
 - **WHEN** dynamic discovery projects that operation
 - **THEN** the missing-context denial does not hide the operation
-- **THEN** explicit denies and argument-independent denials still hide the operation
+- **THEN** explicit denies and argument-independent write/risk denials still hide the operation
 - **THEN** direct invocation still evaluates the caller's exact context authoritatively
 
 #### Scenario: Canonical destination state is captured before projection use

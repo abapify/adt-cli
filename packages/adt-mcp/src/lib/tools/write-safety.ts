@@ -605,6 +605,19 @@ function writeSafetyInputFlags(
   return input;
 }
 
+/** Input values fixed by the exact operation/action itself, excluding caller-overridable defaults. */
+export function writeSafetyFixedInputForMcpTool(
+  operation: string,
+  args: ToolArguments,
+): Readonly<Record<string, unknown>> | undefined {
+  const input: Record<string, unknown> = {};
+  for (const rule of INPUT_PROJECTION_RULES) {
+    if (!inputProjectionRuleMatches(rule, operation, args)) continue;
+    Object.assign(input, rule.constants ?? {});
+  }
+  return Object.keys(input).length === 0 ? undefined : Object.freeze(input);
+}
+
 function activationSelectorUse(
   operation: string,
   args: ToolArguments,
