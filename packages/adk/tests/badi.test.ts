@@ -187,9 +187,36 @@ describe('AdkBadi (ENHO/XHH)', () => {
       });
       const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
 
-      await expect(obj.load()).rejects.toThrow('incomplete or mismatched');
+      await expect(obj.load()).rejects.toMatchObject({
+        code: 'ENHO_SUBTYPE_UNSUPPORTED',
+      });
       expect(obj.metadataSnapshot()).toBeUndefined();
     });
+
+    it.each(['' as never, '   ' as never])(
+      'fails closed with the untyped mismatch error when subtype evidence is absent or blank (%j)',
+      async (blankType) => {
+        const { ctx } = createCtx();
+        vi.mocked(
+          ctx.client.services.enhancementImplementations.get,
+        ).mockResolvedValueOnce({
+          response: {
+            enhancementImplementation: {
+              name: 'ZE_MY_BADI',
+              type: blankType,
+              description: 'Missing subtype evidence',
+              packageRef: { name: 'ZTEST' },
+            },
+          },
+          collectionUri: '/sap/bc/adt/discovered/enhoxhh',
+          objectUri: '/sap/bc/adt/discovered/enhoxhh/ze_my_badi',
+        });
+        const obj = new AdkBadi(ctx, 'ZE_MY_BADI');
+
+        await expect(obj.load()).rejects.toThrow('incomplete or mismatched');
+        expect(obj.metadataSnapshot()).toBeUndefined();
+      },
+    );
   });
 
   describe('getSource', () => {

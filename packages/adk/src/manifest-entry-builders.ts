@@ -68,6 +68,6 @@ export function unsupportedEnhoEntry(
     { id: 'object' },
     sourceTransport,
     'unsupported',
-    { code: 'OBJECT_TYPE_UNSUPPORTED', message },
+    { code: 'ENHO_SUBTYPE_UNSUPPORTED', message },
   );
 }
