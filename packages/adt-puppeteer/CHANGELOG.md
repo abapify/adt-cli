@@ -1,3 +1,7 @@
+## 0.4.195 (2026-12-15)
+
+This was a version bump only for @abapify/adt-puppeteer to align it with other projects, there were no code changes.
+
 ## 0.4.194 (2026-12-15)
 
 This was a version bump only for @abapify/adt-puppeteer to align it with other projects, there were no code changes.

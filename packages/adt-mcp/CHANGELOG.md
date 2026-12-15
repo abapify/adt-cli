@@ -1,3 +1,14 @@
+## 0.4.195 (2026-12-15)
+
+### 🚀 Features
+
+- **services:** consume control-plane bundles at runtime ([#574](https://github.com/abapify/adt-cli/pull/574))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.194 (2026-12-15)
 
 This was a version bump only for adt-mcp to align it with other projects, there were no code changes.
