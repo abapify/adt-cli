@@ -171,7 +171,9 @@ export class AdkTransaction extends AdkReadOnlyDiscoveryObject<
           parentTransactionCode: parameter.parParentTransactionCode
             .trim()
             .toUpperCase(),
-          skipInitialScreen: parameter.skipInitialScreenMode === 'skip',
+          // SAP AFF v1 defaults skipInitialScreenMode to 'skip' when the
+          // optional field is omitted; only an explicit 'show' maps to false.
+          skipInitialScreen: parameter.skipInitialScreenMode !== 'show',
           parameterValues: (parameter.parameterValues ?? [])
             .filter((entry) => isPresent(entry.parameterName))
             .map((entry) => ({

@@ -31,6 +31,9 @@ describe('TRAN handler', () => {
     );
     const content = files[0]!.content;
     assert.match(content, /<TSTC>\s*<TCODE>Z_DEMO_PARAM_TRAN<\/TCODE>/s);
+    // abapGit selects the parameter-transaction path from the TSTC-CINFO
+    // `02` bitmask, so the discriminator must be present.
+    assert.match(content, /<CINFO>02<\/CINFO>/);
     assert.doesNotMatch(content, /<PGMNA>/);
     assert.doesNotMatch(content, /<DYPNO>/);
     assert.match(
@@ -52,7 +55,7 @@ describe('TRAN handler', () => {
       },
     });
 
-    assert.match(files[0]!.content, /<PARAM>\/Z_DEMO_PARENT<\/PARAM>/);
+    assert.match(files[0]!.content, /<PARAM>\/NZ_DEMO_PARENT<\/PARAM>/);
   });
 
   it('keeps dialog transactions on the TSTC program/dynpro evidence', async () => {
@@ -96,13 +99,13 @@ describe('TRAN handler', () => {
     assert.equal(data.dynproNumber, undefined);
   });
 
-  it('parses show-mode parameter transactions without assignment pairs', () => {
+  it('parses show-mode /N-prefixed parameter transactions without assignment pairs', () => {
     const handler = transactionHandler;
     assert.ok(handler.fromAbapGit);
 
     const data = handler.fromAbapGit({
       TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
-      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '/Z_DEMO_PARENT' },
+      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '/NZ_DEMO_PARENT' },
     });
 
     assert.deepEqual(data.parameterTransaction, {
@@ -110,6 +113,45 @@ describe('TRAN handler', () => {
       skipInitialScreen: false,
     });
     assert.equal(data.transactionFamily, 'parameterTransaction');
+
+    // The lowercase /n spelling parses identically.
+    const lowercase = handler.fromAbapGit({
+      TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
+      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '/nZ_DEMO_PARENT' },
+    });
+    assert.deepEqual(lowercase.parameterTransaction, {
+      parentTransactionCode: 'Z_DEMO_PARENT',
+      skipInitialScreen: false,
+    });
+  });
+
+  it('rejects variant and OO PARAM spellings as non-parameter evidence', () => {
+    const handler = transactionHandler;
+    assert.ok(handler.fromAbapGit);
+
+    // `@` prefixes wire variant transactions; they must not be classified
+    // as parameter-transaction parents.
+    const variant = handler.fromAbapGit({
+      TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
+      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '@@FB50 FB50_L' },
+    });
+    assert.equal(variant.parameterTransaction, undefined);
+    assert.notEqual(variant.transactionFamily, 'parameterTransaction');
+
+    // Backslash prefixes wire OO transactions.
+    const oo = handler.fromAbapGit({
+      TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
+      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '\\CLASS=ZCL_DEMO' },
+    });
+    assert.equal(oo.parameterTransaction, undefined);
+    assert.notEqual(oo.transactionFamily, 'parameterTransaction');
+
+    // Unrecognized single-slash spellings fail closed too.
+    const plainSlash = handler.fromAbapGit({
+      TSTC: { TCODE: 'Z_DEMO_PARAM_TRAN' },
+      TSTCP: { TCODE: 'Z_DEMO_PARAM_TRAN', PARAM: '/Z_DEMO_PARENT' },
+    });
+    assert.equal(plainSlash.parameterTransaction, undefined);
   });
 
   it('maps TSTC type evidence to transaction families without TSTCP', () => {
@@ -224,7 +266,7 @@ describe('TRAN handler', () => {
     });
     assert.match(
       files[0]!.content,
-      /<PARAM>\/Z_DEMO_PARENT P_FILTER=A=B C;<\/PARAM>/,
+      /<PARAM>\/NZ_DEMO_PARENT P_FILTER=A=B C;<\/PARAM>/,
     );
 
     const parsed = handler.schema.parse(files[0]!.content);
@@ -289,7 +331,7 @@ describe('TRAN handler', () => {
 
     assert.match(
       files[0]!.content,
-      /<PARAM>\/Z_DEMO_PARENT P_SOURCE=X;<\/PARAM>/,
+      /<PARAM>\/NZ_DEMO_PARENT P_SOURCE=X;<\/PARAM>/,
     );
   });
 

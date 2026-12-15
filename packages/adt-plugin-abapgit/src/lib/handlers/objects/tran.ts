@@ -129,9 +129,9 @@ function parseTransactionFromAbapGit({
 
 /**
  * Parse the TSTCP.PARAM wire format back into parameter-transaction
- * evidence. The classic SAP spelling is `<PARENT>` or `/*<PARENT>` to skip
- * the initial screen, optionally followed by one space and `;`-separated
- * `<NAME>=<VALUE>;` assignment pairs.
+ * evidence. The classic SAP spelling is a two-character prefix — `/*` to
+ * skip the initial screen or `/N` to show it — optionally followed by one
+ * space and `;`-separated `<NAME>=<VALUE>;` assignment pairs.
  */
 function parseTstcp(TSTCP?: {
   TCODE?: string;
@@ -140,12 +140,23 @@ function parseTstcp(TSTCP?: {
   const raw = TSTCP?.PARAM;
   if (!raw || raw.trim().length === 0) return undefined;
   const param = raw.trim();
-  const skipInitialScreen = param.startsWith('/*');
-  const body = skipInitialScreen
-    ? param.slice(2)
-    : param.startsWith('/')
-      ? param.slice(1)
-      : param;
+  // Variant transactions (`@` prefix, e.g. `@@FB50 ...`) and OO transactions
+  // (`\` prefix) wire PARAM differently and must never be classified as
+  // parameter-transaction parents.
+  if (param.startsWith('@') || param.startsWith('\\')) return undefined;
+  let skipInitialScreen: boolean;
+  let body: string;
+  if (param.startsWith('/*')) {
+    skipInitialScreen = true;
+    body = param.slice(2);
+  } else if (param.startsWith('/N') || param.startsWith('/n')) {
+    // Show-mode commands use the two-character `/N` prefix; a single `/`
+    // followed by `N` is never a plain `/` + parent spelling.
+    skipInitialScreen = false;
+    body = param.slice(2);
+  } else {
+    return undefined;
+  }
   const separator = body.indexOf(' ');
   const parentTransactionCode = (
     separator === -1 ? body : body.slice(0, separator)
@@ -207,8 +218,10 @@ function buildTstcp(obj: TransactionLike, tcode: string) {
       'Parameter transaction serialization requires a non-blank parent transaction code',
     );
   }
+  // Show-mode commands use the two-character `/N` prefix; `/*` skips the
+  // initial screen.
   const base = `${
-    obj.parameterTransaction.skipInitialScreen ? '/*' : '/'
+    obj.parameterTransaction.skipInitialScreen ? '/*' : '/N'
   }${parentTransactionCode}`;
   const values = (obj.parameterTransaction.parameterValues ?? [])
     .map((entry) => ({
@@ -281,7 +294,10 @@ function buildTransactionToAbapGit(raw: TransactionLike) {
   return {
     // Parameter transactions carry no program/dynpro evidence in TSTC;
     // inventing PGMNA/DYPNO for them would fabricate repository state.
-    TSTC: parameter ? { TCODE: tcode } : buildTstc(obj),
+    // abapGit selects the parameter-transaction path from the `02` bitmask
+    // in TSTC-CINFO, not from the presence of TSTCP, so the discriminator
+    // must be emitted explicitly.
+    TSTC: parameter ? { TCODE: tcode, CINFO: '02' } : buildTstc(obj),
     TSTCC: obj.guiAttributes ? buildTstcc(obj.guiAttributes, tcode) : undefined,
     TSTCT: buildTstct(texts, obj),
     TSTCP: buildTstcp(obj, tcode),

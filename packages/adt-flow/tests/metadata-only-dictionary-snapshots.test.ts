@@ -1648,6 +1648,9 @@ it('materializes direct R3TR TRAN parameter transactions through abapGit with TS
   );
   expect(content).toContain('LCL_OBJECT_TRAN');
   expect(content).toContain('<TCODE>ZTRAN_PARAM_SNAPSHOT</TCODE>');
+  // abapGit selects the parameter-transaction path from the TSTC-CINFO `02`
+  // bitmask discriminator.
+  expect(content).toContain('<CINFO>02</CINFO>');
   expect(content).not.toContain('<PGMNA>');
   expect(content).not.toContain('<DYPNO>');
   expect(content).toContain('<TSTCP>');

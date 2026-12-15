@@ -106,6 +106,44 @@ describe('AdkTransaction', () => {
     });
   });
 
+  it('maps omitted and explicit skipInitialScreenMode per the AFF default', async () => {
+    // AFF v1: omitted skipInitialScreenMode defaults to 'skip'.
+    const omitted = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'parameterTransaction',
+        parameterTransaction: {
+          parParentTransactionCode: 'ZDEMO_PARENT',
+        },
+      },
+    });
+    const omittedObject = await new AdkTransaction(
+      omitted.ctx,
+      'ZTRAN_TEST',
+    ).load();
+    expect(omittedObject.dataSync.parameterTransaction).toMatchObject({
+      parentTransactionCode: 'ZDEMO_PARENT',
+      skipInitialScreen: true,
+    });
+
+    // An explicit 'show' keeps the initial screen visible.
+    const show = ctxFor({
+      ...dialogSource,
+      generalInformation: {
+        transactionType: 'parameterTransaction',
+        parameterTransaction: {
+          parParentTransactionCode: 'ZDEMO_PARENT',
+          skipInitialScreenMode: 'show',
+        },
+      },
+    });
+    const showObject = await new AdkTransaction(show.ctx, 'ZTRAN_TEST').load();
+    expect(showObject.dataSync.parameterTransaction).toMatchObject({
+      parentTransactionCode: 'ZDEMO_PARENT',
+      skipInitialScreen: false,
+    });
+  });
+
   it('preserves whitespace-only parameter values as non-empty strings', async () => {
     const { ctx } = ctxFor({
       ...dialogSource,
