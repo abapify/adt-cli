@@ -60,9 +60,15 @@ function invalidCanonicalInputs(path: string): never {
   );
 }
 
-function validateCanonicalInputEnvelope(
-  value: ControlPlaneDiscoveryCanonicalInputs,
-): void {
+function validEnvironmentClass(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === 'string' &&
+      (CONTROL_PLANE_ENVIRONMENT_CLASSES as readonly string[]).includes(value))
+  );
+}
+
+function validateCanonicalInputEnvelope(value: unknown): void {
   if (!isRecord(value)) invalidCanonicalInputs('canonicalInputs');
   for (const key of Object.keys(value)) {
     if (!CANONICAL_INPUT_KEYS.has(key)) {
@@ -75,10 +81,7 @@ function validateCanonicalInputEnvelope(
   ) {
     invalidCanonicalInputs('canonicalInputs.runtimeSurface');
   }
-  if (
-    value.environmentClass !== undefined &&
-    !CONTROL_PLANE_ENVIRONMENT_CLASSES.includes(value.environmentClass)
-  ) {
+  if (!validEnvironmentClass(value.environmentClass)) {
     invalidCanonicalInputs('canonicalInputs.environmentClass');
   }
 }
