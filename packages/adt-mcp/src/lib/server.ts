@@ -204,7 +204,7 @@ function destinationRegistrationServer(
   return destinationModeServer(server, {
     requestAccess,
     ...(toolCallAdmission ? { beforeAdmission: toolCallAdmission } : {}),
-    beforeExecution: async ({ name, toolArguments, extra }) => {
+    beforeExecution: ({ name, toolArguments, extra }) => {
       const controlPlaneInvocation = controlPlaneIntegration?.prepareInvocation(
         {
           name,
