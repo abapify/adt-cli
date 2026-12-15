@@ -59,7 +59,14 @@ export function assertExactKeys(
   path: string,
 ): void {
   const allowed = new Set(allowedKeys);
-  for (const key of Object.keys(value)) {
+  for (const key of Object.getOwnPropertyNames(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable) {
+      contractError(
+        'CP_CONTRACT_NON_ENUMERABLE_FIELD',
+        `${path} must contain enumerable data fields matching its serialized form.`,
+      );
+    }
     if (!allowed.has(key)) {
       contractError(
         'CP_CONTRACT_UNKNOWN_FIELD',
@@ -104,7 +111,10 @@ function recordValue(field: unknown, path: string): Record<string, unknown> {
   return field;
 }
 
-function arrayValue(field: unknown, path: string): unknown[] {
+export function assertPlainDataArray(
+  field: unknown,
+  path: string,
+): asserts field is unknown[] {
   if (!Array.isArray(field)) {
     contractError('CP_CONTRACT_EXPECTED_ARRAY', `${path} must be an array.`);
   }
@@ -123,6 +133,10 @@ function arrayValue(field: unknown, path: string): unknown[] {
       );
     }
   }
+}
+
+function arrayValue(field: unknown, path: string): unknown[] {
+  assertPlainDataArray(field, path);
   return field;
 }
 
@@ -188,7 +202,7 @@ function timestampValue(field: unknown, path: string): string {
 export const requireTimestampField = requiredField(timestampValue);
 export const optionalTimestampField = optionalField(timestampValue);
 
-function enumValue<T extends string>(
+export function enumValue<T extends string>(
   field: unknown,
   path: string,
   allowed: readonly T[],

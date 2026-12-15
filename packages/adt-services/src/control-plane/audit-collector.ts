@@ -18,7 +18,10 @@ import {
   type CentralizedAuditBatch,
 } from './audit-batch';
 import { digestControlPlaneJson } from './canonical';
-import { ControlPlaneContractError } from './types';
+import {
+  ControlPlaneContractError,
+  ControlPlaneDeterministicRejectionError,
+} from './types';
 
 export type ControlPlaneAuditIngestClassification =
   | 'malformed'
@@ -27,7 +30,7 @@ export type ControlPlaneAuditIngestClassification =
   | 'sequence-gap'
   | 'conflict';
 
-export class ControlPlaneAuditIngestError extends Error {
+export class ControlPlaneAuditIngestError extends ControlPlaneDeterministicRejectionError {
   override readonly name = 'ControlPlaneAuditIngestError';
 
   constructor(
@@ -77,13 +80,32 @@ function streamKey(envelope: CentralizedAuditEnvelope): string {
   });
 }
 
+const UNSUPPORTED_VERSION_CODES = new Set([
+  'CP_AUDIT_UNSUPPORTED_BATCH_VERSION',
+  'CP_AUDIT_UNSUPPORTED_ENVELOPE_VERSION',
+  'CP_AUDIT_UNSUPPORTED_PAYLOAD_VERSION',
+]);
+const DIGEST_MISMATCH_CODES = new Set([
+  'CP_AUDIT_BATCH_MANIFEST_MISMATCH',
+  'CP_AUDIT_CHAIN_DIGEST_CONFLICT',
+  'CP_AUDIT_EVENT_DIGEST_MISMATCH',
+  'CP_AUDIT_PAYLOAD_DIGEST_MISMATCH',
+]);
+const CONFLICT_CODES = new Set([
+  'CP_AUDIT_CAPTURE_RECOVERY_CONTRADICTION',
+  'CP_AUDIT_PRODUCER_IDENTITY_CONFLICT',
+  'CP_AUDIT_REDELIVERY_CONFLICT',
+  'CP_AUDIT_SEQUENCE_CONFLICT',
+]);
+
 function classifyContractError(
   error: unknown,
 ): ControlPlaneAuditIngestClassification {
   if (error instanceof ControlPlaneContractError) {
-    if (error.code.includes('UNSUPPORTED')) return 'unsupported-version';
-    if (error.code.includes('DIGEST')) return 'digest-mismatch';
-    if (error.code.includes('SEQUENCE')) return 'sequence-gap';
+    if (UNSUPPORTED_VERSION_CODES.has(error.code)) return 'unsupported-version';
+    if (DIGEST_MISMATCH_CODES.has(error.code)) return 'digest-mismatch';
+    if (CONFLICT_CODES.has(error.code)) return 'conflict';
+    if (error.code === 'CP_AUDIT_SEQUENCE_GAP') return 'sequence-gap';
   }
   return 'malformed';
 }
@@ -146,10 +168,16 @@ export class ReferenceControlPlaneAuditCollector {
     batchDigest?: string,
     reasonCode?: string,
   ): never {
+    let at = 'collector-clock-unavailable';
+    try {
+      at = this.#clock();
+    } catch {
+      // Timestamp unavailability is explicit evidence; it must not mask the rejection.
+    }
     this.#quarantine.push(
       Object.freeze({
         classification,
-        at: this.#clock(),
+        at,
         ...(batchDigest ? { batchDigest } : {}),
         ...(reasonCode ? { reasonCode } : {}),
       }),

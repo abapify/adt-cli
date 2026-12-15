@@ -1156,6 +1156,9 @@ export class ControlPlaneQuotaAccountant {
         applicability: boundaryView.applicability,
       }),
       ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+      ...(admissionDecision.auditCapture
+        ? { priorAuditCapture: admissionDecision.auditCapture }
+        : {}),
     });
   }
 
@@ -1223,6 +1226,9 @@ export class ControlPlaneQuotaAccountant {
         applicability: boundaryView.applicability,
       }),
       ...(input.reservationId ? { reservationId: input.reservationId } : {}),
+      ...(allowDecision.auditCapture
+        ? { priorAuditCapture: allowDecision.auditCapture }
+        : {}),
     });
   }
 

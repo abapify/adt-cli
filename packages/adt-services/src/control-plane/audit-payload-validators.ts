@@ -21,6 +21,7 @@ import {
 } from './audit-payloads';
 import {
   assertExactKeys,
+  assertPlainDataArray,
   assertRecord,
   contractError,
   requireEnumField,
@@ -132,6 +133,17 @@ function validateBundleRuntimeTruth(input: Record<string, unknown>): void {
   }
 }
 
+function requireRollbackRehearsalMockEvidence(
+  input: Record<string, unknown>,
+): void {
+  if (input.action === 'rollback_rehearsal' && input.evidenceClass !== 'mock') {
+    contractError(
+      'CP_AUDIT_STATUS_EVIDENCE_CONTRADICTION',
+      'Rollback rehearsal audit evidence requires explicit mock evidence.',
+    );
+  }
+}
+
 function validateBundleStatusConsistency(input: Record<string, unknown>): void {
   const rehearsalEvidence = input.status === 'mock';
   const rollbackRehearsal = input.action === 'rollback_rehearsal';
@@ -141,6 +153,7 @@ function validateBundleStatusConsistency(input: Record<string, unknown>): void {
       'Bundle audit status must match real versus rehearsal evidence semantics.',
     );
   }
+  requireRollbackRehearsalMockEvidence(input);
 }
 
 function validateBundlePayload(input: Record<string, unknown>): void {
@@ -512,6 +525,7 @@ function validateValidationArtifacts(input: Record<string, unknown>): void {
       'auditPayload.artifactEvidence must be a bounded array.',
     );
   }
+  assertPlainDataArray(artifacts, 'auditPayload.artifactEvidence');
   artifacts.forEach((artifact, index) => {
     validateArtifactEvidence(
       artifact,
@@ -583,6 +597,7 @@ function validateValidationPayload(input: Record<string, unknown>): void {
     'fail',
     'unenforced',
   ] as const);
+  requireRollbackRehearsalMockEvidence(input);
   requireDigestField(input, 'reportDigest', 'auditPayload');
   requireDigestField(input, 'nonClaimsDigest', 'auditPayload');
   validateValidationArtifacts(input);

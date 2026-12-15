@@ -130,6 +130,12 @@ function validEventId(factory: () => string): string {
   return eventId;
 }
 
+function silenceRejectedPromise(value: unknown): void {
+  if (value instanceof Promise) {
+    value.catch(() => undefined);
+  }
+}
+
 /**
  * One producer stream. Sequence assignment and digest chaining happen in one
  * synchronous construction step, so concurrent async callers cannot interleave
@@ -145,7 +151,7 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
   #pendingGap?: PendingGap;
   readonly #wrappedWriteSafetyObjects = new WeakSet<object>();
   readonly #usedEventIds = new Set<string>();
-  #appendInProgress = false;
+  #captureInProgress = false;
 
   constructor(options: ControlPlaneAuditProducerOptions) {
     this.#producer = validateControlPlaneAuditProducerIdentity(
@@ -201,10 +207,19 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     }
   }
 
-  #construct(input: EnvelopeConstructionInput): CentralizedAuditEnvelope {
-    if (this.#appendInProgress) {
+  #withCaptureGuard<Result>(operation: () => Result): Result {
+    if (this.#captureInProgress) {
       throw new Error('control-plane audit capture is not reentrant');
     }
+    this.#captureInProgress = true;
+    try {
+      return operation();
+    } finally {
+      this.#captureInProgress = false;
+    }
+  }
+
+  #construct(input: EnvelopeConstructionInput): CentralizedAuditEnvelope {
     if (this.#usedEventIds.has(input.eventId)) {
       throw new Error(
         'audit eventIdFactory repeated an event id within one producer stream',
@@ -236,22 +251,24 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     payloadInput: ControlPlaneAuditPayload,
     options: { readonly correlation?: ControlPlaneAuditCorrelation } = {},
   ): ControlPlaneAuditCaptureResult {
-    const payload = validateControlPlaneAuditPayload(payloadInput);
-    const emittedAt = validClockNow(this.#clock);
-    const envelope = this.#construct({
-      payload,
-      payloadFamily: payload.payloadFamily,
-      ...(options.correlation
-        ? {
-            correlation: validateControlPlaneAuditCorrelation(
-              options.correlation,
-            ),
-          }
-        : {}),
-      emittedAt,
-      eventId: validEventId(this.#eventIdFactory),
+    return this.#withCaptureGuard(() => {
+      const payload = validateControlPlaneAuditPayload(payloadInput);
+      const emittedAt = validClockNow(this.#clock);
+      const envelope = this.#construct({
+        payload,
+        payloadFamily: payload.payloadFamily,
+        ...(options.correlation
+          ? {
+              correlation: validateControlPlaneAuditCorrelation(
+                options.correlation,
+              ),
+            }
+          : {}),
+        emittedAt,
+        eventId: validEventId(this.#eventIdFactory),
+      });
+      return this.#append(envelope, emittedAt);
     });
-    return this.#append(envelope, emittedAt);
   }
 
   /** Wrap and capture an existing trusted in-memory write-safety producer event without rewriting it. */
@@ -259,28 +276,30 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     eventInput: WriteSafetyAuditEvent,
     options: { readonly activationId?: string } = {},
   ): ControlPlaneAuditCaptureResult {
-    if (this.#wrappedWriteSafetyObjects.has(eventInput)) {
-      throw new Error(
-        'the same trusted write-safety event object was already wrapped by this producer; re-wrapping one emission occurrence would fabricate a new logical event identity',
-      );
-    }
-    const payload = validateWriteSafetyAuditPayload(eventInput);
-    const emittedAt = validClockNow(this.#clock);
-    const correlation = validateControlPlaneAuditCorrelation({
-      invocationId: payload.correlationId,
-      ...(options.activationId ? { activationId: options.activationId } : {}),
+    return this.#withCaptureGuard(() => {
+      if (this.#wrappedWriteSafetyObjects.has(eventInput)) {
+        throw new Error(
+          'the same trusted write-safety event object was already wrapped by this producer; re-wrapping one emission occurrence would fabricate a new logical event identity',
+        );
+      }
+      const payload = validateWriteSafetyAuditPayload(eventInput);
+      const emittedAt = validClockNow(this.#clock);
+      const correlation = validateControlPlaneAuditCorrelation({
+        invocationId: payload.correlationId,
+        ...(options.activationId ? { activationId: options.activationId } : {}),
+      });
+      const envelope = this.#construct({
+        payload,
+        correlation,
+        emittedAt,
+        eventId: validEventId(this.#eventIdFactory),
+      });
+      // Identity and sequence were consumed once construction succeeded. Keep
+      // the object marked even if local append fails, but do not poison retry
+      // when the trusted id factory or validation failed before construction.
+      this.#wrappedWriteSafetyObjects.add(eventInput);
+      return this.#append(envelope, emittedAt);
     });
-    const envelope = this.#construct({
-      payload,
-      correlation,
-      emittedAt,
-      eventId: validEventId(this.#eventIdFactory),
-    });
-    // Identity and sequence were consumed once construction succeeded. Keep
-    // the object marked even if local append fails, but do not poison retry
-    // when the trusted id factory or validation failed before construction.
-    this.#wrappedWriteSafetyObjects.add(eventInput);
-    return this.#append(envelope, emittedAt);
   }
 
   #append(
@@ -288,16 +307,12 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     observedAt: string,
   ): ControlPlaneAuditCaptureResult {
     try {
-      this.#appendInProgress = true;
-      try {
-        const acceptance = this.#sink.append(envelope);
-        if (acceptance !== undefined) {
-          throw new Error(
-            'control-plane audit sink append must complete synchronously and return undefined',
-          );
-        }
-      } finally {
-        this.#appendInProgress = false;
+      const acceptance = this.#sink.append(envelope);
+      if (acceptance !== undefined) {
+        silenceRejectedPromise(acceptance);
+        throw new Error(
+          'control-plane audit sink append must complete synchronously and return undefined',
+        );
       }
       this.#lastCapturedDigest = envelope.eventDigest;
       this.#pendingGap = undefined;

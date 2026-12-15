@@ -7,6 +7,10 @@
  */
 
 import type { WriteSafetyAuditEvent } from '../write-safety/audit';
+import {
+  WRITE_SAFETY_RISK_CLASSES,
+  WRITE_SAFETY_SURFACES,
+} from '../write-safety/types';
 import { WRITE_SAFETY_AUDIT_SCHEMA_VERSION } from '../write-safety/audit';
 import type { ControlPlaneAuditPayload } from './audit-payloads';
 export type { ControlPlaneAuditPayload } from './audit-payloads';
@@ -25,6 +29,7 @@ import {
   assertRecord,
   isRecord,
   contractError,
+  enumValue,
   requireEnumField,
   requireTimestampField,
 } from './validate-core';
@@ -162,7 +167,12 @@ export type ControlPlaneAuditWriteSafetyPayload = WriteSafetyAuditEvent;
 function validateWriteSafetyCoreFields(input: Record<string, unknown>): void {
   requireTimestampField(input, 'timestamp', 'writeSafetyAuditPayload');
   requireBoundedStringField(input, 'correlationId', 'writeSafetyAuditPayload');
-  requireBoundedStringField(input, 'surface', 'writeSafetyAuditPayload');
+  requireEnumField(
+    input,
+    'surface',
+    'writeSafetyAuditPayload',
+    WRITE_SAFETY_SURFACES,
+  );
   requireBoundedStringField(input, 'operation', 'writeSafetyAuditPayload');
   requireEnumField(input, 'decision', 'writeSafetyAuditPayload', [
     'allow',
@@ -194,7 +204,18 @@ function validateWriteSafetyOptionalFields(
     input,
     'effectiveRiskClasses',
   )?.value;
-  boundedStringArray(risks, 'writeSafetyAuditPayload.effectiveRiskClasses', 8);
+  const riskClasses = boundedStringArray(
+    risks,
+    'writeSafetyAuditPayload.effectiveRiskClasses',
+    8,
+  );
+  riskClasses.forEach((riskClass, index) => {
+    enumValue(
+      riskClass,
+      `writeSafetyAuditPayload.effectiveRiskClasses/${index}`,
+      WRITE_SAFETY_RISK_CLASSES,
+    );
+  });
   for (const key of [
     'unknownOperation',
     'inputDependent',

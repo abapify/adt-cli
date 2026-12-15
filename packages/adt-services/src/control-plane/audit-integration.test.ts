@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -114,6 +114,25 @@ function bundlePayload(
   return Object.freeze(
     Object.fromEntries(Object.entries(fields).reverse()),
   ) as unknown as ControlPlaneAuditBundleLifecyclePayload;
+}
+
+function deploymentValidationPayload(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    schemaVersion:
+      CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS['deployment-validation'],
+    payloadFamily: 'deployment-validation',
+    action: 'preflight',
+    evidenceClass: 'local_runtime',
+    status: 'pass',
+    reportDigest: digest({ report: 'validation-fixture' }),
+    artifactEvidence: [],
+    failedCheckCodes: [],
+    checkStatusCounts: { pass: 1, fail: 0, unenforced: 0 },
+    nonClaimsDigest: digest([]),
+    ...overrides,
+  };
 }
 
 function capturePayload(
@@ -528,6 +547,178 @@ describe('centralized audit envelope contracts and producer streams', () => {
     });
   });
 
+  it('validates write-safety surface and risk-class enums before wrapping', () => {
+    const producer = createProducer(new MemoryEnvelopeSink());
+    expect(() =>
+      producer.captureWriteSafetyEvent({
+        ...writeSafetyEvent(),
+        surface: 'other',
+      } as unknown as WriteSafetyAuditEvent),
+    ).toThrow(/surface/u);
+    expect(() =>
+      producer.captureWriteSafetyEvent({
+        ...writeSafetyEvent(),
+        effectiveRiskClasses: ['other'],
+      } as unknown as WriteSafetyAuditEvent),
+    ).toThrow(/effectiveRiskClasses/u);
+  });
+
+  it('rejects sparse audit arrays before validating their entries', () => {
+    const producer = createProducer(new MemoryEnvelopeSink());
+    expect(() =>
+      producer.captureWriteSafetyEvent({
+        ...writeSafetyEvent(),
+        effectiveRiskClasses: new Array(1),
+      } as unknown as WriteSafetyAuditEvent),
+    ).toThrow(/missing array indices/u);
+    expect(() =>
+      validateControlPlaneAuditPayload(
+        deploymentValidationPayload({ artifactEvidence: new Array(1) }),
+      ),
+    ).toThrow(/missing array indices/u);
+  });
+
+  it('requires mock evidence for rollback rehearsal in both validation families', () => {
+    expect(() =>
+      validateControlPlaneAuditPayload({
+        ...bundlePayload(),
+        action: 'rollback_rehearsal',
+        status: 'mock',
+        mutatedRuntime: false,
+        evidenceClass: 'live_service',
+      }),
+    ).toThrow(/mock evidence/u);
+    expect(() =>
+      validateControlPlaneAuditPayload(
+        deploymentValidationPayload({
+          action: 'rollback_rehearsal',
+          evidenceClass: 'live_service',
+        }),
+      ),
+    ).toThrow(/mock evidence/u);
+  });
+
+  it('rejects non-enumerable validation counters before serialization', () => {
+    const counts = { pass: 1, fail: 0, unenforced: 0 };
+    Object.defineProperty(counts, 'fail', {
+      value: 0,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+    expect(() =>
+      validateControlPlaneAuditPayload(
+        deploymentValidationPayload({ checkStatusCounts: counts }),
+      ),
+    ).toThrow(/enumerable/u);
+  });
+
+  it('blocks write-safety reentry from the trusted event-id factory before consuming identity', () => {
+    const sink = new MemoryEnvelopeSink();
+    const event = writeSafetyEvent('corr-reentrant-factory');
+    let calls = 0;
+    const producer: ControlPlaneAuditProducer = new ControlPlaneAuditProducer({
+      producer: {
+        deploymentId: 'deployment-fixture',
+        instanceId: 'instance-test',
+        streamId: 'stream-test',
+      },
+      clock: () => '2026-12-14T12:00:00Z',
+      eventIdFactory: () => {
+        calls += 1;
+        if (calls === 1) producer.captureWriteSafetyEvent(event);
+        return `event-${calls}`;
+      },
+      sink,
+    });
+    expect(() => producer.captureWriteSafetyEvent(event)).toThrow(
+      /not reentrant/u,
+    );
+    expect(sink.events).toHaveLength(0);
+    expect(producer.captureWriteSafetyEvent(event).status).toBe('captured');
+    expect(sink.events).toHaveLength(1);
+  });
+
+  it('consumes rejected asynchronous sink acceptance as capture failure evidence', async () => {
+    let rejectNext = true;
+    const events: CentralizedAuditEnvelope[] = [];
+    const sink = {
+      append(envelope: CentralizedAuditEnvelope): void {
+        if (rejectNext) {
+          rejectNext = false;
+          return Promise.reject(new Error('rejected async sink')) as never;
+        }
+        events.push(envelope);
+      },
+    };
+    const producer = createProducer(sink);
+    expect(producer.capture(bundlePayload()).status).toBe('capture-failed');
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    const recovered = producer.capture(bundlePayload({ generation: 2 }));
+    expect(recovered.status).toBe('captured');
+    expect(recovered.envelope?.captureRecovery).toMatchObject({
+      firstMissingSequence: 1,
+      lastMissingSequence: 1,
+    });
+  });
+
+  it('preserves JSONL record boundaries when appending after an unterminated line', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-newline-'));
+    try {
+      const path = join(directory, 'audit.jsonl');
+      const memorySink = new MemoryEnvelopeSink();
+      const existing = capturePayload(createProducer(memorySink));
+      // Test writes the exact temporary spool path it created.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test writes the exact temporary spool path it created.
+      writeFileSync(path, JSON.stringify(existing), 'utf8');
+      const fileSink = createJsonlControlPlaneAuditEnvelopeSink(path);
+      capturePayload(createProducer(fileSink, { streamId: 'stream-second' }));
+      expect(readJsonlControlPlaneAuditSpool(path)).toHaveLength(2);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects invalid UTF-8 before trusting decoded spool evidence', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adt-audit-spool-utf8-'));
+    try {
+      const path = join(directory, 'audit.jsonl');
+      const memorySink = new MemoryEnvelopeSink();
+      const original = capturePayload(createProducer(memorySink));
+      const { eventDigest: _eventDigest, ...preimage } = original;
+      const replacementEvent = completeCentralizedAuditEnvelope({
+        ...preimage,
+        eventId: 'event-�',
+      });
+      const validBytes = Buffer.from(
+        `${JSON.stringify(replacementEvent)}
+`,
+        'utf8',
+      );
+      // Test writes the exact temporary spool path it created.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test writes the exact temporary spool path it created.
+      writeFileSync(path, validBytes);
+      expect(readJsonlControlPlaneAuditSpool(path)[0]?.eventId).toBe('event-�');
+
+      const validReplacement = Buffer.from([0xef, 0xbf, 0xbd]);
+      const index = validBytes.indexOf(validReplacement);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const invalidBytes = Buffer.concat([
+        validBytes.subarray(0, index),
+        Buffer.from([0xff]),
+        validBytes.subarray(index + validReplacement.length),
+      ]);
+      // Test writes the exact temporary spool path it created.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test writes the exact temporary spool path it created.
+      writeFileSync(path, invalidBytes);
+      expect(() => readJsonlControlPlaneAuditSpool(path)).toThrow(/utf-8/iu);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')(
     'rejects a FIFO spool path without blocking in open',
     () => {
@@ -696,6 +887,92 @@ describe('deterministic batches retry and reference collector', () => {
       }),
     ).rejects.toThrow(ControlPlaneContractError);
     expect(attempts).toBe(1);
+  });
+
+  it('does not retry deterministic reference-collector rejection', async () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    const initial = createControlPlaneAuditBatch({
+      events: [requiredAt(sink.events, 1)],
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-deterministic-collector-rejection',
+    });
+    const collector = new ReferenceControlPlaneAuditCollector();
+    let attempts = 0;
+    await expect(
+      deliverControlPlaneAuditBatchWithRetry({
+        batch: initial,
+        maxAttempts: 3,
+        deliver: async (batch) => {
+          attempts += 1;
+          return collector.ingest(batch);
+        },
+      }),
+    ).rejects.toThrow(ControlPlaneAuditIngestError);
+    expect(attempts).toBe(1);
+  });
+
+  it('classifies collector rejection evidence by stable error codes', () => {
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    capturePayload(producer, bundlePayload({ generation: 1 }));
+    capturePayload(producer, bundlePayload({ generation: 2 }));
+    const valid = createControlPlaneAuditBatch({
+      events: sink.events,
+      exportedAt: '2026-12-14T12:01:00Z',
+      exportAttemptId: 'attempt-classification',
+    });
+    const reversed = {
+      ...valid,
+      events: [requiredAt(valid.events, 1), requiredAt(valid.events, 0)],
+    };
+    const collector = new ReferenceControlPlaneAuditCollector();
+    expect(() => collector.ingest(reversed)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(collector.quarantines.at(-1)).toMatchObject({
+      classification: 'conflict',
+      reasonCode: 'CP_AUDIT_SEQUENCE_CONFLICT',
+    });
+
+    const invalidEnumEvent = {
+      ...requiredAt(valid.events, 0),
+      payload: {
+        ...unwiredControlPlaneAuditPayload('role-assignment', 'role-test'),
+        outcome: 'other',
+      },
+    };
+    expect(() =>
+      collector.ingest({ ...valid, events: [invalidEnumEvent] }),
+    ).toThrow(ControlPlaneAuditIngestError);
+    expect(collector.quarantines.at(-1)).toMatchObject({
+      classification: 'malformed',
+      reasonCode: 'CP_AUDIT_UNSUPPORTED_ENUM_VALUE',
+    });
+  });
+
+  it('preserves quarantine rejection evidence when the collector clock fails', () => {
+    const collector = new ReferenceControlPlaneAuditCollector({
+      clock: () => {
+        throw new Error('collector clock unavailable');
+      },
+    });
+    const malformedBatch = {
+      schemaVersion: 'centralized-audit-batch/v1',
+      manifest: {},
+      exportMetadata: {},
+      events: [],
+    };
+    expect(() => collector.ingest(malformedBatch)).toThrow(
+      ControlPlaneAuditIngestError,
+    );
+    expect(collector.quarantines).toHaveLength(1);
+    expect(collector.quarantines[0]).toMatchObject({
+      classification: 'malformed',
+      at: 'collector-clock-unavailable',
+    });
   });
 
   it('does not collapse distinct events sharing invocation correlation identity', () => {
@@ -1400,6 +1677,46 @@ describe('quota runtime audit emission', () => {
       },
     });
     expect(enforcedPayload.action).toBe('approximate_mode_usage');
+  });
+
+  it('preserves the earlier capture failure when the authority boundary replaces allow with denial', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const snapshot = quotaRuntimeAndSnapshot(fixture, time);
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducer(sink);
+    let expired = false;
+    const expiringCapture: ControlPlaneAuditCapture = {
+      capture(payload, options) {
+        if (
+          !expired &&
+          payload.payloadFamily === 'quota-accounting' &&
+          payload.action === 'network_start_admission' &&
+          payload.decision === 'allow'
+        ) {
+          expired = true;
+          time.set('2026-12-15T00:00:01Z');
+          sink.failNext();
+        }
+        return producer.capture(payload, options);
+      },
+    };
+    const accountant = new ControlPlaneQuotaAccountant({
+      store: new InMemoryControlPlaneQuotaStore(),
+      deployment: snapshot.deployment,
+      clock: time.clock,
+      runtimeInstanceId: 'runtime-test',
+      wiredSurfaces: ['mcp_http'],
+      auditCapture: expiringCapture,
+    });
+    const decision = await accountant.revalidateSapNetworkStartAuthority(
+      quotaAdmissionInput(snapshot),
+    );
+    expect(decision.decision).toBe('deny');
+    expect(decision.auditCapture?.map((entry) => entry.status)).toEqual([
+      'capture-failed',
+      'captured',
+    ]);
   });
 
   it('captures reservation commit void reconciliation and preserves decisions when capture fails', async () => {

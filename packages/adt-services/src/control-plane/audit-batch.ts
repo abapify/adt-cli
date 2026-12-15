@@ -10,9 +10,13 @@ import {
   digestControlPlaneJson,
 } from './canonical';
 import { validateCentralizedAuditEnvelope } from './audit-envelope';
-import { ControlPlaneContractError } from './types';
+import {
+  ControlPlaneContractError,
+  ControlPlaneDeterministicRejectionError,
+} from './types';
 import {
   assertExactKeys,
+  assertPlainDataArray,
   assertRecord,
   contractError,
   requireTimestampField,
@@ -387,6 +391,7 @@ export function validateControlPlaneAuditBatch(
       'auditBatch.events must be an array',
     );
   }
+  assertPlainDataArray(input.events, 'auditBatch.events');
   const exportMetadata = validateExportMetadata(input.exportMetadata);
   const reconstructed = createControlPlaneAuditBatch({
     events: input.events,
@@ -446,7 +451,7 @@ function assertRetryableDeliveryError(
   error: unknown,
   isRetryable?: (error: unknown) => boolean,
 ): void {
-  if (error instanceof ControlPlaneContractError) throw error;
+  if (error instanceof ControlPlaneDeterministicRejectionError) throw error;
   if (isRetryable && !isRetryable(error)) throw error;
 }
 

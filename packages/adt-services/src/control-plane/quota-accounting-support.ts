@@ -17,7 +17,10 @@ import {
   controlPlaneQuotaAuditCorrelation,
   controlPlaneQuotaDecisionAuditPayload,
 } from './audit-quota-evidence';
-import { captureControlPlaneRuntimeAudit } from './audit-runtime-evidence';
+import {
+  captureControlPlaneRuntimeAudit,
+  type ControlPlaneAuditCaptureEvidence,
+} from './audit-runtime-evidence';
 
 export function constraintRequiresStrictAccounting(
   constraint: ControlPlaneWindowedConstraint,
@@ -85,6 +88,7 @@ export function quotaAuditEvidence(input: {
     | 'not_voided'
     | 'unavailable'
     | 'expired_unreconciled';
+  readonly priorAuditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
 }): ControlPlaneQuotaDecision {
   const capture = captureControlPlaneRuntimeAudit({
     capture: input.accountantOptions.auditCapture,
@@ -102,6 +106,16 @@ export function quotaAuditEvidence(input: {
       ...(input.reservationId ? { reservationId: input.reservationId } : {}),
     }),
   });
-  if (!capture) return input.decision;
-  return Object.freeze({ ...input.decision, auditCapture: [capture] });
+  const prior = input.priorAuditCapture ?? [];
+  if (!capture) {
+    if (prior.length === 0) return input.decision;
+    return Object.freeze({
+      ...input.decision,
+      auditCapture: Object.freeze([...prior]),
+    });
+  }
+  return Object.freeze({
+    ...input.decision,
+    auditCapture: Object.freeze([...prior, capture]),
+  });
 }

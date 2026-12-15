@@ -4,7 +4,11 @@ import {
   CONTROL_PLANE_EVIDENCE_CLASSES,
   type ControlPlaneEvidenceClass,
 } from './types';
-import { contractError, requireEnumField } from './validate-core';
+import {
+  assertPlainDataArray,
+  contractError,
+  requireEnumField,
+} from './validate-core';
 
 export const CONTROL_PLANE_AUDIT_STRING_MAX_LENGTH = 512;
 export const CONTROL_PLANE_AUDIT_ARRAY_MAX_LENGTH = 64;
@@ -214,6 +218,7 @@ export function boundedStringArray(
       `${path} must be an array within the audit payload bound.`,
     );
   }
+  assertPlainDataArray(value, path);
   return Object.freeze(
     value.map((item, index) => requireBoundedString(item, `${path}/${index}`)),
   );

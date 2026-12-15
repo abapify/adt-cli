@@ -20,6 +20,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { TextDecoder } from 'node:util';
 import type { CentralizedAuditEnvelope } from './audit-contracts';
 import type { ControlPlaneAuditEnvelopeSink } from './audit-producer';
 import { validateCentralizedAuditEnvelope } from './audit-envelope';
@@ -50,7 +51,7 @@ function openAppend(path: string): number {
   const fd = openSync(
     path,
     constants.O_CREAT |
-      constants.O_WRONLY |
+      constants.O_RDWR |
       constants.O_APPEND |
       noFollowFlag() |
       nonBlockingFlag(),
@@ -91,9 +92,17 @@ function writeAll(fd: number, text: string): void {
   }
 }
 
+function needsLineSeparator(fd: number, size: number): boolean {
+  if (size === 0) return false;
+  const lastByte = Buffer.alloc(1);
+  const read = readSync(fd, lastByte, 0, 1, size - 1);
+  return read !== 1 || lastByte[0] !== 10;
+}
+
 function appendLine(fd: number, line: string, maxBytes: number): void {
   const startedAt = fstatSync(fd).size;
-  const lineBytes = Buffer.byteLength(line, 'utf8');
+  const text = `${needsLineSeparator(fd, startedAt) ? '\n' : ''}${line}`;
+  const lineBytes = Buffer.byteLength(text, 'utf8');
   if (startedAt + lineBytes > maxBytes) {
     throw new ControlPlaneContractError(
       'CP_AUDIT_SPOOL_TOO_LARGE',
@@ -101,7 +110,7 @@ function appendLine(fd: number, line: string, maxBytes: number): void {
     );
   }
   try {
-    writeAll(fd, line);
+    writeAll(fd, text);
   } catch (error) {
     try {
       ftruncateSync(fd, startedAt);
@@ -199,6 +208,8 @@ function readDescriptorBounded(fd: number, capacity: number): Buffer {
   return buffer.subarray(0, offset);
 }
 
+const fatalUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
 function readBoundedText(filePath: string, maxBytes: number): string {
   const fd = openRead(filePath);
   try {
@@ -206,7 +217,14 @@ function readBoundedText(filePath: string, maxBytes: number): string {
     const capacity = Math.min(fstatSync(fd).size + 1, maxBytes + 1);
     const content = readDescriptorBounded(fd, capacity);
     if (content.length > maxBytes) throwSpoolTooLarge();
-    return content.toString('utf8');
+    try {
+      return fatalUtf8Decoder.decode(content);
+    } catch {
+      throw new ControlPlaneContractError(
+        'CP_AUDIT_SPOOL_MALFORMED_LINE',
+        'control-plane audit spool is not valid UTF-8',
+      );
+    }
   } finally {
     closeBestEffort(fd);
   }
