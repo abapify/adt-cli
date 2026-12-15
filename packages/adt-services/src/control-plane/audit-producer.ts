@@ -22,7 +22,11 @@ import { parseIsoTimestamp } from './validate-core';
 
 /** Minimal local capture seam. Implementations must be synchronous. */
 export interface ControlPlaneAuditEnvelopeSink {
-  append(envelope: CentralizedAuditEnvelope): void;
+  /**
+   * Runtime acceptance is validated by the producer: only an `undefined`
+   * completion is accepted as synchronous capture evidence.
+   */
+  append(envelope: CentralizedAuditEnvelope): unknown;
 }
 
 export type ControlPlaneAuditCaptureStatus = 'captured' | 'capture-failed';
@@ -286,9 +290,7 @@ export class ControlPlaneAuditProducer implements ControlPlaneAuditCapture {
     try {
       this.#appendInProgress = true;
       try {
-        const acceptance = Reflect.apply(this.#sink.append, this.#sink, [
-          envelope,
-        ]) as unknown;
+        const acceptance = this.#sink.append(envelope);
         if (acceptance !== undefined) {
           throw new Error(
             'control-plane audit sink append must complete synchronously and return undefined',
