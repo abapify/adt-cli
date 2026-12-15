@@ -27,7 +27,42 @@ engines:
       # CSSLint does not support CSS custom properties used by Docusaurus/Infima
       - 'website/src/css/custom.css'
   eslint-8:
-    exclude_paths: []
+    exclude_paths:
+      # eslint-plugin-security-node crashes the whole Codacy ESLint container on
+      # these pre-existing inputs, preventing all ESLint results from being
+      # produced. detect-unhandled-async-errors mishandles try/finally without
+      # catch; detect-unhandled-event-errors reads loc from an undefined node.
+      # Exclude only the locally reproduced crashing inputs until the upstream
+      # rules handle those syntax shapes.
+      - 'packages/adt-cli/src/lib/commands/abap/run.ts'
+      - 'packages/adt-cli/src/lib/commands/function/module.ts'
+      - 'packages/adt-cli/src/lib/commands/object/builder.ts'
+      - 'packages/adt-client/src/bounded-response.ts'
+      - 'packages/adt-client/src/error-body.ts'
+      - 'packages/adt-export/src/commands/export-packages.ts'
+      - 'packages/adt-flow/src/service.ts'
+      - 'packages/adt-flow/tests/flow-command.test.ts'
+      - 'packages/adt-mcp/src/benchmark/runner.ts'
+      - 'packages/adt-mcp/tests/activation-facade.test.ts'
+      - 'packages/adt-mcp/tests/http-integration.test.ts'
+      - 'packages/adt-mcp/tests/hyperfocused-surface.test.ts'
+      - 'packages/adt-mcp/tests/navigation-facade.test.ts'
+      - 'packages/adt-mcp/tests/quality-facade.test.ts'
+      - 'packages/adt-mcp/tests/sap-concurrency.test.ts'
+      - 'packages/adt-mcp/tests/tool-registration-regressions.test.ts'
+      - 'packages/adt-mcp/tests/transport-facade.test.ts'
+      - 'packages/adt-mcp/tests/user-rate-limit.test.ts'
+      - 'packages/adt-mcp/tests/write-facade.test.ts'
+      - 'packages/adt-mcp/tests/write-safety-enforcement.test.ts'
+      - 'packages/adt-mcp/tests/write-safety-tools-list.test.ts'
+      - 'packages/adt-plugin-abapgit/tests/handlers/import-state.test.ts'
+      - 'packages/adt-proxy/src/proxy.ts'
+      - 'packages/adt-server/src/request-handler.ts'
+      - 'packages/adt-services/src/services/object-clone/service.ts'
+      - 'packages/adt-tui/src/lib/transaction-evidence.ts'
+      - 'packages/browser-auth/src/auth-core.ts'
+      - 'scripts/demo-cli-workflow.ts'
+      - 'website/scripts/netlify-ignore.cjs'
   remark-lint:
     # Excluded entirely: it is the only engine producing issues here, and the
     # SARIF formatter crashes (MalformedInputException) while serialising its
