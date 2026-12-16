@@ -1,3 +1,13 @@
+## 0.4.202 (2026-12-16)
+
+### 🩹 Fixes
+
+- **contracts,client:** fallback to 1-step usageReferences POST when /scope returns 404 ([#582](https://github.com/abapify/adt-cli/pull/582))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.201 (2026-12-16)
 
 ### 🚀 Features
