@@ -32,7 +32,14 @@ const INCLUDE_META = {
 
 function createMockFincludesContract() {
   return {
-    get: vi.fn().mockResolvedValue(INCLUDE_META),
+    // Require both path arguments, like the real speci client: a
+    // single-name GET cannot build the group-scoped URL and must fail.
+    get: vi.fn(async (groupName: string, name: string) => {
+      if (!groupName || !name) {
+        throw new Error('fincludes.get requires groupName and name');
+      }
+      return INCLUDE_META;
+    }),
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue(undefined),
     delete: vi.fn().mockResolvedValue(undefined),
@@ -211,6 +218,42 @@ describe('AdkFunctionInclude', () => {
         },
       },
     );
+    // The post-create metadata comparison must use the same
+    // group-scoped GET as load() (both path arguments).
+    expect(fincludes.get).toHaveBeenCalledWith('ZFG_DEMO', 'LZFG_DEMOF01');
+  });
+
+  it('exists returns false only for a confirmed not-found', async () => {
+    const { ctx, fincludes } = createCtx();
+    fincludes.get.mockRejectedValueOnce(new Error('404 Not Found'));
+    await expect(
+      AdkFunctionInclude.exists({
+        groupName: 'ZFG_DEMO',
+        name: 'LZFG_DEMOF01',
+        ctx,
+      }),
+    ).resolves.toBe(false);
+
+    fincludes.get.mockRejectedValueOnce(new Error('403 Forbidden'));
+    await expect(
+      AdkFunctionInclude.exists({
+        groupName: 'ZFG_DEMO',
+        name: 'LZFG_DEMOF01',
+        ctx,
+      }),
+    ).rejects.toThrow(/403/);
+  });
+
+  it('delete with an empty group fails closed without dispatching', async () => {
+    const { ctx, fincludes } = createCtx();
+    await expect(
+      AdkFunctionInclude.delete({
+        groupName: '',
+        name: 'LZFG_DEMOF01',
+        ctx,
+      }),
+    ).rejects.toThrow(/no parent function group name/);
+    expect(fincludes.delete).not.toHaveBeenCalled();
   });
 
   it('AdkFunctionInclude.delete delegates to fincludes.delete with group and name', async () => {

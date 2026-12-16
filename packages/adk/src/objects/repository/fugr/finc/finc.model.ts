@@ -140,14 +140,19 @@ export class AdkFunctionInclude extends AdkFunctionGroupChild<
   }
 
   /**
-   * Check if a function-group include exists on SAP.
+   * Check if a function-group include exists on SAP. Only a confirmed
+   * not-found (404) reads as `false`; authorization/transport failures
+   * propagate so callers cannot mistake them for absence.
    */
   static async exists(ref: FunctionIncludeRef): Promise<boolean> {
     try {
       await AdkFunctionInclude.get(ref);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      const context = ref.ctx ?? getGlobalContext();
+      const probe = new AdkFunctionInclude(context, ref.groupName, ref.name);
+      if (probe.isNotFoundError(error)) return false;
+      throw error;
     }
   }
 
@@ -194,6 +199,9 @@ export class AdkFunctionInclude extends AdkFunctionGroupChild<
     const groupName = options.groupName.toUpperCase();
     const name = options.name.toUpperCase();
     const include = new AdkFunctionInclude(context, groupName, name);
+    // Fail closed on an empty group instead of dispatching a DELETE
+    // against `/groups//includes/<name>`.
+    include.requireGroupName();
     await include.crudContract.delete(groupName, name, {
       corrNr: options.transport,
       lockHandle: options.lockHandle,

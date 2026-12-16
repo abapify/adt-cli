@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `d179484a4c71a8b9fa7f0f120af100ecdf234e0464c7c3dfa452fff0a5269d5f`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `c09819ff28ef393e82bd0825415a6af930e51f9c8bc9d147db878e52e521ce61`.
 
 ## Legend
 
@@ -98,8 +98,8 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `EVTB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `EVTO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `FUGR`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `FUGR/FF`  | —                 | ●●●●● | ●◐●●◐ | ●—●●—   | ◐———— | ◐———— |
-| `FUGR/I`   | —                 | ◐◐——— | ◐◐—◐◐ | ●—●●—   | ◐———— | ◐———— |
+| `FUGR/FF`  | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `FUGR/I`   | —                 | ◐◐——— | ◐◐—◐◐ | ●○●●○   | ◐———— | ◐———— |
 | `GSMP`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `HTTP`     | unverified        | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `ILMB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |

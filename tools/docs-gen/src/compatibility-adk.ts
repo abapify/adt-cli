@@ -157,19 +157,127 @@ function applyClassFacts(
   }
 }
 
-function readModelFacts(
-  sourceFile: ts.SourceFile,
-  className: string,
-): AdkModelFacts {
-  const facts = emptyModelFacts();
+/** Method names a class declares itself (instance vs static). */
+interface DefinedMethods {
+  readonly instance: Set<string>;
+  readonly static: Set<string>;
+}
+
+function definedMethodNames(node: ts.ClassDeclaration): DefinedMethods {
+  const instance = new Set<string>();
+  const statik = new Set<string>();
+  for (const member of node.members) {
+    const name = methodName(member);
+    if (name === '') continue;
+    (isStaticMethod(member) ? statik : instance).add(name);
+  }
+  return { instance, static: statik };
+}
+
+/** Scanned facts for one class plus the methods it defines itself. */
+interface ClassIndexEntry {
+  readonly facts: MutableModelFacts;
+  readonly defined: DefinedMethods;
+}
+
+type ClassIndex = ReadonlyMap<string, ClassIndexEntry>;
+
+function indexClassesInFile(
+  index: Map<string, ClassIndexEntry>,
+  fileName: string,
+): void {
+  const sourceFile = parseTypeScript(fileName, readFileSync(fileName, 'utf8'));
   const visit = (node: ts.Node): void => {
-    if (isNamedClass(node, className)) {
+    if (ts.isClassDeclaration(node) && node.name) {
+      const facts = emptyModelFacts();
       applyClassFacts(facts, node, sourceFile);
+      index.set(node.name.text, { facts, defined: definedMethodNames(node) });
       return;
     }
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(sourceFile, visit);
+}
+
+/**
+ * Build a class-name → facts index over the ADK object models and the
+ * shared base classes, so facts can be resolved through inheritance
+ * (e.g. `saveMainSource` on an intermediate group-child base and
+ * `activate` on `AdkObject`).
+ */
+function buildClassIndex(root: string): ClassIndex {
+  const index = new Map<string, ClassIndexEntry>();
+  const objectsDir = join(root, 'packages/adk/src/objects');
+  for (const fileName of walkFiles(objectsDir)) {
+    if (fileName.endsWith('.ts')) indexClassesInFile(index, fileName);
+  }
+  const baseModel = join(root, 'packages/adk/src/base/model.ts');
+  if (existsSync(baseModel)) indexClassesInFile(index, baseModel);
+  return index;
+}
+
+/**
+ * Merge ancestor facts for every method the subclass chain does not
+ * shadow itself. Nearest ancestor wins; an explicit read-only override
+ * in the subclass keeps its own (non-inherited) facts because the
+ * method name is shadowed.
+ */
+function mergeAncestorFacts(
+  facts: MutableModelFacts,
+  defined: DefinedMethods,
+  index: ClassIndex,
+): void {
+  const shadowedInstance = new Set(defined.instance);
+  const shadowedStatic = new Set(defined.static);
+  const visited = new Set<string>();
+  let baseName = facts.base;
+  while (baseName !== '' && !visited.has(baseName)) {
+    visited.add(baseName);
+    const ancestor = index.get(baseName);
+    if (!ancestor) return;
+    const a = ancestor.facts;
+    if (!shadowedInstance.has('load')) facts.hasLoad ||= a.hasLoad;
+    if (!shadowedInstance.has('saveMainSource')) {
+      facts.hasSaveMainSource ||= a.hasSaveMainSource;
+    }
+    if (!shadowedInstance.has('activate')) {
+      facts.hasActivate ||= a.hasActivate;
+      facts.activateIsReadOnly ||= a.activateIsReadOnly;
+    }
+    if (!shadowedInstance.has('save'))
+      facts.saveIsReadOnly ||= a.saveIsReadOnly;
+    for (const name of EXPLICIT_WRITE_METHODS) {
+      if (!shadowedInstance.has(name))
+        facts.writeIsReadOnly ||= a.writeIsReadOnly;
+    }
+    if (!shadowedStatic.has('get')) facts.hasStaticGet ||= a.hasStaticGet;
+    if (!shadowedStatic.has('create'))
+      facts.hasStaticCreate ||= a.hasStaticCreate;
+    if (!shadowedStatic.has('delete'))
+      facts.hasStaticDelete ||= a.hasStaticDelete;
+    for (const name of ancestor.defined.instance) shadowedInstance.add(name);
+    for (const name of ancestor.defined.static) shadowedStatic.add(name);
+    baseName = ancestor.facts.base;
+  }
+}
+
+function readModelFacts(
+  sourceFile: ts.SourceFile,
+  className: string,
+  index?: ClassIndex,
+): AdkModelFacts {
+  const facts = emptyModelFacts();
+  let defined: DefinedMethods = { instance: new Set(), static: new Set() };
+  const visit = (node: ts.Node): void => {
+    if (isNamedClass(node, className)) {
+      applyClassFacts(facts, node, sourceFile);
+      defined = definedMethodNames(node);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sourceFile, visit);
+  if (index) mergeAncestorFacts(facts, defined, index);
   return facts;
 }
 
@@ -183,6 +291,7 @@ function registrationRow(
   node: ts.CallExpression,
   sourceFile: ts.SourceFile,
   file: string,
+  index?: ClassIndex,
 ): AdkScanRow | undefined {
   const [typeArgument, kindArgument, constructorArgument, optionsArgument] =
     node.arguments;
@@ -198,14 +307,17 @@ function registrationRow(
     constructorName: modelName,
     endpoint: endpointFromOptions(optionsArgument, sourceFile),
     file,
-    facts: readModelFacts(sourceFile, modelName),
+    facts: readModelFacts(sourceFile, modelName, index),
   };
 }
 
-function registrationsInFile(input: {
-  readonly fileName: string;
-  readonly file: string;
-}): AdkScanRow[] {
+function registrationsInFile(
+  input: {
+    readonly fileName: string;
+    readonly file: string;
+  },
+  index?: ClassIndex,
+): AdkScanRow[] {
   const sourceFile = parseTypeScript(
     input.fileName,
     readFileSync(input.fileName, 'utf8'),
@@ -213,7 +325,7 @@ function registrationsInFile(input: {
   const rows: AdkScanRow[] = [];
   const visit = (node: ts.Node): void => {
     if (isRegistrationCall(node)) {
-      const row = registrationRow(node, sourceFile, input.file);
+      const row = registrationRow(node, sourceFile, input.file, index);
       if (row) rows.push(row);
     }
     ts.forEachChild(node, visit);
@@ -224,10 +336,11 @@ function registrationsInFile(input: {
 
 export function scanAdkRegistrations(root: string): readonly AdkScanRow[] {
   const objectsDir = join(root, 'packages/adk/src/objects');
+  const index = buildClassIndex(root);
   const rows = walkFiles(objectsDir)
     .filter((name) => name.endsWith('.ts'))
     .flatMap((fileName) =>
-      registrationsInFile({ fileName, file: relative(root, fileName) }),
+      registrationsInFile({ fileName, file: relative(root, fileName) }, index),
     );
   return rows.sort((a, b) => a.type.localeCompare(b.type));
 }

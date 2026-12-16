@@ -297,6 +297,9 @@ export class AdkFunctionModule extends AdkFunctionGroupChild<
       groupName.toUpperCase(),
       name.toUpperCase(),
     );
+    // Fail closed on an empty group instead of dispatching a DELETE
+    // against `/groups//fmodules/<name>`.
+    fm.requireGroupName();
     await fm.crudContract.delete(groupName.toUpperCase(), name.toUpperCase(), {
       corrNr: options?.transport,
       lockHandle: options?.lockHandle,

@@ -77,6 +77,14 @@ export abstract class AdkFunctionGroupChild<
   groupName: string;
 
   /**
+   * Bumped after every successful source write. An in-flight `getSource()`
+   * read captures the generation before fetching and only caches its
+   * result when the generation is unchanged, so a read that started
+   * before a write cannot restore stale content over the write.
+   */
+  private sourceGeneration = 0;
+
+  /**
    * Constructor supports two calling patterns:
    *
    * 1. Direct (3-arg): `new Child(ctx, groupName, dataOrName)`
@@ -240,6 +248,17 @@ export abstract class AdkFunctionGroupChild<
   }
 
   /**
+   * Metadata comparison for save() must use the same group-scoped GET as
+   * load(): the base class's single-name GET cannot build this child's
+   * URL, so matching metadata would never be recognized as unchanged.
+   */
+  protected override async fetchMetadataForComparison(): Promise<
+    Record<string, unknown>
+  > {
+    return this.crudContract.get(this.requireGroupName(), this.name);
+  }
+
+  /**
    * Refresh cached ETags after acquiring a lock. The group-scoped
    * contract calls prime the same cache keys the metadata/source PUTs
    * will use.
@@ -250,8 +269,9 @@ export abstract class AdkFunctionGroupChild<
     try {
       await this.crudContract.get(groupName, this.name);
     } catch {
-      // Object may be newly created — clear stale ETags to avoid 412
-      this.ctx.client.clearETag();
+      // Object may be newly created — clear only this child's stale
+      // metadata ETag so other objects' cached ETags survive.
+      this.ctx.client.clearETag(this.objectUri);
     }
     // Refresh source ETag (needed by source PUT in savePendingSources)
     try {
@@ -298,7 +318,7 @@ export abstract class AdkFunctionGroupChild<
     );
 
     delete self._pendingSource;
-    this.invalidate('source');
+    this.invalidateSourceCache();
   }
 
   /**
@@ -346,14 +366,34 @@ export abstract class AdkFunctionGroupChild<
         body: source,
       },
     );
+    this.invalidateSourceCache();
+  }
+
+  /** Drop the cached source and advance its generation (post-write). */
+  private invalidateSourceCache(): void {
+    this.sourceGeneration++;
     this.invalidate('source');
   }
 
-  /** Read the child source through the group-scoped contract. */
+  /**
+   * Read the child source through the group-scoped contract. The result
+   * is cached only when no successful source write landed while the
+   * read was in flight; a superseded read still returns its value to
+   * its own caller but never repopulates the cache with stale content.
+   */
   async getSource(): Promise<string> {
     const groupName = this.requireGroupName();
-    return this.lazy('source', () =>
-      this.crudContract.source.main.get(groupName, this.name),
+    if (this.cache.has('source')) {
+      return this.cache.get('source') as string;
+    }
+    const generation = this.sourceGeneration;
+    const source = await this.crudContract.source.main.get(
+      groupName,
+      this.name,
     );
+    if (generation === this.sourceGeneration) {
+      this.cache.set('source', source);
+    }
+    return source;
   }
 }

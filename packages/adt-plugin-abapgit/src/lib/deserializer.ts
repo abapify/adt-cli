@@ -169,11 +169,12 @@ async function collectSourceFiles(
  * not metadata — non-suffixed .xml files are already the xmlFile.
  *
  * A suffixed `.xml` companion that shares its suffix with an `.abap`
- * source file is never added as a source: FUGR PROGDIR companions
- * (`{group}.fugr.{include}.xml`, `{group}.fugr.l{group}top.xml`) carry
- * the same suffix as their `.abap` file, and loadObjectSources() would
- * otherwise overwrite the ABAP source content with the PROGDIR XML.
- * XML-only companions without an `.abap` sibling (e.g. FORM tdlines)
+ * source file is never added as a source, and FUGR/FUGS PROGDIR
+ * companions (`{group}.fugr.{include}.xml`, `{group}.fugr.l{group}top.xml`)
+ * are excluded unconditionally: loadObjectSources() would otherwise
+ * overwrite ABAP source content with PROGDIR XML, or turn a missing
+ * `.abap` file's metadata into pending ABAP source. XML-only companions
+ * without an `.abap` sibling for other handlers (e.g. FORM tdlines)
  * keep their historical source behavior.
  */
 function collectXmlCompanions(
@@ -186,6 +187,12 @@ function collectXmlCompanions(
     if (!parsed?.suffix) continue;
     const obj = objectMap.get(`${parsed.name}:${parsed.type}`);
     if (!obj) continue;
+    // FUGR/FUGS suffixed XML companions are always PROGDIR metadata —
+    // never pending ABAP source, even when the `.abap` sibling is
+    // missing. Other handlers keep their XML-only companion behavior
+    // (e.g. FORM tdlines).
+    const objTypeUpper = obj.type.toUpperCase();
+    if (objTypeUpper === 'FUGR' || objTypeUpper === 'FUGS') continue;
     const hasAbapSibling = obj.sourceFiles.some(
       (sourceFile) =>
         sourceFile.suffix === parsed.suffix &&

@@ -319,7 +319,11 @@ async function buildCustomIncludeFiles(
         obj.name,
         include.name,
       ).getSource());
-    if (shouldIncludeSource(source, suppliedSource)) {
+    // A successful read is always retained — including an empty '' live
+    // read, which must round-trip just like an explicit '' source so an
+    // import can clear an existing include. (Failed reads propagate
+    // above and never reach this point.)
+    if (source !== undefined) {
       files.push(
         ctx.createFile(`${objectName}.${ext}.${includeFileName}.abap`, source),
         ctx.createFile(
@@ -432,10 +436,14 @@ function classifyFugrSuffix(
   mainProgramKey: string,
   knownIncludes: ReadonlySet<string>,
 ): FugrSuffixClassification {
-  if (suffix === 'main' || suffix === topKey || suffix === mainProgramKey) {
+  const lowerSuffix = suffix.toLowerCase();
+  if (
+    lowerSuffix === 'main' ||
+    lowerSuffix === topKey ||
+    lowerSuffix === mainProgramKey
+  ) {
     return { kind: 'system' };
   }
-  const lowerSuffix = suffix.toLowerCase();
   if (lowerSuffix.startsWith(INCLUDE_SOURCE_PREFIX)) {
     const name = lowerSuffix.slice(INCLUDE_SOURCE_PREFIX.length);
     const isSystem = name === topKey || name === mainProgramKey;
@@ -546,7 +554,13 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
     setSources: (obj, sources) => {
       const decodedSources = decodeFugrSourceSuffixes(sources);
       const topKey = `l${obj.name.toLowerCase()}top`;
-      const mainSource = decodedSources.main ?? decodedSources[topKey];
+      // Case-insensitive TOP lookup: a mixed-case filename suffix
+      // (`Lzfg_DemoTop`) must still land on the group's pending source
+      // instead of falling through to the FM source map.
+      const topEntry = Object.entries(decodedSources).find(
+        ([suffix]) => suffix.toLowerCase() === topKey,
+      );
+      const mainSource = decodedSources.main ?? topEntry?.[1];
       if (mainSource !== undefined) {
         (obj as unknown as { _pendingSource: string })._pendingSource =
           mainSource;

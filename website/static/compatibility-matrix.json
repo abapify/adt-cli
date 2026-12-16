@@ -14364,10 +14364,16 @@
             ]
           },
           "write": {
-            "state": "unsupported",
-            "evidence": ["none"],
-            "summary": "No typed ADK write path was identified.",
-            "refs": []
+            "state": "source-backed-only",
+            "evidence": ["source"],
+            "summary": "Writable ADK model structure exists, but exact lifecycle behavior is not live-verified.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/func/func.model.ts",
+                "symbol": "AdkFunctionModule",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
           },
           "create": {
             "state": "native",
@@ -14394,10 +14400,16 @@
             ]
           },
           "activate": {
-            "state": "unsupported",
-            "evidence": ["none"],
-            "summary": "No typed ADK activation path was identified.",
-            "refs": []
+            "state": "source-backed-only",
+            "evidence": ["source"],
+            "summary": "Activation structure exists on the typed ADK model, but runtime reachability is not live-verified.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/func/func.model.ts",
+                "symbol": "AdkFunctionModule",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
           }
         },
         "rest": {
@@ -14612,10 +14624,16 @@
             ]
           },
           "write": {
-            "state": "unsupported",
-            "evidence": ["none"],
-            "summary": "No typed ADK write path was identified.",
-            "refs": []
+            "state": "source-backed-only",
+            "evidence": ["source"],
+            "summary": "Writable ADK model structure exists, but exact lifecycle behavior is not live-verified.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+                "symbol": "AdkFunctionInclude",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
           },
           "create": {
             "state": "native",
@@ -14642,10 +14660,16 @@
             ]
           },
           "activate": {
-            "state": "unsupported",
-            "evidence": ["none"],
-            "summary": "No typed ADK activation path was identified.",
-            "refs": []
+            "state": "source-backed-only",
+            "evidence": ["source"],
+            "summary": "Activation structure exists on the typed ADK model, but runtime reachability is not live-verified.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+                "symbol": "AdkFunctionInclude",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
           }
         },
         "rest": {
@@ -26999,5 +27023,5 @@
       "fileFormat": {}
     }
   ],
-  "contentDigest": "d179484a4c71a8b9fa7f0f120af100ecdf234e0464c7c3dfa452fff0a5269d5f"
+  "contentDigest": "c09819ff28ef393e82bd0825415a6af930e51f9c8bc9d147db878e52e521ce61"
 }
