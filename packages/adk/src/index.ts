@@ -173,6 +173,12 @@ export {
   type KtdDocumentElementRow,
   type KtdDocumentInstructionRow,
 } from './objects/repository/sktd';
+export {
+  AdkDmeeTree,
+  parseDmeeObjectName,
+  type DmeeTreeData,
+  type ParsedDmeeObjectName,
+} from './objects/repository/dmee';
 
 // Include types and class
 export type {

@@ -115,6 +115,8 @@ export type {
   HttpServicePayload,
   KtdDocumentResponse,
   KtdDocumentPayload,
+  DmeeXmlTreeContent,
+  DmeeXmlTreeContentResponse,
 } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts

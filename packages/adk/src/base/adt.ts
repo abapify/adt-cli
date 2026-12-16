@@ -53,6 +53,8 @@ export type {
   HttpServicePayload,
   KtdDocumentResponse,
   KtdDocumentPayload,
+  DmeeXmlTreeContent,
+  DmeeXmlTreeContentResponse,
   BadiResponse,
   TransactionMetadataResponse,
   TransactionMetadataPayload,

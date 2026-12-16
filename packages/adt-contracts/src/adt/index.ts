@@ -35,6 +35,7 @@ export * from './codeassistance';
 export * from './vit';
 export * from './textelements';
 export * from './xslt';
+export * from './dmee';
 
 /**
  * Complete ADT Contract
@@ -95,6 +96,7 @@ import {
   type TextElementsContract,
 } from './textelements';
 import { xsltContract, type XsltContract } from './xslt';
+import { dmeeContract, type DmeeContract } from './dmee';
 
 /**
  * Explicit type to avoid TS7056 "inferred type exceeds maximum length"
@@ -132,6 +134,7 @@ export interface AdtContract {
   vit: VitContract;
   textelements: TextElementsContract;
   xslt: XsltContract;
+  dmee: DmeeContract;
 }
 
 export const adtContract: AdtContract = {
@@ -167,6 +170,7 @@ export const adtContract: AdtContract = {
   vit: vitContract,
   textelements: textelementsContract,
   xslt: xsltContract,
+  dmee: dmeeContract,
 };
 
 // Import RestClient from base for client type definition

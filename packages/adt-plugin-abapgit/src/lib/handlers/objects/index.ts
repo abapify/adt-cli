@@ -80,6 +80,7 @@ export { dbProcProxyHandler } from './sqsc';
 export { authObjectHandler } from './suso';
 export { authHierarchyHandler } from './sush';
 export { ktdDocumentHandler } from './sktd';
+export { dmeeHandler, formatDmeeXml } from './dmee';
 export { formHandler } from './form';
 export { extensionIndexHandler } from './xinx';
 export { spagpaParamHandler } from './para';

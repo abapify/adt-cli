@@ -7185,11 +7185,6 @@ describe('buildTransportSourceManifest', () => {
       name: 'Z_TOBJ_DEFINITION',
       code: 'TOBJ_MAINTENANCE_OBJECT_UNSUPPORTED',
     },
-    {
-      type: 'DMEE',
-      name: 'Z_DMEE_FORMAT_TREE',
-      code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
-    },
   ] as const)(
     'pre-resolves R3TR $type rows with $code without any HTTP call',
     async ({ type, name, code }) => {
@@ -7221,6 +7216,81 @@ describe('buildTransportSourceManifest', () => {
           sourceTransport: 'DEVK900002',
           diagnostic: expect.objectContaining({ code }),
         },
+      ]);
+      expect(factoryGet).not.toHaveBeenCalled();
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('resolves a valid R3TR DMEE name as an active-head xml snapshot without any HTTP call', async () => {
+    const object = transportObject({
+      name: 'PAYMZ_DEMO_XML_CT',
+      type: 'DMEE',
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: { pgmid: 'R3TR', type: 'DMEE', name: 'PAYMZ_DEMO_XML_CT' },
+        component: { id: 'metadata' },
+        changeKind: 'metadata-snapshot',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        }),
+      }),
+    ]);
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'DMEE',
+        name: 'PAYMZ_DEMO_XML_CT',
+      },
+    });
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(listVersions).not.toHaveBeenCalled();
+    expect(METADATA_SNAPSHOT_OBJECT_TYPES.has('DMEE')).toBe(true);
+  });
+
+  it.each([
+    { title: 'a name shorter than the tree type plus id', name: 'PAYM' },
+    {
+      title: 'an overlong tree id',
+      name: `PAYM${'Z'.repeat(31)}`,
+    },
+  ])(
+    'fails closed on a malformed R3TR DMEE name ($title) without any HTTP call',
+    async ({ name }) => {
+      const object = transportObject({ name, type: 'DMEE' });
+      mockResolution([object], ['DEVK900002']);
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900001'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toEqual([
+        expect.objectContaining({
+          object: { pgmid: 'R3TR', type: 'DMEE', name },
+          component: { id: 'object' },
+          changeKind: 'unsupported',
+          exact: false,
+          diagnostic: expect.objectContaining({
+            code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
+          }),
+        }),
       ]);
       expect(factoryGet).not.toHaveBeenCalled();
       expect(listVersions).not.toHaveBeenCalled();
@@ -8439,6 +8509,7 @@ describe('buildTransportSourceManifest', () => {
 
   it('does not allow consumers to mutate the exported snapshot object-type policy', () => {
     expect([...METADATA_SNAPSHOT_OBJECT_TYPES]).toEqual([
+      'DMEE',
       'DOMA',
       'DTEL',
       'ENHO',
