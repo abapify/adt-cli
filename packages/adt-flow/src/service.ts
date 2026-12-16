@@ -33,6 +33,11 @@ import {
 } from './identity';
 import { repositoryType } from './adt-client-adapter';
 import {
+  DMEE_LOAD_OMISSION_DIAGNOSTICS,
+  dmeeLoadDiagnostic,
+  isDmeeObjectType,
+} from './dmee-diagnostic';
+import {
   applyRepositoryPlan,
   findDivergedOwnedPath,
   planRepositoryChanges,
@@ -1938,13 +1943,71 @@ async function handleEmptyGroup(
   );
 }
 
+function isDmeeSnapshotGroup(
+  entries: readonly TransportSourceManifestEntry[],
+): boolean {
+  return (
+    entries.length > 0 &&
+    entries.every((entry) =>
+      isDmeeObjectType((entry.repositoryObject ?? entry.object).type),
+    )
+  );
+}
+
+/**
+ * Whether a classified DMEE load omission was recorded. Such omissions
+ * mark the transport descriptor incomplete even outside partial mode, so
+ * the next default checkout retries through the full path instead of
+ * hitting the exact-head fast path and silently skipping the tree.
+ */
+function hasDmeeLoadOmission(
+  skippedUnowned: FlowCheckoutResult['skipped'],
+): boolean {
+  return skippedUnowned.some(
+    (item) =>
+      item.object.startsWith('DMEE/') &&
+      DMEE_LOAD_OMISSION_DIAGNOSTICS.has(item.diagnostic),
+  );
+}
+
+function toDmeeSkipped(
+  entry: TransportSourceManifestEntry,
+  diagnostic: string,
+): FlowSkippedObject {
+  return {
+    object: `${entry.object.type}/${entry.object.name}`,
+    component: entry.component.id,
+    diagnostic,
+    ...(entry.sourceTransport
+      ? { sourceTransport: entry.sourceTransport }
+      : {}),
+  };
+}
+
 async function processMetadataSnapshotGroup(
   ctx: ProcessGroupContext,
 ): Promise<GroupResult> {
   const { group, dependencies, limiters, calls } = ctx;
-  const model = await limiters.metadata.run(() =>
-    dependencies.loadObject(group.identity),
-  );
+  let model: FlowObjectModel;
+  try {
+    model = await limiters.metadata.run(() =>
+      dependencies.loadObject(group.identity),
+    );
+  } catch (error) {
+    // DMEE head snapshots fail closed per diagnostic: when the OData
+    // service is unavailable the tree is a bounded unsupported omission,
+    // never an unhandled checkout crash (see dmeeLoadDiagnostic).
+    const diagnostic = isDmeeSnapshotGroup(group.entries)
+      ? dmeeLoadDiagnostic(error)
+      : undefined;
+    if (!diagnostic) throw error;
+    return {
+      ...emptyGroupResult(),
+      skippedUnowned: group.entries.map((entry) =>
+        toDmeeSkipped(entry, diagnostic),
+      ),
+    };
+  }
   calls.metadata += model.metadataCalls ?? 1;
 
   if (isApplicationComponentExcluded(ctx.config, model)) {
@@ -3045,6 +3108,22 @@ async function addTransportDescriptors(
   }
 }
 
+/** Whether a skipped entry's diagnostic durably matches this manifest
+ * entry — including classified DMEE load omissions, which carry their own
+ * diagnostics instead of the manifest omission code. */
+function skippedDiagnosticAccepted(
+  entry: TransportSourceManifestEntry,
+  diagnostic: string,
+): boolean {
+  return (
+    diagnostic === omissionDiagnostic(entry) ||
+    formatOmissionDiagnostic(diagnostic) !== undefined ||
+    SOURCE_READ_OMISSION_DIAGNOSTICS.has(diagnostic) ||
+    (isDmeeObjectType(entry.object.type) &&
+      DMEE_LOAD_OMISSION_DIAGNOSTICS.has(diagnostic))
+  );
+}
+
 function matchedSkippedEntry(
   entry: TransportSourceManifestEntry,
   skipped: FlowCheckoutResult['skipped'],
@@ -3054,9 +3133,7 @@ function matchedSkippedEntry(
       item.object === `${entry.object.type}/${entry.object.name}` &&
       item.component === entry.component.id &&
       item.sourceTransport === entry.sourceTransport &&
-      (item.diagnostic === omissionDiagnostic(entry) ||
-        formatOmissionDiagnostic(item.diagnostic) !== undefined ||
-        SOURCE_READ_OMISSION_DIAGNOSTICS.has(item.diagnostic)),
+      skippedDiagnosticAccepted(entry, item.diagnostic),
   );
 }
 
@@ -3323,9 +3400,10 @@ async function checkoutFlow(
     ctx,
     manifestContext.manifest,
     processed,
-    (manifestContext.skipped.length > 0 ||
+    ((manifestContext.skipped.length > 0 ||
       processed.skippedUnowned.length > 0) &&
-      ctx.partial,
+      ctx.partial) ||
+      hasDmeeLoadOmission(processed.skippedUnowned),
   );
   await addNoteDescriptors(ctx, manifestContext.manifest, processed);
   processed.desired.sort((left, right) =>

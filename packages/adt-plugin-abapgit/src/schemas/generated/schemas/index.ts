@@ -37,6 +37,7 @@ export { default as drul } from './drul';
 export { default as dsys } from './dsys';
 export { default as dtel } from './dtel';
 export { default as ecat } from './ecat';
+export { default as dmee } from './dmee';
 export { default as ecsd } from './ecsd';
 export { default as ecsp } from './ecsp';
 export { default as ectc } from './ectc';

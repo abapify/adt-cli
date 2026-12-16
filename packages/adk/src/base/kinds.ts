@@ -60,6 +60,7 @@ export const EnhancementSpot = 'EnhancementSpot' as const;
 export const Badi = 'Badi' as const;
 export const Transaction = 'Transaction' as const;
 export const KtdDocument = 'KtdDocument' as const;
+export const DmeeTree = 'DmeeTree' as const;
 
 /** Union type of all ADK kinds */
 export type AdkKind =
@@ -103,7 +104,8 @@ export type AdkKind =
   | typeof EnhancementSpot
   | typeof Badi
   | typeof Transaction
-  | typeof KtdDocument;
+  | typeof KtdDocument
+  | typeof DmeeTree;
 
 // ============================================
 // Type-safe Kind → Object mapping
@@ -152,6 +154,7 @@ import type { AdkServiceBinding } from '../objects/repository/srvb/srvb.model';
 import type { AdkBadi } from '../objects/repository/badi/badi.model';
 import type { AdkTransaction } from '../objects/repository/tran/tran.model';
 import type { AdkKtdDocument } from '../objects/repository/sktd/sktd.model';
+import type { AdkDmeeTree } from '../objects/repository/dmee/dmee.model';
 
 /**
  * Maps ADK kind to concrete object type
@@ -242,4 +245,6 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                                               ? AdkTransaction
                                                                               : K extends typeof KtdDocument
                                                                                 ? AdkKtdDocument
-                                                                                : AdkObject; // fallback
+                                                                                : K extends typeof DmeeTree
+                                                                                  ? AdkDmeeTree
+                                                                                  : AdkObject; // fallback

@@ -47,7 +47,7 @@ export {
   type RetryAfterParseResult,
   type RetryAfterSource,
 } from './retry-after';
-export { runWithAdtAbortSignal } from './cancellation';
+export { runWithAdtAbortSignal, activeAdtAbortSignal } from './cancellation';
 
 // Export plugins
 export {
@@ -115,6 +115,8 @@ export type {
   HttpServicePayload,
   KtdDocumentResponse,
   KtdDocumentPayload,
+  DmeeXmlTreeContent,
+  DmeeXmlTreeContentResponse,
 } from '@abapify/adt-contracts';
 
 // Transport response type - exported directly from contracts

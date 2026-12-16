@@ -27,6 +27,7 @@ import {
   AdkFunctionModule,
 } from './objects/repository/fugr';
 import { resolveClassComponentOwnerName } from './objects/cts/transport-object-owner';
+import { parseDmeeObjectName } from './objects/repository/dmee';
 import {
   resolveTransportObjects,
   type ResolvedTransportObjects,
@@ -1017,6 +1018,7 @@ async function mapOrdered<T, R>(
 }
 
 const metadataSnapshotObjectTypes = new Set([
+  'DMEE',
   'DOMA',
   'DTEL',
   'ENHO',
@@ -1033,6 +1035,7 @@ const metadataSnapshotObjectTypes = new Set([
 ]);
 
 const directOnlyMetadataSnapshotTypes = new Set([
+  'DMEE',
   'ENHO',
   'HTTP',
   'PARA',
@@ -1079,7 +1082,7 @@ function mainObjectType(type: string): string {
 
 /**
  * Metadata snapshot eligibility is object-type policy plus row evidence.
- * PARA, SICF, HTTP, SUSH, SUSO, TRAN, and ENHO are deliberately narrower than MSAG: no indirect
+ * PARA, SICF, HTTP, SUSH, SUSO, TRAN, DMEE, and ENHO are deliberately narrower than MSAG: no indirect
  * ownership evidence is validated for them, so only a direct same-type R3TR row
  * naming the same repository object may enter the active-head snapshot path.
  * ENHO additionally requires consistent ENHO/XHH subtype evidence. Other rows
@@ -3002,19 +3005,39 @@ function resolveTobjReference(
   });
 }
 
-/** Fail closed: an R3TR DMEE Data Medium Exchange Engine format tree has no
- * ADT endpoint. */
+/** Resolve an R3TR DMEE format tree through the standard OData download.
+ *
+ * A valid name (four-character tree type plus tree id) resolves to the
+ * active-head snapshot path with a single `xml` component and no immutable
+ * source versions: the OData service has no version history, so flow
+ * materializes the live tree at head exactly like the other metadata
+ * snapshots. The pre-supplied source discovery is deliberate — DMEE has no
+ * ADT discovery document to load identity/package evidence from. A
+ * malformed name fails closed with the bounded unsupported diagnostic. */
 function resolveDmeeReference(
   reference: TransportObjectReference,
   pgmid: string,
   rawType: string,
 ): RepositoryObjectReference | undefined {
   if (pgmid !== 'R3TR' || rawType !== 'DMEE') return undefined;
-  return unresolvedRepsReference(reference, {
-    code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
-    message:
-      'The R3TR DMEE format tree has no ADT endpoint, so it cannot be materialized from source history.',
-  });
+  const name = reference.name.trim().toUpperCase();
+  if (!parseDmeeObjectName(name)) {
+    return unresolvedRepsReference(reference, {
+      code: 'DMEE_FORMAT_TREE_UNSUPPORTED',
+      message:
+        'The R3TR DMEE object name does not split into a four-character tree type and a tree id, so it cannot be materialized from source history.',
+    });
+  }
+  return {
+    pgmid,
+    type: 'DMEE',
+    name,
+    isDeleted: reference.isDeleted,
+    sourceDiscovery: {
+      object: { name, type: 'DMEE' },
+      components: [{ id: 'xml' }],
+    },
+  };
 }
 
 /** Fail closed: an R3TR SVIM view-maintenance object has no ADT endpoint.

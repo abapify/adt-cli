@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `e74cfa05034ddd65821ae2fc51949341421474b023dc311ff5a2ab4030cd9300`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `7ecb12eb9e155b9c36f9b2cbf750d9d766f1478304789cf807a2facdc295d8ec`.
 
 ## Legend
 
@@ -33,11 +33,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 105                    |
-| Rows with ADK registration             | 40                     |
+| Rows in union universe                 | 106                    |
+| Rows with ADK registration             | 41                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 234                    |
+| Native operation/surface cells         | 235                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -75,6 +75,7 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `DDLX`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DESD`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DEVC`     | —                 | ●◐●●● | ●◐●●● | ●○●●○   | ◐———— | ●———— |
+| `DMEE`     | —                 | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `DMON`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `DOBJ`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `DOMA`     | dedicated         | ●◐●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |

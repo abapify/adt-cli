@@ -18,6 +18,7 @@ import {
   type FlowCheckoutDependencies,
   type NoteImpactObjectRef,
 } from './types';
+import { dmeeLoadDiagnostic, isDmeeObjectType } from './dmee-diagnostic';
 
 interface LoadableModel {
   load(): Promise<unknown>;
@@ -713,14 +714,33 @@ export function createAdtFlowDependencies(
       }
       try {
         await model.load();
-      } catch {
+      } catch (error) {
+        const diagnostic = isDmeeObjectType(identity.adtType ?? identity.type)
+          ? dmeeLoadDiagnostic(error)
+          : undefined;
         throw new AdtFlowError(
           'sap_operation_failed',
           'SAP ADT object metadata retrieval failed.',
-          { object: identity.canonical },
+          {
+            object: identity.canonical,
+            ...(diagnostic ? { diagnostic } : {}),
+          },
         );
       }
       const packageName = text(model.package) ?? text(identity.packageName);
+      const isDmee = isDmeeObjectType(identity.adtType ?? identity.type);
+      // R3TR/DMEE format trees are non-TADIR workbench objects: real
+      // systems carry no package row for them and quick search returns no
+      // hit, so a packageless DMEE snapshot is complete evidence — never
+      // invent a package. Package-scoped checkouts still exclude it via
+      // the manifest package filter.
+      if (!packageName && isDmee) {
+        return {
+          object: model,
+          packagePath: [],
+          metadataCalls: 1,
+        };
+      }
       if (!packageName) {
         throw new AdtFlowError(
           'object_metadata_unavailable',

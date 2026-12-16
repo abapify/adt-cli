@@ -140,6 +140,43 @@ describe('ADT client adapter', () => {
     ]);
   });
 
+  it('loads a packageless DMEE tree without inventing a package', async () => {
+    const model = { load: vi.fn() };
+    const get = vi.fn(() => model);
+    const dependencies = createAdtFlowDependencies(client(), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get }) as unknown as AdkFactory),
+    });
+
+    await expect(
+      dependencies.loadObject({
+        canonical: 'R3TR/DMEE/PAYMZ_DEMO_XML_CT',
+        pgmid: 'R3TR',
+        type: 'DMEE',
+        name: 'PAYMZ_DEMO_XML_CT',
+      }),
+    ).resolves.toEqual({ object: model, packagePath: [], metadataCalls: 1 });
+    expect(get).toHaveBeenCalledWith('PAYMZ_DEMO_XML_CT', 'DMEE');
+  });
+
+  it('still rejects a packageless non-DMEE object as metadata-unavailable', async () => {
+    const model = { load: vi.fn() };
+    const get = vi.fn(() => model);
+    const dependencies = createAdtFlowDependencies(client(), format, {
+      buildManifest: vi.fn(async () => manifest),
+      createFactory: vi.fn(() => ({ get }) as unknown as AdkFactory),
+    });
+
+    await expect(
+      dependencies.loadObject({
+        canonical: 'R3TR/CLAS/ZCL_PACKLESS',
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: 'ZCL_PACKLESS',
+      }),
+    ).rejects.toMatchObject({ code: 'object_metadata_unavailable' });
+  });
+
   it('routes an ADT subtype to the factory so includes load as AdkInclude', async () => {
     const include = { load: vi.fn(), package: 'ZFEATURE' };
     const feature = { load: vi.fn(), superPackage: { name: 'ZROOT' } };
