@@ -990,13 +990,25 @@ export abstract class AdkObject<
    * the local data. SAP returns extra volatile fields (timestamps, links,
    * version, etc.) that are ignored — only semantic fields matter.
    */
+  /**
+   * Fetch the current SAP metadata document for the unchanged-metadata
+   * comparison. Subclasses whose contract GET needs additional path
+   * arguments (e.g. the parent group name for FUGR children) override
+   * this hook; the default is the plain single-name GET.
+   */
+  protected async fetchMetadataForComparison(): Promise<
+    Record<string, unknown> | undefined
+  > {
+    return this.crudContract.get(this.name);
+  }
+
   protected async checkMetadataUnchanged(): Promise<void> {
     const contract = this.crudContract;
     const wrapperKey = this.wrapperKey;
     if (!contract?.get || !wrapperKey) return;
 
     try {
-      const sapResponse = await contract.get(this.name);
+      const sapResponse = await this.fetchMetadataForComparison();
       const sapData = sapResponse?.[wrapperKey];
       if (!sapData) return;
 

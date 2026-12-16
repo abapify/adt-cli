@@ -13,6 +13,7 @@ export {
   AdkInclude,
   AdkFunctionGroup,
   AdkFunctionModule,
+  AdkFunctionInclude,
   AdkDomain,
   AdkDataElement,
   AdkTable,

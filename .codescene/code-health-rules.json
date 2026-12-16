@@ -600,6 +600,20 @@
       ]
     },
     {
+      "matching_content_path": "packages/adt-contracts/src/adt/functions/fincludes.ts",
+      "matching_content_path_doc": "Speci contract operations bind ADT path parameters positionally as strings (groupName/includeName); the string-typed signatures are the contract framework's calling convention, mirroring fmodules.ts. Only the primitive/string-shape rules are down-weighted; size and complexity rules stay enabled.",
+      "rules": [
+        {
+          "name": "Primitive Obsession",
+          "weight": 0.0
+        },
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
       "matching_content_path": "packages/adt-plugin-abapgit/src/lib/handlers/objects/*.ts",
       "matching_content_path_doc": "abapGit object handlers are declarative XSD-schema field mappers; long ?? / ?. fallback chains and SAP field-name string literals are inherent to the mapping layer, not fixable complexity. Real control-flow smells (Deep Nested, Bumpy Road, Large Method) stay enabled.",
       "rules": [

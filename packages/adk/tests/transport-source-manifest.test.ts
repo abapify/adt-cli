@@ -5,6 +5,7 @@ import type { AdkContext } from '../src/base/context';
 const resolveTransportObjectsMock = vi.hoisted(() => vi.fn());
 const createAdkFactoryMock = vi.hoisted(() => vi.fn());
 const functionModuleGetMock = vi.hoisted(() => vi.fn());
+const functionIncludeGetMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../src/objects/cts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/objects/cts')>()),
@@ -19,6 +20,7 @@ vi.mock('../src/factory', async (importOriginal) => ({
 vi.mock('../src/objects/repository/fugr', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/objects/repository/fugr')>()),
   AdkFunctionModule: { get: functionModuleGetMock },
+  AdkFunctionInclude: { get: functionIncludeGetMock },
 }));
 
 import {
@@ -83,6 +85,24 @@ function functionModuleObject(
     load: vi.fn().mockResolvedValue(undefined),
   };
   functionModuleObjects.set(`${groupName}/${name}`, model);
+  return model;
+}
+
+const functionIncludeObjects = new Map<string, unknown>();
+
+function functionIncludeObject(
+  groupName: string,
+  name: string,
+  metadata: Record<string, unknown> = rootSourceMetadata(),
+) {
+  const model = {
+    objectUri: `/sap/bc/adt/functions/groups/${encodeURIComponent(
+      groupName.toLowerCase(),
+    )}/includes/${encodeURIComponent(name.toLowerCase())}`,
+    metadataSnapshot: () => metadata,
+    load: vi.fn().mockResolvedValue(undefined),
+  };
+  functionIncludeObjects.set(`${groupName}/${name}`, model);
   return model;
 }
 
@@ -563,6 +583,33 @@ describe('listObjectSourceVersions', () => {
     expect(result.components[0]?.versions).toEqual([head]);
   });
 
+  it('keeps the root component id "main" for a FUGR/I function-group include', async () => {
+    transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/includes/lzfg_demof01',
+      metadata: rootSourceMetadata(),
+    });
+    const head = version('00001', 0, ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([head]);
+    const { ctx } = contextWithVersions(listVersions);
+
+    const result = await listObjectSourceVersions(
+      'LZFG_DEMOF01',
+      'FUGR/I',
+      { component: 'main' },
+      ctx,
+    );
+
+    expect(result.components.map((component) => component.id)).toEqual([
+      'main',
+    ]);
+    expect(result.components[0]?.versions).toEqual([head]);
+    expect(listVersions).toHaveBeenCalledWith(
+      '/sap/bc/adt/functions/groups/zfg_demo/includes/lzfg_demof01/source/main/versions',
+    );
+  });
+
   it('returns a stable diagnostic for a component without version history', async () => {
     transportObject({
       name: 'ZNO_HISTORY',
@@ -930,6 +977,12 @@ describe('buildTransportSourceManifest', () => {
     functionModuleGetMock.mockImplementation(
       async (groupName: string, name: string) =>
         functionModuleObjects.get(`${groupName}/${name}`),
+    );
+    functionIncludeObjects.clear();
+    functionIncludeGetMock.mockReset();
+    functionIncludeGetMock.mockImplementation(
+      async (ref: { groupName: string; name: string }) =>
+        functionIncludeObjects.get(`${ref.groupName}/${ref.name}`),
     );
   });
 
@@ -1707,7 +1760,7 @@ describe('buildTransportSourceManifest', () => {
     expect(manifest.entries).toHaveLength(2);
   });
 
-  it('keeps a function-group embedded REPS include typed instead of substituting group main source', async () => {
+  it('resolves a function-group embedded REPS include to FUGR/I under its group', async () => {
     const object = transportObject({
       name: 'LZFGT01',
       type: 'REPS',
@@ -1716,8 +1769,11 @@ describe('buildTransportSourceManifest', () => {
       objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01',
       metadata: rootSourceMetadata(),
     });
+    functionIncludeObject('ZFG', 'LZFGT01');
     mockResolution([object], ['DEVK900002']);
-    const listVersions = vi.fn().mockResolvedValue([]);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const listVersions = vi.fn().mockResolvedValue([head, base]);
     const { ctx, fetch } = contextWithVersions(listVersions);
 
     const manifest = await buildTransportSourceManifest(
@@ -1726,10 +1782,179 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(factoryGet).not.toHaveBeenCalled();
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG',
+      name: 'LZFGT01',
+      ctx: expect.anything(),
+    });
+    expect(functionModuleGetMock).not.toHaveBeenCalled();
+    expect(factoryGet).not.toHaveBeenCalledWith('LZFGT01', 'PROG');
+    expect(factoryGet).not.toHaveBeenCalledWith('LZFGT01', 'PROG/I');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'LZFGT01',
+        }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: 'ZFG',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'include:lzfgt01',
+          sourceUri:
+            '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01/source/main',
+          versionsUri:
+            '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01/source/main/versions',
+        },
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+    expect(manifest.inventoryResolutions).toEqual([
+      expect.objectContaining({
+        outcome: 'resolved',
+        object: { pgmid: 'LIMU', type: 'REPS', name: 'LZFGT01' },
+        repositoryObject: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG' },
+      }),
+    ]);
+  });
+
+  it('resolves a FUGR/I leaf with a group-level URI under that group', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG', 'LZFGT01');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const listVersions = vi.fn().mockResolvedValue([head, base]);
+    const { ctx, fetch } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG',
+      name: 'LZFGT01',
+      ctx: expect.anything(),
+    });
     expect(functionModuleGetMock).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
-    expect(listVersions).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'LZFGT01',
+        }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: 'ZFG',
+          packageName: 'ZPACKAGE',
+        },
+        component: expect.objectContaining({ id: 'include:lzfgt01' }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('resolves a namespaced embedded REPS include to FUGR/I under its namespaced group', async () => {
+    const object = transportObject({
+      name: '/DEMO/LFGF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri:
+        '/sap/bc/adt/functions/groups/%2FDEMO%2FFG_DEMO/includes/%2FDEMO%2FLFGF01',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('/DEMO/FG_DEMO', '/DEMO/LFGF01');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: '/DEMO/FG_DEMO',
+      name: '/DEMO/LFGF01',
+      ctx: expect.anything(),
+    });
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: '/DEMO/LFGF01',
+        }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: '/DEMO/FG_DEMO',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'include:/demo/lfgf01',
+          sourceUri:
+            '/sap/bc/adt/functions/groups/%2Fdemo%2Ffg_demo/includes/%2Fdemo%2Flfgf01/source/main',
+          versionsUri:
+            '/sap/bc/adt/functions/groups/%2Fdemo%2Ffg_demo/includes/%2Fdemo%2Flfgf01/source/main/versions',
+        },
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('keeps a REPS leaf with an fmodules URI fail-closed instead of resolving an include', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/fmodules/zfm_demo_calc',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const listVersions = vi.fn().mockResolvedValue([]);
+    const { ctx, quickSearch } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(functionModuleGetMock).not.toHaveBeenCalled();
+    expect(quickSearch).not.toHaveBeenCalled();
     expect(manifest.entries).toEqual([
       expect.objectContaining({
         object: expect.objectContaining({
@@ -1744,20 +1969,21 @@ describe('buildTransportSourceManifest', () => {
         }),
       }),
     ]);
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
   });
 
-  it('keeps a FUGR/I leaf with a group-level URI unresolved instead of using group source', async () => {
+  it('keeps an embedded REPS include whose URI names a different include fail-closed', async () => {
     const object = transportObject({
       name: 'LZFGT01',
       type: 'REPS',
       pgmid: 'LIMU',
       wbtype: 'FUGR/I',
-      objectUri: '/sap/bc/adt/functions/groups/zfg',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lother01',
       metadata: rootSourceMetadata(),
     });
     mockResolution([object], ['DEVK900002']);
     const listVersions = vi.fn().mockResolvedValue([]);
-    const { ctx, fetch } = contextWithVersions(listVersions);
+    const { ctx, quickSearch } = contextWithVersions(listVersions);
 
     const manifest = await buildTransportSourceManifest(
       ['DEVK900002'],
@@ -1765,22 +1991,219 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(factoryGet).not.toHaveBeenCalled();
-    expect(functionModuleGetMock).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-    expect(listVersions).not.toHaveBeenCalled();
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(quickSearch).not.toHaveBeenCalled();
     expect(manifest.entries).toEqual([
       expect.objectContaining({
-        object: expect.objectContaining({
-          pgmid: 'LIMU',
-          type: 'REPS',
-          name: 'LZFGT01',
-        }),
+        component: { id: 'object' },
         changeKind: 'unsupported',
         exact: false,
         diagnostic: expect.objectContaining({
           code: 'REPS_SOURCE_OWNER_UNRESOLVED',
         }),
+      }),
+    ]);
+  });
+
+  it('resolves a URI-less FUGR/I leaf corroborated by quick search', async () => {
+    const object = transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG_DEMO', 'LZFG_DEMOF01');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx, quickSearch } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'LZFG_DEMOF01',
+            uri: '/sap/bc/adt/functions/groups/zfg_demo/includes/lzfg_demof01',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: 'LZFG_DEMOF01',
+      maxResults: 50,
+    });
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG_DEMO',
+      name: 'LZFG_DEMOF01',
+      ctx: expect.anything(),
+    });
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({
+          pgmid: 'LIMU',
+          type: 'REPS',
+          name: 'LZFG_DEMOF01',
+        }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'FUGR',
+          name: 'ZFG_DEMO',
+          packageName: 'ZPACKAGE',
+        },
+        component: expect.objectContaining({ id: 'include:lzfg_demof01' }),
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('does not accept a bare group-URI search hit that names a different include', async () => {
+    const object = transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'LOTHERF01',
+            uri: '/sap/bc/adt/functions/groups/zfg_demo',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('reports a statusless quick-search network failure as OBJECT_METADATA_HTTP_ERROR', async () => {
+    const object = transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockRejectedValue(new Error('ECONNRESET network unreachable'));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'OBJECT_METADATA_HTTP_ERROR',
+        }),
+      }),
+    ]);
+  });
+
+  it('propagates the CTS deletion flag of a FUGR/I leaf into deleted-version selection', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      deleted: true,
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG', 'LZFGT01');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        component: expect.objectContaining({ id: 'include:lzfgt01' }),
+        changeKind: 'deleted',
+        exact: true,
+        base,
+      }),
+    ]);
+    expect(manifest.entries[0]).not.toMatchObject({ changeKind: 'modified' });
+  });
+
+  it("keeps the 'main' component id for the group's system TOP include leaf", async () => {
+    const object = transportObject({
+      name: 'LZFGTOP',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgtop',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG', 'LZFGTOP');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        component: expect.objectContaining({ id: 'main' }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
       }),
     ]);
   });
@@ -2334,14 +2757,22 @@ describe('buildTransportSourceManifest', () => {
       pgmid: 'LIMU',
       wbtype: 'FUGR/I',
       includeReferenceUri: false,
-      // No factory model under this name: production has no FUGR/I ADK
-      // registration, so the leaf surfaces as unresolved instead of being
-      // routed to a program or program-include model.
+      // No factory model under this name and no group evidence: the leaf
+      // stays fail-closed instead of being routed to a program or
+      // program-include model, even with the FUGR/I workbench type.
       factoryName: 'ZDEMO_FUGR_INCL_UNREGISTERED',
     });
     mockResolution([object], ['DEVK900101']);
     const head = version('00001', 0, ['DEVK900101']);
-    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+    const { ctx, quickSearch } = contextWithVersions(
+      vi.fn().mockResolvedValue([head]),
+    );
+    // An answered search without a corroborating hit keeps the leaf
+    // fail-closed as unresolved (a failed search would instead surface
+    // as OBJECT_METADATA_HTTP_ERROR).
+    quickSearch.mockResolvedValue({
+      objectReferences: { objectReference: [] },
+    });
 
     const manifest = await buildTransportSourceManifest(
       ['DEVK900101'],
@@ -2349,6 +2780,13 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
+    // The uncorroborated FUGR/I leaf is probed through quick search only:
+    // no factory model is loaded and no program endpoint is consulted.
+    expect(quickSearch).toHaveBeenCalledWith({
+      query: 'ZDEMO_FUGR_INCL',
+      maxResults: 50,
+    });
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
     expect(factoryGet).not.toHaveBeenCalled();
     expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_FUGR_INCL', 'PROG');
     expect(factoryGet).not.toHaveBeenCalledWith('ZDEMO_FUGR_INCL', 'PROG/I');
@@ -8476,6 +8914,75 @@ describe('buildTransportSourceManifest', () => {
     });
   });
 
+  it('derives the function-group main feed from a co-imported FUGR/I sibling bounds', async () => {
+    // CTS edits embedded includes, never the group main program: the
+    // co-imported LIMU REPS (FUGR/I) sibling proves the in-scope bounds
+    // exactly like a co-imported FUGR/FF sibling.
+    const includeRow = transportObject({
+      name: 'LZFG_DEMOF01',
+      pgmid: 'LIMU',
+      type: 'REPS',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo/includes/lzfg_demof01',
+      factoryName: 'ZFG_DEMO',
+      metadata: rootSourceMetadata(),
+    });
+    const fugrRow = transportObject({
+      name: 'ZFG_DEMO',
+      type: 'FUGR',
+      pgmid: 'R3TR',
+      wbtype: 'FUGR',
+      objectUri: '/sap/bc/adt/functions/groups/zfg_demo',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        sourceUri: 'source/main',
+        link: { rel: VERSIONS_RELATION, href: 'source/group-main/versions' },
+      },
+    });
+    functionIncludeObject('ZFG_DEMO', 'LZFG_DEMOF01');
+    mockResolution([includeRow, fugrRow], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('group-main')
+        ? [version('00001', 0, ['DEVK800001'])]
+        : [version('00003', 0, ['DEVK900002'])],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'REPS')
+        ?.repositoryObject,
+    ).toEqual({
+      pgmid: 'R3TR',
+      type: 'FUGR',
+      name: 'ZFG_DEMO',
+      packageName: 'ZPACKAGE',
+    });
+    expect(
+      manifest.entries.find(
+        (entry) => entry.component.id === 'include:lzfg_demof01',
+      ),
+    ).toMatchObject({
+      object: { pgmid: 'LIMU', type: 'REPS', name: 'LZFG_DEMOF01' },
+      exact: true,
+    });
+    expect(
+      manifest.entries.find((entry) => entry.object.type === 'FUGR'),
+    ).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'FUGR', name: 'ZFG_DEMO' },
+      component: { id: 'main' },
+      exact: false,
+      base: { id: '00001' },
+      head: { id: '00001' },
+      diagnostic: { code: 'SOURCE_COMPONENT_SCOPE_DERIVED' },
+    });
+  });
+
   it('keeps a function group without co-imported FUGR/FF siblings failing closed', async () => {
     const fugrRow = transportObject({
       name: 'ZFG_LONELY',
@@ -9099,6 +9606,12 @@ describe('function group metadata failure attribution', () => {
     });
     functionModuleObjects.clear();
     functionModuleGetMock.mockReset();
+    functionIncludeObjects.clear();
+    functionIncludeGetMock.mockReset();
+    functionIncludeGetMock.mockImplementation(
+      async (ref: { groupName: string; name: string }) =>
+        functionIncludeObjects.get(`${ref.groupName}/${ref.name}`),
+    );
   });
 
   it('classifies a 404 from the function-module endpoint as OBJECT_METADATA_NOT_FOUND', async () => {

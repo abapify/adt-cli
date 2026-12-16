@@ -8,13 +8,18 @@
  *   {name}.fugr.sapl{name}.abap          — Main program source (system-generated)
  *   {name}.fugr.sapl{name}.xml           — Main program PROGDIR metadata
  *   {name}.fugr.{funcname}.abap          — Function module source (per FM)
+ *   {name}.fugr.{include}.abap           — Custom include source (per FUGR/I)
+ *   {name}.fugr.{include}.xml            — Custom include PROGDIR metadata
  *
  * Note: FM metadata is stored INSIDE the main XML under <FUNCTIONS>,
  * NOT in separate per-FM XML files (that's how abapGit works).
+ * Custom embedded includes (FUGR/I) are listed under <INCLUDES> in the
+ * main XML and materialize as distinct source-map components keyed
+ * `include:<name_lower>` so they are never serialized as function modules.
  */
 
-import { AdkFunctionGroup } from '../adk';
-import { fugr } from '../../../schemas/generated';
+import { AdkFunctionGroup, AdkFunctionInclude } from '../adk';
+import { fugr, prog, type InferAbapGitType } from '../../../schemas/generated';
 import {
   createHandler,
   unwrapData,
@@ -33,12 +38,17 @@ function buildMainXmlFile(
   objectName: string,
   nameUpper: string,
   functions: Record<string, unknown>[],
+  customIncludeNamesUpper: readonly string[],
   ctx: FugrContext,
 ): SerializedFile {
   const values: Record<string, unknown> = {
     AREAT: (obj as any).description ?? '',
     INCLUDES: {
-      SOBJ_NAME: [`L${nameUpper}TOP`, `SAPL${nameUpper}`],
+      SOBJ_NAME: [
+        `L${nameUpper}TOP`,
+        `SAPL${nameUpper}`,
+        ...customIncludeNamesUpper,
+      ],
     },
   };
   if (functions.length > 0) {
@@ -62,28 +72,108 @@ function buildMainXmlFile(
 type FmList = {
   fmItems: FmDescriptor[];
   functions: Record<string, unknown>[];
+  includeItems: IncludeDescriptor[];
+  customIncludeNamesUpper: string[];
 };
+
+/**
+ * Source-map key prefix for embedded function-group includes (FUGR/I).
+ * Flow manifest components and explicit serialize sources carry custom
+ * includes as `include:<name_lower>` so they can never be mistaken for
+ * function modules, whose bare keys serialize under <FUNCTIONS>.
+ */
+const INCLUDE_SOURCE_PREFIX = 'include:';
+
+/** Deterministic code-point ordering for include names. */
+function compareIncludeNames(left: string, right: string): number {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+}
+
+/**
+ * Custom-include names (lowercase decoded identities) carried by an
+ * explicit source map under the `include:` prefix. Classification is
+ * derived per call from the caller's own sources — no module-global
+ * state — so concurrent materialize() calls cannot race across awaits
+ * and direct classifyFile() calls never observe stale registrations.
+ */
+export function fugrIncludeNamesFromSources(
+  sources: Readonly<Record<string, string>> | undefined,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  if (!sources) return names;
+  for (const key of Object.keys(sources)) {
+    if (!key.toLowerCase().startsWith(INCLUDE_SOURCE_PREFIX)) continue;
+    const name = key.slice(INCLUDE_SOURCE_PREFIX.length).toLowerCase();
+    if (name !== '') names.add(name);
+  }
+  return names;
+}
+
+/**
+ * The `include:<name_lower>` source component for a FUGR filename suffix
+ * when the current call's explicit sources carry that custom include,
+ * otherwise undefined (function modules keep their bare-name component).
+ */
+export function fugrCustomIncludeComponent(
+  suffixDecoded: string,
+  sources: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+  const lower = suffixDecoded.toLowerCase();
+  return fugrIncludeNamesFromSources(sources).has(lower)
+    ? `${INCLUDE_SOURCE_PREFIX}${lower}`
+    : undefined;
+}
 
 function deriveFmList(
   suppliedSources: SourceMap,
   sourceKeyName: string,
 ): FmList {
-  if (!suppliedSources) return { fmItems: [], functions: [] };
+  if (!suppliedSources) {
+    return {
+      fmItems: [],
+      functions: [],
+      includeItems: [],
+      customIncludeNamesUpper: [],
+    };
+  }
   // Source-map keys carry the decoded ADT identity (`l/ns/fg_demotop`), not
   // the legacy `#`-escaped filename form of the object name.
   const topKey = `l${sourceKeyName}top`;
   const lowerTopKey = topKey.toLowerCase();
   const lowerSap = `sapl${sourceKeyName}`.toLowerCase();
-  const fmItems = Object.keys(suppliedSources)
-    .filter((key: any) => {
-      const lower = key.toLowerCase();
-      return lower !== 'main' && lower !== lowerTopKey && lower !== lowerSap;
-    })
-    .map((key: any) => ({ key, name: key.toLowerCase() }));
+  const fmItems: FmDescriptor[] = [];
+  const includeItems: IncludeDescriptor[] = [];
+  for (const key of Object.keys(suppliedSources)) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith(INCLUDE_SOURCE_PREFIX)) {
+      // Custom embedded include: strip the unambiguous prefix and keep the
+      // decoded ADT identity (lowercase, `/NS/...` form) as the name.
+      const name = key.slice(INCLUDE_SOURCE_PREFIX.length).toLowerCase();
+      if (name !== '' && name !== lowerTopKey && name !== lowerSap) {
+        includeItems.push({ key, name });
+      }
+      continue;
+    }
+    if (lower === 'main' || lower === lowerTopKey || lower === lowerSap) {
+      continue;
+    }
+    fmItems.push({ key, name: lower });
+  }
+  includeItems.sort((left, right) =>
+    compareIncludeNames(left.name, right.name),
+  );
   const functions = fmItems.map((fm: any) => ({
     FUNCNAME: fm.key.toUpperCase(),
   }));
-  return { fmItems, functions };
+  return {
+    fmItems,
+    functions,
+    includeItems,
+    customIncludeNamesUpper: includeItems.map((item) =>
+      item.name.toUpperCase(),
+    ),
+  };
 }
 
 /** Resolve a source-map key case-insensitively with exact-case preference:
@@ -197,6 +287,56 @@ async function buildFunctionModuleFiles(
 }
 
 /**
+ * Build per-include source + PROGDIR files for custom embedded includes.
+ * Filenames escape `/` in namespaced include names as `#`, preserving the
+ * same convention as function-module files. Live source reads go through
+ * the ADK boundary (`AdkFunctionInclude.getSource()`); a failed read
+ * propagates instead of emitting an incomplete export whose main XML
+ * still lists the include.
+ */
+async function buildCustomIncludeFiles(
+  obj: FugrObject,
+  includeItems: IncludeDescriptor[],
+  suppliedSources: SourceMap,
+  fixpt: string,
+  ctx: FugrContext,
+): Promise<SerializedFile[]> {
+  const objectName = ctx.getObjectName(obj);
+  const ext = ctx.fileExtension;
+  const files: SerializedFile[] = [];
+  const hasExplicitSources = suppliedSources !== undefined;
+  for (const include of includeItems) {
+    const sourceKey = include.key ?? include.name;
+    const includeFileName = include.name.toLowerCase().replaceAll('/', '#');
+    const suppliedSource = suppliedSources?.[sourceKey];
+    if (hasExplicitSources && suppliedSource === undefined) {
+      continue;
+    }
+    const source =
+      suppliedSource ??
+      (await new AdkFunctionInclude(
+        { client: obj.client },
+        obj.name,
+        include.name,
+      ).getSource());
+    // A successful read is always retained — including an empty '' live
+    // read, which must round-trip just like an explicit '' source so an
+    // import can clear an existing include. (Failed reads propagate
+    // above and never reach this point.)
+    if (source !== undefined) {
+      files.push(
+        ctx.createFile(`${objectName}.${ext}.${includeFileName}.abap`, source),
+        ctx.createFile(
+          `${objectName}.${ext}.${includeFileName}.xml`,
+          buildProgdirXml(include.name.toUpperCase(), 'I', fixpt),
+        ),
+      );
+    }
+  }
+  return files;
+}
+
+/**
  * Map ADT processingType to abapGit REMOTE_CALL flag
  */
 function processingTypeToRemoteCall(
@@ -222,6 +362,96 @@ function remoteCallToProcessingType(
   if (remoteCall === 'R') return 'rfc';
   if (updateTask && updateTask !== '' && updateTask !== ' ') return 'update';
   return 'normal';
+}
+
+/**
+ * Decode FUGR source suffix keys from filename form to ADT identity:
+ * filenames escape `/` as `#` (namespaced groups serialize as
+ * `#ns#fg_demo.fugr.l#ns#fg_demotop.abap`), while source-map keys carry
+ * the decoded identity — decode the suffix keys first.
+ */
+function decodeFugrSourceSuffixes(
+  sources: Record<string, string>,
+): Record<string, string> {
+  const decodedSources: Record<string, string> = {};
+  for (const [suffix, content] of Object.entries(sources)) {
+    decodedSources[suffix.replaceAll('#', '/')] = content;
+  }
+  return decodedSources;
+}
+
+interface FugrSourceSplit {
+  fmSources: Record<string, string>;
+  includeSources: Record<string, string>;
+}
+
+/**
+ * Split decoded FUGR sources into function-module sources and custom
+ * embedded-include sources. A suffix is a custom embedded include
+ * (FUGR/I) when it carries the `include:` source-key prefix or when the
+ * main XML `<INCLUDES>` list names it (beyond the system TOP/SAPL
+ * programs) — never classify those as function modules. Include keys are
+ * stored lowercased so deserializer lookups are case-insensitive.
+ */
+function splitFugrSources(
+  obj: FugrObject,
+  decodedSources: Record<string, string>,
+): FugrSourceSplit {
+  const name = obj.name.toLowerCase();
+  const topKey = `l${name}top`;
+  const mainProgramKey = `sapl${name}`;
+  const knownIncludes = new Set(
+    ((obj as unknown as { _includeNames?: string[] })._includeNames ?? []).map(
+      (includeName) => includeName.toLowerCase(),
+    ),
+  );
+  const fmSources: Record<string, string> = {};
+  const includeSources: Record<string, string> = {};
+  for (const [suffix, content] of Object.entries(decodedSources)) {
+    const classification = classifyFugrSuffix(
+      suffix,
+      topKey,
+      mainProgramKey,
+      knownIncludes,
+    );
+    if (classification.kind === 'include') {
+      includeSources[classification.name] = content;
+    } else if (classification.kind === 'fm') {
+      // FM source — key is the function name (lowercase)
+      fmSources[suffix] = content;
+    }
+    // 'system' suffixes (main/TOP/SAPL) are skipped here; TOP is handled
+    // as the group's pending main source by setSources.
+  }
+  return { fmSources, includeSources };
+}
+
+type FugrSuffixClassification =
+  { kind: 'system' } | { kind: 'include'; name: string } | { kind: 'fm' };
+
+/** Classify one decoded FUGR source suffix (flat, no nested branching). */
+function classifyFugrSuffix(
+  suffix: string,
+  topKey: string,
+  mainProgramKey: string,
+  knownIncludes: ReadonlySet<string>,
+): FugrSuffixClassification {
+  const lowerSuffix = suffix.toLowerCase();
+  if (
+    lowerSuffix === 'main' ||
+    lowerSuffix === topKey ||
+    lowerSuffix === mainProgramKey
+  ) {
+    return { kind: 'system' };
+  }
+  if (lowerSuffix.startsWith(INCLUDE_SOURCE_PREFIX)) {
+    const name = lowerSuffix.slice(INCLUDE_SOURCE_PREFIX.length);
+    const isSystem = name === topKey || name === mainProgramKey;
+    return isSystem ? { kind: 'system' } : { kind: 'include', name };
+  }
+  return knownIncludes.has(lowerSuffix)
+    ? { kind: 'include', name: lowerSuffix }
+    : { kind: 'fm' };
 }
 
 function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
@@ -258,13 +488,19 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
 
       let fmItems: FmDescriptor[];
       let functions: Record<string, unknown>[];
+      let includeItems: IncludeDescriptor[];
+      let customIncludeNamesUpper: string[];
       if (hasExplicitSources) {
-        ({ fmItems, functions } = deriveFmList(suppliedSources, sourceKeyName));
+        ({ fmItems, functions, includeItems, customIncludeNamesUpper } =
+          deriveFmList(suppliedSources, sourceKeyName));
       } else {
         fmItems = await discoverFunctionModules(obj);
         functions = await serializeFunctions(obj, fmItems);
+        includeItems = await discoverFunctionGroupIncludes(obj);
+        customIncludeNamesUpper = includeItems.map((item) =>
+          item.name.toUpperCase(),
+        );
       }
-
       const data = ctx.getData(obj);
       const fixpt = data.fixPointArithmetic ? 'X' : '';
 
@@ -276,15 +512,29 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
         ctx,
       );
       return [
-        buildMainXmlFile(obj, objectName, nameUpper, functions, ctx),
+        buildMainXmlFile(
+          obj,
+          objectName,
+          nameUpper,
+          functions,
+          customIncludeNamesUpper,
+          ctx,
+        ),
         ...(topFile ? [topFile] : []),
         ...buildProgramFiles(objectName, nameUpper, fixpt, ctx),
         ...(await buildFunctionModuleFiles(obj, fmItems, suppliedSources, ctx)),
+        ...(await buildCustomIncludeFiles(
+          obj,
+          includeItems,
+          suppliedSources,
+          fixpt,
+          ctx,
+        )),
       ];
     },
 
     // Git → SAP: Map abapGit values to ADK data
-    fromAbapGit: ({ AREAT, FUNCTIONS }) => ({
+    fromAbapGit: ({ AREAT, FUNCTIONS, INCLUDES }) => ({
       name: '', // Resolved from filename by deserializer
       type: 'FUGR/F',
       description: AREAT,
@@ -292,6 +542,9 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
       masterLanguage: 'EN',
       // Store FUNCTIONS metadata for the deserializer to extract child FMs
       _functions: FUNCTIONS,
+      // Store the raw INCLUDES list so setSources/deserializer can tell
+      // custom embedded includes (FUGR/I) apart from function modules.
+      _includes: extractIncludeNames(INCLUDES),
     }),
 
     // Git → SAP: Set source files on ADK object
@@ -299,42 +552,37 @@ function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {
     // The TOP-include (l{name}top) is the main editable source.
     // FM sources arrive with the FM name as suffix key.
     setSources: (obj, sources) => {
-      const name = obj.name.toLowerCase();
-      // Filenames escape `/` as `#` (namespaced groups serialize as
-      // `#ns#fg_demo.fugr.l#ns#fg_demotop.abap`), while source-map keys
-      // carry the decoded ADT identity — decode the suffix keys first.
-      const decodedSources: Record<string, string> = {};
-      for (const [suffix, content] of Object.entries(sources)) {
-        decodedSources[suffix.replaceAll('#', '/')] = content;
-      }
-      // Find the TOP-include source — this is the editable source for the function group
-      const topKey = `l${name}top`;
-      const mainSource = decodedSources.main ?? decodedSources[topKey];
-      if (mainSource) {
+      const decodedSources = decodeFugrSourceSuffixes(sources);
+      const topKey = `l${obj.name.toLowerCase()}top`;
+      // Case-insensitive TOP lookup: a mixed-case filename suffix
+      // (`Lzfg_DemoTop`) must still land on the group's pending source
+      // instead of falling through to the FM source map.
+      const topEntry = Object.entries(decodedSources).find(
+        ([suffix]) => suffix.toLowerCase() === topKey,
+      );
+      const mainSource = decodedSources.main ?? topEntry?.[1];
+      if (mainSource !== undefined) {
         (obj as unknown as { _pendingSource: string })._pendingSource =
           mainSource;
       }
 
-      // Collect FM sources — these are sources where the suffix is NOT an include name
-      const fmSources: Record<string, string> = {};
-      const mainProgramKey = `sapl${name}`;
-      for (const [suffix, content] of Object.entries(decodedSources)) {
-        if (
-          suffix === 'main' ||
-          suffix === topKey ||
-          suffix === mainProgramKey
-        ) {
-          continue; // Skip FUGR includes
-        }
-        // This is an FM source — key is the function name (lowercase)
-        fmSources[suffix] = content;
-      }
+      const { fmSources, includeSources } = splitFugrSources(
+        obj,
+        decodedSources,
+      );
 
       // Store FM sources on the object for the deserializer to extract later
       if (Object.keys(fmSources).length > 0) {
         (
           obj as unknown as { _pendingFmSources: Record<string, string> }
         )._pendingFmSources = fmSources;
+      }
+      if (Object.keys(includeSources).length > 0) {
+        (
+          obj as unknown as {
+            _pendingIncludeSources: Record<string, string>;
+          }
+        )._pendingIncludeSources = includeSources;
       }
       // Note: sapl{name} (main program) is system-generated and not deployed via ADT
     },
@@ -358,6 +606,16 @@ interface FmDescriptor {
   name: string;
   type?: string;
   /** Original source-map key when the list was derived from explicit sources. */
+  key?: string;
+}
+
+/**
+ * Minimal custom-include descriptor (explicit sources or discovery).
+ */
+interface IncludeDescriptor {
+  /** Decoded ADT identity, lowercase (`/ns/lfgf01` form). */
+  name: string;
+  /** Original source-map key when derived from explicit sources. */
   key?: string;
 }
 
@@ -396,6 +654,23 @@ async function discoverFunctionModules(
   } catch {
     return [];
   }
+}
+
+/**
+ * Discover custom embedded includes through the ADK boundary
+ * (`AdkFunctionInclude.listInGroup`). The system TOP/SAPL programs are
+ * excluded there (mirroring deriveFmList/extractCustomIncludeNames) so
+ * live discovery never emits duplicate <SOBJ_NAME> entries or files.
+ * Discovery failures propagate: a failed read must not be mistaken for
+ * a group without custom includes. Exported for unit tests.
+ */
+export async function discoverFunctionGroupIncludes(
+  obj: InstanceType<typeof AdkFunctionGroup>,
+): Promise<IncludeDescriptor[]> {
+  const names = await AdkFunctionInclude.listInGroup(obj.name, {
+    client: obj.client,
+  });
+  return names.map((name) => ({ name }));
 }
 
 /**
@@ -487,36 +762,73 @@ export function extractFunctionDescriptors(
   }));
 }
 
+/**
+ * Extract include names from parsed abapGit INCLUDES data.
+ *
+ * Handles the `{ SOBJ_NAME: string | string[] }` and bare-array forms.
+ * Returns upper-case decoded ADT identities; callers filter out the
+ * system TOP/SAPL programs for a concrete group.
+ */
+export function extractIncludeNames(includes: unknown): string[] {
+  if (!includes) return [];
+  const record = includes as Record<string, unknown>;
+  const raw = Array.isArray(includes) ? includes : record.SOBJ_NAME;
+  const list = (Array.isArray(raw) ? raw : [raw]).filter(
+    (name): name is string => typeof name === 'string' && name !== '',
+  );
+  return list.map((name) => name.toUpperCase());
+}
+
+/**
+ * Custom embedded include names (upper-case) from a raw INCLUDES list,
+ * excluding the group's system TOP and SAPL programs.
+ */
+export function extractCustomIncludeNames(
+  includes: unknown,
+  groupName: string,
+): string[] {
+  const upper = groupName.toUpperCase();
+  return extractIncludeNames(includes).filter(
+    (name) => name !== `L${upper}TOP` && name !== `SAPL${upper}`,
+  );
+}
+
 // ============================================
 // XML building helpers
 // ============================================
 
 /**
- * Build PROGDIR XML for an include program (best-effort defaults).
+ * Build PROGDIR XML for an include program through the typed PROG schema
+ * (shared with the PROG handler).
  * PROGDIR is SAP-internal metadata that abapGit stores but ADT doesn't expose.
+ * SUBC: I = Include, F = Function pool; RLOAD E applies only to the
+ * function-pool main program.
  */
 function buildProgdirXml(
   programName: string,
   subc: 'I' | 'F',
   fixpt: string,
 ): string {
-  // SUBC: I = Include, F = Function pool
-  // RLOAD: E = only for function pool (main program)
-  const rload = subc === 'F' ? '\n    <RLOAD>E</RLOAD>' : '';
-  return `<?xml version="1.0" encoding="utf-8"?>
-<abapGit version="v1.0.0">
- <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
-  <asx:values>
-   <PROGDIR>
-    <NAME>${programName}</NAME>
-    <SUBC>${subc}</SUBC>${rload}
-    <FIXPT>${fixpt}</FIXPT>
-    <UCCHECK>X</UCCHECK>
-   </PROGDIR>
-  </asx:values>
- </asx:abap>
-</abapGit>
-`;
+  const values = {
+    PROGDIR: {
+      NAME: programName,
+      STATE: 'A',
+      SUBC: subc,
+      ...(fixpt ? { FIXPT: fixpt } : {}),
+      ...(subc === 'F' ? { RLOAD: 'E' } : {}),
+      UCCHECK: 'X',
+    },
+  };
+  const xml = prog.build(
+    {
+      abap: { version: '1.0', values },
+      version: 'v1.0.0',
+      serializer: 'LCL_OBJECT_PROG',
+      serializer_version: 'v1.0.0',
+    } as unknown as InferAbapGitType<typeof prog>,
+    { pretty: true },
+  );
+  return formatAbapGitXml(xml);
 }
 
 /**

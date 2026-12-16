@@ -17,7 +17,10 @@ import {
   stripSlashes,
 } from './folder-logic';
 import { abapLangVerToAdt } from './handlers/lang';
-import { extractFunctionDescriptors } from './handlers/objects/fugr';
+import {
+  extractCustomIncludeNames,
+  extractFunctionDescriptors,
+} from './handlers/objects/fugr';
 
 /**
  * abapGit file naming convention:
@@ -164,6 +167,15 @@ async function collectSourceFiles(
 /**
  * Suffixed XML companions (e.g. {name}.form.tdlines_E.xml) are sources,
  * not metadata — non-suffixed .xml files are already the xmlFile.
+ *
+ * A suffixed `.xml` companion that shares its suffix with an `.abap`
+ * source file is never added as a source, and FUGR/FUGS PROGDIR
+ * companions (`{group}.fugr.{include}.xml`, `{group}.fugr.l{group}top.xml`)
+ * are excluded unconditionally: loadObjectSources() would otherwise
+ * overwrite ABAP source content with PROGDIR XML, or turn a missing
+ * `.abap` file's metadata into pending ABAP source. XML-only companions
+ * without an `.abap` sibling for other handlers (e.g. FORM tdlines)
+ * keep their historical source behavior.
  */
 function collectXmlCompanions(
   xmlFiles: string[],
@@ -174,7 +186,20 @@ function collectXmlCompanions(
     const parsed = parseAbapGitFilename(filename);
     if (!parsed?.suffix) continue;
     const obj = objectMap.get(`${parsed.name}:${parsed.type}`);
-    if (obj) obj.sourceFiles.push({ path: sourcePath, suffix: parsed.suffix });
+    if (!obj) continue;
+    // FUGR/FUGS suffixed XML companions are always PROGDIR metadata —
+    // never pending ABAP source, even when the `.abap` sibling is
+    // missing. Other handlers keep their XML-only companion behavior
+    // (e.g. FORM tdlines).
+    const objTypeUpper = obj.type.toUpperCase();
+    if (objTypeUpper === 'FUGR' || objTypeUpper === 'FUGS') continue;
+    const hasAbapSibling = obj.sourceFiles.some(
+      (sourceFile) =>
+        sourceFile.suffix === parsed.suffix &&
+        sourceFile.path.toLowerCase().endsWith('.abap'),
+    );
+    if (hasAbapSibling) continue;
+    obj.sourceFiles.push({ path: sourcePath, suffix: parsed.suffix });
   }
 }
 
@@ -410,10 +435,17 @@ async function* buildObject(
       adkType,
     ) as AdkObject;
 
+    // FUGR custom includes: stash the raw INCLUDES names so the handler's
+    // setSources can keep include sources out of the FM source map.
+    const carrier = fugrCarrier(adkObject);
+    if (Array.isArray(payload._includes)) {
+      carrier._includeNames = payload._includes as string[];
+    }
+
     setObjectSources(handler, adkObject, sources);
 
     if (payload.description) {
-      (adkObject as any)._pendingDescription = payload.description;
+      carrier._pendingDescription = payload.description;
     }
 
     applyFolderInfo(adkObject, objFiles, folderConfig);
@@ -428,8 +460,12 @@ async function* buildObject(
 
     yield adkObject;
 
-    // For compound objects (FUGR), yield child objects (function modules)
-    if (objFiles.type === 'FUGR' && payload._functions) {
+    // For compound objects (FUGR/FUGS share the function-group handler),
+    // yield child objects (function modules and custom embedded includes)
+    if (
+      (objFiles.type === 'FUGR' || objFiles.type === 'FUGS') &&
+      (payload._functions || payload._includes)
+    ) {
       yield* yieldFugrChildren(adk, payload, objectName, options, adkObject);
     }
   } catch (error) {
@@ -498,6 +534,34 @@ export async function* deserialize(
 }
 
 /**
+ * Structural carrier for the pending-source fields the FUGR handler's
+ * `setSources` stashes on the parent ADK object and the generators below
+ * consume. This is the handler-to-deserializer field contract.
+ */
+interface FugrPendingCarrier {
+  _includeNames?: string[];
+  _pendingDescription?: string;
+  _pendingFmSources?: Record<string, string>;
+  _pendingIncludeSources?: Record<string, string>;
+  _pendingSource?: string;
+}
+
+function fugrCarrier(obj: AdkObject): FugrPendingCarrier {
+  return obj as unknown as FugrPendingCarrier;
+}
+
+/** Include-source lookup normalized to lowercase keys (case-insensitive). */
+function normalizedSourceLookup(
+  sources: Record<string, string> | undefined,
+): Map<string, string> {
+  const lookup = new Map<string, string>();
+  for (const [key, content] of Object.entries(sources ?? {})) {
+    lookup.set(key.toLowerCase(), content);
+  }
+  return lookup;
+}
+
+/**
  * Yield FUGR child function modules as separate ADK objects.
  */
 async function* yieldFugrChildren(
@@ -507,9 +571,31 @@ async function* yieldFugrChildren(
   options: ExportOptions | undefined,
   parentObject: AdkObject,
 ): AsyncGenerator<AdkObject> {
+  const carrier = fugrCarrier(parentObject);
+  yield* yieldFugrFunctionChildren(
+    adk,
+    payload,
+    parentName,
+    options,
+    carrier._pendingFmSources,
+  );
+  yield* yieldFugrIncludeChildren(
+    adk,
+    payload,
+    parentName,
+    options,
+    carrier._pendingIncludeSources,
+  );
+}
+
+async function* yieldFugrFunctionChildren(
+  adk: ReturnType<typeof createAdk>,
+  payload: ObjectPayload,
+  parentName: string,
+  options: ExportOptions | undefined,
+  fmSources: Record<string, string> | undefined,
+): AsyncGenerator<AdkObject> {
   const fmDescriptors = extractFunctionDescriptors(payload._functions);
-  const fmSources = (parentObject as any)._pendingFmSources as
-    Record<string, string> | undefined;
   for (const fm of fmDescriptors) {
     try {
       const fmObject = adk.getWithData(
@@ -524,13 +610,56 @@ async function* yieldFugrChildren(
         'FUGR/FF',
       ) as AdkObject;
       const fmSource = fmSources?.[fm.funcName.toLowerCase()];
-      if (fmSource) (fmObject as any)._pendingSource = fmSource;
+      if (fmSource !== undefined) {
+        fugrCarrier(fmObject)._pendingSource = fmSource;
+      }
       setAbapLanguageVersion(fmObject, options);
       yield fmObject;
     } catch (fmError) {
       console.error(
         `Failed to deserialize FM ${fm.funcName} in FUGR ${parentName}:`,
         fmError,
+      );
+    }
+  }
+}
+
+/**
+ * Yield custom embedded includes (FUGR/I) listed under <INCLUDES> beyond
+ * the system TOP/SAPL programs as dedicated include child objects.
+ * Source lookup is case-insensitive and preserves empty-string sources
+ * (`!== undefined`, not truthiness) so an empty include file still
+ * clears the target include on import.
+ */
+async function* yieldFugrIncludeChildren(
+  adk: ReturnType<typeof createAdk>,
+  payload: ObjectPayload,
+  parentName: string,
+  options: ExportOptions | undefined,
+  includeSources: Record<string, string> | undefined,
+): AsyncGenerator<AdkObject> {
+  const includeNames = extractCustomIncludeNames(payload._includes, parentName);
+  const sourceLookup = normalizedSourceLookup(includeSources);
+  for (const includeName of includeNames) {
+    try {
+      const includeObject = adk.getWithData(
+        {
+          name: includeName,
+          type: 'FUGR/I',
+          _groupName: parentName,
+        },
+        'FUGR/I',
+      ) as AdkObject;
+      const includeSource = sourceLookup.get(includeName.toLowerCase());
+      if (includeSource !== undefined) {
+        fugrCarrier(includeObject)._pendingSource = includeSource;
+      }
+      setAbapLanguageVersion(includeObject, options);
+      yield includeObject;
+    } catch (includeError) {
+      console.error(
+        `Failed to deserialize include ${includeName} in FUGR ${parentName}:`,
+        includeError,
       );
     }
   }

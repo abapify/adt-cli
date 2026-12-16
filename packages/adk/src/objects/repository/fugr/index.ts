@@ -15,3 +15,8 @@ export type { FunctionGroupXml } from './fugr.model';
 export type { AbapFunctionModule } from './func';
 export { AdkFunctionModule } from './func';
 export type { FunctionModuleXml } from './func';
+
+// Function-Group Include (child object)
+export type { AbapFunctionInclude } from './finc';
+export { AdkFunctionInclude } from './finc';
+export type { FunctionIncludeXml } from './finc';

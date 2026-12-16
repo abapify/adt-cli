@@ -23,14 +23,64 @@ import {
   getSupportedTypes,
 } from './handlers/registry';
 import { parseAbapGitFilename } from './deserializer';
+import { fugrCustomIncludeComponent } from './handlers/objects/fugr';
 import { calculatePackageDir, parseFolderLogic } from './folder-logic';
 
 type ParsedFilename = NonNullable<ReturnType<typeof parseAbapGitFilename>>;
 
-/** Exported for unit tests: filename → role/source-component classification. */
+/**
+ * Exported for unit tests: filename → role/source-component classification.
+ * The optional `sources` are the current materialize call's explicit
+ * sources; FUGR custom includes are recognized per call from their
+ * `include:`-prefixed keys (no shared module state).
+ */
+/** `true` when the parsed FUGR filename is the group's TOP include. */
+function isFugrTopInclude(parsed: ParsedFilename, suffix: string): boolean {
+  return (
+    parsed.type.toLowerCase() === 'fugr' &&
+    suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
+  );
+}
+
+/**
+ * Custom embedded FUGR includes carry the unambiguous `include:<name>`
+ * source component, derived per call from the explicit sources, so they
+ * never alias a function-module component of the same bare filename
+ * suffix. FUGR files materialized without explicit sources (live
+ * discovery) have no `include:` keys to derive from and keep the bare
+ * suffix component, exactly like function modules.
+ */
+function fugrIncludeSourceComponent(
+  parsed: ParsedFilename,
+  suffix: string,
+  sources?: Readonly<Record<string, string>>,
+): string | undefined {
+  const fugrType = parsed.type.toLowerCase();
+  if (fugrType !== 'fugr' && fugrType !== 'fugs') return undefined;
+  return fugrCustomIncludeComponent(suffix, sources);
+}
+
+/** Source component for PROG text-pool `.properties` files, if textual. */
+function textPoolSourceComponent(
+  parsed: ParsedFilename,
+  suffix: string,
+): string | undefined {
+  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
+  if (parsed.extension !== 'properties' || !textPoolMatch) return undefined;
+  const segment = textPoolMatch[1]?.toLowerCase();
+  if (!segment) {
+    throw new FormatMaterializationError(
+      'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+      'The text-pool filename parser produced no part segment.',
+    );
+  }
+  return segment === 'texts' ? 'symbols' : segment;
+}
+
 export function classifyFile(
   parsed: ParsedFilename,
   handler: FormatHandler,
+  sources?: Readonly<Record<string, string>>,
 ): { role: 'metadata' } | { role: 'source'; sourceComponent: string } {
   if (parsed.extension === 'xml' || parsed.extension === 'json') {
     return { role: 'metadata' };
@@ -44,26 +94,18 @@ export function classifyFile(
     return { role: 'source', sourceComponent: 'main' };
   }
 
-  if (
-    parsed.type.toLowerCase() === 'fugr' &&
-    suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
-  ) {
+  if (isFugrTopInclude(parsed, suffix)) {
     return { role: 'source', sourceComponent: 'main' };
   }
 
-  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
-  if (parsed.extension === 'properties' && textPoolMatch) {
-    const segment = textPoolMatch[1]?.toLowerCase();
-    if (!segment) {
-      throw new FormatMaterializationError(
-        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
-        'The text-pool filename parser produced no part segment.',
-      );
-    }
-    return {
-      role: 'source',
-      sourceComponent: segment === 'texts' ? 'symbols' : segment,
-    };
+  const includeComponent = fugrIncludeSourceComponent(parsed, suffix, sources);
+  if (includeComponent) {
+    return { role: 'source', sourceComponent: includeComponent };
+  }
+
+  const textPoolComponent = textPoolSourceComponent(parsed, suffix);
+  if (textPoolComponent) {
+    return { role: 'source', sourceComponent: textPoolComponent };
   }
 
   const sourceComponent = handler.suffixToSourceKey?.[suffix] ?? suffix;
@@ -110,7 +152,7 @@ async function buildMaterializedFiles(
     .map((file): MaterializedFormatFile => {
       const parsed = parseAbapGitFilename(file.path);
       const classification = parsed
-        ? classifyFile(parsed, handler)
+        ? classifyFile(parsed, handler, sources)
         : { role: 'source' as const, sourceComponent: 'main' };
       const path = posix.join('src', packageDir, file.path);
       return {

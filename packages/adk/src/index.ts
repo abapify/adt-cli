@@ -193,6 +193,13 @@ export type {
 } from './objects/repository/fugr';
 export { AdkFunctionModule } from './objects/repository/fugr';
 
+// Function-group include types and class (child of function group)
+export type {
+  AbapFunctionInclude,
+  FunctionIncludeXml, // Raw API response type
+} from './objects/repository/fugr';
+export { AdkFunctionInclude } from './objects/repository/fugr';
+
 // DDIC types and classes
 export {
   AdkDomain,
