@@ -353,4 +353,30 @@ describe('abapGit format materialization', () => {
         error.code === 'FORMAT_OBJECT_TYPE_UNSUPPORTED',
     );
   });
+
+  it('does not forward preserved clas xml when symbols is explicitly provided', async () => {
+    const result = await abapgitFormatPlugin.materialize!({
+      object: {
+        name: 'ZCL_DEMO_TEXT',
+        dataSync: {
+          name: 'ZCL_DEMO_TEXT',
+          language: 'EN',
+          description: 'Demo class',
+          include: [{ includeType: 'main' }],
+        },
+      },
+      objectType: 'CLAS',
+      packagePath: ['ZPACKAGE'],
+      sources: {
+        main: 'CLASS zcl_demo_text DEFINITION PUBLIC.\nENDCLASS.\n',
+        symbols: '',
+      },
+      formatOptions: {
+        preservedClasXml: '<abapGit version="v1.0.0"',
+      },
+    });
+    const xml = result.files.find((file) => file.path.endsWith('.clas.xml'));
+    assert.ok(xml, 'expected a .clas.xml file');
+    assert.ok(!xml.content.includes('<TPOOL>'));
+  });
 });

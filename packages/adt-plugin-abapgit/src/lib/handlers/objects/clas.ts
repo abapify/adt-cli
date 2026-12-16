@@ -296,8 +296,10 @@ function serializeExplicitClass(
       ),
     );
   }
+  // An explicit `symbols` source (even empty) replaces every preserved
+  // symbol, so the preserved XML is not parsed at all in that case.
   const preservedItems =
-    preservedClasXml === undefined
+    preservedClasXml === undefined || 'symbols' in sources
       ? []
       : parseExistingClasTpool(preservedClasXml);
   const tpoolItems = buildClasTpoolItems({ sources, preservedItems });

@@ -149,6 +149,9 @@ async function buildMaterializedFiles(
   options: MaterializeFileOptions = {},
 ): Promise<MaterializedFormatFile[]> {
   const { sources } = options;
+  // An explicit `symbols` source replaces all preserved class symbols, so
+  // the preserved class XML is not forwarded (and never parsed) then.
+  const hasExplicitSymbols = sources !== undefined && 'symbols' in sources;
   const serialized = await handler.serialize(object, {
     ...(sources !== undefined ? { sources } : {}),
     ...(options.format !== undefined ? { format: options.format } : {}),
@@ -158,7 +161,7 @@ async function buildMaterializedFiles(
     ...(options.progTpoolPreserveTitle === true
       ? { progTpoolPreserveTitle: true }
       : {}),
-    ...(options.preservedClasXml !== undefined
+    ...(options.preservedClasXml !== undefined && !hasExplicitSymbols
       ? { preservedClasXml: options.preservedClasXml }
       : {}),
   });

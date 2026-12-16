@@ -2680,7 +2680,12 @@ function isValidTextPoolOwnerName(name: string): boolean {
  * class-pool evidence and fails closed.
  */
 function classTextPoolOwnerFromLeaf(leafName: string): string | undefined {
-  if (isValidTextPoolOwnerName(leafName)) return leafName;
+  // The direct form must fit ABAP's 30-character class-name limit including
+  // any namespace; a longer leaf is a CTS form (e.g. a 30-char namespaced
+  // class + `CP`) and must reach the CP-strip + cross-check below instead.
+  if (leafName.length <= 30 && isValidTextPoolOwnerName(leafName)) {
+    return leafName;
+  }
   if (!leafName.endsWith('CP')) return undefined;
   const withoutCp = leafName.slice(0, -2);
   const owner = withoutCp.replace(/=+$/, '');

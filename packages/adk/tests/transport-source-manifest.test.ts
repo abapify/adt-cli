@@ -1656,6 +1656,35 @@ describe('buildTransportSourceManifest', () => {
     expect(factoryGet).toHaveBeenCalledWith('ZCL_DEMO_PADDED', 'CLAS/PX');
   });
 
+  it('strips CP from a full-width 30-char namespaced class-pool leaf instead of treating it as a direct name', async () => {
+    // 30 characters including the namespace; the CTS leaf appends `CP`,
+    // yielding a 32-character leaf the namespaced direct-name pattern would
+    // otherwise accept verbatim (wrong owner, `CP` still attached).
+    const className = '/ABC/ZABCDEFGHIJKLMNOPQRSTUVWX';
+    expect(className).toHaveLength(30);
+    const leaf = transportObject({
+      name: `${className}CP`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri:
+        '/sap/bc/adt/textelements/classes/%2Fabc%2Fzabcdefghijklmnopqrstuvwx',
+      includeReferenceUri: false,
+      factoryName: className,
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [],
+      },
+    });
+    mockResolution([leaf], ['DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    await buildTransportSourceManifest(['DEVK900001'], {}, ctx);
+
+    expect(factoryGet).toHaveBeenCalledWith(className, 'CLAS/PX');
+    expect(factoryGet).not.toHaveBeenCalledWith(`${className}CP`, 'CLAS/PX');
+  });
+
   it('fails deleted and contradictory LIMU REPT class-pool rows closed', async () => {
     const deleted = transportObject({
       name: `${'ZCL_DEMO_DELETED'.padEnd(30, '=')}CP`,

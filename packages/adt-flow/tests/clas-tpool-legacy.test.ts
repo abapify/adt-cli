@@ -556,4 +556,69 @@ describe('legacy abapgit CLAS text-pool checkout', () => {
       ),
     ).toBe(false);
   });
+
+  it('ignores a configured external preservedClasXml on an unowned checkout', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'cts-clas-tpool-external-'));
+    workspaces.push(workspace);
+    const externalPreservedXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<abapGit version="v1.0.0" serializer="LCL_OBJECT_CLAS" serializer_version="v1.0.0">',
+      '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+      '<asx:values>',
+      '<VSEOCLASS><CLSNAME>ZCL_OTHER</CLSNAME><LANGU>E</LANGU></VSEOCLASS>',
+      '<TPOOL>',
+      '<item><ID>I</ID><KEY>001</KEY><ENTRY>External symbol</ENTRY><LENGTH>15</LENGTH></item>',
+      '</TPOOL>',
+      '</asx:values>',
+      '</asx:abap>',
+      '</abapGit>',
+      '',
+    ].join('\n');
+    const current = manifest([mainEntry(mainVersions), definitionsEntry()]);
+    const service = createAdtFlowService({
+      format: abapgitFormatPlugin,
+      buildManifest: async () => current,
+      readSource: async (selected) => {
+        const source = SOURCES_BY_VERSION_ID[selected.id];
+        if (source === undefined) {
+          throw new Error(`unexpected source version ${selected.id}`);
+        }
+        return source;
+      },
+      loadObject: async (identity) => ({
+        object: {
+          name: identity.name,
+          dataSync: {
+            name: identity.name,
+            language: 'EN',
+            description: 'Demo class',
+            include: [{ includeType: 'main' }],
+          },
+          getIncludeSource: async () => {
+            throw new Error('mutable source read forbidden');
+          },
+        },
+        packagePath: ['ZPACKAGE'],
+      }),
+    });
+    const config = {
+      format: {
+        id: 'abapgit',
+        options: { preservedClasXml: externalPreservedXml },
+      },
+    };
+
+    const result = await service.checkout({
+      root: workspace,
+      transports: [TRANSPORT],
+      config,
+    });
+
+    expect(result.skipped).toEqual([]);
+    const clasXml = await readFile(
+      join(workspace, 'src/zcl_demo_text.clas.xml'),
+      'utf8',
+    );
+    expect(tpoolItemsOf(clasXml)).toEqual([]);
+  });
 });

@@ -1301,15 +1301,21 @@ function materializeFormatOptions(
     ctx.mode === 'base' &&
     ctx.group.identity.type.toUpperCase() === 'PROG' &&
     isLegacyAbapGitFormat(ctx.config);
+  // Reserved preservation keys only ever come from workspace-owned XML
+  // derived above; never inherit a configured external value, which could
+  // copy another object's text-pool entries into this checkout.
+  const baseOptions = { ...ctx.config.format.options };
+  delete baseOptions[PRESERVED_PROG_XML_OPTION];
+  delete baseOptions[PRESERVED_CLAS_XML_OPTION];
   if (
     preservedProgXml === undefined &&
     preservedClasXml === undefined &&
     !preserveTitle
   ) {
-    return ctx.config.format.options;
+    return baseOptions;
   }
   return {
-    ...ctx.config.format.options,
+    ...baseOptions,
     ...(preservedProgXml !== undefined
       ? { [PRESERVED_PROG_XML_OPTION]: preservedProgXml }
       : {}),

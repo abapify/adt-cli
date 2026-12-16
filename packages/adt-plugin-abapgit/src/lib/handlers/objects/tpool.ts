@@ -35,12 +35,18 @@ export function entrySentinel(): string {
   return `__ADT_TPOOL_ENTRY_${randomUUID()}_`;
 }
 
-/** Escape the XML text content the serializer would escape for text nodes. */
+/**
+ * Escape the XML text content the serializer would escape for text nodes.
+ * Carriage returns become the `&#13;` character reference (after ampersands
+ * are escaped, so a literal `&#13;` text stays literal): XML 1.0 parsers
+ * would otherwise normalize a literal CR to LF and change the ENTRY value.
+ */
 export function escapeXmlText(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/\r/g, '&#13;');
 }
 
 /**
@@ -731,7 +737,7 @@ function itemWithOptionalFields(itemXml: string, id: string): ProgTpoolItem {
   return item;
 }
 
-function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
+function itemsInTpoolSpan(tpoolXml: string, label: string): ProgTpoolItem[] {
   const tpool = elementSpan(tpoolXml, 'TPOOL', 0);
   if (tpool === undefined) return [];
   const items: ProgTpoolItem[] = [];
@@ -740,7 +746,15 @@ function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
     const item = elementSpan(tpool.inner, 'item', cursor);
     if (item === undefined) break;
     const id = itemField(item.inner, 'ID');
-    if (id !== undefined) items.push(itemWithOptionalFields(item.inner, id));
+    if (id === undefined || id === '') {
+      // The schema parser accepts an <item> without its required <ID>;
+      // rewriting without it would silently drop the entry, so fail closed.
+      throw new FormatMaterializationError(
+        'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        `The owned ${label} metadata XML contains a TPOOL <item> without a required <ID> element.`,
+      );
+    }
+    items.push(itemWithOptionalFields(item.inner, id));
     cursor = item.end;
   }
   return items;
@@ -766,7 +780,7 @@ export function parseExistingTpool(
       `The owned ${label} metadata XML cannot be parsed for TPOOL preservation: ${reason}`,
     );
   }
-  return itemsInTpoolSpan(xmlContent);
+  return itemsInTpoolSpan(xmlContent, label);
 }
 
 /**

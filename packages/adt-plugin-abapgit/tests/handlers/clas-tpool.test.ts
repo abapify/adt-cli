@@ -230,4 +230,60 @@ describe('clas legacy TPOOL serialization', () => {
     );
     assert.deepEqual(tpoolItemsFromXml(xmlContent(files)), []);
   });
+
+  it('escapes carriage returns in preserved ENTRY values as &#13;', async () => {
+    const preserved = PRESERVED_CLAS_XML.replace(
+      '<ENTRY>Old symbol</ENTRY><LENGTH>10</LENGTH>',
+      '<ENTRY>A&#13;B</ENTRY><LENGTH>3</LENGTH>',
+    );
+    assert.equal(parseExistingClasTpool(preserved)[0]?.ENTRY, 'A\rB');
+    const files = await serializeExplicit(classObject(), {
+      sources: { main: MAIN_SOURCE },
+      preservedClasXml: preserved,
+    });
+    const xml = xmlContent(files);
+    assert.ok(xml.includes('<ENTRY>A&#13;B</ENTRY>'));
+    assert.equal(parseExistingClasTpool(xml)[0]?.ENTRY, 'A\rB');
+  });
+
+  it('rejects preserved TPOOL items without a required ID element', () => {
+    const xml = PRESERVED_CLAS_XML.replace('<ID>I</ID>', '');
+    assert.throws(
+      () => parseExistingClasTpool(xml),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_MATERIALIZATION_UNSUPPORTED' &&
+        error.message.includes('without a required <ID>'),
+    );
+  });
+
+  it('does not parse preserved clas xml when symbols is explicitly provided', async () => {
+    const malformed = '<abapGit version="v1.0.0"';
+    const cleared = await serializeExplicit(classObject(), {
+      sources: { main: MAIN_SOURCE, symbols: '' },
+      preservedClasXml: malformed,
+    });
+    assert.ok(!xmlContent(cleared).includes('<TPOOL>'));
+    const replaced = await serializeExplicit(classObject(), {
+      sources: { main: MAIN_SOURCE, symbols: '001=New symbol' },
+      preservedClasXml: malformed,
+    });
+    assert.deepEqual(tpoolItemsFromXml(xmlContent(replaced)), [
+      { ID: 'I', KEY: '001', ENTRY: 'New symbol', LENGTH: '10' },
+    ]);
+  });
+
+  it('still fails closed on malformed preserved clas xml while symbols is unselected', async () => {
+    await assert.rejects(
+      serializeExplicit(classObject(), {
+        sources: { main: MAIN_SOURCE },
+        preservedClasXml: '<abapGit version="v1.0.0"',
+      }),
+      (error: unknown) =>
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'FORMAT_MATERIALIZATION_UNSUPPORTED',
+    );
+  });
 });
