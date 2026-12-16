@@ -69,6 +69,39 @@ export function buildUsageScopeRequestXml(): string {
 }
 
 /**
+ * Re-tag the scope-result root element as `scope`, whatever prefix the
+ * backend chose (`usagereferences:`, a camelCase variant such as
+ * `usageReferences:`, or no prefix at all).
+ *
+ * Prefixed roots keep their prefix — and with it the xmlns declaration
+ * carried on the retained root tag — by renaming only the local name.
+ * An unprefixed root (the prolog-stripped document starts with it) is
+ * renamed by slicing at the root open/close positions and supplying
+ * the `usagereferences` prefix, which the enclosing request declares.
+ * All scans are linear (`replaceAll`, `startsWith`, `lastIndexOf`); the
+ * document interior — prefixed children and the opaque payload — is
+ * never perturbed.
+ */
+function retagUsageScopeRoot(xml: string): string {
+  const localName = 'usageScopeResult';
+  const prefixed = xml.replaceAll(`:${localName}`, ':scope');
+  const openTagStart = `<${localName}`;
+  if (!prefixed.startsWith(openTagStart)) return prefixed;
+  // Guard against a longer element name sharing this prefix.
+  const boundary = prefixed[openTagStart.length];
+  if (boundary !== undefined && !' \t\r\n>'.includes(boundary)) {
+    return prefixed;
+  }
+  const closeTag = `</${localName}>`;
+  const closeIndex = prefixed.lastIndexOf(closeTag);
+  const head = `<usagereferences:scope${prefixed.slice(
+    openTagStart.length,
+    closeIndex === -1 ? undefined : closeIndex,
+  )}`;
+  return closeIndex === -1 ? head : `${head}</usagereferences:scope>`;
+}
+
+/**
  * Build the XML body for the step-2 search request by wrapping the raw
  * step-1 scope-result XML as a `<usagereferences:scope>` element inside
  * a `<usageReferenceRequest>`.
@@ -89,18 +122,7 @@ export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
       noProlog = noProlog.slice(prologEnd + 2).replace(/^\s+/, '');
     }
   }
-  // Re-tag the scope-result root as <scope> regardless of the prefix the
-  // backend chose: SAP systems variously emit `usagereferences:` or a
-  // camelCase prefix such as `usageReferences:` (and rarely no prefix).
-  // Renaming only the local name keeps the original prefix — and with it
-  // the xmlns declaration carried on the retained root tag — intact, so
-  // prefixed children and the opaque payload stay valid and unperturbed.
-  // `replaceAll` scans are linear; the no-prefix forms cannot overlap the
-  // prefixed ones, so the two passes are disjoint.
-  const scopeElement = noProlog
-    .replaceAll(':usageScopeResult', ':scope')
-    .replaceAll('<usageScopeResult', `<usagereferences:scope`)
-    .replaceAll('</usageScopeResult>', '</usagereferences:scope>');
+  const scopeElement = retagUsageScopeRoot(noProlog);
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
