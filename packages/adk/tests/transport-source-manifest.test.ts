@@ -1562,6 +1562,202 @@ describe('buildTransportSourceManifest', () => {
     );
   });
 
+  it('resolves a padded LIMU REPT class-pool leaf via class textelements URI exactly', async () => {
+    const object = transportObject({
+      name: `${'ZCL_DEMO_TEXT'.padEnd(30, '=')}CP`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_text',
+      factoryName: 'ZCL_DEMO_TEXT',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            type: 'REPT',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00012', 0, ['DEVK900002']);
+    const base = version('00011', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(vi.fn(async () => [head, base]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('ZCL_DEMO_TEXT', 'CLAS/PX');
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        object: expect.objectContaining({ type: 'REPT' }),
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'CLAS/PX',
+          name: 'ZCL_DEMO_TEXT',
+          packageName: 'ZPACKAGE',
+        },
+        component: expect.objectContaining({
+          id: 'symbols',
+          sourceUri:
+            '/sap/bc/adt/textelements/classes/zcl_demo_text/source/symbols',
+        }),
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
+  it('resolves LIMU REPT class pools from CLAS/PX wbtype evidence alone', async () => {
+    const direct = transportObject({
+      name: 'ZCL_DEMO_DIRECT',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_direct',
+      includeReferenceUri: false,
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [],
+      },
+    });
+    const padded = transportObject({
+      name: `${'ZCL_DEMO_PADDED'.padEnd(30, '=')}CP`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_padded',
+      includeReferenceUri: false,
+      factoryName: 'ZCL_DEMO_PADDED',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [],
+      },
+    });
+    mockResolution([direct, padded], ['DEVK900002', 'DEVK900002']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    await buildTransportSourceManifest(['DEVK900001'], {}, ctx);
+
+    expect(factoryGet).toHaveBeenCalledWith('ZCL_DEMO_DIRECT', 'CLAS/PX');
+    expect(factoryGet).toHaveBeenCalledWith('ZCL_DEMO_PADDED', 'CLAS/PX');
+  });
+
+  it('fails deleted and contradictory LIMU REPT class-pool rows closed', async () => {
+    const deleted = transportObject({
+      name: `${'ZCL_DEMO_DELETED'.padEnd(30, '=')}CP`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      deleted: true,
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_deleted',
+      factoryName: 'ZCL_DEMO_DELETED',
+    });
+    const programUriContradiction = transportObject({
+      name: 'ZCL_DEMO_WRONGURI',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/zcl_demo_wronguri',
+    });
+    const classUriMismatch = transportObject({
+      name: 'ZCL_DEMO_MISMATCH',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: '',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_other_class',
+    });
+    const functionGroupPool = transportObject({
+      name: 'ZFG_DEMO_POOL',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/PX',
+      includeReferenceUri: false,
+    });
+    mockResolution(
+      [deleted, programUriContradiction, classUriMismatch, functionGroupPool],
+      ['DEVK900002', 'DEVK900002', 'DEVK900002', 'DEVK900002'],
+    );
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(4);
+    expect(
+      manifest.entries.every(
+        (entry) =>
+          entry.changeKind === 'unsupported' &&
+          entry.diagnostic?.code === 'REPT_SOURCE_OWNER_UNRESOLVED',
+      ),
+    ).toBe(true);
+    expect(factoryGet).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-CP suffixes on padded LIMU REPT class-pool leaves', async () => {
+    const methodInclude = transportObject({
+      name: `${'ZCL_DEMO_METHOD'.padEnd(30, '=')}CM001`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_method',
+      factoryName: 'ZCL_DEMO_METHOD',
+    });
+    const classDefinition = transportObject({
+      name: `${'ZCL_DEMO_CCDEF'.padEnd(30, '=')}CCDEF`,
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_ccdef',
+      factoryName: 'ZCL_DEMO_CCDEF',
+    });
+    const trailingPadding = transportObject({
+      name: 'ZCL_DEMO_PADDED'.padEnd(30, '='),
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS/PX',
+      objectUri: '/sap/bc/adt/textelements/classes/zcl_demo_padded',
+      factoryName: 'ZCL_DEMO_PADDED',
+    });
+    mockResolution(
+      [methodInclude, classDefinition, trailingPadding],
+      ['DEVK900002', 'DEVK900002', 'DEVK900002'],
+    );
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(3);
+    expect(
+      manifest.entries.every(
+        (entry) =>
+          entry.changeKind === 'unsupported' &&
+          entry.diagnostic?.code === 'REPT_SOURCE_OWNER_UNRESOLVED',
+      ),
+    ).toBe(true);
+    expect(factoryGet).not.toHaveBeenCalled();
+  });
+
   it('fails bare and deleted LIMU REPT rows closed with ownership diagnostics', async () => {
     const bare = transportObject({
       name: 'ZBARE_TEXTPOOL',

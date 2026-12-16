@@ -14,6 +14,7 @@
 
   <!-- Include types (brought into asx namespace) -->
   <xs:include schemaLocation="types/vseoclass.xsd"/>
+  <xs:include schemaLocation="types/progdir.xsd"/>
 
   <!-- Redefine AbapValuesType to include CLAS-specific elements -->
   <xs:redefine schemaLocation="asx.xsd">
@@ -22,6 +23,7 @@
         <xs:extension base="asx:AbapValuesType">
           <xs:sequence>
             <xs:element name="VSEOCLASS" type="asx:VseoClassType" minOccurs="0"/>
+            <xs:element name="TPOOL" type="asx:TpoolType" minOccurs="0"/>
           </xs:sequence>
         </xs:extension>
       </xs:complexContent>

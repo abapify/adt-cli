@@ -1407,6 +1407,7 @@ function resolveComponentSelection(
   if (
     derived === undefined ||
     repositoryType === 'PROG/PX' ||
+    repositoryType === 'CLAS/PX' ||
     candidate.selection.diagnostic?.code !==
       'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
   ) {
@@ -2640,83 +2641,216 @@ function unresolvedReptOwnership(
   });
 }
 
-function programTextPoolNameFromUri(
+const PROGRAM_TEXTELEMENTS_URI =
+  /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i;
+const CLASS_TEXTELEMENTS_URI =
+  /^\/sap\/bc\/adt\/textelements\/classes\/([^/?#]+)\/?(?:[?#].*)?$/i;
+
+function textelementsNameFromUri(
   uri: string | undefined,
+  segment: 'programs' | 'classes',
 ): string | undefined {
   if (!uri) return undefined;
-  const match =
-    /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(
-      uri.trim(),
-    );
-  const encodedProgramName = match?.[1];
-  if (!encodedProgramName) return undefined;
+  const pattern =
+    segment === 'programs' ? PROGRAM_TEXTELEMENTS_URI : CLASS_TEXTELEMENTS_URI;
+  const encodedName = pattern.exec(uri.trim())?.[1];
+  if (!encodedName) return undefined;
   try {
-    return (
-      decodeURIComponent(encodedProgramName).trim().toUpperCase() || undefined
-    );
+    return decodeURIComponent(encodedName).trim().toUpperCase() || undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Resolve program text pools only from explicit same-name structural evidence. */
-function resolveReptReference(
-  reference: TransportObjectReference,
-  pgmid: string,
-  rawType: string,
-): RepositoryObjectReference | undefined {
-  if (pgmid !== 'LIMU' || rawType !== 'REPT') return undefined;
-  const leafName = reference.name.trim().toUpperCase();
-  const wbtype = reference.wbtype?.trim().toUpperCase();
-  const uriName = programTextPoolNameFromUri(reference.uri);
-  const fail = (message: string) => unresolvedReptOwnership(reference, message);
+function isValidTextPoolOwnerName(name: string): boolean {
+  return (
+    /^[A-Z0-9_$]{1,30}$/.test(name) ||
+    /^\/[A-Z0-9_]{1,10}\/[A-Z0-9_$]{1,30}$/.test(name)
+  );
+}
 
-  if (reference.isDeleted) {
-    return fail(
-      'Deleted LIMU/REPT rows have no validated historical text-pool boundary semantics.',
+/**
+ * Owning class of a LIMU/REPT class-pool leaf: either the direct class name
+ * (at most 30 characters) or a padded class-pool CTS name ending in `CP` —
+ * the 32-character form (`<class padded to 30 chars>CP`, e.g.
+ * `ZCL_FOO=======================CP`) or the short `<valid class>=+CP` form.
+ * The 32-character form is cross-checked through
+ * {@link resolveClassComponentOwnerName}'s bounded CTS owner field (first 30
+ * characters, trailing `=` filler trimmed). Any other suffix (`CM001`,
+ * `CCDEF`, trailing `=` without `CP`, arbitrary tails) is malformed
+ * class-pool evidence and fails closed.
+ */
+function classTextPoolOwnerFromLeaf(leafName: string): string | undefined {
+  if (isValidTextPoolOwnerName(leafName)) return leafName;
+  if (!leafName.endsWith('CP')) return undefined;
+  const withoutCp = leafName.slice(0, -2);
+  const owner = withoutCp.replace(/=+$/, '');
+  const hasPadding = owner.length < withoutCp.length;
+  if (!hasPadding && leafName.length !== 32) return undefined;
+  if (!isValidTextPoolOwnerName(owner)) return undefined;
+  if (leafName.length === 32) {
+    const paddedOwner = resolveClassComponentOwnerName({
+      pgmid: 'LIMU',
+      type: 'CINC',
+      name: leafName,
+      wbtype: 'CLAS/OCN',
+    });
+    if (paddedOwner !== owner) return undefined;
+  }
+  return owner;
+}
+
+/** Evidence shared by the program and class LIMU/REPT resolvers. */
+interface ReptResolutionInput {
+  reference: TransportObjectReference;
+  leafName: string;
+  wbtype: string | undefined;
+  programUriName: string | undefined;
+  classUriName: string | undefined;
+  fail: (message: string) => RepositoryObjectReference;
+}
+
+/**
+ * Fail when a present URI is not the owner's textelements resource, or when
+ * it names a different owner than the resolved leaf evidence.
+ */
+function reptUriFailure(
+  input: ReptResolutionInput,
+  uriName: string | undefined,
+  expectedName: string | undefined,
+  ownerLabel: 'program' | 'class',
+): RepositoryObjectReference | undefined {
+  const leafLabel = ownerLabel === 'class' ? 'leaf class name' : 'leaf name';
+  if (input.reference.uri && uriName === undefined) {
+    return input.fail(
+      `The LIMU/REPT URI is not a ${ownerLabel} textelements resource for the leaf name.`,
     );
   }
-  const validProgramName =
-    /^[A-Z0-9_$]{1,30}$/.test(leafName) ||
-    /^\/[A-Z0-9_]{1,10}\/[A-Z0-9_$]{1,30}$/.test(leafName);
-  if (!validProgramName) {
+  if (
+    uriName !== undefined &&
+    expectedName !== undefined &&
+    uriName !== expectedName
+  ) {
+    return input.fail(
+      `The LIMU/REPT ${ownerLabel} textelements URI does not match the ${leafLabel}.`,
+    );
+  }
+  return undefined;
+}
+
+/** Fail when a present wbtype contradicts textelements URI ownership evidence. */
+function reptWbtypeContradictionFailure(
+  input: ReptResolutionInput,
+  expectedWbtype: string,
+  ownerLabel: 'program' | 'class',
+): RepositoryObjectReference | undefined {
+  if (input.wbtype && input.wbtype !== expectedWbtype) {
+    return input.fail(
+      `The LIMU/REPT wbtype contradicts ${ownerLabel} textelements URI ownership evidence.`,
+    );
+  }
+  return undefined;
+}
+
+/** Resolve a class text pool from CLAS/PX wbtype and/or classes URI evidence. */
+function resolveClassReptReference(
+  input: ReptResolutionInput,
+): RepositoryObjectReference {
+  const { leafName, wbtype, programUriName, classUriName, fail } = input;
+  if (wbtype === 'PROG/PX' || programUriName !== undefined) {
+    return fail(
+      'The LIMU/REPT row carries conflicting program and class text-pool ownership evidence.',
+    );
+  }
+  const className = classTextPoolOwnerFromLeaf(leafName);
+  if (className === undefined) {
+    return fail(
+      'The LIMU/REPT leaf name is absent, invalid, or composite; only a direct class name or a padded class-pool (*===CP) name is supported.',
+    );
+  }
+  const wbtypeFailure = reptWbtypeContradictionFailure(
+    input,
+    'CLAS/PX',
+    'class',
+  );
+  if (wbtypeFailure) return wbtypeFailure;
+  const uriFailure = reptUriFailure(input, classUriName, className, 'class');
+  if (uriFailure) return uriFailure;
+  return { pgmid: 'R3TR', type: 'CLAS/PX', name: className, isDeleted: false };
+}
+
+/** Resolve a program text pool from PROG/PX wbtype and/or programs URI evidence. */
+function resolveProgramReptReference(
+  input: ReptResolutionInput,
+): RepositoryObjectReference {
+  const { leafName, wbtype, programUriName, fail } = input;
+  if (!isValidTextPoolOwnerName(leafName)) {
     return fail(
       'The LIMU/REPT leaf name is absent, invalid, or composite; composite parsing is intentionally unsupported.',
     );
   }
-  if (wbtype?.split('/')[0] === 'CLAS' || wbtype?.split('/')[0] === 'FUGR') {
-    return fail(
-      'The LIMU/REPT row is not owned by a program text pool; class and function-group pools are outside this slice.',
-    );
-  }
-  if (reference.uri && !uriName) {
-    return fail(
-      'The LIMU/REPT URI is not a program textelements resource for the leaf name.',
-    );
-  }
-  if (uriName && uriName !== leafName) {
-    return fail(
-      'The LIMU/REPT program textelements URI does not match the leaf name.',
-    );
-  }
-
-  const hasWbtypeEvidence = wbtype === 'PROG/PX';
-  if (!hasWbtypeEvidence && !uriName) {
+  const uriFailure = reptUriFailure(input, programUriName, leafName, 'program');
+  if (uriFailure) return uriFailure;
+  if (wbtype !== 'PROG/PX' && programUriName === undefined) {
     return fail(
       'The LIMU/REPT row does not carry explicit same-name PROG/PX ownership evidence.',
     );
   }
-  if (wbtype && !hasWbtypeEvidence && uriName) {
-    return fail(
-      'The LIMU/REPT wbtype contradicts program textelements URI ownership evidence.',
-    );
-  }
+  const wbtypeFailure = reptWbtypeContradictionFailure(
+    input,
+    'PROG/PX',
+    'program',
+  );
+  if (wbtypeFailure) return wbtypeFailure;
   return {
     pgmid: 'R3TR',
     type: 'PROG/PX',
     name: leafName,
     isDeleted: false,
   };
+}
+
+/**
+ * Resolve program and class text pools only from explicit structural
+ * evidence: a `PROG/PX`/`CLAS/PX` wbtype and/or the matching
+ * `/sap/bc/adt/textelements/{programs,classes}/<name>` URI. Contradictory
+ * evidence fails closed; bare or deleted rows never resolve, and derived
+ * ownership is never inferred from the leaf name alone.
+ */
+function resolveReptReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+): RepositoryObjectReference | undefined {
+  if (pgmid !== 'LIMU' || rawType !== 'REPT') return undefined;
+  const wbtype = reference.wbtype?.trim().toUpperCase();
+  const input: ReptResolutionInput = {
+    reference,
+    leafName: reference.name.trim().toUpperCase(),
+    wbtype,
+    programUriName: textelementsNameFromUri(reference.uri, 'programs'),
+    classUriName: textelementsNameFromUri(reference.uri, 'classes'),
+    fail: (message: string) => unresolvedReptOwnership(reference, message),
+  };
+  if (reference.isDeleted) {
+    return input.fail(
+      'Deleted LIMU/REPT rows have no validated historical text-pool boundary semantics.',
+    );
+  }
+  if (wbtype?.split('/')[0] === 'FUGR') {
+    return input.fail(
+      'The LIMU/REPT row is not owned by a program or class text pool; function-group pools are outside this slice.',
+    );
+  }
+  if (wbtype === 'CLAS/PX' || input.classUriName !== undefined) {
+    return resolveClassReptReference(input);
+  }
+  if (wbtype?.split('/')[0] === 'CLAS') {
+    return input.fail(
+      'The LIMU/REPT row is not owned by a class text pool; only a CLAS/PX wbtype or a class textelements URI carries class-pool ownership evidence.',
+    );
+  }
+  return resolveProgramReptReference(input);
 }
 
 /** Fail closed: DOCU keys are owner documentation parts, not independent objects. */

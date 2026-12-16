@@ -1,11 +1,12 @@
 /**
- * Read-only program textelements contract scenarios.
+ * Read-only program and class textelements contract scenarios.
  */
 
 import { describe, expect, it } from 'vitest';
 import { fixtures } from '@abapify/adt-fixtures';
 import { adtContract } from '../../src/adt';
 import {
+  classTextElementsContract,
   programTextElementsContract,
   textElementPartMediaTypes,
   textelementsContract,
@@ -62,6 +63,34 @@ class ProgramTextElementsScenario extends ContractScenario {
   ];
 }
 
+class ClassTextElementsScenario extends ContractScenario {
+  readonly name = 'Class text elements';
+
+  readonly operations: ContractOperation[] = [
+    {
+      name: 'get class text elements by lowercase encoded name',
+      contract: () => classTextElementsContract.get('/FIX/ZCL_DEMO_TEXT'),
+      method: 'GET',
+      path: '/sap/bc/adt/textelements/classes/%2Ffix%2Fzcl_demo_text',
+      headers: {
+        Accept: 'application/vnd.sap.adt.textelements.v1+xml',
+      },
+      response: {
+        status: 200,
+        schema: textelements,
+      },
+    },
+    {
+      name: 'get class text symbols source with vendor media type',
+      contract: () =>
+        classTextElementsContract.source.symbols.get('ZCL_DEMO_TEXT'),
+      method: 'GET',
+      path: '/sap/bc/adt/textelements/classes/zcl_demo_text/source/symbols',
+      headers: { Accept: textElementPartMediaTypes.symbols },
+    },
+  ];
+}
+
 describe('Program text elements contract scenarios', () => {
   const scenario = new ProgramTextElementsScenario();
   for (const op of scenario.operations) {
@@ -82,5 +111,29 @@ describe('Program text elements contract scenarios', () => {
     expect(programTextElementsContract).not.toHaveProperty('delete');
     expect(programTextElementsContract).not.toHaveProperty('lock');
     expect(programTextElementsContract).not.toHaveProperty('unlock');
+  });
+});
+
+describe('Class text elements contract scenarios', () => {
+  const scenario = new ClassTextElementsScenario();
+  for (const op of scenario.operations) {
+    it(op.name, async () => {
+      await checkContractOperation(op);
+    });
+  }
+
+  it('exposes the classes contract only as a read-only aggregate surface', () => {
+    expect(textelementsContract.classes).toBe(classTextElementsContract);
+    expect(adtContract.textelements.classes).toBe(classTextElementsContract);
+    expect(Object.keys(classTextElementsContract).sort()).toEqual([
+      'get',
+      'source',
+    ]);
+    expect(Object.keys(classTextElementsContract.source)).toEqual(['symbols']);
+    expect(classTextElementsContract).not.toHaveProperty('post');
+    expect(classTextElementsContract).not.toHaveProperty('put');
+    expect(classTextElementsContract).not.toHaveProperty('delete');
+    expect(classTextElementsContract).not.toHaveProperty('lock');
+    expect(classTextElementsContract).not.toHaveProperty('unlock');
   });
 });

@@ -65,6 +65,11 @@ export default {
             type: "asx:VseoClassType",
             minOccurs: "0",
           },
+          {
+            name: "TPOOL",
+            type: "asx:TpoolType",
+            minOccurs: "0",
+          },
         ],
       },
     },
@@ -160,6 +165,101 @@ export default {
             name: "ABAP_LANGUAGE_VERSION",
             type: "xs:string",
             minOccurs: "0",
+          },
+        ],
+      },
+    },
+    {
+      name: "ProgdirType",
+      all: {
+        element: [
+          {
+            name: "NAME",
+            type: "xs:string",
+          },
+          {
+            name: "STATE",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "SUBC",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "FIXPT",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "UNICODE",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "DTEFUNC",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "RLOAD",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "UCCHECK",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "ABAP_LANGUAGE_VERSION",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+        ],
+      },
+    },
+    {
+      name: "TpoolItemType",
+      sequence: {
+        element: [
+          {
+            name: "ID",
+            type: "xs:string",
+          },
+          {
+            name: "KEY",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "ENTRY",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "LENGTH",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+          {
+            name: "SPLIT",
+            type: "xs:string",
+            minOccurs: "0",
+          },
+        ],
+      },
+    },
+    {
+      name: "TpoolType",
+      sequence: {
+        element: [
+          {
+            name: "item",
+            type: "TpoolItemType",
+            minOccurs: "0",
+            maxOccurs: "unbounded",
           },
         ],
       },

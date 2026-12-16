@@ -26,6 +26,12 @@ interface PreservationInput {
    * instead of dedicated `.properties` files.
    */
   legacyProgTextPool?: boolean;
+  /**
+   * Legacy abapgit mode folds `CLAS/PX` text pools into the owning `CLAS`
+   * identity: unselected `symbols` live inside `<name>.clas.xml` `<TPOOL>`
+   * instead of a dedicated file.
+   */
+  legacyClasTextPool?: boolean;
 }
 
 function identityType(input: PreservationInput): string {
@@ -35,6 +41,11 @@ function identityType(input: PreservationInput): string {
 /** Folded legacy text-pool owner: `PROG` identity carrying `<TPOOL>` XML. */
 function isLegacyProgTextPoolOwner(input: PreservationInput): boolean {
   return identityType(input) === 'PROG' && input.legacyProgTextPool === true;
+}
+
+/** Folded legacy text-pool owner: `CLAS` identity carrying `<TPOOL>` XML. */
+function isLegacyClasTextPoolOwner(input: PreservationInput): boolean {
+  return identityType(input) === 'CLAS' && input.legacyClasTextPool === true;
 }
 
 function classFilename(input: PreservationInput, path: string) {
@@ -145,20 +156,33 @@ function retainedSelections(
 
 /**
  * Selections of text-pool categories preserved inside the re-serialized
- * `<name>.prog.xml`: every indexed category the transport neither selected
- * nor deleted keeps the version whose bytes stay materialized. Only the
- * folded legacy PROG owner needs this — AFF text-pool categories keep their
- * own `.properties` files and are retained with them.
+ * `<name>.prog.xml`/`<name>.clas.xml`: every indexed category the transport
+ * neither selected nor deleted keeps the version whose bytes stay
+ * materialized. Only the folded legacy PROG/CLAS owners need this — AFF
+ * text-pool categories keep their own `.properties` files and are retained
+ * with them. Class companions selected alongside or without `symbols`
+ * (main/definitions/implementations/...) are retained by the ordinary
+ * unselected-file path; `symbols` itself has no file and rides the XML.
  */
 function preservedTextPoolSelections(
   input: PreservationInput,
 ): ObjectDescriptor['selections'] {
-  if (!isLegacyProgTextPoolOwner(input) || !input.previous) return [];
-  return input.previous.selections.filter(
-    (selection) =>
-      PROG_TEXT_POOL_COMPONENTS.has(selection.component) &&
-      !input.selectedComponents.has(selection.component),
-  );
+  if (!input.previous) return [];
+  if (isLegacyProgTextPoolOwner(input)) {
+    return input.previous.selections.filter(
+      (selection) =>
+        PROG_TEXT_POOL_COMPONENTS.has(selection.component) &&
+        !input.selectedComponents.has(selection.component),
+    );
+  }
+  if (isLegacyClasTextPoolOwner(input)) {
+    return input.previous.selections.filter(
+      (selection) =>
+        selection.component === 'symbols' &&
+        !input.selectedComponents.has(selection.component),
+    );
+  }
+  return [];
 }
 
 function mergedSelections(

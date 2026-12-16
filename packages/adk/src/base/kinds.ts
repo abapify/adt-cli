@@ -22,6 +22,7 @@ export const FunctionModule = 'FunctionModule' as const;
 export const FunctionInclude = 'FunctionInclude' as const;
 export const Program = 'Program' as const;
 export const ProgramTextPool = 'ProgramTextPool' as const;
+export const ClassTextPool = 'ClassTextPool' as const;
 export const Include = 'Include' as const;
 
 // Data Dictionary
@@ -72,6 +73,7 @@ export type AdkKind =
   | typeof FunctionInclude
   | typeof Program
   | typeof ProgramTextPool
+  | typeof ClassTextPool
   | typeof Include
   | typeof Table
   | typeof Structure
@@ -113,6 +115,7 @@ import type { AdkInterface } from '../objects/repository/intf/intf.model';
 import type { AdkPackage } from '../objects/repository/devc/devc.model';
 import type { AdkProgram } from '../objects/repository/prog/prog.model';
 import type { AdkProgramTextPool } from '../objects/repository/rept/rept.model';
+import type { AdkClassTextPool } from '../objects/repository/rept/rept.model';
 import type { AdkInclude } from '../objects/repository/incl/incl.model';
 import type { AdkSetGetParameter } from '../objects/repository/para/para.model';
 import type { AdkAuthorizationObject } from '../objects/repository/suso/suso.model';
@@ -231,10 +234,12 @@ export type AdkObjectForKind<K extends AdkKind> = K extends typeof Class
                                                                       ? AdkMessageClass
                                                                       : K extends typeof ProgramTextPool
                                                                         ? AdkProgramTextPool
-                                                                        : K extends typeof Badi
-                                                                          ? AdkBadi
-                                                                          : K extends typeof Transaction
-                                                                            ? AdkTransaction
-                                                                            : K extends typeof KtdDocument
-                                                                              ? AdkKtdDocument
-                                                                              : AdkObject; // fallback
+                                                                        : K extends typeof ClassTextPool
+                                                                          ? AdkClassTextPool
+                                                                          : K extends typeof Badi
+                                                                            ? AdkBadi
+                                                                            : K extends typeof Transaction
+                                                                              ? AdkTransaction
+                                                                              : K extends typeof KtdDocument
+                                                                                ? AdkKtdDocument
+                                                                                : AdkObject; // fallback

@@ -29,6 +29,15 @@ export type ClasSchema = {
                     SHRM_ENABLED?: string | undefined;
                     ABAP_LANGUAGE_VERSION?: string | undefined;
                 };
+                TPOOL?: undefined | {
+                    item?: undefined | {
+                        ID: string;
+                        KEY?: string | undefined;
+                        ENTRY?: string | undefined;
+                        LENGTH?: string | undefined;
+                        SPLIT?: string | undefined;
+                    }[];
+                };
             };
             version?: string | undefined;
         };
@@ -58,6 +67,15 @@ export type ClasSchema = {
             SHRM_ENABLED?: string | undefined;
             ABAP_LANGUAGE_VERSION?: string | undefined;
         };
+        TPOOL?: undefined | {
+            item?: undefined | {
+                ID: string;
+                KEY?: string | undefined;
+                ENTRY?: string | undefined;
+                LENGTH?: string | undefined;
+                SPLIT?: string | undefined;
+            }[];
+        };
     };
 } | {
     abap: {
@@ -81,6 +99,15 @@ export type ClasSchema = {
                 REFCLSNAME?: string | undefined;
                 SHRM_ENABLED?: string | undefined;
                 ABAP_LANGUAGE_VERSION?: string | undefined;
+            };
+            TPOOL?: undefined | {
+                item?: undefined | {
+                    ID: string;
+                    KEY?: string | undefined;
+                    ENTRY?: string | undefined;
+                    LENGTH?: string | undefined;
+                    SPLIT?: string | undefined;
+                }[];
             };
         };
         version?: string | undefined;

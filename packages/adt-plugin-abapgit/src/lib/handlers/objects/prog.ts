@@ -3,7 +3,6 @@
  */
 
 import type { SerializedFile } from '../base';
-import { randomUUID } from 'node:crypto';
 import {
   FormatMaterializationError,
   type FormatSerializeOptions,
@@ -14,8 +13,11 @@ import { createHandler } from '../base';
 import { formatAbapGitXml } from '../xml-format';
 import {
   buildProgTpoolItems,
+  entrySentinel,
   parseExistingProgTpool,
   PROG_TEXT_POOL_SOURCE_KEYS,
+  restoreEntryValues,
+  tpoolValues,
   type ProgTpoolItem,
 } from './tpool';
 
@@ -111,53 +113,6 @@ function programTpoolItems(
     preserveTitle,
   });
   return items.length > 0 ? items : undefined;
-}
-
-/** Sentinel prefix embedding a per-call uuid; survives the pretty formatter. */
-function entrySentinel(): string {
-  return `__ADT_TPOOL_ENTRY_${randomUUID()}_`;
-}
-
-/** Escape the XML text content the serializer would escape for text nodes. */
-function escapeXmlText(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-/**
- * Replace each defined `ENTRY` with a per-item sentinel: the pretty
- * formatter trims text tokens, which would corrupt entries with leading,
- * trailing, or whitespace-only content and desynchronize them from `LENGTH`.
- */
-function tpoolValues(items: ProgTpoolItem[], sentinel: string) {
-  return {
-    item: items.map((item, index) => ({
-      ...item,
-      ...(item.ENTRY !== undefined ? { ENTRY: `${sentinel}${index}__` } : {}),
-    })),
-  };
-}
-
-/** Restore the exact, escaped `ENTRY` bytes after the formatted build. */
-function restoreEntryValues(
-  xml: string,
-  items: ProgTpoolItem[],
-  sentinel: string,
-): string {
-  let restored = xml;
-  items.forEach((item, index) => {
-    const entry = item.ENTRY;
-    if (entry === undefined) return;
-    restored = restored.replace(
-      `<ENTRY>${sentinel}${index}__</ENTRY>`,
-      // A replacer callback keeps JS replacement patterns (`$$`, `$&`, `$'`)
-      // in ABAP text symbols literal instead of corrupting the XML bytes.
-      () => `<ENTRY>${escapeXmlText(entry)}</ENTRY>`,
-    );
-  });
-  return restored;
 }
 
 function programXml(
