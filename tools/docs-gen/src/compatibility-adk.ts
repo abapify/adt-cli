@@ -222,6 +222,39 @@ function buildClassIndex(root: string): ClassIndex {
  * in the subclass keeps its own (non-inherited) facts because the
  * method name is shadowed.
  */
+function mergeOneAncestorFacts(
+  facts: MutableModelFacts,
+  ancestorFacts: AdkModelFacts,
+  shadowedInstance: ReadonlySet<string>,
+  shadowedStatic: ReadonlySet<string>,
+): void {
+  if (!shadowedInstance.has('load')) facts.hasLoad ||= ancestorFacts.hasLoad;
+  if (!shadowedInstance.has('saveMainSource')) {
+    facts.hasSaveMainSource ||= ancestorFacts.hasSaveMainSource;
+  }
+  if (!shadowedInstance.has('activate')) {
+    facts.hasActivate ||= ancestorFacts.hasActivate;
+    facts.activateIsReadOnly ||= ancestorFacts.activateIsReadOnly;
+  }
+  if (!shadowedInstance.has('save')) {
+    facts.saveIsReadOnly ||= ancestorFacts.saveIsReadOnly;
+  }
+  const hasUnshadowedWriteMethod = Array.from(EXPLICIT_WRITE_METHODS).some(
+    (name) => !shadowedInstance.has(name),
+  );
+  if (hasUnshadowedWriteMethod) {
+    facts.writeIsReadOnly ||= ancestorFacts.writeIsReadOnly;
+  }
+  if (!shadowedStatic.has('get'))
+    facts.hasStaticGet ||= ancestorFacts.hasStaticGet;
+  if (!shadowedStatic.has('create')) {
+    facts.hasStaticCreate ||= ancestorFacts.hasStaticCreate;
+  }
+  if (!shadowedStatic.has('delete')) {
+    facts.hasStaticDelete ||= ancestorFacts.hasStaticDelete;
+  }
+}
+
 function mergeAncestorFacts(
   facts: MutableModelFacts,
   defined: DefinedMethods,
@@ -235,26 +268,12 @@ function mergeAncestorFacts(
     visited.add(baseName);
     const ancestor = index.get(baseName);
     if (!ancestor) return;
-    const a = ancestor.facts;
-    if (!shadowedInstance.has('load')) facts.hasLoad ||= a.hasLoad;
-    if (!shadowedInstance.has('saveMainSource')) {
-      facts.hasSaveMainSource ||= a.hasSaveMainSource;
-    }
-    if (!shadowedInstance.has('activate')) {
-      facts.hasActivate ||= a.hasActivate;
-      facts.activateIsReadOnly ||= a.activateIsReadOnly;
-    }
-    if (!shadowedInstance.has('save'))
-      facts.saveIsReadOnly ||= a.saveIsReadOnly;
-    for (const name of EXPLICIT_WRITE_METHODS) {
-      if (!shadowedInstance.has(name))
-        facts.writeIsReadOnly ||= a.writeIsReadOnly;
-    }
-    if (!shadowedStatic.has('get')) facts.hasStaticGet ||= a.hasStaticGet;
-    if (!shadowedStatic.has('create'))
-      facts.hasStaticCreate ||= a.hasStaticCreate;
-    if (!shadowedStatic.has('delete'))
-      facts.hasStaticDelete ||= a.hasStaticDelete;
+    mergeOneAncestorFacts(
+      facts,
+      ancestor.facts,
+      shadowedInstance,
+      shadowedStatic,
+    );
     for (const name of ancestor.defined.instance) shadowedInstance.add(name);
     for (const name of ancestor.defined.static) shadowedStatic.add(name);
     baseName = ancestor.facts.base;
