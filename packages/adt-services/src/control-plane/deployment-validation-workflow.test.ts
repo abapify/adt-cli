@@ -1311,6 +1311,25 @@ describe('control-plane deployment validation workflow', () => {
       }),
     );
 
+    const expiredActivationArtifact = structuredClone(report);
+    const artifact = expiredActivationArtifact.activation.artifact as {
+      activatedAt: string;
+      expiresAt: string;
+    };
+    artifact.activatedAt = artifact.expiresAt;
+    (
+      expiredActivationArtifact.postflight as { activationTime: string }
+    ).activationTime = artifact.expiresAt;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        expiredActivationArtifact,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      }),
+    );
+
     const gateWithoutRehearsal = structuredClone(report);
     (gateWithoutRehearsal as { status: 'pass' | 'fail' }).status = 'fail';
     const canary = gateWithoutRehearsal.stages[1] as unknown as {

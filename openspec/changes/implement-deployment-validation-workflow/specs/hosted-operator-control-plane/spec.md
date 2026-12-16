@@ -20,7 +20,7 @@ The implementation SHALL provide a strict `control-plane-deployment-validation-w
 
 #### Scenario: Report consistency binds gates, postflight, pins, and absent optional fields
 
-- **GIVEN** a report whose gate admits activation without passing preflight/rehearsal evidence, whose postflight digest or authority receipt disagrees with stage evidence, whose activated rollback lacks external pins, or whose optional field is explicitly `undefined`
+- **GIVEN** a report whose gate admits activation without passing preflight/rehearsal evidence, whose successful activation artifact starts at/after expiry, whose postflight digest or authority receipt disagrees with stage evidence, whose activated rollback lacks external pins, or whose optional field is explicitly `undefined`
 - **WHEN** the strict workflow report validator runs
 - **THEN** the report is rejected loudly rather than canonicalized as valid evidence
 

@@ -18,6 +18,7 @@ import {
   assertRecord,
   contractError,
   ownFieldValue,
+  parseIsoTimestamp,
   requireEnumField,
   requirePositiveIntegerField,
   requireTimestampField,
@@ -584,8 +585,25 @@ function validateActivationArtifact(
     ownFieldValue(artifact, 'digest'),
     `${path}.artifact.digest`,
   );
-  requireTimestampField(artifact, 'activatedAt', `${path}.artifact`);
-  requireTimestampField(artifact, 'expiresAt', `${path}.artifact`);
+  const activatedAt = requireTimestampField(
+    artifact,
+    'activatedAt',
+    `${path}.artifact`,
+  );
+  const expiresAt = requireTimestampField(
+    artifact,
+    'expiresAt',
+    `${path}.artifact`,
+  );
+  if (
+    parseIsoTimestamp(activatedAt, `${path}.artifact.activatedAt`) >=
+    parseIsoTimestamp(expiresAt, `${path}.artifact.expiresAt`)
+  ) {
+    workflowError(
+      'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      `${path}.artifact.activatedAt must be before expiresAt for successful activation evidence.`,
+    );
+  }
 }
 
 function validateAtomicityValue(
