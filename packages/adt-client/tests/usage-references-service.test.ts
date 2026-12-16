@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdtClientType } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/client';
+import { AdtError } from '../src/errors';
 import {
   UsageReferencesService,
   createUsageReferencesService,
@@ -87,9 +88,63 @@ const SCOPE_XML = `<?xml version="1.0" encoding="utf-8" ?>
   <usagereferences:payload>MOCK_SCOPE_PAYLOAD_BLOB</usagereferences:payload>
 </usagereferences:usageScopeResult>`;
 
-function clientDouble(searchXml: string) {
-  const scopePost = vi.fn().mockResolvedValue(SCOPE_XML);
-  const searchPost = vi.fn().mockResolvedValue(searchXml);
+/**
+ * Same result document with a camelCase namespace prefix
+ * (`usageReferences:` instead of `usagereferences:`) bound to the same
+ * namespace URI — as emitted by some SAP systems. Parsing is
+ * namespace-aware, so the prefix spelling must not matter.
+ */
+const CAMEL_RESULT_XML = `<?xml version="1.0" encoding="utf-8" ?>
+<usageReferences:usageReferenceResult
+  xmlns:usageReferences="http://www.sap.com/adt/ris/usageReferences"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  numberOfResults="1"
+  resultDescription="Where-Used List: ZCL_EXAMPLE (Class)"
+>
+  <usageReferences:referencedObjects>
+    <usageReferences:referencedObject
+      uri="/sap/bc/adt/oo/classes/zcl_consumer"
+      isResult="true"
+      usageInformation="line 7"
+    >
+      <usageReferences:adtObject
+        adtcore:responsible="DEVELOPER"
+        adtcore:name="ZCL_CONSUMER"
+        adtcore:type="CLAS/OC"
+      >
+        <adtcore:packageRef
+          adtcore:uri="/sap/bc/adt/packages/ztest_pkg"
+          adtcore:type="DEVC/K"
+          adtcore:name="ZTEST_PKG"
+        />
+      </usageReferences:adtObject>
+    </usageReferences:referencedObject>
+  </usageReferences:referencedObjects>
+</usageReferences:usageReferenceResult>`;
+
+function adtError(status: number): AdtError {
+  return new AdtError({
+    status,
+    statusText: status === 404 ? 'Not Found' : 'Error',
+    url: '/sap/bc/adt/repository/informationsystem/usageReferences/scope',
+    method: 'POST',
+    rawBody: '',
+  });
+}
+
+function clientDouble(
+  searchXml: string,
+  scopeError?: unknown,
+  searchError?: unknown,
+) {
+  const scopePost =
+    scopeError === undefined
+      ? vi.fn().mockResolvedValue(SCOPE_XML)
+      : vi.fn().mockRejectedValue(scopeError);
+  const searchPost =
+    searchError === undefined
+      ? vi.fn().mockResolvedValue(searchXml)
+      : vi.fn().mockRejectedValue(searchError);
   const adt = {
     repository: {
       informationsystem: {
@@ -126,6 +181,25 @@ describe('parseUsageReferencesResult', () => {
     // A referencedObject without packageRef yields an undefined packageName.
     expect(consumer.packageName).toBeUndefined();
     expect(consumer.name).toBe('ZCL_CONSUMER');
+  });
+
+  it('parses a camelCase-prefixed usageReferenceResult document', () => {
+    const result = parseUsageReferencesResult(CAMEL_RESULT_XML);
+
+    expect(result.numberOfResults).toBe('1');
+    expect(result.description).toBe('Where-Used List: ZCL_EXAMPLE (Class)');
+    expect(result.references).toEqual([
+      {
+        uri: '/sap/bc/adt/oo/classes/zcl_consumer',
+        parentUri: undefined,
+        name: 'ZCL_CONSUMER',
+        type: 'CLAS/OC',
+        packageName: 'ZTEST_PKG',
+        responsible: 'DEVELOPER',
+        isResult: 'true',
+        usageInformation: 'line 7',
+      },
+    ]);
   });
 
   it('caps references at maxResults and returns none for 0', () => {
@@ -206,6 +280,116 @@ describe('UsageReferencesService.findReferences', () => {
 
     expect(result.numberOfResults).toBe('3');
     expect(result.references).toHaveLength(3);
+  });
+
+  it('falls back to the 1-step POST when /scope returns 404', async () => {
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+    );
+    const service = createUsageReferencesService(adt);
+
+    const result = await service.findReferences({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+    });
+
+    expect(scopePost).toHaveBeenCalledOnce();
+    expect(searchPost).toHaveBeenCalledOnce();
+    const [params, body] = searchPost.mock.calls[0] as [
+      { uri: string; version?: string },
+      string,
+    ];
+    // No explicit version was requested, so the 1-step fallback omits
+    // the version query parameter entirely (no invented 'active').
+    expect(params).toEqual({ uri: '/sap/bc/adt/oo/classes/zcl_example' });
+    expect(params).not.toHaveProperty('version');
+    // 1-step body: a scopeless usageReferenceRequest (no scope element,
+    // no echoed payload blob).
+    expect(body).toContain('usageReferenceRequest');
+    expect(body).toContain('usagereferences:affectedObjects');
+    expect(body).not.toContain('usagereferences:scope');
+    expect(body).not.toContain('MOCK_SCOPE_PAYLOAD_BLOB');
+
+    expect(result.numberOfResults).toBe('3');
+    expect(result.references).toHaveLength(3);
+  });
+
+  it('keeps an explicitly provided version on the 1-step fallback', async () => {
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+    );
+    const service = createUsageReferencesService(adt);
+
+    await service.findReferences({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+
+    expect(scopePost.mock.calls[0]?.[0]).toEqual({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+    expect(searchPost.mock.calls[0]?.[0]).toEqual({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+  });
+
+  it('propagates non-404 scope failures without calling search', async () => {
+    // HTTP errors (401/403/500) and plain transport failures (no status
+    // at all) must never trigger the 1-step fallback.
+    const scopeFailures: Error[] = [
+      adtError(401),
+      adtError(403),
+      adtError(500),
+      new Error('connect ECONNRESET'),
+    ];
+    for (const scopeFailure of scopeFailures) {
+      const { adt, scopePost, searchPost } = clientDouble(
+        RESULT_XML,
+        scopeFailure,
+      );
+      const service = createUsageReferencesService(adt);
+
+      await expect(
+        service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+      ).rejects.toBe(scopeFailure);
+      expect(scopePost).toHaveBeenCalledOnce();
+      expect(searchPost).not.toHaveBeenCalled();
+    }
+  });
+
+  it('propagates a failing fallback search instead of the scope 404', async () => {
+    const searchFailure = adtError(500);
+    const { adt, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+      searchFailure,
+    );
+    const service = createUsageReferencesService(adt);
+
+    await expect(
+      service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+    ).rejects.toBe(searchFailure);
+    expect(searchPost).toHaveBeenCalledOnce();
+  });
+
+  it('does not fall back when the search itself returns 404', async () => {
+    const searchFailure = adtError(404);
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      undefined,
+      searchFailure,
+    );
+    const service = createUsageReferencesService(adt);
+
+    await expect(
+      service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+    ).rejects.toBe(searchFailure);
+    expect(scopePost).toHaveBeenCalledOnce();
+    // Exactly one search attempt: a search 404 is never masked by a retry.
+    expect(searchPost).toHaveBeenCalledOnce();
   });
 
   it('respects an explicit version on both POSTs', async () => {
@@ -332,6 +516,19 @@ describe('filterReferencesByPackagePrefixes', () => {
     const filtered = filterReferencesByPackagePrefixes(namespaced, ['/DEMO/']);
     expect(filtered).toHaveLength(1);
     expect(filtered[0]?.packageName).toBe(' /demo/obj ');
+  });
+
+  it('matches camelCase and mixed-case prefixes case-insensitively', () => {
+    const mixedCase = [
+      { uri: '/a', packageName: 'ZTEST_PKG' },
+      { uri: '/b', packageName: '/myNs/pkg' },
+      { uri: '/c', packageName: 'OTHER_PKG' },
+    ];
+    expect(
+      filterReferencesByPackagePrefixes(mixedCase, ['zTest', '/MyNs/']).map(
+        (ref) => ref.uri,
+      ),
+    ).toEqual(['/a', '/b']);
   });
 
   it('ignores blank prefixes and returns everything unchanged for no filters', () => {

@@ -27,6 +27,13 @@
  * Body/response are passed as plain-text XML because the usagereferences
  * namespace is not yet represented as a typed `adt-schemas` XSD. Callers
  * parse the response themselves (see `find-references` MCP tool).
+ *
+ * Fallback (1-step): some SAP systems do not expose the `/scope`
+ * sub-resource (the scope POST answers 404). On those systems the search
+ * POST also accepts a request without a `<scope>` element — the backend
+ * then computes its default scope itself. Callers that see a 404 from
+ * step 1 can retry step 2 directly with
+ * {@link buildUsageReferenceRequestXmlWithoutScope}.
  */
 
 import { http, contract } from '../../../base';
@@ -62,12 +69,48 @@ export function buildUsageScopeRequestXml(): string {
 }
 
 /**
+ * Re-tag the scope-result root element as `scope`, whatever prefix the
+ * backend chose (`usagereferences:`, a camelCase variant such as
+ * `usageReferences:`, or no prefix at all).
+ *
+ * Prefixed roots keep their prefix — and with it the xmlns declaration
+ * carried on the retained root tag — by renaming only the local name.
+ * An unprefixed root (the prolog-stripped document starts with it) is
+ * renamed by slicing at the root open/close positions and supplying
+ * the `usagereferences` prefix, which the enclosing request declares.
+ * All scans are linear (`replaceAll`, `startsWith`, `lastIndexOf`); the
+ * document interior — prefixed children and the opaque payload — is
+ * never perturbed.
+ */
+function retagUsageScopeRoot(xml: string): string {
+  const localName = 'usageScopeResult';
+  const prefixed = xml.replaceAll(`:${localName}`, ':scope');
+  const openTagStart = `<${localName}`;
+  if (!prefixed.startsWith(openTagStart)) return prefixed;
+  // Guard against a longer element name sharing this prefix.
+  const boundary = prefixed.charAt(openTagStart.length);
+  if (boundary && !' \t\r\n>'.includes(boundary)) {
+    return prefixed;
+  }
+  const closeTag = `</${localName}>`;
+  const closeIndex = prefixed.lastIndexOf(closeTag);
+  const head = `<usagereferences:scope${prefixed.slice(
+    openTagStart.length,
+    closeIndex === -1 ? undefined : closeIndex,
+  )}`;
+  return closeIndex === -1 ? head : `${head}</usagereferences:scope>`;
+}
+
+/**
  * Build the XML body for the step-2 search request by wrapping the raw
  * step-1 scope-result XML as a `<usagereferences:scope>` element inside
  * a `<usageReferenceRequest>`.
  *
  * We deliberately do string surgery instead of DOM manipulation because
  * the `payload` element contains base64-gzip content we must not perturb.
+ * The re-tag is prefix-agnostic: any prefix (including camelCase variants
+ * such as `usageReferences:`) or no prefix is accepted and only the local
+ * name changes.
  */
 export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
   // Strip the XML prolog and outer usageScopeResult tags, re-tag as <scope>.
@@ -79,16 +122,27 @@ export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
       noProlog = noProlog.slice(prologEnd + 2).replace(/^\s+/, '');
     }
   }
-  const scopeElement = noProlog.replaceAll(
-    'usagereferences:usageScopeResult',
-    'usagereferences:scope',
-  );
+  const scopeElement = retagUsageScopeRoot(noProlog);
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     `<usagereferences:usageReferenceRequest xmlns:usagereferences="${USAGEREFS_NAMESPACE}">\n` +
     '  <usagereferences:affectedObjects/>\n' +
     `  ${scopeElement}\n` +
+    '</usagereferences:usageReferenceRequest>'
+  );
+}
+
+/**
+ * Build the XML body for the direct (1-step) search request used when the
+ * `/scope` sub-resource is unavailable (404): a `usageReferenceRequest`
+ * with no `<scope>` element, so the backend computes its default scope.
+ */
+export function buildUsageReferenceRequestXmlWithoutScope(): string {
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    `<usagereferences:usageReferenceRequest xmlns:usagereferences="${USAGEREFS_NAMESPACE}">\n` +
+    '  <usagereferences:affectedObjects/>\n' +
     '</usagereferences:usageReferenceRequest>'
   );
 }
@@ -121,13 +175,19 @@ const scope = contract({
 
 /**
  * Step 2: execute the where-used search using the scope blob from step 1.
+ *
+ * Unlike the scope step, this endpoint omits the `version` query
+ * parameter entirely when the caller does not provide one: the direct
+ * 1-step fallback (no scope available) must not invent a version the
+ * caller never asked for. Callers running the 2-step flow pass their
+ * version explicitly.
  */
 const search = contract({
   post: (params: { uri: string; version?: string }) =>
     http.post('/sap/bc/adt/repository/informationsystem/usageReferences', {
       query: {
         uri: params.uri,
-        version: params.version ?? 'active',
+        ...(params.version !== undefined ? { version: params.version } : {}),
       },
       body: textPlain,
       responses: { 200: undefined as unknown as string },

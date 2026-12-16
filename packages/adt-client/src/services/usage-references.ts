@@ -9,12 +9,15 @@
  *
  * The older GET /usages endpoint does not exist on real SAP systems
  * (verified on a public trial system, 2025-11). The 2-step protocol is
- * documented in `@abapify/adt-contracts` usagereferences contract.
+ * documented in `@abapify/adt-contracts` usagereferences contract. When
+ * `/scope` answers 404 (sub-resource absent on the target system), the
+ * service falls back to the direct 1-step search POST without a scope.
  */
 
 import type { AdtClientType } from '@abapify/adt-contracts';
 import {
   buildUsageReferenceRequestXml,
+  buildUsageReferenceRequestXmlWithoutScope,
   buildUsageScopeRequestXml,
 } from '@abapify/adt-contracts';
 import type { Element } from '@xmldom/xmldom';
@@ -259,8 +262,20 @@ function parseFilterAndCap(
 }
 
 /**
+ * Whether a failed request carries HTTP status 404. Real failures surface
+ * as `AdtError` (with a numeric `status`); duck-typing keeps the check
+ * working for compatible error shapes from other transports.
+ */
+function isHttpNotFound(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  return (error as { status?: unknown }).status === 404;
+}
+
+/**
  * Where-used service: runs the 2-step usageReferences POST flow and parses
- * the typed result.
+ * the typed result. When the `/scope` sub-resource does not exist on the
+ * target system (404), falls back to the direct 1-step search POST without
+ * a scope element; every other scope failure propagates unchanged.
  */
 export class UsageReferencesService {
   constructor(private readonly adt: AdtClientType) {}
@@ -272,20 +287,42 @@ export class UsageReferencesService {
     // the scope POST is pending must not redirect the search POST.
     const uri = assertUsageReferenceUri(options.uri);
     assertMaxResults(options.maxResults);
-    const version = options.version ?? 'active';
+    // Capture an explicitly provided version once (same mutation guard
+    // as the URI above): the 2-step flow defaults to 'active', but the
+    // 1-step fallback forwards a version only when the caller asked
+    // for one — otherwise the search POST omits the parameter entirely.
+    const explicitVersion = options.version;
+    const version = explicitVersion ?? 'active';
 
-    // Step 1: fetch the default scope
-    const scopeXml =
-      await this.adt.repository.informationsystem.usageReferences.scope.post(
-        { uri, version },
-        buildUsageScopeRequestXml(),
-      );
+    // Step 1: fetch the default scope. Systems without the `/scope`
+    // sub-resource answer 404 here; for those, skip straight to the
+    // direct 1-step search POST (no scope element). Any other failure
+    // propagates — a 404 from the search itself must not be masked.
+    let requestXml: string;
+    let searchParams: { uri: string; version?: string };
+    try {
+      const scopeXml =
+        await this.adt.repository.informationsystem.usageReferences.scope.post(
+          { uri, version },
+          buildUsageScopeRequestXml(),
+        );
+      requestXml = buildUsageReferenceRequestXml(String(scopeXml));
+      searchParams = { uri, version };
+    } catch (error) {
+      if (!isHttpNotFound(error)) throw error;
+      requestXml = buildUsageReferenceRequestXmlWithoutScope();
+      searchParams =
+        explicitVersion === undefined
+          ? { uri }
+          : { uri, version: explicitVersion };
+    }
 
-    // Step 2: run the search, echoing the scope blob back
+    // Step 2: run the search, echoing the scope blob back (or scopeless
+    // on the 1-step fallback path).
     const searchXml =
       await this.adt.repository.informationsystem.usageReferences.search.post(
-        { uri, version },
-        buildUsageReferenceRequestXml(String(scopeXml)),
+        searchParams,
+        requestXml,
       );
 
     return parseFilterAndCap(String(searchXml), options);
