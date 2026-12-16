@@ -1,3 +1,13 @@
+## 0.4.203 (2026-12-16)
+
+### 🚀 Features
+
+- **contracts,adk,abapgit,flow:** extract and serialize R3TR/DMEE format trees via standard OData ([#583](https://github.com/abapify/adt-cli/pull/583))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.202 (2026-12-16)
 
 ### 🩹 Fixes
