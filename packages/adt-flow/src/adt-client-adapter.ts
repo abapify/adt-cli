@@ -728,6 +728,19 @@ export function createAdtFlowDependencies(
         );
       }
       const packageName = text(model.package) ?? text(identity.packageName);
+      const isDmee = isDmeeObjectType(identity.adtType ?? identity.type);
+      // R3TR/DMEE format trees are non-TADIR workbench objects: real
+      // systems carry no package row for them and quick search returns no
+      // hit, so a packageless DMEE snapshot is complete evidence — never
+      // invent a package. Package-scoped checkouts still exclude it via
+      // the manifest package filter.
+      if (!packageName && isDmee) {
+        return {
+          object: model,
+          packagePath: [],
+          metadataCalls: 1,
+        };
+      }
       if (!packageName) {
         throw new AdtFlowError(
           'object_metadata_unavailable',

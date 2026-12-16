@@ -47,7 +47,7 @@ export {
   type RetryAfterParseResult,
   type RetryAfterSource,
 } from './retry-after';
-export { runWithAdtAbortSignal } from './cancellation';
+export { runWithAdtAbortSignal, activeAdtAbortSignal } from './cancellation';
 
 // Export plugins
 export {

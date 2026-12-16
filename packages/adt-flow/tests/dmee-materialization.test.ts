@@ -369,4 +369,187 @@ describe('DMEE format-tree checkout', () => {
       code: 'ENOENT',
     });
   });
+
+  it('materializes a packageless DMEE tree at the src root in transport mode', async () => {
+    const root = await workspace();
+    const loadObject = vi.fn(async () => ({
+      object: {
+        name: DMEE_NAME,
+        dataSync: {
+          name: DMEE_NAME,
+          type: 'DMEE',
+          treeType: 'PAYM',
+          treeId: 'Z_DEMO_XML_CT',
+          xmlContent: SINGLE_LINE_XML,
+        },
+      },
+      packagePath: [],
+      metadataCalls: 1,
+    }));
+    const service = createAdtFlowService(dependencies(loadObject));
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(loadObject).toHaveBeenCalledTimes(1);
+    expect(result.skipped).toEqual([]);
+    const content = await readFile(
+      join(root, 'src/paymz_demo_xml_ct.dmee.xml'),
+      'utf8',
+    );
+    expect(content).toContain('<TreeID>Z_DEMO_XML_CT</TreeID>');
+  });
+
+  it('excludes a packageless DMEE tree from a package-scoped checkout', async () => {
+    const root = await workspace();
+    const loadObject = vi.fn(async () => ({
+      object: { name: DMEE_NAME },
+      packagePath: [],
+      metadataCalls: 1,
+    }));
+    const service = createAdtFlowService(dependencies(loadObject));
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config: {
+        format: { id: 'abapgit', options: { folderLogic: 'prefix' } },
+        include: { packages: ['ZFIN'] },
+      },
+    });
+
+    expect(result.skipped).toEqual([]);
+    expect(loadObject).not.toHaveBeenCalled();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('marks the transport descriptor incomplete on a DMEE omission and retries on the next checkout', async () => {
+    const root = await workspace();
+    const failingLoad = vi.fn(async () => {
+      throw httpError(500);
+    });
+    const failing = createAdtFlowService(dependencies(failingLoad));
+
+    const first = await failing.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+    expect(first.skipped).toEqual([
+      {
+        object: `DMEE/${DMEE_NAME}`,
+        component: 'metadata',
+        diagnostic: 'OBJECT_METADATA_HTTP_ERROR',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    const descriptorPath = join(root, '.adt/tr/DEVK900001.json');
+    const incomplete = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(incomplete.incomplete).toBe(true);
+
+    const recoveringLoad = vi.fn(async () => ({
+      object: {
+        name: DMEE_NAME,
+        dataSync: {
+          name: DMEE_NAME,
+          type: 'DMEE',
+          treeType: 'PAYM',
+          treeId: 'Z_DEMO_XML_CT',
+          xmlContent: SINGLE_LINE_XML,
+        },
+      },
+      packagePath: [],
+      metadataCalls: 1,
+    }));
+    const recovering = createAdtFlowService(dependencies(recoveringLoad));
+    const second = await recovering.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(second.fastPath).not.toBe('exact-head');
+    expect(recoveringLoad).toHaveBeenCalledTimes(1);
+    expect(second.skipped).toEqual([]);
+    const content = await readFile(
+      join(root, 'src/paymz_demo_xml_ct.dmee.xml'),
+      'utf8',
+    );
+    expect(content).toContain('<TreeID>Z_DEMO_XML_CT</TreeID>');
+    const recovered = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(recovered.incomplete).toBeUndefined();
+  });
+
+  it('writes a durable omitted descriptor for a partial DMEE omission and preserves a present one', async () => {
+    const root = await workspace();
+    const descriptorPath = join(
+      root,
+      '.adt/objects/DMEE/paymz_demo_xml_ct.dmee.adt.json',
+    );
+    const failingLoad = vi.fn(async () => {
+      throw httpError(500);
+    });
+    const succeedingLoad = vi.fn(async () => ({
+      object: {
+        name: DMEE_NAME,
+        dataSync: {
+          name: DMEE_NAME,
+          type: 'DMEE',
+          treeType: 'PAYM',
+          treeId: 'Z_DEMO_XML_CT',
+          xmlContent: SINGLE_LINE_XML,
+        },
+      },
+      packagePath: [],
+      metadataCalls: 1,
+    }));
+    const failing = createAdtFlowService(dependencies(failingLoad));
+    const succeeding = createAdtFlowService(dependencies(succeedingLoad));
+    const partialCheckout = {
+      root,
+      transports: [TRANSPORT],
+      mode: 'head' as const,
+      partial: true,
+      verifyInventory: true,
+      config,
+    };
+
+    await failing.checkout(partialCheckout);
+    const omitted = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(omitted.state).toBe('omitted');
+    expect(omitted.omissions).toEqual([
+      expect.objectContaining({
+        component: 'metadata',
+        diagnostic: 'OBJECT_METADATA_HTTP_ERROR',
+      }),
+    ]);
+
+    await succeeding.checkout(partialCheckout);
+    const present = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(present.state).toBe('present');
+    await readFile(join(root, 'src/paymz_demo_xml_ct.dmee.xml'), 'utf8');
+
+    const afterFailure = await failing.checkout(partialCheckout);
+    expect(afterFailure.skipped).toEqual([
+      expect.objectContaining({
+        object: `DMEE/${DMEE_NAME}`,
+        diagnostic: 'OBJECT_METADATA_HTTP_ERROR',
+      }),
+    ]);
+    const preserved = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(preserved.state).toBe('present');
+  });
 });

@@ -26,7 +26,7 @@ export const DMEE_TRANSPORT_CODES = new Set([
 ]);
 
 /** DMEE load diagnostics a head snapshot checkout records as omissions. */
-const DMEE_OMISSION_DIAGNOSTICS = new Set([
+export const DMEE_LOAD_OMISSION_DIAGNOSTICS = new Set([
   'DMEE_FORMAT_TREE_UNSUPPORTED',
   'OBJECT_METADATA_NOT_FOUND',
   'OBJECT_METADATA_HTTP_ERROR',
@@ -109,7 +109,7 @@ function preservedDmeeDiagnostic(error: unknown): string | undefined {
   if (!(error instanceof AdtFlowError)) return undefined;
   const diagnostic = error.details?.['diagnostic'];
   return typeof diagnostic === 'string' &&
-    DMEE_OMISSION_DIAGNOSTICS.has(diagnostic)
+    DMEE_LOAD_OMISSION_DIAGNOSTICS.has(diagnostic)
     ? diagnostic
     : undefined;
 }

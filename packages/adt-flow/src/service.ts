@@ -32,7 +32,11 @@ import {
   transportDescriptorPath,
 } from './identity';
 import { repositoryType } from './adt-client-adapter';
-import { dmeeLoadDiagnostic, isDmeeObjectType } from './dmee-diagnostic';
+import {
+  DMEE_LOAD_OMISSION_DIAGNOSTICS,
+  dmeeLoadDiagnostic,
+  isDmeeObjectType,
+} from './dmee-diagnostic';
 import {
   applyRepositoryPlan,
   findDivergedOwnedPath,
@@ -1950,6 +1954,22 @@ function isDmeeSnapshotGroup(
   );
 }
 
+/**
+ * Whether a classified DMEE load omission was recorded. Such omissions
+ * mark the transport descriptor incomplete even outside partial mode, so
+ * the next default checkout retries through the full path instead of
+ * hitting the exact-head fast path and silently skipping the tree.
+ */
+function hasDmeeLoadOmission(
+  skippedUnowned: FlowCheckoutResult['skipped'],
+): boolean {
+  return skippedUnowned.some(
+    (item) =>
+      item.object.startsWith('DMEE/') &&
+      DMEE_LOAD_OMISSION_DIAGNOSTICS.has(item.diagnostic),
+  );
+}
+
 function toDmeeSkipped(
   entry: TransportSourceManifestEntry,
   diagnostic: string,
@@ -3088,6 +3108,22 @@ async function addTransportDescriptors(
   }
 }
 
+/** Whether a skipped entry's diagnostic durably matches this manifest
+ * entry — including classified DMEE load omissions, which carry their own
+ * diagnostics instead of the manifest omission code. */
+function skippedDiagnosticAccepted(
+  entry: TransportSourceManifestEntry,
+  diagnostic: string,
+): boolean {
+  return (
+    diagnostic === omissionDiagnostic(entry) ||
+    formatOmissionDiagnostic(diagnostic) !== undefined ||
+    SOURCE_READ_OMISSION_DIAGNOSTICS.has(diagnostic) ||
+    (isDmeeObjectType(entry.object.type) &&
+      DMEE_LOAD_OMISSION_DIAGNOSTICS.has(diagnostic))
+  );
+}
+
 function matchedSkippedEntry(
   entry: TransportSourceManifestEntry,
   skipped: FlowCheckoutResult['skipped'],
@@ -3097,9 +3133,7 @@ function matchedSkippedEntry(
       item.object === `${entry.object.type}/${entry.object.name}` &&
       item.component === entry.component.id &&
       item.sourceTransport === entry.sourceTransport &&
-      (item.diagnostic === omissionDiagnostic(entry) ||
-        formatOmissionDiagnostic(item.diagnostic) !== undefined ||
-        SOURCE_READ_OMISSION_DIAGNOSTICS.has(item.diagnostic)),
+      skippedDiagnosticAccepted(entry, item.diagnostic),
   );
 }
 
@@ -3366,9 +3400,10 @@ async function checkoutFlow(
     ctx,
     manifestContext.manifest,
     processed,
-    (manifestContext.skipped.length > 0 ||
+    ((manifestContext.skipped.length > 0 ||
       processed.skippedUnowned.length > 0) &&
-      ctx.partial,
+      ctx.partial) ||
+      hasDmeeLoadOmission(processed.skippedUnowned),
   );
   await addNoteDescriptors(ctx, manifestContext.manifest, processed);
   processed.desired.sort((left, right) =>

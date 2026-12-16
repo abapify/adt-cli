@@ -134,6 +134,7 @@ export type { SobjSchema as SobjAbapGitType } from './sobj';
 export type { SppfSchema as SppfAbapGitType } from './sppf';
 export type { UenoSchema as UenoAbapGitType } from './ueno';
 export type { EcatSchema as EcatAbapGitType } from './ecat';
+export type { DmeeSchema as DmeeAbapGitType } from './dmee';
 export type { EcsdSchema as EcsdAbapGitType } from './ecsd';
 export type { EcspSchema as EcspAbapGitType } from './ecsp';
 export type { EctcSchema as EctcAbapGitType } from './ectc';

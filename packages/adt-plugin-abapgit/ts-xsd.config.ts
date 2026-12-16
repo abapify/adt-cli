@@ -158,6 +158,7 @@ export default defineConfig({
         'sppf',
         'ueno',
         'ecat',
+        'dmee',
         'ecsd',
         'ecsp',
         'ectc',
@@ -202,6 +203,7 @@ export default defineConfig({
     // there is no abap/values envelope to index into
     const rawSchemas = new Set([
       'ecat',
+      'dmee',
       'ecsd',
       'ecsp',
       'ectc',

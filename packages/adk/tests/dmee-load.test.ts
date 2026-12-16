@@ -1,3 +1,4 @@
+import { runWithAdtAbortSignal } from '@abapify/adt-client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AdkContext } from '../src/base/context';
 import { getKindForType, resolveType } from '../src/base/registry';
@@ -153,6 +154,34 @@ describe('DMEE tree load', () => {
     const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
     await object.load();
     expect(object.dataSync.xmlContent).toBe(SINGLE_LINE_XML);
+  });
+
+  it('propagates an AbortError from quick search instead of fulfilling', async () => {
+    const abortError = Object.assign(new Error('The operation was aborted'), {
+      name: 'AbortError',
+    });
+    const { ctx } = usingService({
+      quickSearch: async () => {
+        throw abortError;
+      },
+    });
+    const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
+    await expect(object.load()).rejects.toBe(abortError);
+  });
+
+  it('propagates cancellation when the active abort signal fires during search', async () => {
+    const controller = new AbortController();
+    const failure = new Error('socket closed while aborting');
+    const { ctx } = usingService({
+      quickSearch: async () => {
+        controller.abort();
+        throw failure;
+      },
+    });
+    const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
+    await expect(
+      runWithAdtAbortSignal(controller.signal, () => object.load()),
+    ).rejects.toBe(failure);
   });
 
   it('throws a typed not-found error on MessageType E', async () => {

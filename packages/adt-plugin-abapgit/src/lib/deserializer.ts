@@ -260,6 +260,16 @@ async function parseMetadata(
   if (objFiles.xmlFile) {
     const xmlContent = await fileTree.read(objFiles.xmlFile);
     const parsed = handler!.schema.parse(xmlContent);
+    const parsedRecord = parsed as Record<string, unknown> | undefined;
+    // Raw-document formats (e.g. DMEE `<DMEEX>`/`<DMEE>` roots) have no
+    // abapGit envelope: the parsed root plus the original XML text is the
+    // values payload, so the handler receives its raw document verbatim.
+    if (!parsedRecord || !('abapGit' in parsedRecord)) {
+      return {
+        values: { ...(parsedRecord ?? {}), xmlContent },
+        isAffJson: false,
+      };
+    }
     const abapGit = (parsed as any)?.abapGit ?? {};
     // Raw XML formats (SSFO, eCATT family, FDT0...) store the SAP XML
     // root directly under abapGit instead of abap/values.

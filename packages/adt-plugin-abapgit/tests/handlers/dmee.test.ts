@@ -10,10 +10,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
+import type { FileTree } from '@abapify/adt-plugin';
 import { getHandler } from '../../src/lib/handlers/base.ts';
 import '../../src/lib/handlers/objects/index.ts';
 import { formatDmeeXml } from '../../src/lib/handlers/objects/dmee.ts';
 import { abapgitFormatPlugin } from '../../src/lib/format-plugin.ts';
+import { deserialize } from '../../src/lib/deserializer.ts';
 
 const SINGLE_LINE_XML =
   '<?xml version="1.0"?>' +
@@ -45,6 +47,34 @@ const PRETTY_XML = `<?xml version="1.0"?>
   </Tree>
 </DMEEX>
 `;
+
+/** Minimal in-memory FileTree over a fixed path→content map. */
+function memoryFileTree(files: Record<string, string>): FileTree {
+  const entries = new Map(Object.entries(files));
+  return {
+    root: '/',
+    glob: async (pattern: string) => {
+      const suffix = pattern.replace(/^\*\*\//, '');
+      return [...entries.keys()].filter((path) =>
+        suffix.startsWith('*')
+          ? path.endsWith(suffix.slice(1))
+          : path === suffix,
+      );
+    },
+    read: async (path: string) => {
+      const content = entries.get(path);
+      if (content === undefined) throw new Error(`File not found: ${path}`);
+      return content;
+    },
+    readBuffer: async (path: string) => {
+      const content = entries.get(path);
+      if (content === undefined) throw new Error(`File not found: ${path}`);
+      return Buffer.from(content, 'utf-8');
+    },
+    exists: async (path: string) => entries.has(path),
+    readdir: async () => [],
+  };
+}
 
 function dmeeObject(xmlContent: string = SINGLE_LINE_XML) {
   return {
@@ -154,6 +184,26 @@ describe('DMEE abapGit handler', () => {
     } as never);
     assert.equal(payload.xmlContent, SINGLE_LINE_XML);
   });
+
+  it('round-trips serialize → public deserialize() with exact name and xmlContent', async () => {
+    const handler = getHandler('DMEE');
+    assert.ok(handler);
+    const files = await handler.serialize(dmeeObject());
+    assert.equal(files.length, 1);
+    const serialized = files[0];
+    assert.ok(serialized);
+
+    const fileTree = memoryFileTree({ [serialized.path]: serialized.content });
+    const objects = [];
+    for await (const object of deserialize(fileTree, {} as never)) {
+      objects.push(object);
+    }
+
+    assert.equal(objects.length, 1);
+    assert.equal(objects[0]?.name, 'PAYMZ_DEMO_XML_CT');
+    assert.equal(objects[0]?.dataSync.xmlContent, serialized.content);
+    assert.equal(objects[0]?.dataSync.xmlContent, PRETTY_XML);
+  });
 });
 
 describe('formatDmeeXml', () => {
@@ -163,6 +213,18 @@ describe('formatDmeeXml', () => {
 
   it('is idempotent on already formatted input', () => {
     assert.strictEqual(formatDmeeXml(PRETTY_XML), PRETTY_XML);
+  });
+
+  it('formats a 50,000-item tree without RangeError and deterministically', () => {
+    const item = '<Item><NODE_ID>N</NODE_ID></Item>';
+    const xml = `<DMEEX><Tree>${item.repeat(50_000)}</Tree></DMEEX>`;
+    const formatted = formatDmeeXml(xml);
+    // 1 (root) + 1 (Tree) + 3 lines per Item + 1 + 1 closing lines.
+    assert.equal(formatted.split('\n').length, 150_005);
+    assert.equal(formatted.match(/<Item>/g)?.length, 50_000);
+    assert.ok(formatted.startsWith('<DMEEX>\n  <Tree>\n'));
+    assert.ok(formatted.endsWith('  </Tree>\n</DMEEX>\n'));
+    assert.strictEqual(formatDmeeXml(formatted), formatted);
   });
 
   it('keeps clean single-node diffs stable', () => {

@@ -10,7 +10,7 @@
  */
 
 import { FormatMaterializationError } from '@abapify/adt-plugin';
-import { ecat } from '../../../schemas/generated';
+import { dmee } from '../../../schemas/generated';
 import { createHandler, unwrapData, type HandlerContext } from '../base';
 
 type DmeeLike = {
@@ -299,35 +299,55 @@ function elementAttrs(element: ElementChild): string {
   return element.attrs ? ` ${element.attrs}` : '';
 }
 
-function renderChild(child: XmlChild, depth: number): string[] {
+/**
+ * Render one child into the shared line accumulator. Rendering into a
+ * single `out` array (never spreading subtree lines as call arguments)
+ * keeps very large trees — 100k+ lines — clear of V8's argument-count
+ * `RangeError` limit.
+ */
+function renderChild(child: XmlChild, depth: number, out: string[]): void {
   const indent = '  '.repeat(depth);
-  if (child.kind === 'element') return renderElement(child, depth);
-  if (child.kind === 'raw') return [`${indent}${child.text}`];
+  if (child.kind === 'element') {
+    renderElement(child, depth, out);
+    return;
+  }
+  if (child.kind === 'raw') {
+    out.push(`${indent}${child.text}`);
+    return;
+  }
   // Text siblings in an element-only container are formatting artifacts:
   // DMEE trees are element-only or leaf-text with no significant
   // mixed-content whitespace, so whitespace-only text is dropped while
   // any non-whitespace text renders trimmed on its own line.
-  if (!child.text.trim()) return [];
-  return [`${indent}${escapeCarriageReturns(child.text.trim())}`];
+  if (!child.text.trim()) return;
+  out.push(`${indent}${escapeCarriageReturns(child.text.trim())}`);
 }
 
-function renderElement(element: ElementChild, depth: number): string[] {
+function renderElement(
+  element: ElementChild,
+  depth: number,
+  out: string[],
+): void {
   const indent = '  '.repeat(depth);
-  if (element.selfClosing) return [`${indent}${openTagText(element)}`];
+  if (element.selfClosing) {
+    out.push(`${indent}${openTagText(element)}`);
+    return;
+  }
   if (element.children.length === 0) {
-    return [`${indent}${openTagText(element)}</${element.name}>`];
+    out.push(`${indent}${openTagText(element)}</${element.name}>`);
+    return;
   }
   if (!hasElementChild(element)) {
-    return [
+    out.push(
       `${indent}${openTagText(element)}${leafText(element)}</${element.name}>`,
-    ];
+    );
+    return;
   }
-  const lines = [`${indent}${openTagText(element)}`];
+  out.push(`${indent}${openTagText(element)}`);
   for (const child of element.children) {
-    lines.push(...renderChild(child, depth + 1));
+    renderChild(child, depth + 1, out);
   }
-  lines.push(`${indent}</${element.name}>`);
-  return lines;
+  out.push(`${indent}</${element.name}>`);
 }
 
 /**
@@ -344,7 +364,9 @@ export function formatDmeeXml(xml: string): string {
   if (root.name !== 'DMEEX' && root.name !== 'DMEE') {
     throw malformed(`root element <${root.name}> is not a DMEE/DMEEX tree`);
   }
-  return `${[...prolog, ...renderElement(root, 0)].join('\n')}\n`;
+  const lines = [...prolog];
+  renderElement(root, 0, lines);
+  return `${lines.join('\n')}\n`;
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────
@@ -392,8 +414,8 @@ function dmeeSerialize(
   ]);
 }
 
-export const dmeeHandler = createHandler<DmeeLike, typeof ecat>('DMEE', {
-  schema: ecat,
+export const dmeeHandler = createHandler<DmeeLike, typeof dmee>('DMEE', {
+  schema: dmee,
   version: 'v1.0.0',
   serializer: 'LCL_OBJECT_DMEE',
   serializer_version: 'v1.0.0',

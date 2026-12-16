@@ -1,3 +1,4 @@
+import { activeAdtAbortSignal } from '@abapify/adt-client';
 import type {
   DmeeXmlTreeContent,
   DmeeXmlTreeContentResponse,
@@ -130,14 +131,36 @@ function evidenceFromSearchResult(
   return hit ? searchEvidenceOf(hit) : {};
 }
 
+/** Whether a thrown value is (or wraps, via `cause`) an abort. */
+function causeChainHasAbortError(error: unknown): boolean {
+  const visited = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 8; depth++) {
+    const record = asRecord(current);
+    if (!record || visited.has(current)) return false;
+    visited.add(current);
+    if (record['name'] === 'AbortError') return true;
+    current = record['cause'];
+  }
+  return false;
+}
+
+/** Caller cancellation: the active ADT abort signal fired, or the search
+ * failure itself is an `AbortError` (possibly wrapped as a cause). */
+function isCancellation(error: unknown): boolean {
+  return (
+    activeAdtAbortSignal()?.aborted === true || causeChainHasAbortError(error)
+  );
+}
+
 /**
  * Best-effort package / URI evidence from repository quick search.
  *
  * The OData download carries no package, so package assignment is only
- * claimed when a search hit for the exact DMEE name evidences it. Search
- * failures are absence of evidence, never a load failure: the request is
- * the only rejecting step and it is caught here, so this helper never
- * rejects.
+ * claimed when a search hit for the exact DMEE name evidences it. Ordinary
+ * search failures are absence of evidence, never a load failure — but
+ * caller cancellation (an aborted signal or an `AbortError` failure) is
+ * rethrown so `load()` never fulfills a cancelled snapshot.
  */
 async function dmeeSearchEvidence(
   ctx: AdkContext,
@@ -150,7 +173,8 @@ async function dmeeSearchEvidence(
         query: searchNameOf(key),
         maxResults: 10,
       });
-  } catch {
+  } catch (error) {
+    if (isCancellation(error)) throw error;
     return {};
   }
   return evidenceFromSearchResult(result, key);
