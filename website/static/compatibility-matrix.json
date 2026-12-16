@@ -14364,16 +14364,10 @@
             ]
           },
           "write": {
-            "state": "source-backed-only",
-            "evidence": ["source"],
-            "summary": "Writable ADK model structure exists, but exact lifecycle behavior is not live-verified.",
-            "refs": [
-              {
-                "file": "packages/adk/src/objects/repository/fugr/func/func.model.ts",
-                "symbol": "AdkFunctionModule",
-                "note": "ADK registration and model-class source evidence."
-              }
-            ]
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK write path was identified.",
+            "refs": []
           },
           "create": {
             "state": "native",
@@ -14400,16 +14394,258 @@
             ]
           },
           "activate": {
-            "state": "source-backed-only",
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK activation path was identified.",
+            "refs": []
+          }
+        },
+        "rest": {
+          "read": {
+            "state": "generic-fallback",
             "evidence": ["source"],
-            "summary": "Activation structure exists on the typed ADK model, but runtime reachability is not live-verified.",
+            "summary": "REST exposes generic object metadata, bounded source read, and source-history operations only.",
             "refs": [
               {
-                "file": "packages/adk/src/objects/repository/fugr/func/func.model.ts",
-                "symbol": "AdkFunctionModule",
+                "file": "packages/adt-server/src/openapi.ts",
+                "symbol": "getObjectMetadata"
+              },
+              {
+                "file": "packages/adt-server/src/openapi.ts",
+                "symbol": "readObjectSource"
+              }
+            ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "The owned OpenAPI surface has no object create/write/delete/activate operation.",
+            "refs": []
+          }
+        },
+        "tui": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "The generic TUI object page can render reachable metadata/source read-only, without typed object UX.",
+            "refs": [
+              {
+                "file": "packages/adt-tui/src/pages/GenericPage.tsx",
+                "symbol": "genericPage"
+              }
+            ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "TUI object pages are read-only.",
+            "refs": []
+          }
+        }
+      },
+      "fileFormat": {}
+    },
+    {
+      "objectType": "FUGR/I",
+      "adtTypes": ["FUGR/I"],
+      "affTypes": [],
+      "adk": {
+        "registered": true,
+        "registrations": [
+          {
+            "adtType": "FUGR/I",
+            "kind": "FunctionIncludeKind",
+            "constructor": "AdkFunctionInclude",
+            "endpoint": "functions/groups",
+            "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+            "modelClassFound": true
+          }
+        ],
+        "boundary": "ADK registration and endpoint facts do not by themselves prove full CRUD support."
+      },
+      "lifecycle": {
+        "cli": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `adt get` can render repository objects found through search; typed semantics are not guaranteed.",
+            "refs": [
+              {
+                "file": "packages/adt-cli/src/lib/commands/get.ts",
+                "symbol": "getCommand"
+              }
+            ]
+          },
+          "write": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `adt source put` can attempt a source/main write after URI resolution; source reachability is input-dependent.",
+            "refs": [
+              {
+                "file": "packages/adt-cli/src/lib/commands/source.ts",
+                "symbol": "sourceCommand"
+              }
+            ]
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          },
+          "delete": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No built-in generic typed-object lifecycle operation is exposed.",
+            "refs": []
+          }
+        },
+        "mcp": {
+          "read": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `get_object`/`get_source` can resolve and read objects without typed object semantics.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/get-object.ts",
+                "symbol": "registerGetObjectTool"
+              },
+              {
+                "file": "packages/adt-mcp/src/lib/tools/get-source.ts",
+                "symbol": "registerGetSourceTool"
+              }
+            ]
+          },
+          "write": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `update_source` can attempt a source/main write after URI resolution; source reachability is input-dependent.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/update-source.ts",
+                "symbol": "registerUpdateSourceTool"
+              }
+            ]
+          },
+          "create": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No generic create fallback exists.",
+            "refs": []
+          },
+          "delete": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "`delete_object` falls back to direct DELETE after URI resolution for types outside its typed dispatch.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/delete-object.ts",
+                "symbol": "deleteByResolvedUri"
+              }
+            ]
+          },
+          "activate": {
+            "state": "generic-fallback",
+            "evidence": ["source"],
+            "summary": "Generic `activate_object` activates resolved object references without per-type semantics.",
+            "refs": [
+              {
+                "file": "packages/adt-mcp/src/lib/tools/activate-object.ts",
+                "symbol": "registerActivateObjectTool"
+              }
+            ]
+          }
+        },
+        "sdk": {
+          "read": {
+            "state": "native",
+            "evidence": ["source"],
+            "summary": "Typed ADK object model exposes a load/read path.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+                "symbol": "AdkFunctionInclude",
                 "note": "ADK registration and model-class source evidence."
               }
             ]
+          },
+          "write": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK write path was identified.",
+            "refs": []
+          },
+          "create": {
+            "state": "native",
+            "evidence": ["source"],
+            "summary": "Typed static ADK create factory exists.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+                "symbol": "AdkFunctionInclude",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
+          },
+          "delete": {
+            "state": "native",
+            "evidence": ["source"],
+            "summary": "Typed static ADK delete operation exists.",
+            "refs": [
+              {
+                "file": "packages/adk/src/objects/repository/fugr/finc/finc.model.ts",
+                "symbol": "AdkFunctionInclude",
+                "note": "ADK registration and model-class source evidence."
+              }
+            ]
+          },
+          "activate": {
+            "state": "unsupported",
+            "evidence": ["none"],
+            "summary": "No typed ADK activation path was identified.",
+            "refs": []
           }
         },
         "rest": {
@@ -26763,5 +26999,5 @@
       "fileFormat": {}
     }
   ],
-  "contentDigest": "820f08d618f657cd90819189a5750d91422e0e180b598bc52e3fb9b5687c1062"
+  "contentDigest": "d179484a4c71a8b9fa7f0f120af100ecdf234e0464c7c3dfa452fff0a5269d5f"
 }

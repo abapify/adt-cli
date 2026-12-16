@@ -49,22 +49,32 @@ function createMockFincludesContract() {
 
 function createCtx() {
   const fincludes = createMockFincludesContract();
+  const objectstructure = vi
+    .fn()
+    .mockResolvedValue(
+      [
+        '<objectStructureElement type="FUGR/I" adtcore:name="LZFG_DEMOTOP"/>',
+        '<objectStructureElement adtcore:name="SAPLZFG_DEMO" type="FUGR/I"/>',
+        '<objectStructureElement type="FUGR/I" adtcore:name="LZFG_DEMOF01"/>',
+        '<objectStructureElement type="FUGR/FF" adtcore:name="ZFM_DEMO_CALC"/>',
+      ].join(''),
+    );
   const ctx = {
     client: {
       adt: {
         functions: {
-          groups: { fincludes },
+          groups: { fincludes, objectstructure },
         },
         activation: {
           activate: { post: vi.fn().mockResolvedValue({}) },
         },
       },
-      services: {} as any,
-      fetch: vi.fn(),
+      services: {},
+      fetch: vi.fn().mockResolvedValue(undefined),
       clearETag: vi.fn(),
-    } as any,
+    },
   } as unknown as AdkContext;
-  return { ctx, fincludes };
+  return { ctx, fincludes, objectstructure };
 }
 
 describe('AdkFunctionInclude', () => {
@@ -135,6 +145,63 @@ describe('AdkFunctionInclude', () => {
     expect(fincludes.source.main.get).toHaveBeenCalledWith(
       'ZFG_DEMO',
       'LZFG_DEMOF01',
+    );
+  });
+
+  it('fails closed when no parent group name is known', async () => {
+    const { ctx } = createCtx();
+    const obj = new AdkFunctionInclude(ctx, 'LZFG_DEMOF01');
+    expect(() => obj.objectUri).toThrow(/no parent function group name/);
+    await expect(obj.getSource()).rejects.toThrow(
+      /no parent function group name/,
+    );
+    await expect(obj.load()).rejects.toThrow(/no parent function group name/);
+  });
+
+  it('saveMainSource invalidates the cached source', async () => {
+    const { ctx, fincludes } = createCtx();
+    fincludes.source.main.get
+      .mockResolvedValueOnce('OLD SOURCE')
+      .mockResolvedValueOnce('NEW SOURCE');
+    const obj = new AdkFunctionInclude(ctx, 'ZFG_DEMO', 'LZFG_DEMOF01');
+    await expect(obj.getSource()).resolves.toBe('OLD SOURCE');
+    await obj.saveMainSource('NEW SOURCE');
+    await expect(obj.getSource()).resolves.toBe('NEW SOURCE');
+    expect(fincludes.source.main.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('listInGroup discovers custom includes excluding TOP/SAPL', async () => {
+    const { ctx, objectstructure } = createCtx();
+    await expect(
+      AdkFunctionInclude.listInGroup('ZFG_DEMO', ctx),
+    ).resolves.toEqual(['lzfg_demof01']);
+    expect(objectstructure).toHaveBeenCalledWith('ZFG_DEMO');
+  });
+
+  it('create POSTs the skeleton through the options-object API', async () => {
+    const { ctx, fincludes } = createCtx();
+    // First existence check reports 404 so save() takes the POST path;
+    // later reads resolve the created metadata.
+    fincludes.get.mockRejectedValueOnce(new Error('404 Not Found'));
+    const include = await AdkFunctionInclude.create({
+      groupName: 'zfg_demo',
+      name: 'lzfg_demof01',
+      description: 'Demo include',
+      transport: 'DEVK900101',
+      ctx,
+    });
+    expect(include.name).toBe('LZFG_DEMOF01');
+    expect(include.groupName).toBe('ZFG_DEMO');
+    expect(fincludes.post).toHaveBeenCalledWith(
+      'ZFG_DEMO',
+      { corrNr: 'DEVK900101' },
+      {
+        abapFunctionGroupInclude: {
+          name: 'LZFG_DEMOF01',
+          type: 'FUGR/I',
+          description: 'Demo include',
+        },
+      },
     );
   });
 

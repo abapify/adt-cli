@@ -13,7 +13,7 @@ This page is generated evidence, not a hand-maintained support promise. It shows
 No live SAP validation was performed. Source-backed support is not runtime-verified support. Mock or fixture evidence is not live SAP evidence. Generic fallback is not typed UX. AFF round-trip evidence is file-format evidence only and never proves ADT create/read/write/delete/activate reachability.
 :::
 
-Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `820f08d618f657cd90819189a5750d91422e0e180b598bc52e3fb9b5687c1062`.
+Download the machine-readable artifact: [compatibility-matrix.json](/compatibility-matrix.json). Content digest: `d179484a4c71a8b9fa7f0f120af100ecdf234e0464c7c3dfa452fff0a5269d5f`.
 
 ## Legend
 
@@ -33,11 +33,11 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 
 | Fact                                   | Value                  |
 | -------------------------------------- | ---------------------- |
-| Rows in union universe                 | 103                    |
-| Rows with ADK registration             | 38                     |
+| Rows in union universe                 | 104                    |
+| Rows with ADK registration             | 39                     |
 | Rows with passing AFF fixture examples | 85                     |
 | AFF covered types reported by input    | 85/87                  |
-| Native operation/surface cells         | 230                    |
+| Native operation/surface cells         | 233                    |
 | Live SAP evidence                      | Absent — not validated |
 
 ## Object matrix
@@ -98,7 +98,8 @@ Evidence levels are `none`, `source`, `fixture`, `mock`, and `live`. `live` is e
 | `EVTB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `EVTO`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `FUGR`     | dedicated         | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ●———— |
-| `FUGR/FF`  | —                 | ●●●●● | ●◐●●◐ | ●○●●○   | ◐———— | ◐———— |
+| `FUGR/FF`  | —                 | ●●●●● | ●◐●●◐ | ●—●●—   | ◐———— | ◐———— |
+| `FUGR/I`   | —                 | ◐◐——— | ◐◐—◐◐ | ●—●●—   | ◐———— | ◐———— |
 | `GSMP`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |
 | `HTTP`     | unverified        | ◐◐——— | ◐◐—◐◐ | ●————   | ◐———— | ◐———— |
 | `ILMB`     | generic-roundtrip | ◐◐——— | ◐◐—◐◐ | —————   | ◐———— | ◐———— |

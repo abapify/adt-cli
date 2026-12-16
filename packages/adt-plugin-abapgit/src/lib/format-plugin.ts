@@ -34,6 +34,49 @@ type ParsedFilename = NonNullable<ReturnType<typeof parseAbapGitFilename>>;
  * sources; FUGR custom includes are recognized per call from their
  * `include:`-prefixed keys (no shared module state).
  */
+/** `true` when the parsed FUGR filename is the group's TOP include. */
+function isFugrTopInclude(parsed: ParsedFilename, suffix: string): boolean {
+  return (
+    parsed.type.toLowerCase() === 'fugr' &&
+    suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
+  );
+}
+
+/**
+ * Custom embedded FUGR includes carry the unambiguous `include:<name>`
+ * source component, derived per call from the explicit sources, so they
+ * never alias a function-module component of the same bare filename
+ * suffix. FUGR files materialized without explicit sources (live
+ * discovery) have no `include:` keys to derive from and keep the bare
+ * suffix component, exactly like function modules.
+ */
+function fugrIncludeSourceComponent(
+  parsed: ParsedFilename,
+  suffix: string,
+  sources?: Readonly<Record<string, string>>,
+): string | undefined {
+  const fugrType = parsed.type.toLowerCase();
+  if (fugrType !== 'fugr' && fugrType !== 'fugs') return undefined;
+  return fugrCustomIncludeComponent(suffix, sources);
+}
+
+/** Source component for PROG text-pool `.properties` files, if textual. */
+function textPoolSourceComponent(
+  parsed: ParsedFilename,
+  suffix: string,
+): string | undefined {
+  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
+  if (parsed.extension !== 'properties' || !textPoolMatch) return undefined;
+  const segment = textPoolMatch[1]?.toLowerCase();
+  if (!segment) {
+    throw new FormatMaterializationError(
+      'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
+      'The text-pool filename parser produced no part segment.',
+    );
+  }
+  return segment === 'texts' ? 'symbols' : segment;
+}
+
 export function classifyFile(
   parsed: ParsedFilename,
   handler: FormatHandler,
@@ -51,40 +94,18 @@ export function classifyFile(
     return { role: 'source', sourceComponent: 'main' };
   }
 
-  if (
-    parsed.type.toLowerCase() === 'fugr' &&
-    suffix.toLowerCase() === `l${parsed.name.toLowerCase()}top`
-  ) {
+  if (isFugrTopInclude(parsed, suffix)) {
     return { role: 'source', sourceComponent: 'main' };
   }
 
-  // Custom embedded FUGR includes carry the unambiguous `include:<name>`
-  // source component, derived per call from the explicit sources, so they
-  // never alias a function-module component of the same bare filename
-  // suffix. FUGR files materialized without explicit sources (live
-  // discovery) have no `include:` keys to derive from and keep the bare
-  // suffix component, exactly like function modules.
-  const fugrType = parsed.type.toLowerCase();
-  if (fugrType === 'fugr' || fugrType === 'fugs') {
-    const includeComponent = fugrCustomIncludeComponent(suffix, sources);
-    if (includeComponent) {
-      return { role: 'source', sourceComponent: includeComponent };
-    }
+  const includeComponent = fugrIncludeSourceComponent(parsed, suffix, sources);
+  if (includeComponent) {
+    return { role: 'source', sourceComponent: includeComponent };
   }
 
-  const textPoolMatch = /^(texts|selections|headings)\.[a-z]{2}$/i.exec(suffix);
-  if (parsed.extension === 'properties' && textPoolMatch) {
-    const segment = textPoolMatch[1]?.toLowerCase();
-    if (!segment) {
-      throw new FormatMaterializationError(
-        'FORMAT_SOURCE_COMPONENT_UNSUPPORTED',
-        'The text-pool filename parser produced no part segment.',
-      );
-    }
-    return {
-      role: 'source',
-      sourceComponent: segment === 'texts' ? 'symbols' : segment,
-    };
+  const textPoolComponent = textPoolSourceComponent(parsed, suffix);
+  if (textPoolComponent) {
+    return { role: 'source', sourceComponent: textPoolComponent };
   }
 
   const sourceComponent = handler.suffixToSourceKey?.[suffix] ?? suffix;

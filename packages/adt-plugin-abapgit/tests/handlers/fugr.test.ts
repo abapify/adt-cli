@@ -204,6 +204,43 @@ describe('FUGR custom embedded includes', () => {
     });
   });
 
+  it('stores include sources under lowercase keys and preserves empty sources', () => {
+    const obj: Record<string, unknown> = {
+      name: 'ZFG_DEMO',
+      _includeNames: ['LZFG_DEMOF01'],
+    };
+    fugrHandler!.setSources?.(
+      obj as never,
+      {
+        Lzfg_DemoF01: '',
+        lzfg_demotop: TOP_SOURCE,
+      } as never,
+    );
+
+    assert.equal(obj._pendingSource, TOP_SOURCE);
+    assert.deepEqual(obj._pendingIncludeSources, { lzfg_demof01: '' });
+  });
+
+  it('propagates include discovery failures instead of returning an empty list', async () => {
+    await assert.rejects(
+      discoverFunctionGroupIncludes({
+        name: 'ZFG_DEMO',
+        client: {
+          adt: {
+            functions: {
+              groups: {
+                objectstructure: async () => {
+                  throw new Error('objectstructure unavailable');
+                },
+              },
+            },
+          },
+        },
+      } as never),
+      /objectstructure unavailable/,
+    );
+  });
+
   it('discovery skips the system TOP and SAPL includes', async () => {
     const objectStructure = [
       '<objectStructureElement type="FUGR/I" adtcore:name="LZFG_DEMOTOP"/>',
@@ -277,6 +314,40 @@ describe('FUGR custom embedded includes', () => {
     assert.equal(
       (group as unknown as { _pendingSource?: string })._pendingSource,
       TOP_SOURCE,
+    );
+  });
+
+  it('preserves an empty include source through deserialize', async () => {
+    const serialized = await fugrHandler!.serialize(
+      fugrObject('ZFG_DEMO') as never,
+      {
+        sources: {
+          main: TOP_SOURCE,
+          'include:lzfg_demof01': '',
+        },
+      },
+    );
+    assert.ok(
+      serialized.some(
+        (file) =>
+          file.path === 'zfg_demo.fugr.lzfg_demof01.abap' &&
+          file.content === '',
+      ),
+      'empty include source file should be written',
+    );
+
+    const objects = [];
+    for await (const obj of deserialize(
+      treeFromFiles(serialized),
+      {} as never,
+    )) {
+      objects.push(obj);
+    }
+    const include = objects.find((obj) => obj instanceof AdkFunctionInclude);
+    assert.ok(include, 'deserializer should yield the FUGR/I child');
+    assert.equal(
+      (include as unknown as { _pendingSource?: string })._pendingSource,
+      '',
     );
   });
 });

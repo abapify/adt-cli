@@ -2068,6 +2068,146 @@ describe('buildTransportSourceManifest', () => {
     ]);
   });
 
+  it('does not accept a bare group-URI search hit that names a different include', async () => {
+    const object = transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockResolvedValue({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'LOTHERF01',
+            uri: '/sap/bc/adt/functions/groups/zfg_demo',
+          },
+        ],
+      },
+    });
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'REPS_SOURCE_OWNER_UNRESOLVED',
+        }),
+      }),
+    ]);
+  });
+
+  it('reports a statusless quick-search network failure as OBJECT_METADATA_HTTP_ERROR', async () => {
+    const object = transportObject({
+      name: 'LZFG_DEMOF01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      includeReferenceUri: false,
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900002']);
+    const { ctx, quickSearch } = contextWithVersions(vi.fn());
+    quickSearch.mockRejectedValue(new Error('ECONNRESET network unreachable'));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(functionIncludeGetMock).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: expect.objectContaining({
+          code: 'OBJECT_METADATA_HTTP_ERROR',
+        }),
+      }),
+    ]);
+  });
+
+  it('propagates the CTS deletion flag of a FUGR/I leaf into deleted-version selection', async () => {
+    const object = transportObject({
+      name: 'LZFGT01',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      deleted: true,
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgt01',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG', 'LZFGT01');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        component: expect.objectContaining({ id: 'include:lzfgt01' }),
+        changeKind: 'deleted',
+        exact: true,
+        base,
+      }),
+    ]);
+    expect(manifest.entries[0]).not.toMatchObject({ changeKind: 'modified' });
+  });
+
+  it("keeps the 'main' component id for the group's system TOP include leaf", async () => {
+    const object = transportObject({
+      name: 'LZFGTOP',
+      type: 'REPS',
+      pgmid: 'LIMU',
+      wbtype: 'FUGR/I',
+      objectUri: '/sap/bc/adt/functions/groups/zfg/includes/lzfgtop',
+      metadata: rootSourceMetadata(),
+    });
+    functionIncludeObject('ZFG', 'LZFGTOP');
+    mockResolution([object], ['DEVK900002']);
+    const head = version('00002', 0, ['DEVK900002']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900002'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toEqual([
+      expect.objectContaining({
+        component: expect.objectContaining({ id: 'main' }),
+        changeKind: 'modified',
+        exact: true,
+        base,
+        head,
+      }),
+    ]);
+  });
+
   it('matches a standalone include with a contextRef against its PROG/I source type selector', async () => {
     const object = transportObject({
       name: 'ZPROG_TOP',
@@ -2627,6 +2767,12 @@ describe('buildTransportSourceManifest', () => {
     const { ctx, quickSearch } = contextWithVersions(
       vi.fn().mockResolvedValue([head]),
     );
+    // An answered search without a corroborating hit keeps the leaf
+    // fail-closed as unresolved (a failed search would instead surface
+    // as OBJECT_METADATA_HTTP_ERROR).
+    quickSearch.mockResolvedValue({
+      objectReferences: { objectReference: [] },
+    });
 
     const manifest = await buildTransportSourceManifest(
       ['DEVK900101'],
