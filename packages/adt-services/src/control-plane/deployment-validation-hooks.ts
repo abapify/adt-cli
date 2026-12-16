@@ -27,8 +27,7 @@ function hookDataPropertyValid(
   descriptor: PropertyDescriptor | undefined,
 ): boolean {
   if (descriptor?.enumerable !== true) return false;
-  if (descriptor.get !== undefined) return false;
-  return descriptor.set === undefined;
+  return 'value' in descriptor;
 }
 
 function hookHasClosedShape(
@@ -174,7 +173,7 @@ function hookStatusCheck(
 
 function silenceRejectedPromise(value: unknown): void {
   if (utilTypes.isPromise(value)) {
-    value.catch(() => undefined);
+    void Promise.prototype.then.call(value, undefined, () => undefined);
   }
 }
 

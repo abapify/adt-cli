@@ -473,6 +473,49 @@ export class ControlPlaneBundleRuntime {
     return generation <= this.#highestObserved.generation;
   }
 
+  #rollbackRejectionResult(
+    success: ValidatedControlPlaneBundle,
+    failure: ControlPlaneContractError,
+  ): ControlPlaneBundleActivationResult {
+    const report = finalizeReport({
+      ...optionalField(
+        'environmentFingerprint',
+        this.#options.environmentFingerprint,
+      ),
+      success,
+      failure,
+      hasFailure: true,
+    });
+    const auditCapture = captureBundleLifecycleEvidence({
+      runtime: this.#options,
+      report,
+      action: 'rejection',
+      rejectionCode: failure.code,
+      mutatedRuntime: false,
+    });
+    return Object.freeze({
+      activated: false,
+      report,
+      rejectionCode: failure.code,
+      ...(auditCapture ? { auditCapture } : {}),
+    });
+  }
+
+  #rollbackMetadataRejection(
+    success: ValidatedControlPlaneBundle,
+    requireHigherObservedGeneration: boolean,
+  ): ControlPlaneBundleActivationResult | undefined {
+    if (!requireHigherObservedGeneration) return undefined;
+    if (success.bundle.rollback !== undefined) return undefined;
+    return this.#rollbackRejectionResult(
+      success,
+      new ControlPlaneContractError(
+        'CP_ROLLBACK_METADATA_REQUIRED',
+        'Rollback activation requires rollback target metadata in the newly issued bundle.',
+      ),
+    );
+  }
+
   #rollbackReplayRejection(
     success: ValidatedControlPlaneBundle,
     requireHigherObservedGeneration: boolean,
@@ -485,32 +528,13 @@ export class ControlPlaneBundleRuntime {
     ) {
       return undefined;
     }
-    const replayFailure = new ControlPlaneContractError(
-      'CP_ROLLBACK_GENERATION_NOT_FORWARD',
-      'Rollback activation requires a newly issued generation above the latest observed generation at commit time.',
-    );
-    const report = finalizeReport({
-      ...optionalField(
-        'environmentFingerprint',
-        this.#options.environmentFingerprint,
-      ),
+    return this.#rollbackRejectionResult(
       success,
-      failure: replayFailure,
-      hasFailure: true,
-    });
-    const auditCapture = captureBundleLifecycleEvidence({
-      runtime: this.#options,
-      report,
-      action: 'rejection',
-      rejectionCode: replayFailure.code,
-      mutatedRuntime: false,
-    });
-    return Object.freeze({
-      activated: false,
-      report,
-      rejectionCode: replayFailure.code,
-      ...(auditCapture ? { auditCapture } : {}),
-    });
+      new ControlPlaneContractError(
+        'CP_ROLLBACK_GENERATION_NOT_FORWARD',
+        'Rollback activation requires a newly issued generation above the latest observed generation at commit time.',
+      ),
+    );
   }
 
   #activateBundleAt(
@@ -531,6 +555,11 @@ export class ControlPlaneBundleRuntime {
         candidate,
         validationInput,
       );
+      const metadataRejection = this.#rollbackMetadataRejection(
+        success,
+        requireHigherObservedGeneration,
+      );
+      if (metadataRejection !== undefined) return metadataRejection;
       const replayRejection = this.#rollbackReplayRejection(
         success,
         requireHigherObservedGeneration,

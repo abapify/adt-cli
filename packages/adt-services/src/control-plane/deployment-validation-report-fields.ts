@@ -826,6 +826,7 @@ export function validatePostflight(input: unknown, path: string): void {
       'activationValidationReportDigest',
       'authorityState',
       'authorityEvidenceStatus',
+      'authorityObservedAt',
       'auditCaptureState',
       'rollbackAvailability',
       'failureBoundary',
@@ -842,6 +843,9 @@ export function validatePostflight(input: unknown, path: string): void {
   );
   optionalDigestField(input, 'bundleDigest', path);
   optionalDigestField(input, 'activationValidationReportDigest', path);
+  if (ownFieldValue(input, 'authorityObservedAt') !== undefined) {
+    requireTimestampField(input, 'authorityObservedAt', path);
+  }
   validatePostflightEnums(input, path);
   validateFailureBoundary(ownFieldValue(input, 'failureBoundary'), path);
   validatePostflightArtifactFields(input, path);

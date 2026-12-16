@@ -85,9 +85,13 @@ function assertBoundedWorkflowReportData(
 function assertNoExplicitUndefined(
   value: unknown,
   path: string,
-  seen = new Set<object>(),
   depth = 0,
+  state = { seen: new Set<object>(), remaining: 2048 },
 ): void {
+  state.remaining -= 1;
+  if (state.remaining < 0) {
+    workflowReportInputError('CP_WORKFLOW_REPORT_UNBOUNDED_INPUT', path);
+  }
   if (value === undefined) {
     workflowError(
       'CP_WORKFLOW_REPORT_UNDEFINED_VALUE',
@@ -96,15 +100,15 @@ function assertNoExplicitUndefined(
   }
   assertBoundedWorkflowReportData(value, path, depth);
   if (typeof value !== 'object' || value === null) return;
-  if (seen.has(value)) return;
-  seen.add(value);
+  if (state.seen.has(value)) return;
+  state.seen.add(value);
   for (const [key, item] of ownDataEntries(value)) {
     const separator = Array.isArray(value) ? '/' : '.';
     assertNoExplicitUndefined(
       item,
       `${path}${separator}${String(key)}`,
-      seen,
       depth + 1,
+      state,
     );
   }
 }
@@ -376,6 +380,31 @@ function postflightAuthorityContradiction(): never {
   );
 }
 
+const POSTFLIGHT_AUTHORITY_CODES: ReadonlySet<string> = new Set(
+  [...POSTFLIGHT_AUTHORITY_EXPECTATIONS.values()].map((item) => item.code),
+);
+
+function postflightAuthorityEvidenceMatches(input: {
+  readonly receipt: ControlPlaneDeploymentValidationPostflightReceipt;
+  readonly expected: {
+    readonly code: string;
+    readonly status: string;
+    readonly authorityState: string;
+  };
+  readonly check: Record<string, unknown>;
+}): boolean {
+  if (input.check.code !== input.expected.code) return false;
+  if (input.check.status !== input.expected.status) return false;
+  return input.receipt.authorityState === input.expected.authorityState;
+}
+
+function postflightAuthorityBoundaryMissing(
+  receipt: ControlPlaneDeploymentValidationPostflightReceipt,
+): boolean {
+  if (receipt.authorityEvidenceStatus === 'fail') return false;
+  return receipt.authorityObservedAt === undefined;
+}
+
 function validatePostflightAuthorityConsistency(
   receipt: ControlPlaneDeploymentValidationPostflightReceipt,
   postflightStage: Record<string, unknown> | undefined,
@@ -386,13 +415,51 @@ function validatePostflightAuthorityConsistency(
   if (expected === undefined) postflightAuthorityContradiction();
   const checks = postflightStage?.checks as
     readonly Record<string, unknown>[] | undefined;
-  const matching = checks?.filter((check) => check.code === expected.code);
+  const matching = checks?.filter((check) =>
+    POSTFLIGHT_AUTHORITY_CODES.has(check.code as string),
+  );
   if (matching?.length !== 1) postflightAuthorityContradiction();
-  if (matching[0].status !== expected.status) {
+  if (
+    !postflightAuthorityEvidenceMatches({
+      receipt,
+      expected,
+      check: matching[0],
+    }) ||
+    postflightAuthorityBoundaryMissing(receipt)
+  ) {
     postflightAuthorityContradiction();
   }
-  if (receipt.authorityState !== expected.authorityState) {
-    postflightAuthorityContradiction();
+}
+
+function stageBundleArtifact(
+  stage: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const artifacts = stage?.artifacts as readonly Record<string, unknown>[];
+  const bundleArtifacts = artifacts.filter(
+    (artifact) => artifact.artifactType === 'bundle',
+  );
+  if (bundleArtifacts.length !== 1) return undefined;
+  return bundleArtifacts[0];
+}
+
+function validateActivatedBundleBinding(
+  stages: readonly Record<string, unknown>[],
+  activation: ControlPlaneDeploymentValidationActivationReceipt,
+): void {
+  const artifact = activation.artifact;
+  if (!activation.activated || artifact === undefined) return;
+  for (const index of [0, 1, 3] as const) {
+    const bundleArtifact = stageBundleArtifact(stages.at(index));
+    if (
+      bundleArtifact?.generation === artifact.generation &&
+      bundleArtifact.digest === artifact.digest
+    ) {
+      continue;
+    }
+    workflowError(
+      'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      'successful activation artifact must match the bundle artifact evidence in preflight, rehearsal, and activation stages.',
+    );
   }
 }
 
@@ -601,6 +668,7 @@ function validateCrossReportConsistency(
   const activation =
     input.activation as ControlPlaneDeploymentValidationActivationReceipt;
   validateActivationStageConsistency(stages, activation);
+  validateActivatedBundleBinding(stages, activation);
   validateExpiryConsistency(input, activation);
   validatePostflightWorkflowConsistency(input, stages, activation);
   validateRollbackWorkflowConsistency(
@@ -648,7 +716,6 @@ export function validateControlPlaneDeploymentValidationWorkflowReport(
   input: unknown,
 ): ControlPlaneDeploymentValidationWorkflowReport {
   assertRecord(input, 'workflowReport');
-  assertNoExplicitUndefined(input, 'workflowReport');
   assertExactKeys(
     input,
     [
@@ -669,6 +736,7 @@ export function validateControlPlaneDeploymentValidationWorkflowReport(
     ],
     'workflowReport',
   );
+  assertNoExplicitUndefined(input, 'workflowReport');
   validateWorkflowReportSchemaVersion(input);
   const operation = requireEnumField(
     input,

@@ -20,9 +20,15 @@ The implementation SHALL provide a strict `control-plane-deployment-validation-w
 
 #### Scenario: Report consistency binds gates, postflight, pins, and absent optional fields
 
-- **GIVEN** a report whose gate admits activation without passing preflight/rehearsal evidence, whose successful activation artifact starts at/after expiry, whose postflight digest or authority receipt disagrees with stage evidence, whose activated rollback lacks external pins, or whose optional field is explicitly `undefined`
+- **GIVEN** a report whose gate admits activation without passing preflight/rehearsal evidence, whose successful activation artifact starts at/after expiry or disagrees with prerequisite stage bundle artifacts, whose postflight digest or authority receipt disagrees with stage evidence, whose activated rollback lacks external pins, or whose optional field is explicitly `undefined`
 - **WHEN** the strict workflow report validator runs
 - **THEN** the report is rejected loudly rather than canonicalized as valid evidence
+
+#### Scenario: Hostile report input remains bounded deterministic data
+
+- **GIVEN** a report carrying accessor properties or deeply nested hostile input under recognized evidence fields
+- **WHEN** strict validation runs
+- **THEN** accessors are rejected as non-data input and traversal remains bounded before canonicalization
 
 #### Scenario: Sensitive runtime input is absent by construction
 
@@ -85,6 +91,12 @@ Preflight SHALL use the same strict bundle validation semantics as runtime activ
 - **THEN** all rehearsal mutations exist only inside the clone
 - **THEN** production current and highest-observed state remain unchanged by rehearsal itself
 
+#### Scenario: Canary authority-read failure is classified evidence
+
+- **GIVEN** isolated clone activation succeeds but reading clone authority evidence throws
+- **WHEN** canary evidence is evaluated
+- **THEN** the canary stage fails closed with unavailable authority classification rather than escaping as an uncaught workflow exception
+
 #### Scenario: Signed required gates fail closed per operation
 
 - **GIVEN** signed validation policy requiring a gate that the selected deployment or rollback operation cannot produce
@@ -129,12 +141,25 @@ Production activation SHALL delegate to existing atomic `ControlPlaneBundleRunti
 - **GIVEN** rehearsal passed for a validated candidate and activation evidence
 - **WHEN** a hook mutates the caller-owned candidate or evidence objects before production activation
 - **THEN** production activation remains bound to the immutable snapshot that passed rehearsal
+- **THEN** evidence that cannot be represented consistently as cloneable contract data fails before rehearsal rather than passing preflight and failing only at commit
+
+#### Scenario: One captured runtime serves every workflow stage
+
+- **GIVEN** a mutable workflow input object whose runtime property is reassigned during audit or hook execution
+- **WHEN** the workflow runs
+- **THEN** preflight, rehearsal, activation, postflight, and audit capture remain bound to the single runtime captured at workflow entry
 
 #### Scenario: Authority evidence is refreshed after postflight hooks
 
 - **GIVEN** production activation succeeds and a postflight hook completes
 - **WHEN** authority availability changes during hook execution or authority reading fails
 - **THEN** final postflight evidence is refreshed or classified unavailable without losing the true activation mutation boundary
+
+#### Scenario: Postflight authority evidence carries its observation boundary
+
+- **WHEN** postflight authority evidence is available
+- **THEN** the receipt carries the process-local observation time used for that authority check
+- **THEN** later audit-capture delay is not represented as proof of authority at report return time
 
 ### Requirement: Rollback is rehearsal-first monotonic and non-resurrecting
 
@@ -146,6 +171,12 @@ Rollback SHALL first use non-mutating rehearsal evidence. Only a rehearsed, newl
 - **WHEN** rollback workflow runs
 - **THEN** generation validation rejects the candidate
 - **THEN** no superseded generation is reactivated and production runtime state remains unchanged
+
+#### Scenario: Rollback runtime entry requires rollback metadata
+
+- **GIVEN** a caller invokes the public rollback activation entry point directly with a bundle lacking rollback target metadata
+- **WHEN** rollback commit validation runs
+- **THEN** the candidate is rejected before mutation even if its generation is forward-moving
 
 #### Scenario: Rollback replay is not forward progress
 

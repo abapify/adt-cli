@@ -427,7 +427,17 @@ function canaryAuthorityCheck(
       'mock',
     );
   }
-  const authority = rehearsal.currentAuthority();
+  let authority: ReturnType<typeof rehearsal.currentAuthority>;
+  try {
+    authority = rehearsal.currentAuthority();
+  } catch {
+    return workflowCheck(
+      'CP_WORKFLOW_CANARY_AUTHORITY_UNAVAILABLE',
+      'fail',
+      'Isolated clone does not expose current process-local authority evidence after activation.',
+      'mock',
+    );
+  }
   if (authority?.digest === activation.activation?.digest) {
     return workflowCheck(
       'CP_WORKFLOW_CANARY_AUTHORITY_READY',
@@ -720,17 +730,22 @@ function authorityReceipt(input: {
   readonly activation: ControlPlaneBundleActivationResult;
 }): Pick<
   ControlPlaneDeploymentValidationPostflightReceipt,
-  'authorityState' | 'authorityEvidenceStatus'
+  'authorityState' | 'authorityEvidenceStatus' | 'authorityObservedAt'
 > {
   let authority: ReturnType<
     ControlPlaneDeploymentValidationWorkflowInput['runtime']['currentAuthority']
   >;
+  let authorityObservedAt: string | undefined;
+  const observedAt = () =>
+    authorityObservedAt === undefined ? {} : { authorityObservedAt };
   try {
-    authority = input.runtime.currentAuthority();
+    authorityObservedAt = input.runtime.currentTime();
+    authority = input.runtime.currentAuthority(authorityObservedAt);
   } catch {
     return Object.freeze({
       authorityState: 'unavailable' as const,
       authorityEvidenceStatus: 'fail' as const,
+      ...observedAt(),
     });
   }
   const activatedDigest = input.activation.activation?.digest;
@@ -738,17 +753,20 @@ function authorityReceipt(input: {
     return Object.freeze({
       authorityState: 'current_bundle_authority' as const,
       authorityEvidenceStatus: 'pass' as const,
+      ...observedAt(),
     });
   }
   if (authority === undefined) {
     return Object.freeze({
       authorityState: 'safe_baseline' as const,
       authorityEvidenceStatus: 'unenforced' as const,
+      ...observedAt(),
     });
   }
   return Object.freeze({
     authorityState: 'unavailable' as const,
     authorityEvidenceStatus: 'fail' as const,
+    ...observedAt(),
   });
 }
 
@@ -1019,23 +1037,24 @@ function runWorkflow(
   input: ControlPlaneDeploymentValidationWorkflowInput,
 ): ControlPlaneDeploymentValidationWorkflowReport {
   const hooks = validateHooks(input.hooks);
-  const evaluatedAt = input.runtime.currentTime();
-  const validation = input.runtime.validateCandidate(
-    candidate,
+  const runtime = input.runtime;
+  const evaluatedAt = runtime.currentTime();
+  const candidateSnapshot = snapshotWorkflowData(candidate);
+  const activationEvidenceSnapshot = snapshotWorkflowData(
     input.activationEvidence,
   );
+  const validation = runtime.validateCandidate(
+    candidateSnapshot,
+    activationEvidenceSnapshot,
+  );
   requireSafeEnvironmentFingerprint(validation.report.environmentFingerprint);
-  const inputSnapshot = validation.validatedCandidate
-    ? Object.freeze({
-        candidate: snapshotWorkflowData(candidate),
-        activationEvidence: snapshotWorkflowData(input.activationEvidence),
-      })
-    : Object.freeze({
-        candidate,
-        activationEvidence: input.activationEvidence,
-      });
+  const inputSnapshot = Object.freeze({
+    candidate: candidateSnapshot,
+    activationEvidence: activationEvidenceSnapshot,
+  });
   const workflowInput = Object.freeze({
     ...input,
+    runtime,
     activationEvidence: inputSnapshot.activationEvidence,
   });
   const initialSubject = subjectFromCandidate(validation);
@@ -1046,7 +1065,7 @@ function runWorkflow(
       inputSnapshot.activationEvidence.rollbackValidation !== undefined,
   });
   const preflight = captureWorkflowStageAudit({
-    runtime: input.runtime,
+    runtime,
     stage: preflightWithoutAudit,
     action: 'preflight',
     subject: initialSubject,
@@ -1066,7 +1085,7 @@ function runWorkflow(
   });
   const gate = activationGateStage({ preflight, rehearsal });
   const activation = activationStage({
-    runtime: input.runtime,
+    runtime,
     candidate: inputSnapshot.candidate,
     activationEvidence: inputSnapshot.activationEvidence,
     gate,
@@ -1075,7 +1094,7 @@ function runWorkflow(
   const activationEvidence = activationReceipt(gate, activation.result);
   const postflight = postflightStageIfActivated({
     operation,
-    runtime: input.runtime,
+    runtime,
     activation,
     hooks,
     auditStages: Object.freeze([preflight, rehearsal, activation.stage]),
@@ -1085,7 +1104,7 @@ function runWorkflow(
     ...(activation.result ? { result: activation.result } : {}),
   });
   const postflightWithAudit = capturePostflightAuditIfRan({
-    runtime: input.runtime,
+    runtime,
     postflight,
     subject,
     environmentFingerprint: validation.report.environmentFingerprint,

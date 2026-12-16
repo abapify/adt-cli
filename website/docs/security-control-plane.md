@@ -365,18 +365,25 @@ gate and only through the existing atomic runtime activation behavior. Signed
 required validation gates are operation-aware: a gate the selected deployment
 or rollback operation cannot truthfully produce fails closed, and rollback
 metadata cannot enter the deployment canary path. Activation remains bound to
-the immutable candidate/evidence snapshot that passed rehearsal. Activation
+the immutable candidate/evidence snapshot that passed rehearsal; evidence that
+cannot be represented consistently as cloneable contract data fails before
+rehearsal rather than passing preflight and failing only at commit. One
+runtime reference captured at workflow entry serves rehearsal, activation,
+postflight, and audit evidence. Activation
 and postflight stages are explicitly `local_runtime` evidence, not
 static offline proof or live-service health. Postflight receipts expose actual
 process-local artifact, authority or safe-baseline, audit-capture, and
 rollback-availability evidence; authority evidence is refreshed after
-postflight hooks, missing core evidence is explicit, and authority-read
+postflight hooks and carries its process-local `authorityObservedAt`
+observation boundary, missing core evidence is explicit, and authority-read
 failure after mutation preserves the real no-undo boundary rather than becoming
 green. Typed rehearsal hooks
 can inject
 canary, postflight, and rollback-rehearsal failures for local testing. Their
-registrations and results must be closed immutable data; malformed or
-asynchronous results are invalid evidence, never pass evidence. Their
+registrations are copied into frozen validated entries before callbacks run;
+callers do not need to freeze registration objects themselves. Hook results
+must be closed synchronous data shapes; malformed or asynchronous results are
+invalid evidence, never pass evidence. Their
 failure evidence is classified and bounded, and it is never production health
 or live SAP evidence.
 
@@ -385,7 +392,9 @@ The workflow report contract is
 machine-checkable canonical JSON evidence with artifact generations, digests,
 schema versions, per-stage status/failure classifications, evidence classes,
 expiry/non-repeatability caveats, optional operator environment fingerprint,
-and fixed non-claims. It omits raw bundle payloads, source, credentials,
+and fixed non-claims. Strict validation rejects accessor/non-data properties
+and keeps hostile nested input within an explicit traversal budget before
+canonicalization. It omits raw bundle payloads, source, credentials,
 URLs, arbitrary tool input, unverified principal claims, and hook exception
 text. When the runtime audit capture hook is configured, the workflow uses
 the existing deployment-validation audit actions `preflight`, `canary`,
@@ -395,7 +404,9 @@ decisions.
 
 Rollback remains rehearsal-first and monotonic: only a newly issued
 higher-generation rollback bundle validated against external unexpired
-last-known-good pins may activate. A superseded generation is never
+last-known-good pins may activate. The public rollback runtime entry itself
+also rejects bundles without rollback target metadata before mutation. A
+superseded generation is never
 reactivated directly, expired last-known-good privilege is never resurrected,
 and rollback affects future control-plane admissions only. It does not undo
 SAP mutations, transport changes, object writes, or external side effects.

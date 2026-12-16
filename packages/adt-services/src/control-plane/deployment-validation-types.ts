@@ -107,6 +107,8 @@ export interface ControlPlaneDeploymentValidationPostflightReceipt {
   readonly authorityState:
     'current_bundle_authority' | 'safe_baseline' | 'unavailable';
   readonly authorityEvidenceStatus: 'pass' | 'fail' | 'unenforced';
+  /** Process-local time at which authority evidence was observed; absent when the authority read itself failed before sampling. */
+  readonly authorityObservedAt?: string;
   readonly auditCaptureState: 'not_configured' | 'captured' | 'capture_failed';
   readonly rollbackAvailability:
     'pinned_target_validated' | 'unenforced' | 'unavailable';

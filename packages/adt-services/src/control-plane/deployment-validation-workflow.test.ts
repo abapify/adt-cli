@@ -1238,6 +1238,182 @@ describe('control-plane deployment validation workflow', () => {
     );
   });
 
+  it('classifies canary authority-read failure without escaping the workflow', () => {
+    const fixture = createControlPlaneTestFixture();
+    let clockCalls = 0;
+    const clock = () => {
+      clockCalls += 1;
+      if (clockCalls >= 6) {
+        throw new Error('injected canary authority clock failure');
+      }
+      return CONTROL_PLANE_FIXTURE_NOW;
+    };
+    const runtime = createRuntime(fixture, clock);
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
+
+    expect(report.status).toBe('fail');
+    expect(stage(report, 'canary').failureCodes).toContain(
+      'CP_WORKFLOW_CANARY_AUTHORITY_UNAVAILABLE',
+    );
+    expect(report.activation.activated).toBe(false);
+  });
+
+  it('rejects direct rollback activation without rollback metadata', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+
+    const result = runtime.activateRollbackBundle(
+      deploymentCandidate(fixture),
+      activationEvidence(fixture),
+    );
+
+    expect(result.activated).toBe(false);
+    expect(result.rejectionCode).toBe('CP_ROLLBACK_METADATA_REQUIRED');
+    expect(runtime.state().current).toBeUndefined();
+  });
+
+  it('silences rejected promises even when their catch method is overridden', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const rejected = Promise.reject(new Error('overridden catch secret'));
+    Object.defineProperty(rejected, 'catch', {
+      value: () => rejected,
+    });
+    let unhandled = 0;
+    const onUnhandled = () => {
+      unhandled += 1;
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const report = runControlPlaneDeploymentValidationWorkflow(
+        deploymentCandidate(fixture),
+        {
+          runtime,
+          activationEvidence: activationEvidence(fixture),
+          hooks: [
+            {
+              hookId: 'overridden-catch-rejected-promise',
+              stage: 'canary',
+              run: () => rejected as unknown as { status: 'pass' },
+            },
+          ],
+        },
+      );
+
+      expect(stage(report, 'canary').failureCodes).toContain(
+        'CP_WORKFLOW_CANARY_HOOK_RESULT_INVALID',
+      );
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(unhandled).toBe(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('fails getter-backed activation evidence consistently before rehearsal', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    class GetterEvidence {
+      get lastSuccessfulSyncAt() {
+        return CONTROL_PLANE_FIXTURE_NOW;
+      }
+    }
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: new GetterEvidence() as unknown as ReturnType<
+          typeof activationEvidence
+        >,
+      },
+    );
+
+    expect(report.status).toBe('fail');
+    expect(stage(report, 'preflight').failureCodes).toContain(
+      'CP_RUNTIME_SYNC_EVIDENCE_REQUIRED',
+    );
+    expect(report.activation.activated).toBe(false);
+  });
+
+  it('keeps every workflow stage bound to the runtime captured at entry', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtimeB = createRuntime(fixture, time.clock);
+    const input = {
+      runtime: undefined as unknown as ControlPlaneBundleRuntime,
+      activationEvidence: activationEvidence(fixture),
+    };
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducerCapture(sink);
+    const mutatingCapture: ControlPlaneAuditCapture = {
+      capture: (payload, options) => {
+        input.runtime = runtimeB;
+        return producer.capture(payload, options);
+      },
+    };
+    const runtimeA = createRuntime(fixture, time.clock, mutatingCapture);
+    input.runtime = runtimeA;
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      input,
+    );
+
+    expect(report.activation.activated).toBe(true);
+    expect(runtimeA.state().current?.generation).toBe(7);
+    expect(runtimeB.state().current).toBeUndefined();
+  });
+
+  it('records the postflight authority observation boundary before audit capture delay', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducerCapture(sink);
+    const delayingCapture: ControlPlaneAuditCapture = {
+      capture: (payload, options) => {
+        const result = producer.capture(payload, options);
+        if (
+          payload.payloadFamily === 'deployment-validation' &&
+          payload.action === 'postflight'
+        ) {
+          time.set('2026-12-14T13:30:00Z');
+        }
+        return result;
+      },
+    };
+    const runtime = createRuntime(fixture, time.clock, delayingCapture);
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
+
+    expect(report.postflight).toMatchObject({
+      authorityState: 'current_bundle_authority',
+      authorityEvidenceStatus: 'pass',
+    });
+    expect(
+      (report.postflight as { authorityObservedAt?: string })
+        ?.authorityObservedAt,
+    ).toBe(CONTROL_PLANE_FIXTURE_NOW);
+  });
+
   it('strictly binds postflight, gate, authority, and undefined report evidence', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
@@ -1327,6 +1503,91 @@ describe('control-plane deployment validation workflow', () => {
     ).toThrowError(
       expect.objectContaining({
         code: 'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      }),
+    );
+
+    const accessorUndefined = structuredClone(report);
+    Object.defineProperty(accessorUndefined, 'environmentFingerprint', {
+      get: undefined,
+      set: undefined,
+      enumerable: true,
+      configurable: true,
+    });
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(accessorUndefined),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_CONTRACT_ACCESSOR_PROPERTY',
+      }),
+    );
+
+    const missingAuthorityBoundary = structuredClone(report);
+    delete (
+      missingAuthorityBoundary.postflight as { authorityObservedAt?: string }
+    ).authorityObservedAt;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        missingAuthorityBoundary,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+      }),
+    );
+
+    const duplicateAuthority = structuredClone(report);
+    (
+      (duplicateAuthority.stages[4] as unknown as { checks: unknown[] })
+        .checks as unknown[]
+    ).push({
+      code: 'CP_WORKFLOW_POSTFLIGHT_AUTHORITY_MISMATCH',
+      status: 'pass',
+      message: 'duplicate authority evidence',
+      evidenceClass: 'static',
+    });
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        duplicateAuthority,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+      }),
+    );
+
+    const inconsistentBundle = structuredClone(report);
+    const replacementDigest = '0'.repeat(64);
+    (inconsistentBundle.subject as { digest: string }).digest =
+      replacementDigest;
+    (inconsistentBundle.activation.artifact as { digest: string }).digest =
+      replacementDigest;
+    (inconsistentBundle.postflight as { bundleDigest: string }).bundleDigest =
+      replacementDigest;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        inconsistentBundle,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      }),
+    );
+
+    const hostileNestedInput = structuredClone(report);
+    const noise: Record<string, number> = {};
+    for (let index = 0; index < 3000; index += 1) {
+      noise[`noise${index}`] = index;
+    }
+    (
+      hostileNestedInput.postflight as unknown as Record<string, unknown>
+    ).noise = noise;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        hostileNestedInput,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_UNBOUNDED_INPUT',
       }),
     );
 
