@@ -6,9 +6,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ControlPlaneBundleRuntime,
+  ControlPlaneAuditProducer,
   ControlPlaneQuotaAccountant,
   InMemoryControlPlaneQuotaStore,
   type ControlPlaneTrustedPrincipalEvidence,
+  type CentralizedAuditEnvelope,
 } from '@abapify/adt-services';
 import {
   CONTROL_PLANE_FIXTURE_NOW,
@@ -912,6 +914,45 @@ describe('control-plane MCP integration', () => {
       assert.equal(errorCode(result), 'CONTROL_PLANE_AUTHORITY_DENIED');
     });
     assert.equal(snapshotCalls, 1);
+  });
+
+  it('passes an optional audit capture seam into discovery projection without changing visibility', () => {
+    const { runtime } = activatedRuntime();
+    const envelopes: CentralizedAuditEnvelope[] = [];
+    const auditCapture = new ControlPlaneAuditProducer({
+      producer: {
+        deploymentId: 'deployment-fixture',
+        instanceId: 'instance-mcp-test',
+        streamId: 'stream-mcp-test',
+      },
+      clock: () => CONTROL_PLANE_FIXTURE_NOW,
+      sink: {
+        append(envelope) {
+          envelopes.push(envelope);
+        },
+      },
+    });
+    const integration = createMcpControlPlaneIntegration({
+      runtime,
+      runtimeSurface: 'mcp_http',
+      staticPolicyDigest: '0'.repeat(64),
+      auditCapture,
+      requestPrincipalEvidence: () => fixturePrincipalEvidence(),
+    });
+
+    const projected = integration.projectToolListEntries([], {});
+
+    assert.ok(
+      envelopes.some(
+        (envelope) =>
+          envelope.payloadFamily === 'dynamic-pruning' &&
+          (envelope.payload as { action?: string }).action ===
+            'projection_generated',
+      ),
+    );
+    assert.equal(projected.length, 0);
+    assert.equal(integration.auditCaptureEvidence().length, 1);
+    assert.equal(integration.auditCaptureEvidence()[0]?.status, 'captured');
   });
 
   it('fails discovery projection loudly for invalid runtime inputs', () => {

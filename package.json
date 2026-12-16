@@ -66,6 +66,7 @@
     "@vitest/ui": "^4.1.12",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-security": "^4.2.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "husky": "^9.1.7",
     "jest": "30.5.1",

@@ -1,5 +1,7 @@
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
 import type { ControlPlaneAuthorizationSnapshot } from './runtime-types';
+import type { ControlPlaneAuditCapture } from './audit-producer';
+import type { ControlPlaneAuditCaptureEvidence } from './audit-runtime-evidence';
 import type {
   ControlPlaneCeilingDimension,
   ControlPlaneDeploymentContext,
@@ -253,6 +255,8 @@ export interface ControlPlaneQuotaDecision {
   readonly cost?: number;
   readonly applicability: readonly ControlPlaneQuotaApplicabilityEvidence[];
   readonly storeEvidence?: ControlPlaneQuotaStoreEvidence;
+  /** Best-effort centralized-audit capture evidence when an audit seam is configured. */
+  readonly auditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
 }
 
 export interface ControlPlaneMutationReservation {
@@ -282,4 +286,6 @@ export interface ControlPlaneQuotaAccountantOptions {
   readonly defaultMutationReservationTtlSeconds?: number;
   /** Trusted runtime-owned reservation id factory; never fed from invocation/tool input. */
   readonly reservationIdFactory?: () => string;
+  /** Optional best-effort centralized-audit capture seam. Capture failure never changes quota admission. */
+  readonly auditCapture?: ControlPlaneAuditCapture;
 }

@@ -3,7 +3,10 @@ import {
   compareControlPlaneCanonicalJson,
   digestControlPlaneJson,
 } from './canonical';
-import { evaluateControlPlaneOperationAuthority } from './authority';
+import {
+  controlPlaneBundleAuthorityIsCurrent,
+  evaluateControlPlaneOperationAuthority,
+} from './authority';
 import { assertHexDigest } from './bundle-metadata';
 import { freezeControlPlaneData } from './runtime-freeze';
 import type {
@@ -20,6 +23,14 @@ import {
   type ControlPlanePruningRule,
 } from './types';
 import { contractError, isRecord } from './validate-core';
+import { CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS } from './audit-contracts';
+import {
+  appendAuditEvidence,
+  captureControlPlaneRuntimeAudit,
+  controlPlaneAuditPrincipalDigest,
+  type ControlPlaneAuditCaptureEvidence,
+} from './audit-runtime-evidence';
+import type { ControlPlaneAuditCapture } from './audit-producer';
 
 const DESTINATION_SCOPE_STATE_KEYS = new Set([
   'classes',
@@ -227,6 +238,11 @@ interface ProjectionBasis {
   ) => VisibilityRule | undefined;
 }
 
+interface ProjectionBasisLookup {
+  readonly basis: ProjectionBasis;
+  readonly cacheHit: boolean;
+}
+
 function createBasis(
   snapshot: ControlPlaneAuthorizationSnapshot,
   canonicalInputs: ControlPlaneDiscoveryCanonicalInputs,
@@ -289,6 +305,14 @@ export class ControlPlaneDiscoveryProjectionCache {
     snapshot: ControlPlaneAuthorizationSnapshot,
     canonicalInputs: ControlPlaneDiscoveryCanonicalInputs,
   ): ProjectionBasis {
+    return this.basisWithStatus(snapshot, canonicalInputs).basis;
+  }
+
+  /** Lookup plus truthful cache-hit metadata for observability callers. */
+  basisWithStatus(
+    snapshot: ControlPlaneAuthorizationSnapshot,
+    canonicalInputs: ControlPlaneDiscoveryCanonicalInputs,
+  ): ProjectionBasisLookup {
     const fingerprint = controlPlaneDiscoveryFingerprint({
       snapshot,
       canonicalInputs,
@@ -305,7 +329,7 @@ export class ControlPlaneDiscoveryProjectionCache {
     if (cached) {
       this.#bases.delete(cacheKey);
       this.#bases.set(cacheKey, cached);
-      return cached;
+      return { basis: cached, cacheHit: true };
     }
     const basis = createBasis(snapshot, canonicalInputs);
     this.#bases.set(cacheKey, basis);
@@ -314,7 +338,7 @@ export class ControlPlaneDiscoveryProjectionCache {
       if (oldest === undefined) break;
       this.#bases.delete(oldest);
     }
-    return basis;
+    return { basis, cacheHit: false };
   }
 }
 
@@ -430,6 +454,8 @@ export function createControlPlaneDiscoveryProjection(input: {
   readonly canonicalInputs: ControlPlaneDiscoveryCanonicalInputs;
   readonly now: string;
   readonly cache?: ControlPlaneDiscoveryProjectionCache;
+  /** Optional best-effort audit capture seam for projection generation evidence. */
+  readonly auditCapture?: ControlPlaneAuditCapture;
   /**
    * Existing local write-safety/scope decision for the exact operation. When
    * omitted, the transport certifies that no additional local restriction is
@@ -449,9 +475,9 @@ export function createControlPlaneDiscoveryProjection(input: {
   ) => Readonly<Record<string, unknown>> | undefined;
 }): ControlPlaneDiscoveryProjection {
   const canonicalInputs = normalizeCanonicalInputs(input.canonicalInputs);
-  const basis =
-    input.cache?.basis(input.snapshot, canonicalInputs) ??
-    createBasis(input.snapshot, canonicalInputs);
+  const lookup = input.cache?.basisWithStatus(input.snapshot, canonicalInputs);
+  const basis = lookup?.basis ?? createBasis(input.snapshot, canonicalInputs);
+  const cacheHit = lookup?.cacheHit === true;
   const isVisible = (operation: ControlPlaneExactOperationRef): boolean => {
     const authority = discoveryAuthority({
       snapshot: input.snapshot,
@@ -486,9 +512,71 @@ export function createControlPlaneDiscoveryProjection(input: {
     }
     return !hideForScopeEvidenceMissing(authority.reasonCode);
   };
+  const authorityStatus = controlPlaneBundleAuthorityIsCurrent(
+    input.snapshot,
+    input.now,
+  )
+    ? 'current'
+    : 'expired_or_missing';
+  let auditCapture: readonly ControlPlaneAuditCaptureEvidence[] | undefined;
+  if (input.auditCapture) {
+    const projectionInputDigest = digestControlPlaneJson({
+      canonicalInputs,
+      bundleGeneration: input.snapshot.bundleGeneration ?? null,
+      bundleDigest: input.snapshot.bundleDigest ?? null,
+      effectiveRoleFingerprint: input.snapshot.effectiveRoleFingerprint,
+      principalDigest: controlPlaneAuditPrincipalDigest({
+        deployment: input.snapshot.deployment,
+        principal: input.snapshot.principal,
+      }),
+    });
+    const correlation = {
+      ...(input.snapshot.bundleGeneration
+        ? { bundleGeneration: input.snapshot.bundleGeneration }
+        : {}),
+      ...(input.snapshot.bundleDigest
+        ? { bundleDigest: input.snapshot.bundleDigest }
+        : {}),
+      ...(input.snapshot.policyGenerations
+        ? { policyGenerations: input.snapshot.policyGenerations }
+        : {}),
+      projectionFingerprint: basis.fingerprint,
+      principalDigest: controlPlaneAuditPrincipalDigest({
+        deployment: input.snapshot.deployment,
+        principal: input.snapshot.principal,
+      }),
+    };
+    const payload = Object.freeze({
+      schemaVersion:
+        CONTROL_PLANE_AUDIT_PAYLOAD_SCHEMA_VERSIONS['dynamic-pruning'],
+      payloadFamily: 'dynamic-pruning' as const,
+      action: (cacheHit ? 'projection_cache_hit' : 'projection_generated') as
+        'projection_generated' | 'projection_cache_hit',
+      evidenceClass: 'local_runtime' as const,
+      fingerprint: basis.fingerprint,
+      runtimeSurface: canonicalInputs.runtimeSurface,
+      authorityStatus,
+      projectionInputDigest,
+      staticPolicyDigest: canonicalInputs.staticPolicyDigest,
+      effectiveRoleFingerprint: input.snapshot.effectiveRoleFingerprint,
+    });
+    let evidence: readonly ControlPlaneAuditCaptureEvidence[] = Object.freeze(
+      [],
+    );
+    evidence = appendAuditEvidence(
+      evidence,
+      captureControlPlaneRuntimeAudit({
+        capture: input.auditCapture,
+        payload,
+        correlation,
+      }),
+    );
+    auditCapture = evidence;
+  }
   return freezeControlPlaneData({
     fingerprint: basis.fingerprint,
     isVisible,
+    ...(auditCapture ? { auditCapture } : {}),
   });
 }
 

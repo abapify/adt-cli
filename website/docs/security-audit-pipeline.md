@@ -5,11 +5,23 @@ description: Target design for centralized, tamper-evident write-safety audit ev
 
 # Centralized audit pipeline design
 
-This page describes a **target design**, not a deployed feature. The only audit
-capability implemented today is the optional local `write-safety-audit/v1`
-JSONL sink described in the [security posture](/security#local-write-safety-audit-events).
-That sink is disabled by default and is not centralized, tamper-evident,
-retention-managed, SIEM-exported, SAP BTP-integrated, or compliance-grade.
+This page describes the broader **target design**, not a deployed central
+feature. The production audit capability remains the optional local
+`write-safety-audit/v1` JSONL sink described in the
+[security posture](/security#local-write-safety-audit-events). That sink is
+disabled by default and is not centralized, tamper-evident, retention-managed,
+SIEM-exported, SAP BTP-integrated, or compliance-grade.
+
+A phase-4 control-plane implementation slice now also provides local
+machine-checkable audit primitives in `@abapify/adt-services`:
+`centralized-audit-envelope/v1` contracts, canonical digest/sequence chain
+helpers, a bounded local JSONL envelope spool, deterministic batch construction,
+at-least-once retry helpers, and a reference in-memory collector. These are
+runtime-contract and test/reference evidence primitives only. The spool claims
+synchronous single-process append ordering only; it does not claim fsync,
+crash/power-loss durability, multi-process atomicity, immutable/WORM storage,
+central availability, retention, or production collection. The collector is
+explicit process-memory-only mock evidence, not a hosted collector.
 
 The normative design proposal for this target architecture is the OpenSpec
 change
@@ -110,6 +122,30 @@ metadata. If they are ever imported centrally, importer-assigned file/offset and
 receipt metadata must remain import provenance. The importer must not invent
 producer sequence, activation identity, ordering, causal completeness, duplicate
 suppression, or producer-chain verification for legacy lines.
+
+### Implemented local envelope semantics in this slice
+
+The implemented producer envelope lineage is `centralized-audit-envelope/v1`.
+It can wrap a trusted emission-time `write-safety-audit/v1` payload without
+rewriting that payload and can carry bounded control-plane payload-family
+events. Event IDs are trusted-runtime generated and preserved across export
+retry. Producer sequence is monotonic only within one `(deploymentId,
+instanceId, streamId)` stream; producer timestamps remain local clock
+observations. Redelivery deduplication uses the canonical structured tuple of
+deployment, instance, stream, sequence, and event ID. Invocation correlation
+IDs group evidence but are never uniqueness keys.
+
+Payload/event digests are SHA-256 over canonical JSON, not incidental object
+formatting. Local capture failure is explicit best-effort health evidence and
+never changes a write-safety or quota decision. A later captured event can carry
+bounded capture-recovery metadata for missing sequence numbers, but missing
+event contents are never reconstructed. Disabled export is explicit unenforced
+operator evidence. `operator_configured` remote export currently fails fast as
+unwired because no remote endpoint implementation exists in this slice.
+
+Historical pre-envelope write-safety JSONL import is not implemented. Legacy
+lines are not producer-chain verified, and no importer-assigned sequence,
+activation, ordering, or chain metadata is fabricated.
 
 ## Failure and availability boundaries
 

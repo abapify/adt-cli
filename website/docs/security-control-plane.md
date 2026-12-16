@@ -305,7 +305,15 @@ authorization.
 
 The control plane must use the
 [centralized audit pipeline design](/security-audit-pipeline). It does not get
-a parallel ordering, retry, identity, or tamper-evidence model.
+a parallel ordering, retry, identity, or tamper-evidence model. A local phase-4
+implementation slice can emit reference control-plane audit envelopes when an
+optional capture hook is configured at real `adt-services` seams for bundle activation/rejection/rollback rehearsal,
+validation-report evidence, dynamic-pruning projection generation, and quota
+admission/reservation/commit/void/reconciliation. This is best-effort local
+runtime evidence with explicit capture-failure health, not centralized audit
+coverage. Role administration and operator administration remain contract-only
+or explicitly unwired evidence in this slice because no production runtime
+operations exist for them.
 
 Existing mutation decisions remain write-safety producer events in the future
 envelope lineage. New control-plane payload families can cover:
@@ -327,7 +335,10 @@ Audit correlation uses the established invocation correlation, activation,
 event identity, producer stream/sequence, deployment identity, and collector
 receipt model. Control-plane fields add bundle, role, quota, validation, and
 receipt generations. They do not turn producer or workload identity into
-end-user identity.
+end-user identity. The implemented reference collector is in-memory mock
+evidence only; receipts prove acceptance into that adapter and nothing about
+production persistence, WORM retention, central availability, SIEM export, or
+compliance.
 
 The implemented local mutation-audit boundary remains unchanged: required
 mutation evidence is captured before dispatch in the default fail-closed mode;

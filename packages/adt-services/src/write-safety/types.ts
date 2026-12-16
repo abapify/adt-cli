@@ -51,7 +51,9 @@ export const WRITE_SAFETY_MUTATION_KINDS = [
 export type WriteSafetyMutationKind =
   (typeof WRITE_SAFETY_MUTATION_KINDS)[number];
 
-export type WriteSafetySurface = 'cli' | 'mcp' | 'sdk' | 'rest';
+export const WRITE_SAFETY_SURFACES = ['cli', 'mcp', 'sdk', 'rest'] as const;
+
+export type WriteSafetySurface = (typeof WRITE_SAFETY_SURFACES)[number];
 
 export interface WriteSafetySurfaceBinding {
   readonly surface: WriteSafetySurface;

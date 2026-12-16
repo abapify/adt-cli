@@ -477,7 +477,10 @@ export interface ControlPlaneValidationReport {
   readonly nonClaims: readonly string[];
 }
 
-export class ControlPlaneContractError extends Error {
+/** Shared deterministic-rejection contract for local audit validation and collector adapters. */
+export class ControlPlaneDeterministicRejectionError extends Error {}
+
+export class ControlPlaneContractError extends ControlPlaneDeterministicRejectionError {
   override readonly name = 'ControlPlaneContractError';
   readonly code: string;
 
