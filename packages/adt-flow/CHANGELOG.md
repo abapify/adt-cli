@@ -1,3 +1,13 @@
+## 0.4.200 (2026-12-16)
+
+### 🚀 Features
+
+- **contracts,adk,abapgit,flow:** materialize class text pools (CLAS/PX) into legacy abapGit TPOOL ([#580](https://github.com/abapify/adt-cli/pull/580))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.199 (2026-12-16)
 
 ### 🚀 Features
