@@ -50,9 +50,12 @@ export function isDmeeObjectType(type: string): boolean {
 /** Bounded cause-chain records of an unknown thrown value. */
 function thrownErrorChain(error: unknown): Record<string, unknown>[] {
   const chain: Record<string, unknown>[] = [];
+  const visited = new Set<unknown>();
   let current: unknown = error;
   for (let depth = 0; depth < 4; depth++) {
     if (typeof current !== 'object' || current === null) break;
+    if (visited.has(current)) break;
+    visited.add(current);
     chain.push(current as Record<string, unknown>);
     current = (current as { cause?: unknown }).cause;
   }
@@ -129,9 +132,9 @@ export function dmeeLoadDiagnostic(error: unknown): string | undefined {
   if (status !== undefined && DMEE_SERVICE_UNAVAILABLE_STATUSES.has(status)) {
     return 'DMEE_FORMAT_TREE_UNSUPPORTED';
   }
-  const fromCodes = diagnosticFromCodes(errorCodes(chain));
-  if (fromCodes) return fromCodes;
-  return isServerOrTransportFailure(status, errorCodes(chain))
-    ? 'OBJECT_METADATA_HTTP_ERROR'
-    : undefined;
+  const codes = errorCodes(chain);
+  if (isServerOrTransportFailure(status, codes)) {
+    return 'OBJECT_METADATA_HTTP_ERROR';
+  }
+  return diagnosticFromCodes(codes);
 }

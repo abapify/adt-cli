@@ -303,9 +303,12 @@ function renderChild(child: XmlChild, depth: number): string[] {
   const indent = '  '.repeat(depth);
   if (child.kind === 'element') return renderElement(child, depth);
   if (child.kind === 'raw') return [`${indent}${child.text}`];
-  return child.text.trim()
-    ? [`${indent}${escapeCarriageReturns(child.text.trim())}`]
-    : [];
+  // Text siblings in an element-only container are formatting artifacts:
+  // DMEE trees are element-only or leaf-text with no significant
+  // mixed-content whitespace, so whitespace-only text is dropped while
+  // any non-whitespace text renders trimmed on its own line.
+  if (!child.text.trim()) return [];
+  return [`${indent}${escapeCarriageReturns(child.text.trim())}`];
 }
 
 function renderElement(element: ElementChild, depth: number): string[] {

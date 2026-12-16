@@ -30,7 +30,7 @@ function jsonSchema<T>(): Serializable<T> {
   return {
     _infer: undefined as unknown as T,
     parse: (raw: string): T => {
-      if (raw == null || raw === '') return {} as T;
+      if (raw === '') return {} as T;
       return JSON.parse(raw) as T;
     },
     build: (data: T): string => JSON.stringify(data),
@@ -44,7 +44,7 @@ export const dmeeXmlTreeContentSchema =
 export function normalizeDmeeXmlTreeContent(
   response: DmeeXmlTreeContentResponse,
 ): DmeeXmlTreeContent | undefined {
-  return response?.d;
+  return response.d;
 }
 
 /**

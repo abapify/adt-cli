@@ -138,8 +138,8 @@ describe('DMEE tree load', () => {
     });
     const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
     await object.load();
-    expect(object.objectUri).toContain(
-      '/sap/opu/odata/sap/MANAGE_OUTGOING_FORMAT_SRV/GetXMLTreeContent?',
+    expect(object.objectUri).toBe(
+      "/sap/opu/odata/sap/MANAGE_OUTGOING_FORMAT_SRV/GetXMLTreeContent?HierarchyTree='Z_DEMO_XML_CT'&HierarchyTreeType='PAYM'&$format=json",
     );
     expect(object.dataSync.packageRef).toBeUndefined();
   });
@@ -236,7 +236,9 @@ describe('DMEE tree load', () => {
     await object.load();
     expect(object.dataSync.xmlContent).toBe(SINGLE_LINE_XML);
     expect(object.dataSync.packageRef).toBeUndefined();
-    expect(object.objectUri).toContain('MANAGE_OUTGOING_FORMAT_SRV');
+    expect(object.objectUri).toBe(
+      "/sap/opu/odata/sap/MANAGE_OUTGOING_FORMAT_SRV/GetXMLTreeContent?HierarchyTree='Z_DEMO_XML_CT'&HierarchyTreeType='PAYM'&$format=json",
+    );
   });
 
   it('accepts quick-search hits without type evidence', async () => {

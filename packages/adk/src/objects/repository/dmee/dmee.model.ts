@@ -1,7 +1,10 @@
-import type { DmeeXmlTreeContentResponse } from '../../../base/adt';
-import type { AdkMainObjectData } from '../../../base/model';
+import type {
+  DmeeXmlTreeContent,
+  DmeeXmlTreeContentResponse,
+} from '../../../base/adt';
 import type { AdkContext } from '../../../base/context';
 import { DmeeTree } from '../../../base/kinds';
+import type { AdkMainObjectData } from '../../../base/model';
 import { AdkReadOnlyDiscoveryObject } from '../../../base/read-only-discovery-object';
 import { registerObjectType } from '../../../base/registry';
 
@@ -10,6 +13,10 @@ export interface ParsedDmeeObjectName {
   treeType: string;
   treeId: string;
 }
+
+/** OData download key for one format tree — passed as one object so
+ * internal helpers never sprawl across positional string parameters. */
+export type DmeeTreeKey = ParsedDmeeObjectName;
 
 const TREE_TYPE_PATTERN = /^[A-Z0-9_]{4}$/;
 
@@ -42,9 +49,14 @@ export interface DmeeTreeData extends AdkMainObjectData {
   xmlContent: string;
 }
 
-function dmeeLoadError(code: string, message: string): Error {
-  const error = new Error(message) as Error & { code?: string };
-  error.code = code;
+interface DmeeLoadErrorDetail {
+  code: string;
+  message: string;
+}
+
+function dmeeLoadError(detail: DmeeLoadErrorDetail): Error {
+  const error = new Error(detail.message) as Error & { code?: string };
+  error.code = detail.code;
   return error;
 }
 
@@ -54,11 +66,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function textField(
-  record: Record<string, unknown>,
-  key: string,
-): string | undefined {
-  const value = record[key];
+/** Trimmed non-empty string evidence from an untyped wire value. */
+function stringField(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
@@ -79,77 +88,149 @@ interface DmeeSearchEvidence {
   objectUri?: string;
 }
 
+/** Canonical object name reconstructed from its tree-type / tree-id key. */
+function searchNameOf(key: DmeeTreeKey): string {
+  return `${key.treeType}${key.treeId}`;
+}
+
+/** Whether a search hit names this DMEE tree (type evidence must agree). */
+function isDmeeSearchHit(
+  ref: Record<string, unknown>,
+  key: DmeeTreeKey,
+): boolean {
+  if (stringField(ref['name'])?.toUpperCase() !== searchNameOf(key)) {
+    return false;
+  }
+  const refType = stringField(ref['type']);
+  return !refType || refType.toUpperCase() === 'DMEE';
+}
+
+function containerPackageName(
+  ref: Record<string, unknown>,
+): string | undefined {
+  const containerRef = asRecord(ref['containerRef']);
+  return containerRef ? stringField(containerRef['name']) : undefined;
+}
+
+function searchEvidenceOf(hit: Record<string, unknown>): DmeeSearchEvidence {
+  const packageName =
+    stringField(hit['packageName']) ?? containerPackageName(hit);
+  const objectUri = stringField(hit['uri']);
+  return {
+    ...(packageName ? { packageName } : {}),
+    ...(objectUri ? { objectUri } : {}),
+  };
+}
+
+function evidenceFromSearchResult(
+  result: unknown,
+  key: DmeeTreeKey,
+): DmeeSearchEvidence {
+  const hit = searchRefs(result).find((ref) => isDmeeSearchHit(ref, key));
+  return hit ? searchEvidenceOf(hit) : {};
+}
+
 /**
  * Best-effort package / URI evidence from repository quick search.
  *
  * The OData download carries no package, so package assignment is only
  * claimed when a search hit for the exact DMEE name evidences it. Search
- * failures are absence of evidence, never a load failure.
+ * failures are absence of evidence, never a load failure: the request is
+ * the only rejecting step and it is caught here, so this helper never
+ * rejects.
  */
 async function dmeeSearchEvidence(
   ctx: AdkContext,
-  name: string,
+  key: DmeeTreeKey,
 ): Promise<DmeeSearchEvidence> {
+  let result: unknown;
   try {
-    const result: unknown =
+    result =
       await ctx.client.adt.repository.informationsystem.search.quickSearch({
-        query: name,
+        query: searchNameOf(key),
         maxResults: 10,
       });
-    const target = name.trim().toUpperCase();
-    const hit = searchRefs(result).find((ref) => {
-      if (textField(ref, 'name')?.toUpperCase() !== target) return false;
-      const refType = textField(ref, 'type');
-      return !refType || refType.toUpperCase() === 'DMEE';
-    });
-    if (!hit) return {};
-    const containerRef = asRecord(hit['containerRef']);
-    const packageName =
-      textField(hit, 'packageName') ??
-      (containerRef ? textField(containerRef, 'name') : undefined);
-    const objectUri = textField(hit, 'uri');
-    return {
-      ...(packageName ? { packageName } : {}),
-      ...(objectUri ? { objectUri } : {}),
-    };
   } catch {
     return {};
   }
+  return evidenceFromSearchResult(result, key);
 }
 
 /** OData function-import URL — the actual resource behind this snapshot. */
-function dmeeObjectUri(treeType: string, treeId: string): string {
-  const query = new URLSearchParams({
-    HierarchyTree: `'${treeId.replaceAll("'", "''")}'`,
-    HierarchyTreeType: `'${treeType.replaceAll("'", "''")}'`,
-    $format: 'json',
-  });
-  return `/sap/opu/odata/sap/MANAGE_OUTGOING_FORMAT_SRV/GetXMLTreeContent?${query}`;
+function buildDmeeUri(key: DmeeTreeKey): string {
+  const treeId = encodeURIComponent(key.treeId.replaceAll("'", "''"));
+  const treeType = encodeURIComponent(key.treeType.replaceAll("'", "''"));
+  return (
+    `/sap/opu/odata/sap/MANAGE_OUTGOING_FORMAT_SRV/GetXMLTreeContent` +
+    `?HierarchyTree='${treeId}'&HierarchyTreeType='${treeType}'&$format=json`
+  );
 }
 
-function identityMismatch(
-  value: string | undefined,
-  expected: string,
-): boolean {
+function mismatchedValue(value: string | undefined, expected: string): boolean {
   return (
     value !== undefined && value.trim().toUpperCase() !== expected.toUpperCase()
   );
 }
 
-function validateIdentity(
-  entity: { HierarchyTree?: string; HierarchyTreeType?: string },
-  parsed: ParsedDmeeObjectName,
-  name: string,
+function validateTreeIdentity(
+  entity: DmeeXmlTreeContent | undefined,
+  key: DmeeTreeKey,
 ): void {
+  if (!entity) return;
   const mismatched =
-    identityMismatch(entity.HierarchyTree, parsed.treeId) ||
-    identityMismatch(entity.HierarchyTreeType, parsed.treeType);
+    mismatchedValue(entity.HierarchyTree, key.treeId) ||
+    mismatchedValue(entity.HierarchyTreeType, key.treeType);
   if (mismatched) {
-    throw dmeeLoadError(
-      'DMEE_TREE_INVALID',
-      `DMEE format tree response does not describe the requested tree '${name}'.`,
-    );
+    throw dmeeLoadError({
+      code: 'DMEE_TREE_INVALID',
+      message: `DMEE format tree response does not describe the requested tree '${searchNameOf(key)}'.`,
+    });
   }
+}
+
+function entityErrorDetail(entity: DmeeXmlTreeContent | undefined): string {
+  const message = entity?.Message?.trim();
+  return message ? `: ${message}` : '';
+}
+
+/**
+ * Prove the OData entity carries a usable tree document and return its raw
+ * XML. An `E` message type or blank content is a typed not-found.
+ */
+function assertDmeeEntityValid(
+  entity: DmeeXmlTreeContent | undefined,
+  key: DmeeTreeKey,
+): string {
+  const xmlContent = entity?.XMLContent;
+  if (
+    entity?.MessageType?.trim().toUpperCase() === 'E' ||
+    !xmlContent?.trim()
+  ) {
+    throw dmeeLoadError({
+      code: 'DMEE_TREE_NOT_FOUND',
+      message: `DMEE format tree '${searchNameOf(key)}' could not be loaded${entityErrorDetail(entity)}`,
+    });
+  }
+  return xmlContent;
+}
+
+function requireDmeeKey(name: string): DmeeTreeKey {
+  const key = parseDmeeObjectName(name);
+  if (!key) {
+    throw dmeeLoadError({
+      code: 'DMEE_OBJECT_NAME_INVALID',
+      message: `DMEE object name '${name}' does not split into a four-character tree type and a tree id.`,
+    });
+  }
+  return key;
+}
+
+function packageRefOf(
+  evidence: DmeeSearchEvidence,
+): { packageRef: { name: string } } | Record<string, never> {
+  return evidence.packageName
+    ? { packageRef: { name: evidence.packageName } }
+    : {};
 }
 
 /**
@@ -173,45 +254,24 @@ export class AdkDmeeTree extends AdkReadOnlyDiscoveryObject<
   }
 
   override async load(): Promise<this> {
-    const parsed = parseDmeeObjectName(this.name);
-    if (!parsed) {
-      throw dmeeLoadError(
-        'DMEE_OBJECT_NAME_INVALID',
-        `DMEE object name '${this.name}' does not split into a four-character tree type and a tree id.`,
-      );
-    }
+    const key = requireDmeeKey(this.name);
     const response = (await this.ctx.client.adt.dmee.getXmlTreeContent(
-      parsed.treeType,
-      parsed.treeId,
+      key.treeType,
+      key.treeId,
     )) as DmeeXmlTreeContentResponse;
-    const entity = response?.d;
-    if (
-      entity?.MessageType?.trim().toUpperCase() === 'E' ||
-      !entity?.XMLContent?.trim()
-    ) {
-      const detail = entity?.Message?.trim()
-        ? `: ${entity.Message.trim()}`
-        : '';
-      throw dmeeLoadError(
-        'DMEE_TREE_NOT_FOUND',
-        `DMEE format tree '${this.name}' could not be loaded${detail}`,
-      );
-    }
-    validateIdentity(entity, parsed, this.name);
-    const evidence = await dmeeSearchEvidence(this.ctx, this.name);
+    const entity = response.d;
+    const xmlContent = assertDmeeEntityValid(entity, key);
+    validateTreeIdentity(entity, key);
+    const evidence = await dmeeSearchEvidence(this.ctx, key);
     this.setData({
-      name: this.name.trim().toUpperCase(),
+      name: searchNameOf(key),
       type: 'DMEE',
-      treeType: parsed.treeType,
-      treeId: parsed.treeId,
-      xmlContent: entity.XMLContent ?? '',
-      ...(evidence.packageName
-        ? { packageRef: { name: evidence.packageName } }
-        : {}),
+      treeType: key.treeType,
+      treeId: key.treeId,
+      xmlContent,
+      ...packageRefOf(evidence),
     });
-    this.markObjectUriResolved(
-      evidence.objectUri ?? dmeeObjectUri(parsed.treeType, parsed.treeId),
-    );
+    this.markObjectUriResolved(evidence.objectUri ?? buildDmeeUri(key));
     return this;
   }
 }

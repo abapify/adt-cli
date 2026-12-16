@@ -1942,10 +1942,12 @@ async function handleEmptyGroup(
 function isDmeeSnapshotGroup(
   entries: readonly TransportSourceManifestEntry[],
 ): boolean {
-  const materialized = entries[0]
-    ? (entries[0].repositoryObject ?? entries[0].object)
-    : undefined;
-  return materialized ? isDmeeObjectType(materialized.type) : false;
+  return (
+    entries.length > 0 &&
+    entries.every((entry) =>
+      isDmeeObjectType((entry.repositoryObject ?? entry.object).type),
+    )
+  );
 }
 
 function toDmeeSkipped(
