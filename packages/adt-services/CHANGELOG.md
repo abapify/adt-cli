@@ -1,3 +1,14 @@
+## 0.4.201 (2026-12-16)
+
+### 🚀 Features
+
+- **services:** add control-plane audit integration ([#576](https://github.com/abapify/adt-cli/pull/576))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.200 (2026-12-16)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
