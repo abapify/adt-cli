@@ -27,6 +27,13 @@
  * Body/response are passed as plain-text XML because the usagereferences
  * namespace is not yet represented as a typed `adt-schemas` XSD. Callers
  * parse the response themselves (see `find-references` MCP tool).
+ *
+ * Fallback (1-step): some SAP systems do not expose the `/scope`
+ * sub-resource (the scope POST answers 404). On those systems the search
+ * POST also accepts a request without a `<scope>` element — the backend
+ * then computes its default scope itself. Callers that see a 404 from
+ * step 1 can retry step 2 directly with
+ * {@link buildUsageReferenceRequestXmlWithoutScope}.
  */
 
 import { http, contract } from '../../../base';
@@ -89,6 +96,20 @@ export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
     `<usagereferences:usageReferenceRequest xmlns:usagereferences="${USAGEREFS_NAMESPACE}">\n` +
     '  <usagereferences:affectedObjects/>\n' +
     `  ${scopeElement}\n` +
+    '</usagereferences:usageReferenceRequest>'
+  );
+}
+
+/**
+ * Build the XML body for the direct (1-step) search request used when the
+ * `/scope` sub-resource is unavailable (404): a `usageReferenceRequest`
+ * with no `<scope>` element, so the backend computes its default scope.
+ */
+export function buildUsageReferenceRequestXmlWithoutScope(): string {
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    `<usagereferences:usageReferenceRequest xmlns:usagereferences="${USAGEREFS_NAMESPACE}">\n` +
+    '  <usagereferences:affectedObjects/>\n' +
     '</usagereferences:usageReferenceRequest>'
   );
 }

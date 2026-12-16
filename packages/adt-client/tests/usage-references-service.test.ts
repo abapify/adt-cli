@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdtClientType } from '@abapify/adt-contracts';
 import { createAdtClient } from '../src/client';
+import { AdtError } from '../src/errors';
 import {
   UsageReferencesService,
   createUsageReferencesService,
@@ -87,9 +88,29 @@ const SCOPE_XML = `<?xml version="1.0" encoding="utf-8" ?>
   <usagereferences:payload>MOCK_SCOPE_PAYLOAD_BLOB</usagereferences:payload>
 </usagereferences:usageScopeResult>`;
 
-function clientDouble(searchXml: string) {
-  const scopePost = vi.fn().mockResolvedValue(SCOPE_XML);
-  const searchPost = vi.fn().mockResolvedValue(searchXml);
+function adtError(status: number): AdtError {
+  return new AdtError({
+    status,
+    statusText: status === 404 ? 'Not Found' : 'Error',
+    url: '/sap/bc/adt/repository/informationsystem/usageReferences/scope',
+    method: 'POST',
+    rawBody: '',
+  });
+}
+
+function clientDouble(
+  searchXml: string,
+  scopeError?: unknown,
+  searchError?: unknown,
+) {
+  const scopePost =
+    scopeError === undefined
+      ? vi.fn().mockResolvedValue(SCOPE_XML)
+      : vi.fn().mockRejectedValue(scopeError);
+  const searchPost =
+    searchError === undefined
+      ? vi.fn().mockResolvedValue(searchXml)
+      : vi.fn().mockRejectedValue(searchError);
   const adt = {
     repository: {
       informationsystem: {
@@ -206,6 +227,87 @@ describe('UsageReferencesService.findReferences', () => {
 
     expect(result.numberOfResults).toBe('3');
     expect(result.references).toHaveLength(3);
+  });
+
+  it('falls back to the 1-step POST when /scope returns 404', async () => {
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+    );
+    const service = createUsageReferencesService(adt);
+
+    const result = await service.findReferences({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+    });
+
+    expect(scopePost).toHaveBeenCalledOnce();
+    expect(searchPost).toHaveBeenCalledOnce();
+    const [params, body] = searchPost.mock.calls[0] as [
+      { uri: string; version?: string },
+      string,
+    ];
+    expect(params).toEqual({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'active',
+    });
+    // 1-step body: a scopeless usageReferenceRequest (no scope element,
+    // no echoed payload blob).
+    expect(body).toContain('usageReferenceRequest');
+    expect(body).toContain('usagereferences:affectedObjects');
+    expect(body).not.toContain('usagereferences:scope');
+    expect(body).not.toContain('MOCK_SCOPE_PAYLOAD_BLOB');
+
+    expect(result.numberOfResults).toBe('3');
+    expect(result.references).toHaveLength(3);
+  });
+
+  it('propagates non-404 scope failures without calling search', async () => {
+    for (const status of [401, 500]) {
+      const scopeFailure = adtError(status);
+      const { adt, scopePost, searchPost } = clientDouble(
+        RESULT_XML,
+        scopeFailure,
+      );
+      const service = createUsageReferencesService(adt);
+
+      await expect(
+        service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+      ).rejects.toBe(scopeFailure);
+      expect(scopePost).toHaveBeenCalledOnce();
+      expect(searchPost).not.toHaveBeenCalled();
+    }
+  });
+
+  it('propagates a failing fallback search instead of the scope 404', async () => {
+    const searchFailure = adtError(500);
+    const { adt, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+      searchFailure,
+    );
+    const service = createUsageReferencesService(adt);
+
+    await expect(
+      service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+    ).rejects.toBe(searchFailure);
+    expect(searchPost).toHaveBeenCalledOnce();
+  });
+
+  it('does not fall back when the search itself returns 404', async () => {
+    const searchFailure = adtError(404);
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      undefined,
+      searchFailure,
+    );
+    const service = createUsageReferencesService(adt);
+
+    await expect(
+      service.findReferences({ uri: '/sap/bc/adt/oo/classes/zcl_example' }),
+    ).rejects.toBe(searchFailure);
+    expect(scopePost).toHaveBeenCalledOnce();
+    // Exactly one search attempt: a search 404 is never masked by a retry.
+    expect(searchPost).toHaveBeenCalledOnce();
   });
 
   it('respects an explicit version on both POSTs', async () => {
