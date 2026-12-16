@@ -2641,20 +2641,19 @@ function unresolvedReptOwnership(
   });
 }
 
-const PROGRAM_TEXTELEMENTS_URI =
-  /^\/sap\/bc\/adt\/textelements\/programs\/([^/?#]+)\/?(?:[?#].*)?$/i;
-const CLASS_TEXTELEMENTS_URI =
-  /^\/sap\/bc\/adt\/textelements\/classes\/([^/?#]+)\/?(?:[?#].*)?$/i;
-
 function textelementsNameFromUri(
   uri: string | undefined,
   segment: 'programs' | 'classes',
 ): string | undefined {
   if (!uri) return undefined;
-  const pattern =
-    segment === 'programs' ? PROGRAM_TEXTELEMENTS_URI : CLASS_TEXTELEMENTS_URI;
-  const encodedName = pattern.exec(uri.trim())?.[1];
-  if (!encodedName) return undefined;
+  const trimmed = uri.trim();
+  const prefix = `/sap/bc/adt/textelements/${segment}/`;
+  if (!trimmed.toLowerCase().startsWith(prefix)) return undefined;
+  const afterPrefix = trimmed.slice(prefix.length).split(/[?#]/, 1)[0] ?? '';
+  const encodedName = afterPrefix.endsWith('/')
+    ? afterPrefix.slice(0, -1)
+    : afterPrefix;
+  if (!encodedName || encodedName.includes('/')) return undefined;
   try {
     return decodeURIComponent(encodedName).trim().toUpperCase() || undefined;
   } catch {
