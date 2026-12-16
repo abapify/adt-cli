@@ -27,6 +27,34 @@ describe('usageReferences request builders', () => {
     expect(xml).toContain('MOCK_SCOPE_PAYLOAD_BLOB');
   });
 
+  it('re-tags a camelCase-prefixed scope result by local name only', () => {
+    const camelCaseScopeXml = `<?xml version="1.0" encoding="utf-8" ?>
+<usageReferences:usageScopeResult
+  xmlns:usageReferences="http://www.sap.com/adt/ris/usageReferences"
+>
+  <usageReferences:payload>MOCK_SCOPE_PAYLOAD_BLOB</usageReferences:payload>
+</usageReferences:usageScopeResult>`;
+
+    const xml = buildUsageReferenceRequestXml(camelCaseScopeXml);
+    // The camelCase prefix (and its xmlns declaration on the retained
+    // root) is preserved; only the local name becomes `scope`.
+    expect(xml).toContain('usageReferences:scope');
+    expect(xml).not.toContain('usageScopeResult');
+    expect(xml).toContain('MOCK_SCOPE_PAYLOAD_BLOB');
+  });
+
+  it('re-tags a prefix-less scope result under the usagereferences prefix', () => {
+    const prefixlessScopeXml = `<?xml version="1.0" encoding="utf-8" ?>
+<usageScopeResult>
+  <payload>MOCK_SCOPE_PAYLOAD_BLOB</payload>
+</usageScopeResult>`;
+
+    const xml = buildUsageReferenceRequestXml(prefixlessScopeXml);
+    expect(xml).toContain('usagereferences:scope');
+    expect(xml).not.toContain('usageScopeResult');
+    expect(xml).toContain('MOCK_SCOPE_PAYLOAD_BLOB');
+  });
+
   it('builds the direct 1-step search request without a scope element', () => {
     const xml = buildUsageReferenceRequestXmlWithoutScope();
     expect(xml).toContain('usagereferences:usageReferenceRequest');

@@ -436,6 +436,19 @@ describe('filterReferencesByPackagePrefixes', () => {
     expect(filtered[0]?.packageName).toBe(' /demo/obj ');
   });
 
+  it('matches camelCase and mixed-case prefixes case-insensitively', () => {
+    const mixedCase = [
+      { uri: '/a', packageName: 'ZTEST_PKG' },
+      { uri: '/b', packageName: '/myNs/pkg' },
+      { uri: '/c', packageName: 'OTHER_PKG' },
+    ];
+    expect(
+      filterReferencesByPackagePrefixes(mixedCase, ['zTest', '/MyNs/']).map(
+        (ref) => ref.uri,
+      ),
+    ).toEqual(['/a', '/b']);
+  });
+
   it('ignores blank prefixes and returns everything unchanged for no filters', () => {
     expect(filterReferencesByPackagePrefixes(references, [])).toEqual(
       references,

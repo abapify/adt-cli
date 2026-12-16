@@ -75,6 +75,9 @@ export function buildUsageScopeRequestXml(): string {
  *
  * We deliberately do string surgery instead of DOM manipulation because
  * the `payload` element contains base64-gzip content we must not perturb.
+ * The re-tag is prefix-agnostic: any prefix (including camelCase variants
+ * such as `usageReferences:`) or no prefix is accepted and only the local
+ * name changes.
  */
 export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
   // Strip the XML prolog and outer usageScopeResult tags, re-tag as <scope>.
@@ -86,10 +89,18 @@ export function buildUsageReferenceRequestXml(scopeResultXml: string): string {
       noProlog = noProlog.slice(prologEnd + 2).replace(/^\s+/, '');
     }
   }
-  const scopeElement = noProlog.replaceAll(
-    'usagereferences:usageScopeResult',
-    'usagereferences:scope',
-  );
+  // Re-tag the scope-result root as <scope> regardless of the prefix the
+  // backend chose: SAP systems variously emit `usagereferences:` or a
+  // camelCase prefix such as `usageReferences:` (and rarely no prefix).
+  // Renaming only the local name keeps the original prefix — and with it
+  // the xmlns declaration carried on the retained root tag — intact, so
+  // prefixed children and the opaque payload stay valid and unperturbed.
+  // `replaceAll` scans are linear; the no-prefix forms cannot overlap the
+  // prefixed ones, so the two passes are disjoint.
+  const scopeElement = noProlog
+    .replaceAll(':usageScopeResult', ':scope')
+    .replaceAll('<usageScopeResult', `<usagereferences:scope`)
+    .replaceAll('</usageScopeResult>', '</usagereferences:scope>');
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
