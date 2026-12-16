@@ -97,9 +97,11 @@ async function dmeeSearchEvidence(
         maxResults: 10,
       });
     const target = name.trim().toUpperCase();
-    const hit = searchRefs(result).find(
-      (ref) => textField(ref, 'name')?.toUpperCase() === target,
-    );
+    const hit = searchRefs(result).find((ref) => {
+      if (textField(ref, 'name')?.toUpperCase() !== target) return false;
+      const refType = textField(ref, 'type');
+      return !refType || refType.toUpperCase() === 'DMEE';
+    });
     if (!hit) return {};
     const containerRef = asRecord(hit['containerRef']);
     const packageName =

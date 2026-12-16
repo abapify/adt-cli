@@ -18,6 +18,7 @@ import {
   type FlowCheckoutDependencies,
   type NoteImpactObjectRef,
 } from './types';
+import { dmeeLoadDiagnostic, isDmeeObjectType } from './dmee-diagnostic';
 
 interface LoadableModel {
   load(): Promise<unknown>;
@@ -391,73 +392,6 @@ interface PackageFields {
   applicationComponent?: string;
 }
 
-/** HTTP statuses proving the DMEE OData service is absent or unauthorized. */
-const DMEE_SERVICE_UNAVAILABLE_STATUSES = new Set([403, 404, 405, 501]);
-
-const DMEE_TRANSPORT_CODES = new Set([
-  'ECONNABORTED',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
-
-/**
- * Bounded DMEE load diagnostic preserved through the adapter error wrap.
- *
- * The flow service classifies DMEE snapshot omissions from the diagnostic
- * (service unavailable vs not found vs server/transport failure); the
- * generic wrap below would otherwise discard the HTTP status and typed
- * error code that distinguish them. Undefined means fail closed.
- */
-function dmeeLoadDiagnostic(error: unknown): string | undefined {
-  const chain = safeErrorCauseChain(error);
-  const status = chain
-    .map((record) => record['status'])
-    .find((value): value is number => typeof value === 'number');
-  if (status !== undefined && DMEE_SERVICE_UNAVAILABLE_STATUSES.has(status)) {
-    return 'DMEE_FORMAT_TREE_UNSUPPORTED';
-  }
-  const codes = chain
-    .map((record) => errorCodeOf(record))
-    .filter((code): code is string => typeof code === 'string')
-    .map((code) => code.toUpperCase());
-  if (
-    codes.some(
-      (code) =>
-        code === 'DMEE_TREE_NOT_FOUND' || code === 'OBJECT_METADATA_NOT_FOUND',
-    )
-  ) {
-    return 'OBJECT_METADATA_NOT_FOUND';
-  }
-  if (
-    codes.some(
-      (code) =>
-        code === 'DMEE_FORMAT_TREE_UNSUPPORTED' ||
-        code === 'DMEE_OBJECT_NAME_INVALID',
-    )
-  ) {
-    return 'DMEE_FORMAT_TREE_UNSUPPORTED';
-  }
-  if (
-    (status !== undefined && status >= 500) ||
-    codes.some(
-      (code) => DMEE_TRANSPORT_CODES.has(code) || code.startsWith('UND_ERR'),
-    )
-  ) {
-    return 'OBJECT_METADATA_HTTP_ERROR';
-  }
-  return undefined;
-}
-
-function isDmeeIdentity(identity: { adtType?: string; type: string }): boolean {
-  const type = (identity.adtType ?? identity.type).trim().toUpperCase();
-  return type.split('/')[0] === 'DMEE';
-}
-
 /** Bind the pure flow service ports to one authenticated ADT client. */
 export function createAdtFlowDependencies(
   client: AdtClient,
@@ -781,7 +715,7 @@ export function createAdtFlowDependencies(
       try {
         await model.load();
       } catch (error) {
-        const diagnostic = isDmeeIdentity(identity)
+        const diagnostic = isDmeeObjectType(identity.adtType ?? identity.type)
           ? dmeeLoadDiagnostic(error)
           : undefined;
         throw new AdtFlowError(

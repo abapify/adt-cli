@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -70,12 +70,33 @@ function dmeeManifest(): TransportSourceManifest {
   };
 }
 
+function deletedDmeeManifest(): TransportSourceManifest {
+  return {
+    ...dmeeManifest(),
+    entries: [
+      {
+        object: { pgmid: 'R3TR', type: 'DMEE', name: DMEE_NAME },
+        component: { id: 'object' },
+        sourceTransport: TRANSPORT,
+        changeKind: 'unsupported',
+        exact: false,
+        diagnostic: {
+          code: 'DELETED_SOURCE_BASE_UNAVAILABLE',
+          message:
+            'The deleted metadata-only object has no recoverable historical source.',
+        },
+      },
+    ],
+  };
+}
+
 function dependencies(
   loadObject: ReturnType<typeof vi.fn>,
+  manifest: TransportSourceManifest = dmeeManifest(),
 ): Parameters<typeof createAdtFlowService>[0] {
   return {
     format: abapgitFormatPlugin,
-    buildManifest: vi.fn(async () => dmeeManifest()),
+    buildManifest: vi.fn(async () => manifest),
     readSource: vi.fn(async () => {
       throw new Error('DMEE snapshots must not read immutable source');
     }),
@@ -235,5 +256,117 @@ describe('DMEE format-tree checkout', () => {
         config,
       }),
     ).rejects.toThrow('programming error');
+  });
+
+  it('classifies a network ECONNRESET failure as OBJECT_METADATA_HTTP_ERROR', async () => {
+    const root = await workspace();
+    const cause = Object.assign(new Error('socket hang up'), {
+      code: 'ECONNRESET',
+    });
+    const loadObject = vi.fn(async () => {
+      throw new TypeError('fetch failed', { cause });
+    });
+    const service = createAdtFlowService(dependencies(loadObject));
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([
+      {
+        object: `DMEE/${DMEE_NAME}`,
+        component: 'metadata',
+        diagnostic: 'OBJECT_METADATA_HTTP_ERROR',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+  });
+
+  it('never materializes a DMEE snapshot at the base boundary', async () => {
+    const root = await workspace();
+    const loadObject = vi.fn(async () => ({
+      object: {
+        name: DMEE_NAME,
+        dataSync: {
+          name: DMEE_NAME,
+          type: 'DMEE',
+          treeType: 'PAYM',
+          treeId: 'Z_DEMO_XML_CT',
+          xmlContent: SINGLE_LINE_XML,
+        },
+      },
+      packagePath: [PACKAGE],
+      metadataCalls: 1,
+    }));
+    const service = createAdtFlowService(dependencies(loadObject));
+
+    await expect(
+      service.checkout({
+        root,
+        transports: [TRANSPORT],
+        mode: 'base',
+        verifyInventory: true,
+        config,
+      }),
+    ).rejects.toMatchObject({ code: 'manifest_inexact' });
+
+    const partial = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'base',
+      partial: true,
+      verifyInventory: true,
+      config,
+    });
+    expect(partial.skipped).toEqual([
+      {
+        object: `DMEE/${DMEE_NAME}`,
+        component: 'metadata',
+        diagnostic: 'METADATA_SNAPSHOT_ACTIVE_HEAD',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(partial.caveats ?? []).toEqual([]);
+    expect(loadObject).not.toHaveBeenCalled();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('reports a deleted DMEE tree as unavailable without loading it', async () => {
+    const root = await workspace();
+    const loadObject = vi.fn(async () => ({
+      object: { name: DMEE_NAME },
+      packagePath: [PACKAGE],
+      metadataCalls: 1,
+    }));
+    const service = createAdtFlowService(
+      dependencies(loadObject, deletedDmeeManifest()),
+    );
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config,
+    });
+
+    expect(result.skipped).toEqual([
+      {
+        object: `DMEE/${DMEE_NAME}`,
+        component: 'object',
+        diagnostic: 'DELETED_SOURCE_BASE_UNAVAILABLE',
+        sourceTransport: TRANSPORT,
+      },
+    ]);
+    expect(loadObject).not.toHaveBeenCalled();
+    await expect(readdir(join(root, 'src'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });

@@ -56,47 +56,86 @@ function malformed(detail: string): FormatMaterializationError {
   );
 }
 
+/** Quote state transition for one scanned character inside a tag. */
+function scanTagStep(
+  ch: string,
+  quote: string,
+): { quote: string; done: boolean } {
+  if (quote) return { quote: ch === quote ? '' : quote, done: false };
+  if (ch === '"' || ch === "'") return { quote: ch, done: false };
+  return { quote: '', done: ch === '>' };
+}
+
 /** Index of the `>` ending the tag that starts at `start`, respecting quotes. */
 function scanTagEnd(xml: string, start: number): number {
   let quote = '';
   for (let i = start + 1; i < xml.length; i++) {
-    const ch = xml[i] ?? '';
-    if (quote) {
-      if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
+    const step = scanTagStep(xml[i] ?? '', quote);
+    if (step.done) return i;
+    quote = step.quote;
   }
   return -1;
+}
+
+/** Delimiter-closers for raw XML constructs, matched longest-prefix first. */
+interface RawTokenSpec {
+  prefix: string;
+  kind: RawTokenKind;
+  closer: string;
+  detail: string;
+}
+
+const RAW_TOKEN_SPECS: readonly RawTokenSpec[] = [
+  {
+    prefix: '<!--',
+    kind: 'comment',
+    closer: '-->',
+    detail: 'unterminated comment',
+  },
+  {
+    prefix: '<![CDATA[',
+    kind: 'cdata',
+    closer: ']]>',
+    detail: 'unterminated CDATA section',
+  },
+  {
+    prefix: '<?',
+    kind: 'pi',
+    closer: '?>',
+    detail: 'unterminated processing instruction',
+  },
+];
+
+function scanDelimitedToken(
+  xml: string,
+  start: number,
+  spec: RawTokenSpec,
+): { rawKind: RawTokenKind; end: number } {
+  const close = xml.indexOf(spec.closer, start + spec.prefix.length);
+  if (close === -1) throw malformed(spec.detail);
+  const rawKind =
+    spec.kind === 'pi' && xml.startsWith('<?xml', start) ? 'decl' : spec.kind;
+  return { rawKind, end: close + spec.closer.length };
+}
+
+function scanDoctypeToken(
+  xml: string,
+  start: number,
+): { rawKind: RawTokenKind; end: number } {
+  const end = scanTagEnd(xml, start);
+  if (end === -1) throw malformed('unterminated declaration');
+  return { rawKind: 'doctype', end: end + 1 };
 }
 
 function rawTokenAt(
   xml: string,
   start: number,
 ): { rawKind: RawTokenKind; end: number } | undefined {
-  if (xml.startsWith('<!--', start)) {
-    const close = xml.indexOf('-->', start + 4);
-    if (close === -1) throw malformed('unterminated comment');
-    return { rawKind: 'comment', end: close + 3 };
-  }
-  if (xml.startsWith('<![CDATA[', start)) {
-    const close = xml.indexOf(']]>', start + 9);
-    if (close === -1) throw malformed('unterminated CDATA section');
-    return { rawKind: 'cdata', end: close + 3 };
-  }
-  if (xml.startsWith('<?', start)) {
-    const close = xml.indexOf('?>', start + 2);
-    if (close === -1) throw malformed('unterminated processing instruction');
-    const rawKind = xml.startsWith('<?xml', start) ? 'decl' : 'pi';
-    return { rawKind, end: close + 2 };
-  }
-  if (xml.startsWith('<!', start)) {
-    const end = scanTagEnd(xml, start);
-    if (end === -1) throw malformed('unterminated declaration');
-    return { rawKind: 'doctype', end: end + 1 };
-  }
+  const spec = RAW_TOKEN_SPECS.find((candidate) =>
+    xml.startsWith(candidate.prefix, start),
+  );
+  if (spec) return scanDelimitedToken(xml, start, spec);
+  if (xml.startsWith('<!', start)) return scanDoctypeToken(xml, start);
   return undefined;
 }
 
@@ -104,7 +143,7 @@ function tagName(interior: string): string {
   let end = 0;
   while (end < interior.length) {
     const ch = interior[end] ?? '';
-    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') break;
+    if (' \t\n\r'.includes(ch)) break;
     end++;
   }
   return interior.slice(0, end);
@@ -150,59 +189,84 @@ interface ParsedDocument {
   root: ElementChild;
 }
 
+interface XmlParseState {
+  prolog: string[];
+  stack: ElementChild[];
+  root?: ElementChild;
+}
+
+function attachChild(state: XmlParseState, child: XmlChild): void {
+  const parent = state.stack[state.stack.length - 1];
+  if (parent) {
+    parent.children.push(child);
+  } else if (child.kind === 'element') {
+    if (state.root) throw malformed('document has more than one root element');
+    state.root = child;
+  } else if (child.kind === 'raw') {
+    state.prolog.push(child.text);
+  } else if (child.text.trim()) {
+    throw malformed('text outside the root element');
+  }
+}
+
+function consumeText(state: XmlParseState, xml: string, start: number): number {
+  const next = xml.indexOf('<', start);
+  const stop = next === -1 ? xml.length : next;
+  attachChild(state, { kind: 'text', text: xml.slice(start, stop) });
+  return stop;
+}
+
+function consumeCloseTag(
+  state: XmlParseState,
+  xml: string,
+  start: number,
+): number {
+  const close = parseCloseTag(xml, start);
+  const open = state.stack.pop();
+  if (!open || open.name !== close.name) {
+    throw malformed(`unexpected closing tag </${close.name}>`);
+  }
+  return close.end;
+}
+
+function consumeOpenTag(
+  state: XmlParseState,
+  xml: string,
+  start: number,
+): number {
+  const parsed = parseOpenTag(xml, start);
+  attachChild(state, parsed.element);
+  if (!parsed.element.selfClosing) state.stack.push(parsed.element);
+  return parsed.end;
+}
+
+function consumeTag(state: XmlParseState, xml: string, start: number): number {
+  const raw = rawTokenAt(xml, start);
+  if (raw) {
+    attachChild(state, {
+      kind: 'raw',
+      rawKind: raw.rawKind,
+      text: xml.slice(start, raw.end),
+    });
+    return raw.end;
+  }
+  if (xml.startsWith('</', start)) return consumeCloseTag(state, xml, start);
+  return consumeOpenTag(state, xml, start);
+}
+
 function parseXmlDocument(xml: string): ParsedDocument {
-  const prolog: string[] = [];
-  const stack: ElementChild[] = [];
-  let root: ElementChild | undefined;
+  const state: XmlParseState = { prolog: [], stack: [] };
   let i = 0;
-  const attach = (child: XmlChild): void => {
-    const parent = stack[stack.length - 1];
-    if (parent) {
-      parent.children.push(child);
-    } else if (child.kind === 'element') {
-      if (root) throw malformed('document has more than one root element');
-      root = child;
-    } else if (child.kind === 'raw') {
-      prolog.push(child.text);
-    } else if (child.text.trim()) {
-      throw malformed('text outside the root element');
-    }
-  };
   while (i < xml.length) {
-    if (xml[i] === '<') {
-      const raw = rawTokenAt(xml, i);
-      if (raw) {
-        attach({
-          kind: 'raw',
-          rawKind: raw.rawKind,
-          text: xml.slice(i, raw.end),
-        });
-        i = raw.end;
-      } else if (xml.startsWith('</', i)) {
-        const close = parseCloseTag(xml, i);
-        const open = stack.pop();
-        if (!open || open.name !== close.name) {
-          throw malformed(`unexpected closing tag </${close.name}>`);
-        }
-        i = close.end;
-      } else {
-        const parsed = parseOpenTag(xml, i);
-        attach(parsed.element);
-        if (!parsed.element.selfClosing) stack.push(parsed.element);
-        i = parsed.end;
-      }
-    } else {
-      const next = xml.indexOf('<', i);
-      const stop = next === -1 ? xml.length : next;
-      attach({ kind: 'text', text: xml.slice(i, stop) });
-      i = stop;
-    }
+    i = xml[i] === '<' ? consumeTag(state, xml, i) : consumeText(state, xml, i);
   }
-  if (stack.length > 0) {
-    throw malformed(`unclosed element <${stack[stack.length - 1]?.name}>`);
+  if (state.stack.length > 0) {
+    throw malformed(
+      `unclosed element <${state.stack[state.stack.length - 1]?.name}>`,
+    );
   }
-  if (!root) throw malformed('document has no root element');
-  return { prolog, root };
+  if (!state.root) throw malformed('document has no root element');
+  return { prolog: state.prolog, root: state.root };
 }
 
 function escapeCarriageReturns(text: string): string {
@@ -210,7 +274,7 @@ function escapeCarriageReturns(text: string): string {
 }
 
 function openTagText(element: ElementChild): string {
-  const attrs = element.attrs ? ` ${element.attrs}` : '';
+  const attrs = elementAttrs(element);
   return element.selfClosing
     ? `<${element.name}${attrs}/>`
     : `<${element.name}${attrs}>`;
@@ -221,40 +285,43 @@ function hasElementChild(element: ElementChild): boolean {
   return element.children.some((child) => child.kind === 'element');
 }
 
+function leafChildText(child: XmlChild): string {
+  if (child.kind === 'text') return escapeCarriageReturns(child.text);
+  if (child.kind === 'raw') return child.text;
+  return '';
+}
+
 function leafText(element: ElementChild): string {
-  return element.children
-    .map((child) =>
-      child.kind === 'text'
-        ? escapeCarriageReturns(child.text)
-        : child.kind === 'raw'
-          ? child.text
-          : '',
-    )
-    .join('');
+  return element.children.map(leafChildText).join('');
+}
+
+function elementAttrs(element: ElementChild): string {
+  return element.attrs ? ` ${element.attrs}` : '';
+}
+
+function renderChild(child: XmlChild, depth: number): string[] {
+  const indent = '  '.repeat(depth);
+  if (child.kind === 'element') return renderElement(child, depth);
+  if (child.kind === 'raw') return [`${indent}${child.text}`];
+  return child.text.trim()
+    ? [`${indent}${escapeCarriageReturns(child.text.trim())}`]
+    : [];
 }
 
 function renderElement(element: ElementChild, depth: number): string[] {
   const indent = '  '.repeat(depth);
   if (element.selfClosing) return [`${indent}${openTagText(element)}`];
   if (element.children.length === 0) {
-    return [
-      `${indent}<${element.name}${element.attrs ? ` ${element.attrs}` : ''}></${element.name}>`,
-    ];
+    return [`${indent}${openTagText(element)}</${element.name}>`];
   }
   if (!hasElementChild(element)) {
     return [
-      `${indent}<${element.name}${element.attrs ? ` ${element.attrs}` : ''}>${leafText(element)}</${element.name}>`,
+      `${indent}${openTagText(element)}${leafText(element)}</${element.name}>`,
     ];
   }
   const lines = [`${indent}${openTagText(element)}`];
   for (const child of element.children) {
-    if (child.kind === 'element') {
-      lines.push(...renderElement(child, depth + 1));
-    } else if (child.kind === 'raw') {
-      lines.push(`${indent}  ${child.text}`);
-    } else if (child.text.trim()) {
-      lines.push(`${indent}  ${escapeCarriageReturns(child.text.trim())}`);
-    }
+    lines.push(...renderChild(child, depth + 1));
   }
   lines.push(`${indent}</${element.name}>`);
   return lines;

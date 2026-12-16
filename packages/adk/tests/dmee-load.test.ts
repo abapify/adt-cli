@@ -217,6 +217,46 @@ describe('DMEE tree load', () => {
     });
   });
 
+  it('ignores quick-search hits of a different object type', async () => {
+    const { ctx } = usingService({
+      quickSearch: async () => ({
+        objectReferences: {
+          objectReference: [
+            {
+              name: 'PAYMZ_DEMO_XML_CT',
+              type: 'PROG',
+              packageName: 'ZFOREIGN_PACKAGE',
+              uri: '/sap/bc/adt/programs/programs/paymz_demo_xml_ct',
+            },
+          ],
+        },
+      }),
+    });
+    const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
+    await object.load();
+    expect(object.dataSync.xmlContent).toBe(SINGLE_LINE_XML);
+    expect(object.dataSync.packageRef).toBeUndefined();
+    expect(object.objectUri).toContain('MANAGE_OUTGOING_FORMAT_SRV');
+  });
+
+  it('accepts quick-search hits without type evidence', async () => {
+    const { ctx } = usingService({
+      quickSearch: async () => ({
+        objectReferences: {
+          objectReference: [
+            {
+              name: 'PAYMZ_DEMO_XML_CT',
+              packageName: 'ZPLAIN_PACKAGE',
+            },
+          ],
+        },
+      }),
+    });
+    const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
+    await object.load();
+    expect(object.dataSync.packageRef).toEqual({ name: 'ZPLAIN_PACKAGE' });
+  });
+
   it('is read-only', async () => {
     const { ctx } = usingService();
     const object = new AdkDmeeTree(ctx, 'PAYMZ_DEMO_XML_CT');
