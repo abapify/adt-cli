@@ -88,8 +88,8 @@ function retagUsageScopeRoot(xml: string): string {
   const openTagStart = `<${localName}`;
   if (!prefixed.startsWith(openTagStart)) return prefixed;
   // Guard against a longer element name sharing this prefix.
-  const boundary = prefixed[openTagStart.length];
-  if (boundary !== undefined && !' \t\r\n>'.includes(boundary)) {
+  const boundary = prefixed.charAt(openTagStart.length);
+  if (boundary && !' \t\r\n>'.includes(boundary)) {
     return prefixed;
   }
   const closeTag = `</${localName}>`;
