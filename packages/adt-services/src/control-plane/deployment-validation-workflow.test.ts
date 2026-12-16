@@ -1285,7 +1285,7 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
     const rejected = Promise.reject(new Error('overridden catch secret'));
-    Object.defineProperty(rejected, 'catch', {
+    void Object.defineProperty(rejected, 'catch', {
       value: () => rejected,
     });
     let unhandled = 0;
@@ -1410,7 +1410,7 @@ describe('control-plane deployment validation workflow', () => {
     });
     expect(
       (report.postflight as { authorityObservedAt?: string })
-        ?.authorityObservedAt,
+        .authorityObservedAt,
     ).toBe(CONTROL_PLANE_FIXTURE_NOW);
   });
 
