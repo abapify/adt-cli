@@ -8,6 +8,8 @@ import type {
   ControlPlaneActiveBundleAuthority,
   ControlPlaneAuthorizationSnapshot,
   ControlPlaneBundleActivationResult,
+  ControlPlaneCandidateValidationResult,
+  ControlPlaneRollbackRehearsalOptions,
   ControlPlaneRollbackRehearsalResult,
   ControlPlaneRuntimeActivationEvidence,
   ControlPlaneRuntimeOptions,
@@ -30,6 +32,10 @@ import {
   captureControlPlaneRuntimeAudit,
   type ControlPlaneAuditCaptureEvidence,
 } from './audit-runtime-evidence';
+import type {
+  ControlPlaneAuditCorrelation,
+  ControlPlaneAuditPayload,
+} from './audit-contracts';
 import { parseIsoTimestamp } from './validate-core';
 
 function observedFromActivation(
@@ -179,6 +185,7 @@ function shouldReplaceHighestObserved(
 
 function rejectedRollbackRehearsal(
   result: ControlPlaneBundleActivationResult,
+  rehearsalState: ControlPlaneRuntimeState,
   runtime?: ControlPlaneRuntimeOptions,
 ): ControlPlaneRollbackRehearsalResult {
   return Object.freeze({
@@ -186,6 +193,7 @@ function rejectedRollbackRehearsal(
     report: result.report,
     evidenceClass: 'mock',
     mutatedRuntime: false,
+    rehearsalState,
     supersededGenerationReactivated: false,
     expiredLastKnownGoodResurrected: false,
     ...(runtime?.auditCapture
@@ -342,6 +350,82 @@ export class ControlPlaneBundleRuntime {
     };
   }
 
+  /**
+   * Validate a candidate against the same external trust/chain input activation
+   * would use, without mutating current or highest-observed runtime state.
+   * The returned validated-candidate metadata is deliberately limited to
+   * digest/generation/policy-gate evidence and never copies payload content.
+   */
+  validateCandidate(
+    candidate: unknown,
+    evidence: ControlPlaneRuntimeActivationEvidence,
+  ): ControlPlaneCandidateValidationResult {
+    const now = this.#now();
+    const validationInput = this.#validationInput(now, evidence);
+    try {
+      const success = requireValidControlPlaneBundle(
+        candidate,
+        validationInput,
+      );
+      const report = finalizeReport({
+        ...optionalField(
+          'environmentFingerprint',
+          this.#options.environmentFingerprint,
+        ),
+        success,
+      });
+      return freezeControlPlaneData({
+        report,
+        validatedCandidate: {
+          generation: success.bundle.generation,
+          digest: success.digest,
+          expiresAt: success.bundle.expiresAt,
+          maxOfflineUseSeconds: success.bundle.maxOfflineUseSeconds,
+          hasRollbackPins: success.bundle.rollback !== undefined,
+          requiredGates: success.bundle.payloads.validationPolicy.requiredGates,
+          allowedEvidenceClasses:
+            success.bundle.payloads.validationPolicy.allowedEvidenceClasses,
+        },
+      });
+    } catch {
+      const report = validateControlPlaneBundle(candidate, validationInput);
+      const rejectionCode = report.checks.find(
+        (check) => check.status === 'fail',
+      )?.code;
+      return freezeControlPlaneData({
+        report,
+        ...optionalField('rejectionCode', rejectionCode),
+      });
+    }
+  }
+
+  /**
+   * Create an isolated in-memory rehearsal clone with audit capture disabled.
+   * Mutating the clone through the normal activation path never mutates this
+   * production runtime; evidence produced by the clone remains rehearsal/mock.
+   */
+  createIsolatedRehearsalRuntime(): ControlPlaneBundleRuntime {
+    const rehearsal = new ControlPlaneBundleRuntime({
+      ...this.#options,
+      auditCapture: undefined,
+    });
+    rehearsal.#current = this.#current;
+    rehearsal.#highestObserved = this.#highestObserved;
+    return rehearsal;
+  }
+
+  /** Capture bounded audit evidence through the configured runtime seam, if any. */
+  captureAuditEvidence(
+    payload: ControlPlaneAuditPayload,
+    correlation?: ControlPlaneAuditCorrelation,
+  ): ControlPlaneAuditCaptureEvidence | undefined {
+    return captureControlPlaneRuntimeAudit({
+      capture: this.#options.auditCapture,
+      payload,
+      ...(correlation ? { correlation } : {}),
+    });
+  }
+
   /** Validate then atomically replace activation state. Rejections never mutate current/highest state. */
   activateBundle(
     candidate: unknown,
@@ -397,6 +481,12 @@ export class ControlPlaneBundleRuntime {
       return Object.freeze({
         activated: true,
         report,
+        activation: freezeControlPlaneData({
+          generation: success.bundle.generation,
+          digest: success.digest,
+          activatedAt: now,
+          expiresAt: success.bundle.expiresAt,
+        }),
         ...(auditCapture ? { auditCapture } : {}),
       });
     } catch {
@@ -450,16 +540,15 @@ export class ControlPlaneBundleRuntime {
   rehearseRollback(
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
+    options: ControlPlaneRollbackRehearsalOptions = {},
   ): ControlPlaneRollbackRehearsalResult {
     // The rehearsal clone must not emit real activation/rejection evidence.
-    // Only the outer rehearsal result emits explicitly mock non-mutating
-    // rollback-rehearsal audit evidence.
-    const rehearsal = new ControlPlaneBundleRuntime({
-      ...this.#options,
-      auditCapture: undefined,
-    });
-    rehearsal.#current = this.#current;
-    rehearsal.#highestObserved = this.#highestObserved;
+    // By default only the outer rehearsal result emits explicitly mock
+    // non-mutating rollback-rehearsal audit evidence; workflow composition can
+    // suppress that inner emission and emit one richer stage payload instead.
+    const rehearsal = this.createIsolatedRehearsalRuntime();
+    const auditRuntime =
+      options.emitAudit === false ? undefined : this.#options;
     const beforeHighest = this.#highestObserved?.generation;
     const activationNow = this.#now();
     const result = rehearsal.#activateBundleAt(
@@ -468,19 +557,22 @@ export class ControlPlaneBundleRuntime {
       activationNow,
     );
     if (!result.activated) {
-      return rejectedRollbackRehearsal(result, this.#options);
+      return rejectedRollbackRehearsal(result, rehearsal.state(), auditRuntime);
     }
-    const auditCapture = captureBundleLifecycleEvidence({
-      runtime: this.#options,
-      report: result.report,
-      action: 'rollback_rehearsal',
-      mutatedRuntime: false,
-    });
+    const auditCapture = auditRuntime
+      ? captureBundleLifecycleEvidence({
+          runtime: auditRuntime,
+          report: result.report,
+          action: 'rollback_rehearsal',
+          mutatedRuntime: false,
+        })
+      : undefined;
     return Object.freeze({
       activated: result.activated,
       report: result.report,
       evidenceClass: 'mock',
       mutatedRuntime: false,
+      rehearsalState: rehearsal.state(),
       supersededGenerationReactivated: supersededGenerationReactivated(
         beforeHighest,
         rehearsal.#current?.bundle.generation,

@@ -23,6 +23,16 @@ crash/power-loss durability, multi-process atomicity, immutable/WORM storage,
 central availability, retention, or production collection. The collector is
 explicit process-memory-only mock evidence, not a hosted collector.
 
+The phase-5 local deployment-validation workflow can emit the existing
+`preflight`, `canary`, `postflight`, and `rollback_rehearsal`
+control-plane audit payload actions when a runtime capture hook is configured.
+Those events are bounded digest/count/evidence-class metadata for local static,
+mock, rehearsal, or process-local runtime stages. Capture failure is explicit
+best-effort evidence and
+never changes bundle admission, activation, rejection, or rollback authority.
+This remains neither centralized production audit nor immutable/WORM/SIEM
+evidence.
+
 The normative design proposal for this target architecture is the OpenSpec
 change
 [`design-centralized-audit-pipeline`](https://github.com/abapify/adt-cli/blob/main/openspec/changes/design-centralized-audit-pipeline/design.md).

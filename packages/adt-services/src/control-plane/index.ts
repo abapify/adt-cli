@@ -23,3 +23,7 @@ export * from './audit-batch';
 export * from './audit-collector';
 export * from './audit-export-runtime';
 export * from './audit-runtime-evidence';
+export * from './deployment-validation-types';
+export * from './deployment-validation-report';
+export * from './deployment-validation-audit';
+export * from './deployment-validation-workflow';
