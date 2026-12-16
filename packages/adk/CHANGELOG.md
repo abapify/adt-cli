@@ -1,3 +1,13 @@
+## 0.4.199 (2026-12-16)
+
+### 🚀 Features
+
+- **contracts,adk,abapgit,flow:** materialize embedded function group includes (FUGR/I) ([#579](https://github.com/abapify/adt-cli/pull/579))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.198 (2026-12-15)
 
 ### 🚀 Features
