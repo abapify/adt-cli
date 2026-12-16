@@ -25,6 +25,10 @@ import {
 } from './deployment-validation-types';
 import { workflowCheck } from './deployment-validation-check';
 import { runStageHooks, validateHooks } from './deployment-validation-hooks';
+import {
+  preflightValidationPolicyChecks,
+  validationPolicyAllows,
+} from './deployment-validation-policy';
 import { freezeControlPlaneData } from './runtime-freeze';
 import type {
   ControlPlaneBundleActivationResult,
@@ -56,6 +60,17 @@ function optionalField<Key extends string, Value>(
 ): Partial<Record<Key, Value>> {
   if (value === undefined) return {};
   return { [key]: value } as Partial<Record<Key, Value>>;
+}
+
+function snapshotWorkflowData<T>(value: T): T {
+  try {
+    return freezeControlPlaneData(structuredClone(value));
+  } catch {
+    throw new ControlPlaneContractError(
+      'CP_WORKFLOW_INPUT_SNAPSHOT_INVALID',
+      'Workflow candidate and activation evidence must be cloneable contract data before rehearsal hooks run.',
+    );
+  }
 }
 
 function uniqueCodes(
@@ -217,15 +232,6 @@ function subjectFromCandidate(
   });
 }
 
-function validationPolicyAllows(
-  validation: ControlPlaneCandidateValidationResult,
-  evidenceClass: 'static' | 'mock',
-): boolean {
-  const candidate = validation.validatedCandidate;
-  if (!candidate) return false;
-  return candidate.allowedEvidenceClasses.includes(evidenceClass);
-}
-
 function preflightStage(input: {
   readonly operation: ControlPlaneDeploymentValidationOperation;
   readonly validation: ControlPlaneCandidateValidationResult;
@@ -250,18 +256,7 @@ function preflightStage(input: {
       ),
     );
   }
-  if (
-    report.status === 'pass' &&
-    !validationPolicyAllows(input.validation, 'static')
-  ) {
-    checks.push(
-      workflowCheck(
-        'CP_WORKFLOW_VALIDATION_POLICY_EVIDENCE_CLASS_FORBIDDEN',
-        'fail',
-        'Signed validation policy does not allow the static evidence class required for preflight.',
-      ),
-    );
-  }
+  checks.push(...preflightValidationPolicyChecks(input));
   if (input.operation === 'rollback_activation' && report.status === 'pass') {
     checks.push(rollbackMetadataCheck(input.validation));
     checks.push(rollbackPinsInputCheck(input.externalPinsSupplied));
@@ -624,6 +619,7 @@ function activationStage(input: {
   readonly candidate: unknown;
   readonly activationEvidence: ControlPlaneDeploymentValidationWorkflowInput['activationEvidence'];
   readonly gate: ControlPlaneDeploymentValidationStageEvidence;
+  readonly operation: ControlPlaneDeploymentValidationOperation;
 }): {
   readonly stage: ControlPlaneDeploymentValidationStageEvidence;
   readonly result?: ControlPlaneBundleActivationResult;
@@ -631,10 +627,13 @@ function activationStage(input: {
   if (input.gate.status !== 'pass') {
     return Object.freeze({ stage: notRunStage('activation', 'local_runtime') });
   }
-  const result = input.runtime.activateBundle(
-    input.candidate,
-    input.activationEvidence,
-  );
+  const result =
+    input.operation === 'rollback_activation'
+      ? input.runtime.activateRollbackBundle(
+          input.candidate,
+          input.activationEvidence,
+        )
+      : input.runtime.activateBundle(input.candidate, input.activationEvidence);
   const checks = [
     result.activated
       ? workflowCheck(
@@ -723,7 +722,17 @@ function authorityReceipt(input: {
   ControlPlaneDeploymentValidationPostflightReceipt,
   'authorityState' | 'authorityEvidenceStatus'
 > {
-  const authority = input.runtime.currentAuthority();
+  let authority: ReturnType<
+    ControlPlaneDeploymentValidationWorkflowInput['runtime']['currentAuthority']
+  >;
+  try {
+    authority = input.runtime.currentAuthority();
+  } catch {
+    return Object.freeze({
+      authorityState: 'unavailable' as const,
+      authorityEvidenceStatus: 'fail' as const,
+    });
+  }
   const activatedDigest = input.activation.activation?.digest;
   if (authority !== undefined && authority.digest === activatedDigest) {
     return Object.freeze({
@@ -884,23 +893,28 @@ function postflightStage(input: {
     ...postflightReceipt(input),
     auditCaptureState: workflowAuditCaptureState(input.auditStages),
   });
+  const hookChecks = postflightHookChecks({
+    runtime: input.runtime,
+    hooks: input.hooks,
+    operation: input.operation,
+    receipt,
+  });
+  const finalReceipt = freezeControlPlaneData({
+    ...receipt,
+    ...authorityReceipt(input),
+  });
   const initialChecks: ControlPlaneValidationCheck[] = [
     workflowCheck(
       'CP_WORKFLOW_POSTFLIGHT_RECEIPT_PRESENT',
       'pass',
       'Postflight receipt records actual activated artifact and runtime evidence.',
     ),
-    ...authorityPostflightChecks(receipt),
-    ...postflightHookChecks({
-      runtime: input.runtime,
-      hooks: input.hooks,
-      operation: input.operation,
-      receipt,
-    }),
+    ...authorityPostflightChecks(finalReceipt),
+    ...hookChecks,
   ];
   const failureEvidence = postflightFailureEvidence({
     checks: initialChecks,
-    receipt,
+    receipt: finalReceipt,
   });
   return Object.freeze({
     stage: postflightStageEvidence(failureEvidence),
@@ -1011,12 +1025,25 @@ function runWorkflow(
     input.activationEvidence,
   );
   requireSafeEnvironmentFingerprint(validation.report.environmentFingerprint);
+  const inputSnapshot = validation.validatedCandidate
+    ? Object.freeze({
+        candidate: snapshotWorkflowData(candidate),
+        activationEvidence: snapshotWorkflowData(input.activationEvidence),
+      })
+    : Object.freeze({
+        candidate,
+        activationEvidence: input.activationEvidence,
+      });
+  const workflowInput = Object.freeze({
+    ...input,
+    activationEvidence: inputSnapshot.activationEvidence,
+  });
   const initialSubject = subjectFromCandidate(validation);
   const preflightWithoutAudit = preflightStage({
     operation,
     validation,
     externalPinsSupplied:
-      input.activationEvidence.rollbackValidation !== undefined,
+      inputSnapshot.activationEvidence.rollbackValidation !== undefined,
   });
   const preflight = captureWorkflowStageAudit({
     runtime: input.runtime,
@@ -1032,17 +1059,18 @@ function runWorkflow(
   const rehearsal = rehearsalStage({
     operation,
     preflight,
-    candidate,
-    input,
+    candidate: inputSnapshot.candidate,
+    input: workflowInput,
     validation,
     hooks,
   });
   const gate = activationGateStage({ preflight, rehearsal });
   const activation = activationStage({
     runtime: input.runtime,
-    candidate,
-    activationEvidence: input.activationEvidence,
+    candidate: inputSnapshot.candidate,
+    activationEvidence: inputSnapshot.activationEvidence,
     gate,
+    operation,
   });
   const activationEvidence = activationReceipt(gate, activation.result);
   const postflight = postflightStageIfActivated({
@@ -1078,7 +1106,7 @@ function runWorkflow(
     rehearsal,
     activation: activation.result,
     externalPinsSupplied:
-      input.activationEvidence.rollbackValidation !== undefined,
+      inputSnapshot.activationEvidence.rollbackValidation !== undefined,
   });
   return buildWorkflowReport({
     operation,

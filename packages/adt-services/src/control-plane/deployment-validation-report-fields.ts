@@ -847,6 +847,31 @@ function rollbackSafetyViolation(input: {
   return input.resurrected;
 }
 
+function rollbackRequiresExternalPins(input: {
+  readonly passed: boolean;
+  readonly activated: boolean;
+  readonly status: string;
+}): boolean {
+  if (input.passed) return true;
+  if (input.activated) return true;
+  return input.status === 'pass';
+}
+
+function validateRollbackExternalPins(input: {
+  readonly passed: boolean;
+  readonly activated: boolean;
+  readonly externalPinsSupplied: boolean;
+  readonly status: string;
+  readonly path: string;
+}): void {
+  if (input.externalPinsSupplied) return;
+  if (!rollbackRequiresExternalPins(input)) return;
+  workflowError(
+    'CP_WORKFLOW_REPORT_ROLLBACK_CONTRADICTION',
+    `${input.path} cannot pass or activate rollback validation without external pinned last-known-good evidence.`,
+  );
+}
+
 function validateRollbackConsistency(input: {
   readonly attempted: boolean;
   readonly passed: boolean;
@@ -869,12 +894,7 @@ function validateRollbackConsistency(input: {
       `${input.path} cannot activate rollback after failed rehearsal.`,
     );
   }
-  if (!input.externalPinsSupplied && input.status === 'pass') {
-    workflowError(
-      'CP_WORKFLOW_REPORT_ROLLBACK_CONTRADICTION',
-      `${input.path} cannot pass rollback validation without external pinned last-known-good evidence.`,
-    );
-  }
+  validateRollbackExternalPins(input);
   if (!rollbackSafetyViolation(input)) return;
   if (input.status === 'fail') return;
   workflowError(

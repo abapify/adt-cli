@@ -1,3 +1,5 @@
+import { types as utilTypes } from 'node:util';
+
 import {
   CONTROL_PLANE_DEPLOYMENT_VALIDATION_HOOK_LIMIT,
   type ControlPlaneDeploymentValidationHook,
@@ -14,6 +16,13 @@ import { assertPlainDataArray, isRecord } from './validate-core';
 
 const HOOK_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
+function ownDataKeyCount(value: object): number {
+  return (
+    Object.getOwnPropertyNames(value).length +
+    Object.getOwnPropertySymbols(value).length
+  );
+}
+
 function hookDataPropertyValid(
   descriptor: PropertyDescriptor | undefined,
 ): boolean {
@@ -27,7 +36,7 @@ function hookHasClosedShape(
 ): boolean {
   if (!isRecord(hook)) return false;
   const descriptors = Object.getOwnPropertyDescriptors(hook);
-  if (Object.keys(descriptors).length !== 3) return false;
+  if (ownDataKeyCount(hook) !== 3) return false;
   return [descriptors.hookId, descriptors.stage, descriptors.run].every(
     hookDataPropertyValid,
   );
@@ -81,7 +90,15 @@ export function validateHooks(
     requireValidHook(hook);
     requireUniqueHook(hook, identities);
   }
-  return Object.freeze([...hooks]);
+  return Object.freeze(
+    hooks.map((hook) =>
+      Object.freeze({
+        hookId: hook.hookId,
+        stage: hook.stage,
+        run: hook.run,
+      }),
+    ),
+  );
 }
 
 function hookCodes(
@@ -115,16 +132,14 @@ function invalidHookResultCheck(
 
 function hookResultObjectShapeValid(result: object): boolean {
   const descriptors = Object.getOwnPropertyDescriptors(result);
-  if (Object.keys(descriptors).length !== 1) return false;
+  if (ownDataKeyCount(result) !== 1) return false;
   if (!Object.prototype.hasOwnProperty.call(descriptors, 'status'))
     return false;
   return hookDataPropertyValid(descriptors.status);
 }
 
 function hookResultObjectValid(result: unknown): result is { status: unknown } {
-  if (typeof result !== 'object') return false;
-  if (result === null) return false;
-  if (Array.isArray(result)) return false;
+  if (!isRecord(result)) return false;
   return hookResultObjectShapeValid(result);
 }
 
@@ -158,7 +173,7 @@ function hookStatusCheck(
 }
 
 function silenceRejectedPromise(value: unknown): void {
-  if (value instanceof Promise) {
+  if (utilTypes.isPromise(value)) {
     value.catch(() => undefined);
   }
 }
@@ -167,7 +182,7 @@ function hookResultCheck(
   result: unknown,
   stage: ControlPlaneDeploymentValidationHookStage,
 ): ControlPlaneValidationCheck {
-  if (result instanceof Promise) {
+  if (utilTypes.isPromise(result)) {
     silenceRejectedPromise(result);
     return invalidHookResultCheck(stage);
   }

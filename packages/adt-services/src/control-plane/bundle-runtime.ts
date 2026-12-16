@@ -290,6 +290,10 @@ function captureBundleLifecycleEvidence(input: {
  * The class deliberately has no persistence, network synchronization, or
  * enrollment behavior.
  */
+type ValidatedControlPlaneBundle = ReturnType<
+  typeof requireValidControlPlaneBundle
+>;
+
 export class ControlPlaneBundleRuntime {
   readonly #options: ControlPlaneRuntimeOptions;
   #current?: ControlPlaneActiveBundleAuthority;
@@ -362,6 +366,11 @@ export class ControlPlaneBundleRuntime {
   ): ControlPlaneCandidateValidationResult {
     const now = this.#now();
     const validationInput = this.#validationInput(now, evidence);
+    const syncEvidenceMissing = missingSyncEvidence(evidence);
+    const syncEvidenceFailure = new ControlPlaneContractError(
+      'CP_RUNTIME_SYNC_EVIDENCE_REQUIRED',
+      'Runtime activation requires explicit last-successful-synchronization evidence.',
+    );
     try {
       const success = requireValidControlPlaneBundle(
         candidate,
@@ -373,7 +382,16 @@ export class ControlPlaneBundleRuntime {
           this.#options.environmentFingerprint,
         ),
         success,
+        ...(syncEvidenceMissing
+          ? { failure: syncEvidenceFailure, hasFailure: true }
+          : {}),
       });
+      if (syncEvidenceMissing) {
+        return freezeControlPlaneData({
+          report,
+          rejectionCode: syncEvidenceFailure.code,
+        });
+      }
       return freezeControlPlaneData({
         report,
         validatedCandidate: {
@@ -434,10 +452,72 @@ export class ControlPlaneBundleRuntime {
     return this.#activateBundleAt(candidate, evidence, this.#now());
   }
 
+  /**
+   * Validate then atomically activate a rollback bundle. Unlike ordinary
+   * same-digest revalidation, rollback commits require a newly issued bundle
+   * generation strictly above the latest observed generation at commit time.
+   */
+  activateRollbackBundle(
+    candidate: unknown,
+    evidence: ControlPlaneRuntimeActivationEvidence,
+  ): ControlPlaneBundleActivationResult {
+    return this.#activateBundleAt(candidate, evidence, this.#now(), true);
+  }
+
+  #isRollbackReplayGeneration(
+    generation: number,
+    requireHigherObservedGeneration: boolean,
+  ): boolean {
+    if (!requireHigherObservedGeneration) return false;
+    if (this.#highestObserved === undefined) return false;
+    return generation <= this.#highestObserved.generation;
+  }
+
+  #rollbackReplayRejection(
+    success: ValidatedControlPlaneBundle,
+    requireHigherObservedGeneration: boolean,
+  ): ControlPlaneBundleActivationResult | undefined {
+    if (
+      !this.#isRollbackReplayGeneration(
+        success.bundle.generation,
+        requireHigherObservedGeneration,
+      )
+    ) {
+      return undefined;
+    }
+    const replayFailure = new ControlPlaneContractError(
+      'CP_ROLLBACK_GENERATION_NOT_FORWARD',
+      'Rollback activation requires a newly issued generation above the latest observed generation at commit time.',
+    );
+    const report = finalizeReport({
+      ...optionalField(
+        'environmentFingerprint',
+        this.#options.environmentFingerprint,
+      ),
+      success,
+      failure: replayFailure,
+      hasFailure: true,
+    });
+    const auditCapture = captureBundleLifecycleEvidence({
+      runtime: this.#options,
+      report,
+      action: 'rejection',
+      rejectionCode: replayFailure.code,
+      mutatedRuntime: false,
+    });
+    return Object.freeze({
+      activated: false,
+      report,
+      rejectionCode: replayFailure.code,
+      ...(auditCapture ? { auditCapture } : {}),
+    });
+  }
+
   #activateBundleAt(
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
     now: string,
+    requireHigherObservedGeneration = false,
   ): ControlPlaneBundleActivationResult {
     if (missingSyncEvidence(evidence)) {
       throw new ControlPlaneContractError(
@@ -451,6 +531,11 @@ export class ControlPlaneBundleRuntime {
         candidate,
         validationInput,
       );
+      const replayRejection = this.#rollbackReplayRejection(
+        success,
+        requireHigherObservedGeneration,
+      );
+      if (replayRejection !== undefined) return replayRejection;
       // Build every returned/frozen value before mutating runtime state so a
       // candidate either activates completely or leaves state untouched.
       const artifacts = activationArtifacts({

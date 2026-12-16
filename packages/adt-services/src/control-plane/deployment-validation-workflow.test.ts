@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import { describe, expect, it } from 'vitest';
 import {
   ControlPlaneAuditProducer,
@@ -67,6 +69,22 @@ function signedMutation(
   return fixture.signBundle(unsigned);
 }
 
+function deploymentMutation(
+  fixture: Fixture,
+  mutate: (unsigned: Record<string, unknown>) => void = () => undefined,
+): Record<string, unknown> {
+  return signedMutation(fixture, (unsigned) => {
+    const payloads = unsigned.payloads as Record<string, unknown>;
+    const policy = payloads.validationPolicy as Record<string, unknown>;
+    policy.requiredGates = ['preflight', 'canary', 'activation', 'postflight'];
+    mutate(unsigned);
+  });
+}
+
+function deploymentCandidate(fixture: Fixture): Record<string, unknown> {
+  return deploymentMutation(fixture);
+}
+
 function activateInitial(
   fixture: Fixture,
   runtime: ControlPlaneBundleRuntime,
@@ -99,6 +117,34 @@ function rollbackPins(fixture: Fixture): {
       pruningPolicy: digestControlPlaneJson(payloads.pruningPolicy),
       auditExport: digestControlPlaneJson(payloads.auditExport),
       validationPolicy: digestControlPlaneJson(payloads.validationPolicy),
+    }) as Record<ControlPlanePayloadFamily, string>,
+  });
+}
+
+function deploymentRollbackPins(fixture: Fixture): {
+  readonly targetPayloadGenerations: Record<ControlPlanePayloadFamily, number>;
+  readonly targetPayloadDigests: Record<ControlPlanePayloadFamily, string>;
+} {
+  const pins = rollbackPins(fixture);
+  const payloads = fixture.unsignedBundle.payloads as Record<
+    ControlPlanePayloadFamily,
+    unknown
+  >;
+  const validationPolicy = clone(payloads.validationPolicy) as Record<
+    string,
+    unknown
+  >;
+  validationPolicy.requiredGates = [
+    'preflight',
+    'canary',
+    'activation',
+    'postflight',
+  ];
+  return Object.freeze({
+    targetPayloadGenerations: pins.targetPayloadGenerations,
+    targetPayloadDigests: Object.freeze({
+      ...pins.targetPayloadDigests,
+      validationPolicy: digestControlPlaneJson(validationPolicy),
     }) as Record<ControlPlanePayloadFamily, string>,
   });
 }
@@ -185,10 +231,13 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     expect(validateControlPlaneDeploymentValidationWorkflowReport(report)).toBe(
       report,
@@ -238,7 +287,7 @@ describe('control-plane deployment validation workflow', () => {
     const runtime = createRuntime(fixture, time.clock);
     activateInitial(fixture, runtime);
     const before = runtime.state();
-    const expired = signedMutation(fixture, (unsigned) => {
+    const expired = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
       unsigned.expiresAt = CONTROL_PLANE_FIXTURE_NOW;
     });
@@ -282,7 +331,7 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
     const before = runtime.state();
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
     });
 
@@ -322,7 +371,7 @@ describe('control-plane deployment validation workflow', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       const payloads = unsigned.payloads as Record<string, unknown>;
       const policy = payloads.validationPolicy as Record<string, unknown>;
       policy.allowedEvidenceClasses = ['static'];
@@ -349,7 +398,7 @@ describe('control-plane deployment validation workflow', () => {
     const runtime = createRuntime(fixture, time.clock);
     activateInitial(fixture, runtime);
     const before = runtime.state();
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
     });
 
@@ -386,7 +435,7 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
     const before = runtime.state();
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
     });
 
@@ -414,7 +463,7 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
     const before = runtime.state();
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
     });
 
@@ -443,7 +492,7 @@ describe('control-plane deployment validation workflow', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
-    const candidate = signedMutation(fixture, (unsigned) => {
+    const candidate = deploymentMutation(fixture, (unsigned) => {
       unsigned.generation = 8;
     });
 
@@ -491,10 +540,13 @@ describe('control-plane deployment validation workflow', () => {
     };
     const runtime = createRuntime(fixture, time.clock, failedCapture);
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     expect(report.status).toBe('pass');
     expect(report.activation.activated).toBe(true);
@@ -534,10 +586,13 @@ describe('control-plane deployment validation workflow', () => {
     };
     const runtime = createRuntime(fixture, time.clock, selectiveFailure);
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     expect(report.status).toBe('pass');
     expect(report.activation.activated).toBe(true);
@@ -557,10 +612,13 @@ describe('control-plane deployment validation workflow', () => {
       createProducerCapture(sink),
     );
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     expect(report.status).toBe('pass');
     const validationPayloads = sink.events
@@ -568,7 +626,6 @@ describe('control-plane deployment validation workflow', () => {
       .filter(
         (payload): payload is ControlPlaneAuditDeploymentValidationPayload =>
           typeof payload === 'object' &&
-          payload !== null &&
           'payloadFamily' in payload &&
           payload.payloadFamily === 'deployment-validation',
       );
@@ -625,10 +682,13 @@ describe('control-plane deployment validation workflow', () => {
     const runtime = createRuntime(fixture, clock);
     holder.runtime = runtime;
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     expect(report.status).toBe('fail');
     expect(report.activation.activated).toBe(true);
@@ -661,17 +721,20 @@ describe('control-plane deployment validation workflow', () => {
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
 
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-      hooks: [
-        {
-          hookId: 'inject-postflight-failure',
-          stage: 'postflight',
-          run: () => ({ status: 'fail' }),
-        },
-      ],
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+        hooks: [
+          {
+            hookId: 'inject-postflight-failure',
+            stage: 'postflight',
+            run: () => ({ status: 'fail' }),
+          },
+        ],
+      },
+    );
 
     expect(report.status).toBe('fail');
     expect(report.activation).toMatchObject({
@@ -691,10 +754,13 @@ describe('control-plane deployment validation workflow', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     const hostile = reverseKeys(report);
     expect(
@@ -720,10 +786,13 @@ describe('control-plane deployment validation workflow', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
-    const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
-      runtime,
-      activationEvidence: activationEvidence(fixture),
-    });
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
 
     const withoutMutation = structuredClone(report);
     (withoutMutation.activation as { mutatedRuntime: boolean }).mutatedRuntime =
@@ -870,25 +939,422 @@ describe('control-plane deployment validation workflow', () => {
     );
   });
 
-  it('omits credentials, raw input, source, URLs, principal claims, and hook exception text', () => {
+  it('returns classified preflight failure when synchronization evidence is missing', () => {
     const fixture = createControlPlaneTestFixture();
     const time = mutableClock();
     const runtime = createRuntime(fixture, time.clock);
+    const before = runtime.state();
+    const evidence = activationEvidence(fixture);
+    delete (evidence as Record<string, unknown>).lastSuccessfulSyncAt;
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentMutation(fixture, (unsigned) => {
+        unsigned.generation = 8;
+      }),
+      {
+        runtime,
+        activationEvidence: evidence,
+      },
+    );
+
+    expect(report.status).toBe('fail');
+    expect(stage(report, 'preflight').failureCodes).toContain(
+      'CP_RUNTIME_SYNC_EVIDENCE_REQUIRED',
+    );
+    expect(stage(report, 'canary').status).toBe('not_run');
+    expect(report.activation.activated).toBe(false);
+    expect(runtime.state()).toEqual(before);
+  });
+
+  it('fails closed when signed policy requires a rollback gate in deployment', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const before = runtime.state();
+
     const report = runControlPlaneDeploymentValidationWorkflow(fixture.bundle, {
       runtime,
       activationEvidence: activationEvidence(fixture),
+    });
+
+    expect(report.status).toBe('fail');
+    expect(stage(report, 'preflight').failureCodes).toContain(
+      'CP_WORKFLOW_VALIDATION_POLICY_REQUIRED_GATE_UNSUPPORTED',
+    );
+    expect(report.activation.activated).toBe(false);
+    expect(runtime.state()).toEqual(before);
+  });
+
+  it('rejects rollback-target metadata through the deployment workflow', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const pins = deploymentRollbackPins(fixture);
+    const candidate = deploymentMutation(fixture, (unsigned) => {
+      unsigned.generation = 8;
+      unsigned.rollback = {
+        targetPayloadGenerations: pins.targetPayloadGenerations,
+        targetPayloadDigests: pins.targetPayloadDigests,
+      };
+    });
+
+    const report = runControlPlaneDeploymentValidationWorkflow(candidate, {
+      runtime,
+      activationEvidence: {
+        ...activationEvidence(fixture),
+        rollbackValidation: {
+          pins,
+          lastKnownGoodBundleExpiresAt: String(
+            fixture.unsignedBundle.expiresAt,
+          ),
+        },
+      },
+    });
+
+    expect(report.status).toBe('fail');
+    expect(stage(report, 'preflight').failureCodes).toContain(
+      'CP_WORKFLOW_ROLLBACK_METADATA_FORBIDDEN',
+    );
+    expect(report.activation.activated).toBe(false);
+  });
+
+  it('snapshots hook registrations before audit callbacks can mutate them', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const sink = new MemoryEnvelopeSink();
+    const producer = createProducerCapture(sink);
+    const mutableHook: ControlPlaneDeploymentValidationHook = {
+      hookId: 'mutated-after-registration',
+      stage: 'canary',
+      run: () => ({ status: 'fail' }),
+    };
+    const mutatingCapture: ControlPlaneAuditCapture = {
+      capture: (payload, options) => {
+        if (
+          payload.payloadFamily === 'deployment-validation' &&
+          payload.action === 'preflight'
+        ) {
+          (mutableHook as { stage: string }).stage = 'postflight';
+        }
+        return producer.capture(payload, options);
+      },
+    };
+    const runtime = createRuntime(fixture, time.clock, mutatingCapture);
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+        hooks: [mutableHook],
+      },
+    );
+
+    expect(stage(report, 'canary').failureCodes).toContain(
+      'CP_WORKFLOW_CANARY_HOOK_FAILED',
+    );
+    expect(report.activation.activated).toBe(false);
+  });
+
+  it('rejects thenable prototype results and symbol-keyed hook results', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const inheritedThenable = Object.create({ then: () => undefined }) as {
+      status: 'pass';
+    };
+    inheritedThenable.status = 'pass';
+    const symbolKeyed: Record<string | symbol, unknown> = { status: 'pass' };
+    symbolKeyed[Symbol('hidden')] = 'pass';
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+        hooks: [
+          {
+            hookId: 'inherited-thenable-result',
+            stage: 'canary',
+            run: () => inheritedThenable as unknown as { status: 'pass' },
+          },
+          {
+            hookId: 'symbol-keyed-result',
+            stage: 'canary',
+            run: () => symbolKeyed as unknown as { status: 'pass' },
+          },
+        ],
+      },
+    );
+
+    const invalidChecks = stage(report, 'canary').checks.filter(
+      (check) => check.code === 'CP_WORKFLOW_CANARY_HOOK_RESULT_INVALID',
+    );
+    expect(invalidChecks).toHaveLength(2);
+    expect(report.activation.activated).toBe(false);
+  });
+
+  it('silences rejected cross-realm promises returned by hooks', async () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    let unhandled = 0;
+    const onUnhandled = () => {
+      unhandled += 1;
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const report = runControlPlaneDeploymentValidationWorkflow(
+        deploymentCandidate(fixture),
+        {
+          runtime,
+          activationEvidence: activationEvidence(fixture),
+          hooks: [
+            {
+              hookId: 'cross-realm-rejected-promise',
+              stage: 'canary',
+              run: () =>
+                runInNewContext(
+                  'Promise.reject(new Error("cross realm secret"))',
+                ) as unknown as { status: 'pass' },
+            },
+          ],
+        },
+      );
+
+      expect(stage(report, 'canary').failureCodes).toContain(
+        'CP_WORKFLOW_CANARY_HOOK_RESULT_INVALID',
+      );
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(unhandled).toBe(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('keeps production activation bound to the candidate and evidence that passed rehearsal', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const candidate = deploymentMutation(fixture, (unsigned) => {
+      unsigned.generation = 8;
+    });
+    const replacement = deploymentMutation(fixture, (unsigned) => {
+      unsigned.generation = 9;
+    });
+    const evidence = activationEvidence(fixture);
+
+    const report = runControlPlaneDeploymentValidationWorkflow(candidate, {
+      runtime,
+      activationEvidence: evidence,
       hooks: [
         {
-          hookId: 'postflight-secret-error',
-          stage: 'postflight',
+          hookId: 'mutate-candidate-and-evidence',
+          stage: 'canary',
           run: () => {
-            throw new Error(
-              'password bearer raw-source https://secret.example',
-            );
+            const mutableCandidate = candidate as Record<string, unknown>;
+            for (const key of Object.keys(mutableCandidate)) {
+              Reflect.deleteProperty(mutableCandidate, key);
+            }
+            Object.assign(mutableCandidate, clone(replacement));
+            delete (evidence as Record<string, unknown>).lastSuccessfulSyncAt;
+            return { status: 'pass' };
           },
         },
       ],
     });
+
+    expect(report.status).toBe('pass');
+    expect(report.activation.artifact?.generation).toBe(8);
+    expect(runtime.state().current?.generation).toBe(8);
+  });
+
+  it('classifies authority-read failure after activation without fabricating undo', () => {
+    const fixture = createControlPlaneTestFixture();
+    const holder: { runtime?: ControlPlaneBundleRuntime } = {};
+    const clock = () => {
+      if (holder.runtime?.state().current !== undefined) {
+        throw new Error('injected authority clock failure');
+      }
+      return CONTROL_PLANE_FIXTURE_NOW;
+    };
+    const runtime = createRuntime(fixture, clock);
+    holder.runtime = runtime;
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
+
+    expect(report.status).toBe('fail');
+    expect(report.activation.activated).toBe(true);
+    expect(report.postflight).toMatchObject({
+      authorityState: 'unavailable',
+      authorityEvidenceStatus: 'fail',
+      failureBoundary: 'activation_already_mutated_no_undo_fabricated',
+    });
+  });
+
+  it('refreshes authority evidence after postflight hooks finish', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+        hooks: [
+          {
+            hookId: 'expire-authority-after-postflight',
+            stage: 'postflight',
+            run: () => {
+              time.set('2026-12-14T13:30:00Z');
+              return { status: 'pass' };
+            },
+          },
+        ],
+      },
+    );
+
+    expect(report.status).toBe('fail');
+    expect(report.activation.activated).toBe(true);
+    expect(report.postflight).toMatchObject({
+      authorityState: 'safe_baseline',
+      authorityEvidenceStatus: 'unenforced',
+      failureBoundary: 'activation_already_mutated_no_undo_fabricated',
+    });
+    expect(stage(report, 'postflight').checks).toContainEqual(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_POSTFLIGHT_AUTHORITY_UNENFORCED',
+        status: 'unenforced',
+      }),
+    );
+  });
+
+  it('strictly binds postflight, gate, authority, and undefined report evidence', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+      },
+    );
+
+    const mismatchedDigest = structuredClone(report);
+    (
+      mismatchedDigest.postflight as {
+        activationValidationReportDigest: string;
+      }
+    ).activationValidationReportDigest = '0'.repeat(64);
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(mismatchedDigest),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+      }),
+    );
+
+    const unenforcedAuthority = structuredClone(report);
+    (
+      unenforcedAuthority.postflight as {
+        authorityState: string;
+        authorityEvidenceStatus: string;
+      }
+    ).authorityState = 'safe_baseline';
+    (
+      unenforcedAuthority.postflight as {
+        authorityState: string;
+        authorityEvidenceStatus: string;
+      }
+    ).authorityEvidenceStatus = 'unenforced';
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        unenforcedAuthority,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+      }),
+    );
+
+    const explicitUndefined = {
+      ...structuredClone(report),
+      environmentFingerprint: undefined,
+    };
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(explicitUndefined),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_UNDEFINED_VALUE',
+      }),
+    );
+
+    const nestedUndefined = structuredClone(report);
+    (
+      nestedUndefined.postflight as { failureBoundary?: string }
+    ).failureBoundary = undefined;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(nestedUndefined),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_UNDEFINED_VALUE',
+      }),
+    );
+
+    const gateWithoutRehearsal = structuredClone(report);
+    (gateWithoutRehearsal as { status: 'pass' | 'fail' }).status = 'fail';
+    const canary = gateWithoutRehearsal.stages[1] as unknown as {
+      status: string;
+      checks: { code: string; status: string }[];
+      failureCodes: string[];
+    };
+    canary.status = 'fail';
+    canary.checks[0].code = 'CP_WORKFLOW_CANARY_HOOK_FAILED';
+    canary.checks[0].status = 'fail';
+    canary.failureCodes = ['CP_WORKFLOW_CANARY_HOOK_FAILED'];
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(
+        gateWithoutRehearsal,
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      }),
+    );
+  });
+
+  it('omits credentials, raw input, source, URLs, principal claims, and hook exception text', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    const report = runControlPlaneDeploymentValidationWorkflow(
+      deploymentCandidate(fixture),
+      {
+        runtime,
+        activationEvidence: activationEvidence(fixture),
+        hooks: [
+          {
+            hookId: 'postflight-secret-error',
+            stage: 'postflight',
+            run: () => {
+              throw new Error(
+                'password bearer raw-source https://secret.example',
+              );
+            },
+          },
+        ],
+      },
+    );
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain('password');
     expect(serialized).not.toContain('bearer');
@@ -1026,6 +1492,71 @@ describe('control-plane rollback validation workflow', () => {
     );
     expect(report.rollback?.expiredLastKnownGoodResurrected).toBe(false);
     expect(runtime.state()).toEqual(before);
+  });
+
+  it('rejects replaying the latest rollback generation as forward progress', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    activateInitial(fixture, runtime);
+    const candidate = rollbackCandidate(fixture, 8);
+    const evidence = rollbackEvidence(fixture);
+    const first = runControlPlaneRollbackValidationWorkflow(candidate, {
+      runtime,
+      activationEvidence: evidence,
+    });
+    expect(first.status).toBe('pass');
+
+    const replay = runControlPlaneRollbackValidationWorkflow(candidate, {
+      runtime,
+      activationEvidence: evidence,
+    });
+
+    expect(replay.status).toBe('fail');
+    expect(stage(replay, 'activation').failureCodes).toContain(
+      'CP_ROLLBACK_GENERATION_NOT_FORWARD',
+    );
+    expect(replay.activation).toMatchObject({
+      attempted: true,
+      activated: false,
+      mutatedRuntime: false,
+    });
+    expect(runtime.state().current?.generation).toBe(8);
+  });
+
+  it('requires external pins when rollback activates even if postflight fails', () => {
+    const fixture = createControlPlaneTestFixture();
+    const time = mutableClock();
+    const runtime = createRuntime(fixture, time.clock);
+    activateInitial(fixture, runtime);
+    const report = runControlPlaneRollbackValidationWorkflow(
+      rollbackCandidate(fixture, 8),
+      {
+        runtime,
+        activationEvidence: rollbackEvidence(fixture),
+        hooks: [
+          {
+            hookId: 'postflight-failure-with-activated-rollback',
+            stage: 'postflight',
+            run: () => ({ status: 'fail' }),
+          },
+        ],
+      },
+    );
+    expect(report.status).toBe('fail');
+    expect(report.rollback?.activatedAfterRehearsal).toBe(true);
+
+    const missingPins = structuredClone(report);
+    (
+      missingPins.rollback as { externalPinsSupplied: boolean }
+    ).externalPinsSupplied = false;
+    expect(() =>
+      validateControlPlaneDeploymentValidationWorkflowReport(missingPins),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'CP_WORKFLOW_REPORT_ROLLBACK_CONTRADICTION',
+      }),
+    );
   });
 
   it('rejects a passing rollback report that claims missing external pins', () => {

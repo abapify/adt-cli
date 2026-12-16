@@ -46,6 +46,69 @@ function workflowError(code: string, message: string): never {
   contractError(code, message);
 }
 
+function workflowReportInputError(code: string, path: string): never {
+  workflowError(code, `${path} exceeds the bounded workflow-report input.`);
+}
+
+function ownDataEntries(
+  value: object,
+): readonly (readonly [PropertyKey, unknown])[] {
+  const keys = Array.isArray(value)
+    ? Array.from({ length: value.length }, (_, index) => String(index))
+    : [
+        ...Object.getOwnPropertyNames(value),
+        ...Object.getOwnPropertySymbols(value),
+      ];
+  const entries: (readonly [PropertyKey, unknown])[] = [];
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor && 'value' in descriptor) {
+      entries.push([key, descriptor.value] as const);
+    }
+  }
+  return entries;
+}
+
+function assertBoundedWorkflowReportData(
+  value: unknown,
+  path: string,
+  depth: number,
+): void {
+  if (depth > 32) {
+    workflowReportInputError('CP_WORKFLOW_REPORT_UNBOUNDED_INPUT', path);
+  }
+  if (!Array.isArray(value)) return;
+  if (value.length <= 32) return;
+  workflowReportInputError('CP_WORKFLOW_REPORT_UNBOUNDED_INPUT', path);
+}
+
+function assertNoExplicitUndefined(
+  value: unknown,
+  path: string,
+  seen = new Set<object>(),
+  depth = 0,
+): void {
+  if (value === undefined) {
+    workflowError(
+      'CP_WORKFLOW_REPORT_UNDEFINED_VALUE',
+      `${path} must omit optional values rather than carry explicit undefined.`,
+    );
+  }
+  assertBoundedWorkflowReportData(value, path, depth);
+  if (typeof value !== 'object' || value === null) return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  for (const [key, item] of ownDataEntries(value)) {
+    const separator = Array.isArray(value) ? '/' : '.';
+    assertNoExplicitUndefined(
+      item,
+      `${path}${separator}${String(key)}`,
+      seen,
+      depth + 1,
+    );
+  }
+}
+
 export const CONTROL_PLANE_DEPLOYMENT_VALIDATION_CAVEATS = Object.freeze([
   'Workflow evidence is process-local and depends on the injected clock, external synchronization evidence, and chain state at evaluation time.',
   'A passing preflight or rehearsal is not repeatable proof after bundle expiry, offline-window exhaustion, chain-state change, or runtime restart.',
@@ -156,7 +219,16 @@ function validateActivationStageConsistency(
 ): void {
   const gateStage = stages[2];
   const activationStage = stages[3];
-  if (activation.admittedByGate !== (gateStage?.status === 'pass')) {
+  if (
+    activation.admittedByGate &&
+    (stages[0].status !== 'pass' || stages[1].status !== 'pass')
+  ) {
+    workflowError(
+      'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
+      'workflowReport cannot admit activation without passing preflight and rehearsal evidence.',
+    );
+  }
+  if (activation.admittedByGate !== (gateStage.status === 'pass')) {
     workflowError(
       'CP_WORKFLOW_REPORT_ACTIVATION_CONTRADICTION',
       'workflowReport.activation.admittedByGate must match activation-gate stage evidence.',
@@ -168,7 +240,7 @@ function validateActivationStageConsistency(
       'v1 activation must be attempted exactly when admitted by the fail-closed gate.',
     );
   }
-  if (activationStage?.status === expectedActivationStageStatus(activation)) {
+  if (activationStage.status === expectedActivationStageStatus(activation)) {
     return;
   }
   workflowError(
@@ -245,7 +317,7 @@ function postflightArtifactMismatch(
   if (receipt.activationTime !== artifact.activatedAt) return true;
   if (receipt.bundleGeneration !== artifact.generation) return true;
   if (receipt.bundleDigest !== artifact.digest) return true;
-  return receipt.activationValidationReportDigest === undefined;
+  return false;
 }
 
 function workflowAuditCaptureStateFromStages(
@@ -261,6 +333,67 @@ function workflowAuditCaptureStateFromStages(
   }
   if (codes.includes('CP_WORKFLOW_AUDIT_CAPTURE_CAPTURED')) return 'captured';
   return 'not_configured';
+}
+
+const POSTFLIGHT_AUTHORITY_EXPECTATIONS: ReadonlyMap<
+  ControlPlaneDeploymentValidationPostflightReceipt['authorityEvidenceStatus'],
+  {
+    readonly code: string;
+    readonly status: string;
+    readonly authorityState: string;
+  }
+> = new Map([
+  [
+    'pass',
+    {
+      code: 'CP_WORKFLOW_POSTFLIGHT_AUTHORITY_CURRENT',
+      status: 'pass',
+      authorityState: 'current_bundle_authority',
+    },
+  ],
+  [
+    'unenforced',
+    {
+      code: 'CP_WORKFLOW_POSTFLIGHT_AUTHORITY_UNENFORCED',
+      status: 'unenforced',
+      authorityState: 'safe_baseline',
+    },
+  ],
+  [
+    'fail',
+    {
+      code: 'CP_WORKFLOW_POSTFLIGHT_AUTHORITY_MISMATCH',
+      status: 'fail',
+      authorityState: 'unavailable',
+    },
+  ],
+]);
+
+function postflightAuthorityContradiction(): never {
+  workflowError(
+    'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+    'postflight authority receipt must exactly match postflight authority stage evidence.',
+  );
+}
+
+function validatePostflightAuthorityConsistency(
+  receipt: ControlPlaneDeploymentValidationPostflightReceipt,
+  postflightStage: Record<string, unknown> | undefined,
+): void {
+  const expected = POSTFLIGHT_AUTHORITY_EXPECTATIONS.get(
+    receipt.authorityEvidenceStatus,
+  );
+  if (expected === undefined) postflightAuthorityContradiction();
+  const checks = postflightStage?.checks as
+    readonly Record<string, unknown>[] | undefined;
+  const matching = checks?.filter((check) => check.code === expected.code);
+  if (matching?.length !== 1) postflightAuthorityContradiction();
+  if (matching[0].status !== expected.status) {
+    postflightAuthorityContradiction();
+  }
+  if (receipt.authorityState !== expected.authorityState) {
+    postflightAuthorityContradiction();
+  }
 }
 
 function validatePostflightReceiptConsistency(
@@ -282,6 +415,15 @@ function validatePostflightReceiptConsistency(
     );
   }
   if (
+    receipt.activationValidationReportDigest !==
+    stages[3].validationReportDigest
+  ) {
+    workflowError(
+      'CP_WORKFLOW_REPORT_POSTFLIGHT_CONTRADICTION',
+      'postflight activation validation report digest must identify the activation-stage validation report.',
+    );
+  }
+  if (
     receipt.auditCaptureState !== workflowAuditCaptureStateFromStages(stages)
   ) {
     workflowError(
@@ -292,6 +434,7 @@ function validatePostflightReceiptConsistency(
   if (receipt.failureBoundary !== undefined) {
     validatePostflightFailureBoundary(postflightStage);
   }
+  validatePostflightAuthorityConsistency(receipt, postflightStage);
   if (artifact === undefined) return;
   const subject = input.subject as {
     readonly generation?: unknown;
@@ -505,6 +648,7 @@ export function validateControlPlaneDeploymentValidationWorkflowReport(
   input: unknown,
 ): ControlPlaneDeploymentValidationWorkflowReport {
   assertRecord(input, 'workflowReport');
+  assertNoExplicitUndefined(input, 'workflowReport');
   assertExactKeys(
     input,
     [

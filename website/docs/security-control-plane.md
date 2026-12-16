@@ -361,14 +361,22 @@ it does not introduce a hosted control-plane service or operator console.
 Preflight validation is non-mutating. Canary/rollback rehearsal uses an
 isolated in-memory runtime clone and is explicitly mock/deployment-rehearsal
 evidence. Production mutation occurs only after the fail-closed activation
-gate and only through the existing atomic runtime activation behavior.
-Activation and postflight stages are explicitly `local_runtime` evidence, not
+gate and only through the existing atomic runtime activation behavior. Signed
+required validation gates are operation-aware: a gate the selected deployment
+or rollback operation cannot truthfully produce fails closed, and rollback
+metadata cannot enter the deployment canary path. Activation remains bound to
+the immutable candidate/evidence snapshot that passed rehearsal. Activation
+and postflight stages are explicitly `local_runtime` evidence, not
 static offline proof or live-service health. Postflight receipts expose actual
 process-local artifact, authority or safe-baseline, audit-capture, and
-rollback-availability evidence; missing core evidence is explicit and prevents
-an overall passing report rather than becoming green. Typed rehearsal hooks
+rollback-availability evidence; authority evidence is refreshed after
+postflight hooks, missing core evidence is explicit, and authority-read
+failure after mutation preserves the real no-undo boundary rather than becoming
+green. Typed rehearsal hooks
 can inject
 canary, postflight, and rollback-rehearsal failures for local testing. Their
+registrations and results must be closed immutable data; malformed or
+asynchronous results are invalid evidence, never pass evidence. Their
 failure evidence is classified and bounded, and it is never production health
 or live SAP evidence.
 
