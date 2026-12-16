@@ -153,13 +153,19 @@ const scope = contract({
 
 /**
  * Step 2: execute the where-used search using the scope blob from step 1.
+ *
+ * Unlike the scope step, this endpoint omits the `version` query
+ * parameter entirely when the caller does not provide one: the direct
+ * 1-step fallback (no scope available) must not invent a version the
+ * caller never asked for. Callers running the 2-step flow pass their
+ * version explicitly.
  */
 const search = contract({
   post: (params: { uri: string; version?: string }) =>
     http.post('/sap/bc/adt/repository/informationsystem/usageReferences', {
       query: {
         uri: params.uri,
-        version: params.version ?? 'active',
+        ...(params.version !== undefined ? { version: params.version } : {}),
       },
       body: textPlain,
       responses: { 200: undefined as unknown as string },

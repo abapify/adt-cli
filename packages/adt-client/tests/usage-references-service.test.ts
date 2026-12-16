@@ -88,6 +88,40 @@ const SCOPE_XML = `<?xml version="1.0" encoding="utf-8" ?>
   <usagereferences:payload>MOCK_SCOPE_PAYLOAD_BLOB</usagereferences:payload>
 </usagereferences:usageScopeResult>`;
 
+/**
+ * Same result document with a camelCase namespace prefix
+ * (`usageReferences:` instead of `usagereferences:`) bound to the same
+ * namespace URI — as emitted by some SAP systems. Parsing is
+ * namespace-aware, so the prefix spelling must not matter.
+ */
+const CAMEL_RESULT_XML = `<?xml version="1.0" encoding="utf-8" ?>
+<usageReferences:usageReferenceResult
+  xmlns:usageReferences="http://www.sap.com/adt/ris/usageReferences"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  numberOfResults="1"
+  resultDescription="Where-Used List: ZCL_EXAMPLE (Class)"
+>
+  <usageReferences:referencedObjects>
+    <usageReferences:referencedObject
+      uri="/sap/bc/adt/oo/classes/zcl_consumer"
+      isResult="true"
+      usageInformation="line 7"
+    >
+      <usageReferences:adtObject
+        adtcore:responsible="DEVELOPER"
+        adtcore:name="ZCL_CONSUMER"
+        adtcore:type="CLAS/OC"
+      >
+        <adtcore:packageRef
+          adtcore:uri="/sap/bc/adt/packages/ztest_pkg"
+          adtcore:type="DEVC/K"
+          adtcore:name="ZTEST_PKG"
+        />
+      </usageReferences:adtObject>
+    </usageReferences:referencedObject>
+  </usageReferences:referencedObjects>
+</usageReferences:usageReferenceResult>`;
+
 function adtError(status: number): AdtError {
   return new AdtError({
     status,
@@ -147,6 +181,25 @@ describe('parseUsageReferencesResult', () => {
     // A referencedObject without packageRef yields an undefined packageName.
     expect(consumer.packageName).toBeUndefined();
     expect(consumer.name).toBe('ZCL_CONSUMER');
+  });
+
+  it('parses a camelCase-prefixed usageReferenceResult document', () => {
+    const result = parseUsageReferencesResult(CAMEL_RESULT_XML);
+
+    expect(result.numberOfResults).toBe('1');
+    expect(result.description).toBe('Where-Used List: ZCL_EXAMPLE (Class)');
+    expect(result.references).toEqual([
+      {
+        uri: '/sap/bc/adt/oo/classes/zcl_consumer',
+        parentUri: undefined,
+        name: 'ZCL_CONSUMER',
+        type: 'CLAS/OC',
+        packageName: 'ZTEST_PKG',
+        responsible: 'DEVELOPER',
+        isResult: 'true',
+        usageInformation: 'line 7',
+      },
+    ]);
   });
 
   it('caps references at maxResults and returns none for 0', () => {
@@ -246,10 +299,10 @@ describe('UsageReferencesService.findReferences', () => {
       { uri: string; version?: string },
       string,
     ];
-    expect(params).toEqual({
-      uri: '/sap/bc/adt/oo/classes/zcl_example',
-      version: 'active',
-    });
+    // No explicit version was requested, so the 1-step fallback omits
+    // the version query parameter entirely (no invented 'active').
+    expect(params).toEqual({ uri: '/sap/bc/adt/oo/classes/zcl_example' });
+    expect(params).not.toHaveProperty('version');
     // 1-step body: a scopeless usageReferenceRequest (no scope element,
     // no echoed payload blob).
     expect(body).toContain('usageReferenceRequest');
@@ -261,9 +314,38 @@ describe('UsageReferencesService.findReferences', () => {
     expect(result.references).toHaveLength(3);
   });
 
+  it('keeps an explicitly provided version on the 1-step fallback', async () => {
+    const { adt, scopePost, searchPost } = clientDouble(
+      RESULT_XML,
+      adtError(404),
+    );
+    const service = createUsageReferencesService(adt);
+
+    await service.findReferences({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+
+    expect(scopePost.mock.calls[0]?.[0]).toEqual({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+    expect(searchPost.mock.calls[0]?.[0]).toEqual({
+      uri: '/sap/bc/adt/oo/classes/zcl_example',
+      version: 'inactive',
+    });
+  });
+
   it('propagates non-404 scope failures without calling search', async () => {
-    for (const status of [401, 500]) {
-      const scopeFailure = adtError(status);
+    // HTTP errors (401/403/500) and plain transport failures (no status
+    // at all) must never trigger the 1-step fallback.
+    const scopeFailures: Error[] = [
+      adtError(401),
+      adtError(403),
+      adtError(500),
+      new Error('connect ECONNRESET'),
+    ];
+    for (const scopeFailure of scopeFailures) {
       const { adt, scopePost, searchPost } = clientDouble(
         RESULT_XML,
         scopeFailure,

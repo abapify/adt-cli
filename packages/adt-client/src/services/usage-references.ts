@@ -287,13 +287,19 @@ export class UsageReferencesService {
     // the scope POST is pending must not redirect the search POST.
     const uri = assertUsageReferenceUri(options.uri);
     assertMaxResults(options.maxResults);
-    const version = options.version ?? 'active';
+    // Capture an explicitly provided version once (same mutation guard
+    // as the URI above): the 2-step flow defaults to 'active', but the
+    // 1-step fallback forwards a version only when the caller asked
+    // for one — otherwise the search POST omits the parameter entirely.
+    const explicitVersion = options.version;
+    const version = explicitVersion ?? 'active';
 
     // Step 1: fetch the default scope. Systems without the `/scope`
     // sub-resource answer 404 here; for those, skip straight to the
     // direct 1-step search POST (no scope element). Any other failure
     // propagates — a 404 from the search itself must not be masked.
     let requestXml: string;
+    let searchParams: { uri: string; version?: string };
     try {
       const scopeXml =
         await this.adt.repository.informationsystem.usageReferences.scope.post(
@@ -301,16 +307,21 @@ export class UsageReferencesService {
           buildUsageScopeRequestXml(),
         );
       requestXml = buildUsageReferenceRequestXml(String(scopeXml));
+      searchParams = { uri, version };
     } catch (error) {
       if (!isHttpNotFound(error)) throw error;
       requestXml = buildUsageReferenceRequestXmlWithoutScope();
+      searchParams =
+        explicitVersion === undefined
+          ? { uri }
+          : { uri, version: explicitVersion };
     }
 
     // Step 2: run the search, echoing the scope blob back (or scopeless
     // on the 1-step fallback path).
     const searchXml =
       await this.adt.repository.informationsystem.usageReferences.search.post(
-        { uri, version },
+        searchParams,
         requestXml,
       );
 
