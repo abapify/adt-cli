@@ -37,6 +37,19 @@ export interface CreateFunctionIncludeOptions {
   ctx?: AdkContext;
 }
 
+/** Reference to an embedded function-group include within its group. */
+export interface FunctionIncludeRef {
+  groupName: string;
+  name: string;
+  ctx?: AdkContext;
+}
+
+/** Options for deleting an embedded function-group include. */
+export interface DeleteFunctionIncludeOptions extends FunctionIncludeRef {
+  transport?: string;
+  lockHandle?: string;
+}
+
 /**
  * Parse custom-include names out of a function group's object-structure
  * document. Both attribute orders are recognized; the system TOP/SAPL
@@ -61,7 +74,7 @@ function customIncludeNamesFromObjectStructure(
       if (!systemIncludes.has(decoded)) names.add(decoded);
     }
   }
-  return Array.from(names).sort();
+  return Array.from(names).sort((a, b) => a.localeCompare(b));
 }
 
 /**
@@ -118,31 +131,20 @@ export class AdkFunctionInclude extends AdkFunctionGroupChild<
   // ============================================
 
   /**
-   * Get a function-group include by name.
-   *
-   * @param groupName - Parent function group name
-   * @param name - Function-group include name
-   * @param ctx - Optional ADK context (uses global if not provided)
+   * Get a function-group include by reference. The optional ctx defaults
+   * to the global ADK context.
    */
-  static async get(
-    groupName: string,
-    name: string,
-    ctx?: AdkContext,
-  ): Promise<AdkFunctionInclude> {
-    const context = ctx ?? getGlobalContext();
-    return new AdkFunctionInclude(context, groupName, name).load();
+  static async get(ref: FunctionIncludeRef): Promise<AdkFunctionInclude> {
+    const context = ref.ctx ?? getGlobalContext();
+    return new AdkFunctionInclude(context, ref.groupName, ref.name).load();
   }
 
   /**
    * Check if a function-group include exists on SAP.
    */
-  static async exists(
-    groupName: string,
-    name: string,
-    ctx?: AdkContext,
-  ): Promise<boolean> {
+  static async exists(ref: FunctionIncludeRef): Promise<boolean> {
     try {
-      await AdkFunctionInclude.get(groupName, name, ctx);
+      await AdkFunctionInclude.get(ref);
       return true;
     } catch {
       return false;
@@ -187,26 +189,15 @@ export class AdkFunctionInclude extends AdkFunctionGroupChild<
   /**
    * Delete a function-group include from SAP.
    */
-  static async delete(
-    groupName: string,
-    name: string,
-    options?: { transport?: string; lockHandle?: string },
-    ctx?: AdkContext,
-  ): Promise<void> {
-    const context = ctx ?? getGlobalContext();
-    const include = new AdkFunctionInclude(
-      context,
-      groupName.toUpperCase(),
-      name.toUpperCase(),
-    );
-    await include.crudContract.delete(
-      groupName.toUpperCase(),
-      name.toUpperCase(),
-      {
-        corrNr: options?.transport,
-        lockHandle: options?.lockHandle,
-      },
-    );
+  static async delete(options: DeleteFunctionIncludeOptions): Promise<void> {
+    const context = options.ctx ?? getGlobalContext();
+    const groupName = options.groupName.toUpperCase();
+    const name = options.name.toUpperCase();
+    const include = new AdkFunctionInclude(context, groupName, name);
+    await include.crudContract.delete(groupName, name, {
+      corrNr: options.transport,
+      lockHandle: options.lockHandle,
+    });
   }
 }
 

@@ -404,25 +404,46 @@ function splitFugrSources(
   const fmSources: Record<string, string> = {};
   const includeSources: Record<string, string> = {};
   for (const [suffix, content] of Object.entries(decodedSources)) {
-    if (suffix === 'main' || suffix === topKey || suffix === mainProgramKey) {
-      continue; // Skip FUGR system includes
+    const classification = classifyFugrSuffix(
+      suffix,
+      topKey,
+      mainProgramKey,
+      knownIncludes,
+    );
+    if (classification.kind === 'include') {
+      includeSources[classification.name] = content;
+    } else if (classification.kind === 'fm') {
+      // FM source — key is the function name (lowercase)
+      fmSources[suffix] = content;
     }
-    const lowerSuffix = suffix.toLowerCase();
-    if (lowerSuffix.startsWith(INCLUDE_SOURCE_PREFIX)) {
-      const includeName = lowerSuffix.slice(INCLUDE_SOURCE_PREFIX.length);
-      if (includeName !== topKey && includeName !== mainProgramKey) {
-        includeSources[includeName] = content;
-      }
-      continue;
-    }
-    if (knownIncludes.has(lowerSuffix)) {
-      includeSources[lowerSuffix] = content;
-      continue;
-    }
-    // This is an FM source — key is the function name (lowercase)
-    fmSources[suffix] = content;
+    // 'system' suffixes (main/TOP/SAPL) are skipped here; TOP is handled
+    // as the group's pending main source by setSources.
   }
   return { fmSources, includeSources };
+}
+
+type FugrSuffixClassification =
+  { kind: 'system' } | { kind: 'include'; name: string } | { kind: 'fm' };
+
+/** Classify one decoded FUGR source suffix (flat, no nested branching). */
+function classifyFugrSuffix(
+  suffix: string,
+  topKey: string,
+  mainProgramKey: string,
+  knownIncludes: ReadonlySet<string>,
+): FugrSuffixClassification {
+  if (suffix === 'main' || suffix === topKey || suffix === mainProgramKey) {
+    return { kind: 'system' };
+  }
+  const lowerSuffix = suffix.toLowerCase();
+  if (lowerSuffix.startsWith(INCLUDE_SOURCE_PREFIX)) {
+    const name = lowerSuffix.slice(INCLUDE_SOURCE_PREFIX.length);
+    const isSystem = name === topKey || name === mainProgramKey;
+    return isSystem ? { kind: 'system' } : { kind: 'include', name };
+  }
+  return knownIncludes.has(lowerSuffix)
+    ? { kind: 'include', name: lowerSuffix }
+    : { kind: 'fm' };
 }
 
 function createFunctionGroupHandler(type: 'FUGR' | 'FUGS') {

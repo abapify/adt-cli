@@ -981,8 +981,8 @@ describe('buildTransportSourceManifest', () => {
     functionIncludeObjects.clear();
     functionIncludeGetMock.mockReset();
     functionIncludeGetMock.mockImplementation(
-      async (groupName: string, name: string) =>
-        functionIncludeObjects.get(`${groupName}/${name}`),
+      async (ref: { groupName: string; name: string }) =>
+        functionIncludeObjects.get(`${ref.groupName}/${ref.name}`),
     );
   });
 
@@ -1782,11 +1782,11 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(functionIncludeGetMock).toHaveBeenCalledWith(
-      'ZFG',
-      'LZFGT01',
-      expect.anything(),
-    );
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG',
+      name: 'LZFGT01',
+      ctx: expect.anything(),
+    });
     expect(functionModuleGetMock).not.toHaveBeenCalled();
     expect(factoryGet).not.toHaveBeenCalledWith('LZFGT01', 'PROG');
     expect(factoryGet).not.toHaveBeenCalledWith('LZFGT01', 'PROG/I');
@@ -1848,11 +1848,11 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(functionIncludeGetMock).toHaveBeenCalledWith(
-      'ZFG',
-      'LZFGT01',
-      expect.anything(),
-    );
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG',
+      name: 'LZFGT01',
+      ctx: expect.anything(),
+    });
     expect(functionModuleGetMock).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(manifest.entries).toEqual([
@@ -1901,11 +1901,11 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    expect(functionIncludeGetMock).toHaveBeenCalledWith(
-      '/DEMO/FG_DEMO',
-      '/DEMO/LFGF01',
-      expect.anything(),
-    );
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: '/DEMO/FG_DEMO',
+      name: '/DEMO/LFGF01',
+      ctx: expect.anything(),
+    });
     expect(manifest.entries).toEqual([
       expect.objectContaining({
         object: expect.objectContaining({
@@ -2042,11 +2042,11 @@ describe('buildTransportSourceManifest', () => {
       query: 'LZFG_DEMOF01',
       maxResults: 50,
     });
-    expect(functionIncludeGetMock).toHaveBeenCalledWith(
-      'ZFG_DEMO',
-      'LZFG_DEMOF01',
-      expect.anything(),
-    );
+    expect(functionIncludeGetMock).toHaveBeenCalledWith({
+      groupName: 'ZFG_DEMO',
+      name: 'LZFG_DEMOF01',
+      ctx: expect.anything(),
+    });
     expect(manifest.entries).toEqual([
       expect.objectContaining({
         object: expect.objectContaining({
@@ -9609,8 +9609,8 @@ describe('function group metadata failure attribution', () => {
     functionIncludeObjects.clear();
     functionIncludeGetMock.mockReset();
     functionIncludeGetMock.mockImplementation(
-      async (groupName: string, name: string) =>
-        functionIncludeObjects.get(`${groupName}/${name}`),
+      async (ref: { groupName: string; name: string }) =>
+        functionIncludeObjects.get(`${ref.groupName}/${ref.name}`),
     );
   });
 

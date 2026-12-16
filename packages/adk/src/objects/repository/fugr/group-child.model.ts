@@ -59,7 +59,7 @@ function pendingCarrier(obj: object): PendingSourceCarrier {
 /** Factory-data carrier fields that may name the owning function group. */
 interface GroupNameCarrier {
   _groupName?: unknown;
-  containerRef?: { name?: unknown } | undefined;
+  containerRef?: { name?: unknown };
 }
 
 function groupNameFromData(data: unknown): string {
@@ -230,10 +230,8 @@ export abstract class AdkFunctionGroupChild<
    */
   protected override async checkObjectExists(): Promise<boolean> {
     const groupName = this.requireGroupName();
-    const contract = this.crudContract;
-    if (!contract?.get) return true;
     try {
-      await contract.get(groupName, this.name);
+      await this.crudContract.get(groupName, this.name);
       return true;
     } catch (e) {
       if (this.shouldFallbackToCreate(e)) return false;

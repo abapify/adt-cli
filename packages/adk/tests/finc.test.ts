@@ -122,7 +122,11 @@ describe('AdkFunctionInclude', () => {
 
   it('AdkFunctionInclude.get loads metadata via fincludes.get with group and name', async () => {
     const { ctx, fincludes } = createCtx();
-    const obj = await AdkFunctionInclude.get('ZFG_DEMO', 'LZFG_DEMOF01', ctx);
+    const obj = await AdkFunctionInclude.get({
+      groupName: 'ZFG_DEMO',
+      name: 'LZFG_DEMOF01',
+      ctx,
+    });
     expect(fincludes.get).toHaveBeenCalledWith('ZFG_DEMO', 'LZFG_DEMOF01');
     expect(obj.name).toBe('LZFG_DEMOF01');
     expect(obj.groupName).toBe('ZFG_DEMO');
@@ -130,7 +134,11 @@ describe('AdkFunctionInclude', () => {
 
   it('metadataSnapshot exposes the loaded include metadata document', async () => {
     const { ctx } = createCtx();
-    const obj = await AdkFunctionInclude.get('ZFG_DEMO', 'LZFG_DEMOF01', ctx);
+    const obj = await AdkFunctionInclude.get({
+      groupName: 'ZFG_DEMO',
+      name: 'LZFG_DEMOF01',
+      ctx,
+    });
     expect(obj.metadataSnapshot()).toMatchObject({
       name: 'LZFG_DEMOF01',
       type: 'FUGR/I',
@@ -207,7 +215,11 @@ describe('AdkFunctionInclude', () => {
 
   it('AdkFunctionInclude.delete delegates to fincludes.delete with group and name', async () => {
     const { ctx, fincludes } = createCtx();
-    await AdkFunctionInclude.delete('ZFG_DEMO', 'LZFG_DEMOF01', {}, ctx);
+    await AdkFunctionInclude.delete({
+      groupName: 'ZFG_DEMO',
+      name: 'LZFG_DEMOF01',
+      ctx,
+    });
     expect(fincludes.delete).toHaveBeenCalledWith('ZFG_DEMO', 'LZFG_DEMOF01', {
       corrNr: undefined,
       lockHandle: undefined,

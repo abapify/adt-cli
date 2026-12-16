@@ -928,7 +928,11 @@ async function discoverObjectSourceHistory(
     try {
       model =
         object.type === 'FUGR/I'
-          ? await AdkFunctionInclude.get(functionGroupName, object.name, ctx)
+          ? await AdkFunctionInclude.get({
+              groupName: functionGroupName,
+              name: object.name,
+              ctx,
+            })
           : await AdkFunctionModule.get(functionGroupName, object.name, ctx);
     } catch (error) {
       // The GET targets the child under its group
