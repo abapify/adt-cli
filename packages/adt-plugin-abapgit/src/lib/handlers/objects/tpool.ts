@@ -17,8 +17,9 @@
  * - `ID = 'H'` — list column headers (`columnHeader_1..4=`), zero-padded keys.
  */
 
+import { randomUUID } from 'node:crypto';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
-import { prog } from '../../../schemas/generated';
+import { clas, prog } from '../../../schemas/generated';
 
 /** One legacy abapGit TPOOL entry (`zif_abapgit_lang_definitions=>ty_tpool`). */
 export interface ProgTpoolItem {
@@ -27,6 +28,59 @@ export interface ProgTpoolItem {
   ENTRY?: string;
   LENGTH?: string;
   SPLIT?: string;
+}
+
+/** Sentinel prefix embedding a per-call uuid; survives the pretty formatter. */
+export function entrySentinel(): string {
+  return `__ADT_TPOOL_ENTRY_${randomUUID()}_`;
+}
+
+/**
+ * Escape the XML text content the serializer would escape for text nodes.
+ * Carriage returns become the `&#13;` character reference (after ampersands
+ * are escaped, so a literal `&#13;` text stays literal): XML 1.0 parsers
+ * would otherwise normalize a literal CR to LF and change the ENTRY value.
+ */
+export function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\r/g, '&#13;');
+}
+
+/**
+ * Replace each defined `ENTRY` with a per-item sentinel: the pretty
+ * formatter trims text tokens, which would corrupt entries with leading,
+ * trailing, or whitespace-only content and desynchronize them from `LENGTH`.
+ */
+export function tpoolValues(items: readonly ProgTpoolItem[], sentinel: string) {
+  return {
+    item: items.map((item, index) => ({
+      ...item,
+      ...(item.ENTRY !== undefined ? { ENTRY: `${sentinel}${index}__` } : {}),
+    })),
+  };
+}
+
+/** Restore the exact, escaped `ENTRY` bytes after the formatted build. */
+export function restoreEntryValues(
+  xml: string,
+  items: readonly ProgTpoolItem[],
+  sentinel: string,
+): string {
+  let restored = xml;
+  items.forEach((item, index) => {
+    const entry = item.ENTRY;
+    if (entry === undefined) return;
+    restored = restored.replace(
+      `<ENTRY>${sentinel}${index}__</ENTRY>`,
+      // A replacer callback keeps JS replacement patterns (`$$`, `$&`, `$'`)
+      // in ABAP text symbols literal instead of corrupting the XML bytes.
+      () => `<ENTRY>${escapeXmlText(entry)}</ENTRY>`,
+    );
+  });
+  return restored;
 }
 
 /** Text-pool source component ids shared with the flow checkout contract. */
@@ -305,6 +359,33 @@ export function buildProgTpoolItems(
     ...categoryItems('headings', input.sources, input.preservedItems),
   ].filter((item): item is ProgTpoolItem => item !== undefined);
   return items.sort(compareItems);
+}
+
+/** One legacy abapGit class TPOOL entry; classes carry text symbols only. */
+export type ClasTpoolItem = ProgTpoolItem;
+
+export interface BuildClasTpoolInput {
+  sources: Readonly<Record<string, string>>;
+  preservedItems: readonly ClasTpoolItem[];
+}
+
+/**
+ * Build the deterministic class TPOOL item list: `ID = 'I'` text symbols
+ * only, matching upstream abapGit `LCL_OBJECT_CLAS` — classes have no report
+ * title (`ID = 'R'`), selection texts, or list headings. An explicitly
+ * provided `symbols` source — even as an empty string — replaces the
+ * preserved items so cleared text elements are removed; without one, the
+ * preserved `ID = 'I'` items survive the rewrite unchanged.
+ */
+export function buildClasTpoolItems(
+  input: BuildClasTpoolInput,
+): ClasTpoolItem[] {
+  const provided = input.sources['symbols'];
+  const items =
+    provided !== undefined
+      ? textSymbolItems(provided)
+      : input.preservedItems.filter((item) => item.ID === 'I');
+  return [...items].sort(compareItems);
 }
 
 /**
@@ -656,7 +737,7 @@ function itemWithOptionalFields(itemXml: string, id: string): ProgTpoolItem {
   return item;
 }
 
-function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
+function itemsInTpoolSpan(tpoolXml: string, label: string): ProgTpoolItem[] {
   const tpool = elementSpan(tpoolXml, 'TPOOL', 0);
   if (tpool === undefined) return [];
   const items: ProgTpoolItem[] = [];
@@ -665,10 +746,41 @@ function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
     const item = elementSpan(tpool.inner, 'item', cursor);
     if (item === undefined) break;
     const id = itemField(item.inner, 'ID');
-    if (id !== undefined) items.push(itemWithOptionalFields(item.inner, id));
+    if (id === undefined || id === '') {
+      // The schema parser accepts an <item> without its required <ID>;
+      // rewriting without it would silently drop the entry, so fail closed.
+      throw new FormatMaterializationError(
+        'FORMAT_MATERIALIZATION_UNSUPPORTED',
+        `The owned ${label} metadata XML contains a TPOOL <item> without a required <ID> element.`,
+      );
+    }
+    items.push(itemWithOptionalFields(item.inner, id));
     cursor = item.end;
   }
   return items;
+}
+
+/**
+ * Shared fail-closed parse: the schema parse validates the document shape
+ * and throws on malformed content; item values are then read
+ * whitespace-exactly ({@link itemsInTpoolSpan}), because the schema parser
+ * normalizes text nodes and would corrupt padded `ENTRY` values.
+ */
+export function parseExistingTpool(
+  schema: { parse(xmlContent: string): unknown },
+  label: string,
+  xmlContent: string,
+): ProgTpoolItem[] {
+  try {
+    schema.parse(xmlContent);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown error';
+    throw new FormatMaterializationError(
+      'FORMAT_MATERIALIZATION_UNSUPPORTED',
+      `The owned ${label} metadata XML cannot be parsed for TPOOL preservation: ${reason}`,
+    );
+  }
+  return itemsInTpoolSpan(xmlContent, label);
 }
 
 /**
@@ -679,14 +791,16 @@ function itemsInTpoolSpan(tpoolXml: string): ProgTpoolItem[] {
  * normalizes text nodes and would corrupt padded `ENTRY` values.
  */
 export function parseExistingProgTpool(xmlContent: string): ProgTpoolItem[] {
-  try {
-    prog.parse(xmlContent);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    throw new FormatMaterializationError(
-      'FORMAT_MATERIALIZATION_UNSUPPORTED',
-      `The owned program metadata XML cannot be parsed for TPOOL preservation: ${reason}`,
-    );
-  }
-  return itemsInTpoolSpan(xmlContent);
+  return parseExistingTpool(prog, 'program', xmlContent);
+}
+
+/**
+ * Extract existing TPOOL items from an owned `<name>.clas.xml` so preserved
+ * class text symbols survive an explicit-source checkout that does not
+ * select `symbols`. Same fail-closed contract as
+ * {@link parseExistingProgTpool}: the clas schema parse validates the
+ * document shape, and item values are read whitespace-exactly.
+ */
+export function parseExistingClasTpool(xmlContent: string): ClasTpoolItem[] {
+  return parseExistingTpool(clas, 'class', xmlContent);
 }

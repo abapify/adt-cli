@@ -1,14 +1,17 @@
 /**
  * Read-only ADT text element contracts.
  *
- * Endpoint: /sap/bc/adt/textelements/programs
- * This slice intentionally exposes no lock, write, activation, or deletion surface.
+ * Endpoints: /sap/bc/adt/textelements/programs and
+ * /sap/bc/adt/textelements/classes. This slice intentionally exposes no
+ * lock, write, activation, or deletion surface.
  */
 
 import { http } from '../../base';
 import { textelements, type InferTypedSchema } from '../../schemas';
 
 export type ProgramTextElementsResponse = InferTypedSchema<typeof textelements>;
+
+export type ClassTextElementsResponse = InferTypedSchema<typeof textelements>;
 
 const metadataMediaType = 'application/vnd.sap.adt.textelements.v1+xml';
 
@@ -63,10 +66,33 @@ export const programTextElementsContract = {
 
 export type ProgramTextElementsContract = typeof programTextElementsContract;
 
+const classesBasePath = '/sap/bc/adt/textelements/classes';
+
+/**
+ * Read-only class text-pool contract. Class text pools expose text symbols
+ * only: upstream abapGit `LCL_OBJECT_CLAS` folds them into the class XML as
+ * `ID = 'I'` TPOOL items, with no report title, selection texts, or list
+ * headings (those categories are program-only).
+ */
+export const classTextElementsContract = {
+  get: (name: string) =>
+    http.get(`${classesBasePath}/${encodedName(name)}`, {
+      responses: { 200: textelements },
+      headers: { Accept: metadataMediaType },
+    }),
+  source: {
+    symbols: sourcePart(classesBasePath, 'symbols'),
+  },
+} as const;
+
+export type ClassTextElementsContract = typeof classTextElementsContract;
+
 export interface TextElementsContract {
   programs: ProgramTextElementsContract;
+  classes: ClassTextElementsContract;
 }
 
 export const textelementsContract: TextElementsContract = {
   programs: programTextElementsContract,
+  classes: classTextElementsContract,
 };

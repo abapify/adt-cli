@@ -130,22 +130,39 @@ function assertSupportsExplicitSources(
 const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
 /** Serialize option key preserving the existing report title in base mode. */
 const PROG_TPOOL_PRESERVE_TITLE_OPTION = 'progTpoolPreserveTitle';
+/** Serialize option key carrying the preserved class XML metadata content. */
+const PRESERVED_CLAS_XML_OPTION = 'preservedClasXml';
+
+/** Trailing materialization inputs forwarded to the handler serialize call. */
+interface MaterializeFileOptions {
+  sources?: Readonly<Record<string, string>>;
+  format?: 'aff' | 'legacy';
+  preservedProgXml?: string;
+  progTpoolPreserveTitle?: boolean;
+  preservedClasXml?: string;
+}
 
 async function buildMaterializedFiles(
   handler: FormatHandler,
   object: unknown,
   packageDir: string,
-  sources?: Readonly<Record<string, string>>,
-  format?: 'aff' | 'legacy',
-  preservedProgXml?: string,
-  progTpoolPreserveTitle?: boolean,
+  options: MaterializeFileOptions = {},
 ): Promise<MaterializedFormatFile[]> {
+  const { sources } = options;
+  // An explicit `symbols` source replaces all preserved class symbols, so
+  // the preserved class XML is not forwarded (and never parsed) then.
+  const hasExplicitSymbols = sources !== undefined && 'symbols' in sources;
   const serialized = await handler.serialize(object, {
     ...(sources !== undefined ? { sources } : {}),
-    ...(format !== undefined ? { format } : {}),
-    ...(preservedProgXml !== undefined ? { preservedProgXml } : {}),
-    ...(progTpoolPreserveTitle === true
+    ...(options.format !== undefined ? { format: options.format } : {}),
+    ...(options.preservedProgXml !== undefined
+      ? { preservedProgXml: options.preservedProgXml }
+      : {}),
+    ...(options.progTpoolPreserveTitle === true
       ? { progTpoolPreserveTitle: true }
+      : {}),
+    ...(options.preservedClasXml !== undefined && !hasExplicitSymbols
+      ? { preservedClasXml: options.preservedClasXml }
       : {}),
   });
   return serialized
@@ -209,14 +226,21 @@ export const abapgitFormatPlugin: FormatPlugin = {
       typeof preservedOption === 'string' ? preservedOption : undefined;
     const preserveTitle =
       input.formatOptions?.[PROG_TPOOL_PRESERVE_TITLE_OPTION] === true;
+    const preservedClasOption =
+      input.formatOptions?.[PRESERVED_CLAS_XML_OPTION];
+    const preservedClasXml =
+      typeof preservedClasOption === 'string' ? preservedClasOption : undefined;
     const files = await buildMaterializedFiles(
       handler,
       input.object,
       packageDir,
-      input.sources,
-      input.formatOptions?.format as 'aff' | 'legacy' | undefined,
-      preservedProgXml,
-      preserveTitle,
+      {
+        sources: input.sources,
+        format: input.formatOptions?.format as 'aff' | 'legacy' | undefined,
+        preservedProgXml,
+        progTpoolPreserveTitle: preserveTitle,
+        preservedClasXml,
+      },
     );
     return { files };
   },

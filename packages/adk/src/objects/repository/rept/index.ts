@@ -1,1 +1,6 @@
-export { AdkProgramTextPool, type ProgramTextPoolData } from './rept.model';
+export {
+  AdkClassTextPool,
+  AdkProgramTextPool,
+  type ClassTextPoolData,
+  type ProgramTextPoolData,
+} from './rept.model';

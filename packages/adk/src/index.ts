@@ -142,7 +142,9 @@ export type {
 } from './objects/repository/prog';
 export { AdkProgram } from './objects/repository/prog';
 export {
+  AdkClassTextPool,
   AdkProgramTextPool,
+  type ClassTextPoolData,
   type ProgramTextPoolData,
 } from './objects/repository/rept';
 export { AdkMessageClass } from './objects/repository/msag/msag.model';

@@ -193,13 +193,22 @@ function isProgramTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
   return materializedObject(entry).type.trim().toUpperCase() === 'PROG/PX';
 }
 
+function isClassTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
+  return materializedObject(entry).type.trim().toUpperCase() === 'CLAS/PX';
+}
+
+function isTextPoolEntry(entry: TransportSourceManifestEntry): boolean {
+  return isProgramTextPoolEntry(entry) || isClassTextPoolEntry(entry);
+}
+
 /**
  * Whether the selected format writes classic abapGit output: the legacy
  * `abapgit` format id without the AFF output option. Legacy output stores
- * `<PROGDIR>` and `<TPOOL>` inside one `<name>.prog.xml` owned by
- * `R3TR/PROG/<NAME>`, while AFF output keeps the dedicated `PROG/PX`
- * identity with its `.prog.{texts,selections,headings}.<lang>.properties`
- * file family.
+ * `<PROGDIR>`/`<TPOOL>` inside one `<name>.prog.xml` owned by
+ * `R3TR/PROG/<NAME>` and class text symbols as `<TPOOL>` inside
+ * `<name>.clas.xml` owned by `R3TR/CLAS/<NAME>`, while AFF output keeps the
+ * dedicated `PROG/PX` identity with its
+ * `.prog.{texts,selections,headings}.<lang>.properties` file family.
  */
 function isLegacyAbapGitFormat(config: FlowConfig): boolean {
   return (
@@ -208,26 +217,38 @@ function isLegacyAbapGitFormat(config: FlowConfig): boolean {
   );
 }
 
+/** Owner type a text-pool identity folds to in the legacy abapGit format. */
+function legacyFoldedOwnerType(type: string): string {
+  if (type === 'PROG/PX') return 'PROG';
+  if (type === 'CLAS/PX') return 'CLAS';
+  return type;
+}
+
 /**
  * Identity used for grouping and reporting. In legacy abapgit mode a
- * `LIMU/REPT` text-pool leaf (materialized `PROG/PX`) folds into its owning
- * program identity (`R3TR/PROG/<NAME>` without an ADT subtype) so program
- * source and text-pool parts group into one object, load one `AdkProgram`,
- * and serialize into one `.prog.xml`. The raw manifest entry keeps its
- * `PROG/PX` type for the exactness and derived-boundary guards.
+ * `LIMU/REPT` text-pool leaf (materialized `PROG/PX` or `CLAS/PX`) folds
+ * into its owning identity (`R3TR/PROG/<NAME>` or `R3TR/CLAS/<NAME>` without
+ * an ADT subtype) so program/class source and text-pool parts group into
+ * one object, load one `AdkProgram`/`AdkClass`, and serialize into one
+ * `.prog.xml`/`.clas.xml`. The raw manifest entry keeps its `PROG/PX`/
+ * `CLAS/PX` type for the exactness and derived-boundary guards.
  */
 function foldLegacyAbapGitIdentity(
   object: TransportSourceManifestObject,
   config: FlowConfig,
 ): FlowObjectIdentity {
   const identity = objectIdentity(object);
-  if (!isLegacyAbapGitFormat(config) || identity.type !== 'PROG/PX') {
+  if (!isLegacyAbapGitFormat(config)) {
+    return identity;
+  }
+  const foldedType = legacyFoldedOwnerType(identity.type);
+  if (foldedType === identity.type) {
     return identity;
   }
   const folded: FlowObjectIdentity = {
     ...identity,
-    type: 'PROG',
-    canonical: `${identity.pgmid}/PROG/${identity.name}`,
+    type: foldedType,
+    canonical: `${identity.pgmid}/${foldedType}/${identity.name}`,
   };
   delete folded.adtType;
   return folded;
@@ -365,10 +386,7 @@ function selectedVersion(
   entry: TransportSourceManifestEntry,
   mode: 'base' | 'head',
 ): SourceVersionRef | undefined {
-  if (
-    !entry.exact &&
-    (!isDerivedEntry(entry) || isProgramTextPoolEntry(entry))
-  ) {
+  if (!entry.exact && (!isDerivedEntry(entry) || isTextPoolEntry(entry))) {
     throw new AdtFlowError(
       'manifest_inexact',
       'Source history did not prove an exact transport boundary.',
@@ -1207,6 +1225,9 @@ async function buildResultFromMaterializedFiles(
     legacyProgTextPool:
       identity.type.toUpperCase() === 'PROG' &&
       isLegacyAbapGitFormat(ctx.config),
+    legacyClasTextPool:
+      identity.type.toUpperCase() === 'CLAS' &&
+      isLegacyAbapGitFormat(ctx.config),
   });
   preserved.files.sort((left, right) => compareStrings(left.path, right.path));
   const files = preserved.files;
@@ -1267,10 +1288,12 @@ async function buildResultFromMaterializedFiles(
 /** Serialize option key carrying the preserved object XML metadata content. */
 const PRESERVED_PROG_XML_OPTION = 'preservedProgXml';
 const PROG_TPOOL_PRESERVE_TITLE_OPTION = 'progTpoolPreserveTitle';
+const PRESERVED_CLAS_XML_OPTION = 'preservedClasXml';
 
 function materializeFormatOptions(
   ctx: ProcessGroupContext,
   preservedProgXml: string | undefined,
+  preservedClasXml: string | undefined,
 ): FlowConfig['format']['options'] {
   // A base-boundary checkout must not stamp the live (head) description into
   // `<TPOOL>`: the existing report title is preserved instead.
@@ -1278,63 +1301,87 @@ function materializeFormatOptions(
     ctx.mode === 'base' &&
     ctx.group.identity.type.toUpperCase() === 'PROG' &&
     isLegacyAbapGitFormat(ctx.config);
-  if (preservedProgXml === undefined && !preserveTitle) {
-    return ctx.config.format.options;
+  // Reserved preservation keys only ever come from workspace-owned XML
+  // derived above; never inherit a configured external value, which could
+  // copy another object's text-pool entries into this checkout.
+  const baseOptions = { ...ctx.config.format.options };
+  delete baseOptions[PRESERVED_PROG_XML_OPTION];
+  delete baseOptions[PRESERVED_CLAS_XML_OPTION];
+  if (
+    preservedProgXml === undefined &&
+    preservedClasXml === undefined &&
+    !preserveTitle
+  ) {
+    return baseOptions;
   }
   return {
-    ...ctx.config.format.options,
+    ...baseOptions,
     ...(preservedProgXml !== undefined
       ? { [PRESERVED_PROG_XML_OPTION]: preservedProgXml }
       : {}),
     ...(preserveTitle ? { [PROG_TPOOL_PRESERVE_TITLE_OPTION]: true } : {}),
+    ...(preservedClasXml !== undefined
+      ? { [PRESERVED_CLAS_XML_OPTION]: preservedClasXml }
+      : {}),
   };
 }
 
-function isOwnedProgXmlPath(ctx: ProcessGroupContext, path: string): boolean {
+function isOwnedXmlPath(
+  ctx: ProcessGroupContext,
+  ownerType: LegacyTextPoolOwner,
+  path: string,
+): boolean {
   const parsed = ctx.dependencies.format.parseFilename?.(basename(path));
   return (
-    parsed?.type.toUpperCase() === 'PROG' &&
+    parsed?.type.toUpperCase() === ownerType &&
     parsed.extension === 'xml' &&
     parsed.name.toUpperCase() === ctx.group.identity.name.toUpperCase()
   );
 }
 
 /**
- * Candidate paths of the program's owned `<name>.prog.xml`. Deleted and
+ * Candidate paths of the owner's owned `<name>.<owner>.xml`. Deleted and
  * omitted descriptors own no files; unindexed workspaces rely on the adopted
  * ownership paths recorded during indexing.
  */
-function preservedProgXmlPaths(ctx: ProcessGroupContext): string[] {
+function preservedXmlPaths(
+  ctx: ProcessGroupContext,
+  ownerType: LegacyTextPoolOwner,
+): string[] {
   const previous = ctx.pending.previous;
   if (previous && previous.state !== 'present') return [];
   return [
     ...new Set(
-      ctx.pending.ownedPaths.filter((path) => isOwnedProgXmlPath(ctx, path)),
+      ctx.pending.ownedPaths.filter((path) =>
+        isOwnedXmlPath(ctx, ownerType, path),
+      ),
     ),
   ];
 }
 
 /**
- * Content of the owned `<name>.prog.xml` in legacy abapgit mode. Its
- * `<TPOOL>` items carry the text-pool categories the current explicit
+ * Content of the owner's owned `<name>.<owner>.xml` in legacy abapgit mode.
+ * Its `<TPOOL>` items carry the text-pool categories the current explicit
  * selection does not cover. The read refuses symlinked paths and fails
  * closed when a recorded metadata file disappeared before preservation.
  */
-async function preservedProgXmlContent(
+async function preservedXmlContent(
   ctx: ProcessGroupContext,
+  ownerType: LegacyTextPoolOwner,
 ): Promise<string | undefined> {
   if (
-    ctx.group.identity.type.toUpperCase() !== 'PROG' ||
+    ctx.group.identity.type.toUpperCase() !== ownerType ||
     !isLegacyAbapGitFormat(ctx.config)
   ) {
     return undefined;
   }
-  const paths = preservedProgXmlPaths(ctx);
+  const label = ownerType === 'PROG' ? 'program' : 'class';
+  const paths = preservedXmlPaths(ctx, ownerType);
   if (paths.length === 0) return undefined;
   if (paths.length > 1) {
     throw new AdtFlowError(
       'path_collision',
-      'The program has ambiguous legacy metadata candidates.',
+      `The ${label} has ambiguous legacy metadata candidates.`,
       { object: ctx.group.identity.canonical, paths },
     );
   }
@@ -1345,7 +1392,7 @@ async function preservedProgXmlContent(
   if (ctx.pending.previous?.state === 'present') {
     throw new AdtFlowError(
       'working_tree_diverged',
-      'An owned program metadata file disappeared before preservation.',
+      `An owned ${label} metadata file disappeared before preservation.`,
       { object: ctx.group.identity.canonical, path: xmlPath },
     );
   }
@@ -1365,7 +1412,8 @@ async function buildMaterializedResult(
     input.presentSelections.length > 0
       ? input.presentSelections.map(({ entry }) => entry)
       : group.entries;
-  const preservedProgXml = await preservedProgXmlContent(ctx);
+  const preservedProgXml = await preservedXmlContent(ctx, 'PROG');
+  const preservedClasXml = await preservedXmlContent(ctx, 'CLAS');
   let materialized: FormatMaterializationResult;
   try {
     materialized = await materialize({
@@ -1373,7 +1421,11 @@ async function buildMaterializedResult(
       objectType: repositoryType(identity.pgmid, identity.type),
       packagePath: model.packagePath,
       sources,
-      formatOptions: materializeFormatOptions(ctx, preservedProgXml),
+      formatOptions: materializeFormatOptions(
+        ctx,
+        preservedProgXml,
+        preservedClasXml,
+      ),
     });
   } catch (error) {
     // A deterministic format limitation is a reportable omission for partial
@@ -1458,6 +1510,26 @@ const PROG_TEXT_POOL_COMPONENTS = new Set([
   'symbols',
 ]);
 
+/** Source components carried by a legacy CLAS text pool, in selection order. */
+const CLAS_TEXT_POOL_COMPONENTS = new Set(['symbols']);
+
+/** Legacy folded owner types whose text pools the abapGit format owns. */
+type LegacyTextPoolOwner = 'PROG' | 'CLAS';
+
+/**
+ * The legacy text-pool owner of a folded group: `PROG` or `CLAS` in legacy
+ * abapGit mode, otherwise undefined. Both owners carry their absent
+ * text-pool parts into the explicit sources so a boundary absence clears
+ * stale `<TPOOL>` categories instead of preserving them.
+ */
+function legacyTextPoolOwnerType(
+  ctx: ProcessGroupContext,
+): LegacyTextPoolOwner | undefined {
+  if (!isLegacyAbapGitFormat(ctx.config)) return undefined;
+  const type = ctx.group.identity.type.toUpperCase();
+  return type === 'PROG' || type === 'CLAS' ? type : undefined;
+}
+
 /**
  * Explicitly empty sources for text-pool parts that are ABSENT in the
  * checkout mode's boundary: deletions in `head`, additions in `base`.
@@ -1470,33 +1542,36 @@ const PROG_TEXT_POOL_COMPONENTS = new Set([
 function absentTextPoolSources(
   entries: readonly TransportSourceManifestEntry[],
   mode: 'base' | 'head',
+  ownerType: LegacyTextPoolOwner,
 ): Record<string, string> {
+  const components =
+    ownerType === 'PROG'
+      ? PROG_TEXT_POOL_COMPONENTS
+      : CLAS_TEXT_POOL_COMPONENTS;
   const absentKind = mode === 'head' ? 'deleted' : 'added';
   const sources: Record<string, string> = {};
   for (const entry of entries) {
     if (entry.changeKind !== absentKind) continue;
-    if (!PROG_TEXT_POOL_COMPONENTS.has(entry.component.id)) continue;
+    if (!components.has(entry.component.id)) continue;
     sources[entry.component.id] = '';
   }
   return sources;
 }
 
 /**
- * Whether this folded legacy PROG group must drop a text-pool category that
- * is absent at the requested boundary. Indexed reuse replays the previous
- * owned files verbatim and would keep the removed category inside
- * `.prog.xml`, so such groups must always re-materialize.
+ * Whether this folded legacy PROG/CLAS group must drop a text-pool category
+ * that is absent at the requested boundary. Indexed reuse replays the
+ * previous owned files verbatim and would keep the removed category inside
+ * `.prog.xml`/`.clas.xml`, so such groups must always re-materialize.
  */
 function hasPendingTextPoolCategoryRemoval(ctx: ProcessGroupContext): boolean {
-  if (
-    ctx.group.identity.type.toUpperCase() !== 'PROG' ||
-    !isLegacyAbapGitFormat(ctx.config) ||
-    ctx.pending.previous?.state !== 'present'
-  ) {
+  const ownerType = legacyTextPoolOwnerType(ctx);
+  if (ownerType === undefined || ctx.pending.previous?.state !== 'present') {
     return false;
   }
   return (
-    Object.keys(absentTextPoolSources(ctx.group.entries, ctx.mode)).length > 0
+    Object.keys(absentTextPoolSources(ctx.group.entries, ctx.mode, ownerType))
+      .length > 0
   );
 }
 
@@ -1508,12 +1583,10 @@ function withAbsentTextPoolSources(
   ctx: ProcessGroupContext,
   sources: Record<string, string>,
 ): Record<string, string> {
-  const folded =
-    ctx.group.identity.type.toUpperCase() === 'PROG' &&
-    isLegacyAbapGitFormat(ctx.config);
-  if (!folded) return sources;
+  const ownerType = legacyTextPoolOwnerType(ctx);
+  if (ownerType === undefined) return sources;
   return {
-    ...absentTextPoolSources(ctx.group.entries, ctx.mode),
+    ...absentTextPoolSources(ctx.group.entries, ctx.mode, ownerType),
     ...sources,
   };
 }
@@ -2317,7 +2390,7 @@ function inexactEntries(
     (entry) =>
       !entry.exact &&
       !isUnsupportedEntry(entry) &&
-      !(isDerivedEntry(entry) && !isProgramTextPoolEntry(entry)) &&
+      !(isDerivedEntry(entry) && !isTextPoolEntry(entry)) &&
       !(
         materializeMetadataSnapshots &&
         mode === 'head' &&
@@ -2539,13 +2612,12 @@ function companionSkip(
   };
 }
 
-function assertNotDerivedProgramTextPool(
-  entry: TransportSourceManifestEntry,
-): void {
-  if (!isDerivedEntry(entry) || !isProgramTextPoolEntry(entry)) return;
+function assertNotDerivedTextPool(entry: TransportSourceManifestEntry): void {
+  if (!isDerivedEntry(entry) || !isTextPoolEntry(entry)) return;
+  const textPoolType = materializedObject(entry).type.trim().toUpperCase();
   throw new AdtFlowError(
     'manifest_inexact',
-    'PROG/PX text-pool boundaries must be exact per part; derived boundaries are impossible by construction.',
+    `${textPoolType} text-pool boundaries must be exact per part; derived boundaries are impossible by construction.`,
     {
       object: `${entry.object.type}/${entry.object.name}`,
       component: entry.component.id,
@@ -2557,8 +2629,8 @@ function assertNotDerivedProgramTextPool(
 /**
  * Apply object-level companion and provenance guards without dropping rows.
  * Class companion fragments are reported when main is unavailable; derived
- * non-program components are materialized with an explicit caveat; a derived
- * PROG/PX row violates the manifest invariant and fails closed.
+ * non-text-pool components are materialized with an explicit caveat; a derived
+ * PROG/PX/CLAS/PX row violates the manifest invariant and fails closed.
  */
 function guardMaterializableEntries(
   entries: readonly TransportSourceManifestEntry[],
@@ -2582,7 +2654,7 @@ function guardMaterializableEntries(
       continue;
     }
 
-    assertNotDerivedProgramTextPool(entry);
+    assertNotDerivedTextPool(entry);
     if (isDerivedEntry(entry)) derived.push(toSkipped(entry));
     guarded.push(entry);
   }
@@ -3135,8 +3207,8 @@ function normalizedInventoryResolutions(
     if (row.outcome !== 'resolved') return row;
     const { pgmid, type, name } = objectIdentity(row.repositoryObject);
     // In legacy abapgit mode a folded LIMU/REPT owner is reported as the
-    // program identity its descriptor and files were written under.
-    const foldedType = legacy && type === 'PROG/PX' ? 'PROG' : type;
+    // program/class identity its descriptor and files were written under.
+    const foldedType = legacy ? legacyFoldedOwnerType(type) : type;
     return {
       ...row,
       repositoryObject: {

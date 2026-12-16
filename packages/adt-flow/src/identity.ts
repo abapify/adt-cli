@@ -14,7 +14,7 @@ export function objectIdentity(
   const pgmid = normalized(object.pgmid);
   const normalizedType = normalized(object.type);
   const type =
-    normalizedType === 'PROG/PX'
+    normalizedType === 'PROG/PX' || normalizedType === 'CLAS/PX'
       ? normalizedType
       : normalizedType.split('/')[0];
   const name = normalized(object.name);
