@@ -1262,7 +1262,7 @@ describe('hosted control-plane service operations', () => {
     expect(await store.read()).toEqual(before);
   });
 
-  it('fails closed instead of silently dropping recovery evidence at the collection bound', async () => {
+  it('fails closed for direct recovery recording at the collection bound', async () => {
     const { service, store } = harness();
     const credential = 'instance-credential';
     await service.enrollInstance({
@@ -1289,6 +1289,47 @@ describe('hosted control-plane service operations', () => {
         digest: digest('new-recovery'),
       }),
     ).rejects.toMatchObject({ reasonCode: 'HOSTED_CONTRACT_INPUT_TOO_LARGE' });
+  });
+
+  it('renews an accepted heartbeat when recovery telemetry reaches its bound', async () => {
+    const { service, store } = harness();
+    const credential = 'instance-credential';
+    await service.enrollInstance({
+      instanceId: 'instance-one',
+      instanceCredential: credential,
+    });
+    const state = await store.read();
+    await store.write({
+      ...state,
+      recoveryObservations: Array.from({ length: 256 }, (_, index) => ({
+        tenantId: 'tenant-one',
+        instanceId: 'instance-one',
+        observedAt: CONTROL_PLANE_FIXTURE_NOW,
+        generation: index + 1,
+        digest: digest(`recovery-${index}`),
+        classification: 'generation-gap' as const,
+      })),
+    });
+
+    const result = await service.heartbeat({
+      instanceId: 'instance-one',
+      instanceCredential: credential,
+      heartbeatId: 'heartbeat-at-recovery-bound',
+      generation: 300,
+      digest: digest('heartbeat-recovery'),
+    });
+
+    expect(result.heartbeat.status).toBe('accepted');
+    const after = await store.read();
+    expect(after.recoveryObservations).toHaveLength(256);
+    expect(after.recoveryObservations[0]?.generation).toBe(2);
+    expect(after.recoveryObservations.at(-1)).toMatchObject({
+      generation: 300,
+      digest: digest('heartbeat-recovery'),
+    });
+    expect(after.enrollments[0]?.leaseExpiresAt).toBe(
+      result.heartbeat.leaseExpiresAt,
+    );
   });
 
   it('does not treat published but unassigned artifacts as current authority', async () => {

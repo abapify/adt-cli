@@ -114,6 +114,13 @@ Runtime enrollment SHALL be operator-administered. Instance credentials SHALL au
 - **THEN** deterministic conflict or gap evidence is emitted
 - **THEN** last-write-wins authority is not applied
 
+#### Scenario: Bounded recovery evidence does not block heartbeat renewal
+
+- **GIVEN** the recovery observation ledger is at its bounded capacity
+- **WHEN** an unexpired authenticated heartbeat includes generation and digest evidence
+- **THEN** the lease renewal succeeds and the ledger retains bounded newest evidence
+- **THEN** direct recovery recording still fails closed at the bound rather than overwriting evidence
+
 ### Requirement: Reference persistence is atomic bounded single-process storage
 
 Local reference persistence SHALL use bounded canonical JSON files with deterministic digests, schema/version/tenant binding validation, temporary-write plus atomic rename, corruption rejection, and serialized writes within one service process. Corrupt, incompatible, oversized, or tenant-mismatched data SHALL fail closed. Cross-process concurrent write safety SHALL remain an explicit unvalidated non-claim.

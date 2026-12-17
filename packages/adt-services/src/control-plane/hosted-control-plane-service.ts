@@ -1043,7 +1043,10 @@ export class HostedControlPlaneService {
       });
       const finalState = recovery
         ? copyState(applied.state, {
-            recoveryObservations: appendRecoveryEvidence(
+            // Heartbeat renewal must not depend on evidence-ledger capacity.
+            // Automatic telemetry retains bounded newest evidence; direct
+            // recovery recording below remains fail-closed at the same bound.
+            recoveryObservations: boundedAppend(
               applied.state.recoveryObservations,
               recovery,
               HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS,
