@@ -48,8 +48,15 @@ function assertBackupDocumentShape(
   input: unknown,
 ): asserts input is Record<string, unknown> {
   assertBoundedHostedControlPlaneInput(input, 'backup');
-  assertRecord(input, 'backup');
-  assertExactKeys(input, BACKUP_DOCUMENT_KEYS, 'backup');
+  try {
+    assertRecord(input, 'backup');
+    assertExactKeys(input, BACKUP_DOCUMENT_KEYS, 'backup');
+  } catch {
+    hostedControlPlaneError(
+      'HOSTED_BACKUP_STATE_INVALID',
+      'hosted control-plane backup document shape is malformed',
+    );
+  }
 }
 
 function assertBackupDeploymentScope(
@@ -83,7 +90,14 @@ function assertBackupGeneratedAt(input: Record<string, unknown>): void {
       'hosted control-plane backup generated-at timestamp is malformed',
     );
   }
-  parseIsoTimestamp(input.generatedAt, 'backup.generatedAt');
+  try {
+    parseIsoTimestamp(input.generatedAt, 'backup.generatedAt');
+  } catch {
+    hostedControlPlaneError(
+      'HOSTED_BACKUP_STATE_INVALID',
+      'hosted control-plane backup generated-at timestamp is malformed',
+    );
+  }
 }
 
 function assertBackupDocumentDigest(input: Record<string, unknown>): string {
@@ -597,11 +611,14 @@ function assertBackupEnrollmentAuthorityNotResurrected(
   state: HostedControlPlaneState,
   currentState: HostedControlPlaneState,
 ): void {
-  for (const enrollment of state.enrollments) {
-    const current = currentState.enrollments.find(
-      (candidate) => candidate.instanceId === enrollment.instanceId,
+  for (const current of currentState.enrollments) {
+    const enrollment = state.enrollments.find(
+      (candidate) => candidate.instanceId === current.instanceId,
     );
-    if (current === undefined) continue;
+    // There is no unenroll operation in this reference slice. Erasing an
+    // enrollment would also erase the anti-resurrection evidence needed for a
+    // later restore, so omission itself is a rollback of authority evidence.
+    if (enrollment === undefined) backupAuthorityResurrection();
     const backupEnrolledMs = parseIsoTimestamp(
       enrollment.enrolledAt,
       'backupEnrollment.enrolledAt',
@@ -620,6 +637,27 @@ function assertBackupEnrollmentAuthorityNotResurrected(
   }
 }
 
+function assertBackupAssignmentNotRolledBack(
+  state: HostedControlPlaneState,
+  currentState: HostedControlPlaneState,
+): void {
+  const currentAssignment = newestHostedAssignment(
+    currentState.activationAssignments,
+  );
+  if (currentAssignment === undefined) return;
+  const backupAssignment = newestHostedAssignment(state.activationAssignments);
+  if (backupAssignment === undefined) backupAuthorityResurrection();
+  if (backupAssignment.generation < currentAssignment.generation) {
+    backupAuthorityResurrection();
+  }
+  if (
+    backupAssignment.generation === currentAssignment.generation &&
+    backupAssignment.artifactDigest !== currentAssignment.artifactDigest
+  ) {
+    backupAuthorityResurrection();
+  }
+}
+
 /**
  * Anti-resurrection check: restoring must not reactivate authority that the
  * current state evidence has already superseded or that conflicts with an
@@ -631,6 +669,7 @@ function assertBackupAuthorityNotResurrected(
 ): void {
   assertNoGenerationConflict(state, currentState);
   assertBackupEnrollmentAuthorityNotResurrected(state, currentState);
+  assertBackupAssignmentNotRolledBack(state, currentState);
   const backupHighest = newestHostedArtifact(state.bundleArtifacts);
   const currentHighest = newestHostedArtifact(currentState.bundleArtifacts);
   if (currentHighest === undefined) return;

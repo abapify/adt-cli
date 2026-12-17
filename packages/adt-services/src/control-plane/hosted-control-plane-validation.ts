@@ -22,6 +22,7 @@ export const HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS = 256;
 export const HOSTED_CONTROL_PLANE_MAX_ARTIFACT_ITEMS = 16;
 export const HOSTED_CONTROL_PLANE_MAX_JSON_DEPTH = 12;
 export const HOSTED_CONTROL_PLANE_MAX_JSON_NODES = 4096;
+export const HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE = 64;
 
 const HEX_64 = /^[0-9a-f]{64}$/u;
 
@@ -38,7 +39,7 @@ function assertNoProtoKey(value: Record<string, unknown>, path: string): void {
   }
 }
 
-type BoundedJsonBudget = { nodes: number };
+type BoundedJsonBudget = { nodes: number; maxNodes?: number };
 
 function assertBoundedJsonBudget(
   path: string,
@@ -46,7 +47,7 @@ function assertBoundedJsonBudget(
   budget: BoundedJsonBudget,
 ): void {
   budget.nodes += 1;
-  if (budget.nodes > HOSTED_CONTROL_PLANE_MAX_JSON_NODES) {
+  if (budget.nodes > (budget.maxNodes ?? HOSTED_CONTROL_PLANE_MAX_JSON_NODES)) {
     hostedControlPlaneError(
       'HOSTED_CONTRACT_INPUT_TOO_LARGE',
       'hosted control-plane input exceeds the bounded node count',
@@ -147,8 +148,9 @@ function assertBoundedJsonData(
 export function assertBoundedHostedControlPlaneInput(
   value: unknown,
   path: string,
+  maxNodes = HOSTED_CONTROL_PLANE_MAX_JSON_NODES,
 ): void {
-  assertBoundedJsonData(value, path, 0, { nodes: 0 });
+  assertBoundedJsonData(value, path, 0, { nodes: 0, maxNodes });
   try {
     canonicalizeControlPlaneJson(value);
   } catch {
@@ -694,7 +696,14 @@ function assertUniqueAcceptedHeartbeats(state: HostedControlPlaneState): void {
 export function validateHostedControlPlaneState(
   input: unknown,
 ): asserts input is HostedControlPlaneState {
-  assertBoundedHostedControlPlaneInput(input, 'hostedState');
+  // Backup export wraps the state in a fixed envelope. Reserve enough node
+  // capacity that every accepted state can still be rehearsed as a backup.
+  assertBoundedHostedControlPlaneInput(
+    input,
+    'hostedState',
+    HOSTED_CONTROL_PLANE_MAX_JSON_NODES -
+      HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE,
+  );
   assertRecord(input, 'hostedState');
   assertExactKeys(
     input,

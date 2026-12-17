@@ -262,6 +262,11 @@ paths:
                   type: integer
                   minimum: 1
                 digest: *a2
+              dependentRequired:
+                generation:
+                  - digest
+                digest:
+                  - generation
       responses:
         '200':
           description:

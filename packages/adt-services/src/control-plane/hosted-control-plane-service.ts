@@ -5,7 +5,6 @@
  * signing keys, provide production multi-tenant SaaS isolation, or claim HA/DR.
  */
 
-import { timingSafeEqual } from 'node:crypto';
 import {
   requireValidControlPlaneBundle,
   validateControlPlaneBundle,
@@ -69,6 +68,9 @@ import {
   assertHostedOperationInput,
 } from './hosted-control-plane-input-utils';
 import {
+  appendRecoveryEvidence,
+  boundedAppend,
+  digestEquals,
   hostedExpirationReached,
   newestHostedArtifact,
   newestHostedAssignment,
@@ -275,34 +277,6 @@ export interface HostedControlPlaneSupportStatus {
   readonly nonClaims: readonly string[];
 }
 
-function digestEquals(leftHex: string, rightHex: string): boolean {
-  const left = Buffer.from(leftHex, 'hex');
-  const right = Buffer.from(rightHex, 'hex');
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function appendRecoveryEvidence(
-  values: readonly HostedControlPlaneRecoveryObservation[],
-  value: HostedControlPlaneRecoveryObservation,
-): readonly HostedControlPlaneRecoveryObservation[] {
-  if (values.length >= HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS) {
-    hostedControlPlaneError(
-      'HOSTED_CONTRACT_INPUT_TOO_LARGE',
-      'hosted control-plane recovery evidence collection is at its bounded capacity',
-    );
-  }
-  return Object.freeze([...values, value]);
-}
-
-function boundedAppend<T>(
-  values: readonly T[],
-  value: T,
-  maximum = 256,
-): readonly T[] {
-  const next = [...values, value];
-  return next.length > maximum ? next.slice(next.length - maximum) : next;
-}
-
 /**
  * Reference tenant-scoped service core; transport adapters remain thin.
  * Each instance serializes its own read/modify/write operations. Deployments
@@ -335,6 +309,16 @@ export class HostedControlPlaneService {
     );
   }
 
+  private boundedLeaseExpiry(now: string, enrollmentExpiresAt: string): string {
+    const lease = this.nowPlusSeconds(now, this.heartbeatLeaseSeconds);
+    const leaseMs = parseIsoTimestamp(lease, 'service.leaseExpiresAt');
+    const enrollmentMs = parseIsoTimestamp(
+      enrollmentExpiresAt,
+      'service.enrollmentExpiresAt',
+    );
+    return isoTimestampAtMs(Math.min(leaseMs, enrollmentMs));
+  }
+
   private async serialized<T>(operation: () => Promise<T>): Promise<T> {
     const run = this.queue.then(() => operation());
     // Keep the chain available after a rejected operation: the public promise
@@ -347,6 +331,20 @@ export class HostedControlPlaneService {
     return run;
   }
 
+  private async readState(): Promise<HostedControlPlaneState> {
+    const state = await this.config.store.read();
+    if (
+      state.tenantId !== this.config.tenantId ||
+      state.deploymentId !== this.config.deploymentId
+    ) {
+      hostedControlPlaneError(
+        'HOSTED_STORE_TENANT_MISMATCH',
+        'hosted control-plane state tenant or deployment does not match the configured service scope',
+      );
+    }
+    return state;
+  }
+
   private async mutate<T>(
     operation: (
       state: HostedControlPlaneState,
@@ -355,7 +353,7 @@ export class HostedControlPlaneService {
   ): Promise<T> {
     return this.serialized(async () => {
       const now = this.now();
-      const state = await this.config.store.read();
+      const state = await this.readState();
       const next = await operation(state, now);
       await this.config.store.write(next.state);
       return next.result;
@@ -426,7 +424,7 @@ export class HostedControlPlaneService {
     let auditSupport: 'unchanged' | 'updated' | 'update-failed' = 'unchanged';
     try {
       await this.serialized(async () => {
-        const state = await this.config.store.read();
+        const state = await this.readState();
         const auditCapture =
           evidence.status === 'capture-failed' ||
           state.auditSupport.auditCapture === 'capture_failed'
@@ -608,7 +606,7 @@ export class HostedControlPlaneService {
       'inspectBundle.artifactDigest',
     );
     return this.serialized(async () => {
-      const state = await this.config.store.read();
+      const state = await this.readState();
       const artifact = state.bundleArtifacts.find(
         (candidate) => candidate.artifactDigest === artifactDigest,
       );
@@ -726,12 +724,16 @@ export class HostedControlPlaneService {
     credentialDigest: string,
     now: string,
   ): HostedControlPlaneEnrollment {
+    const enrollmentExpiresAt = this.nowPlusSeconds(
+      now,
+      this.enrollmentTtlSeconds,
+    );
     return Object.freeze({
       tenantId: this.config.tenantId,
       instanceId,
       enrolledAt: now,
-      enrollmentExpiresAt: this.nowPlusSeconds(now, this.enrollmentTtlSeconds),
-      leaseExpiresAt: this.nowPlusSeconds(now, this.heartbeatLeaseSeconds),
+      enrollmentExpiresAt,
+      leaseExpiresAt: this.boundedLeaseExpiry(now, enrollmentExpiresAt),
       enrollmentDigest: hostedControlPlaneSha256(
         JSON.stringify([
           this.config.tenantId,
@@ -998,7 +1000,7 @@ export class HostedControlPlaneService {
     );
     const accepted = this.heartbeatStatus(expired, replay) === 'accepted';
     const leaseExpiresAt = accepted
-      ? this.nowPlusSeconds(now, this.heartbeatLeaseSeconds)
+      ? this.boundedLeaseExpiry(now, enrollment.enrollmentExpiresAt)
       : enrollment.leaseExpiresAt;
     const heartbeat = this.buildHeartbeat({
       parsed,
@@ -1044,6 +1046,7 @@ export class HostedControlPlaneService {
             recoveryObservations: appendRecoveryEvidence(
               applied.state.recoveryObservations,
               recovery,
+              HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS,
             ),
           })
         : applied.state;
@@ -1161,6 +1164,7 @@ export class HostedControlPlaneService {
         recoveryObservations: appendRecoveryEvidence(
           state.recoveryObservations,
           observation,
+          HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS,
         ),
       });
       return { state: nextState, result: observation };
@@ -1170,7 +1174,7 @@ export class HostedControlPlaneService {
   async reconcileRecovery(): Promise<HostedControlPlaneRecoveryPosture> {
     await this.authorize('hosted.recovery.reconcile', ['recovery_observer']);
     return this.serialized(async () => {
-      const state = await this.config.store.read();
+      const state = await this.readState();
       const highest = newestHostedArtifact(state.bundleArtifacts);
       const current = this.currentAssignmentWithArtifact(
         state,
@@ -1199,7 +1203,7 @@ export class HostedControlPlaneService {
     ]);
     const outcome = await this.serialized(async () => {
       const now = this.now();
-      const state = await this.config.store.read();
+      const state = await this.readState();
       const unsignedDocument: Omit<HostedControlPlaneBackup, 'backupDigest'> = {
         schemaVersion: HOSTED_CONTROL_PLANE_BACKUP_SCHEMA_VERSION,
         tenantId: this.config.tenantId,
@@ -1268,7 +1272,7 @@ export class HostedControlPlaneService {
     const backupInput = this.backupOperationPayload(input, 'rehearseRestore');
     return this.serialized(async () => {
       const now = this.now();
-      const currentState = await this.config.store.read();
+      const currentState = await this.readState();
       const { state, backupDigest } = validateHostedControlPlaneBackupPayload(
         backupInput,
         now,
@@ -1349,7 +1353,7 @@ export class HostedControlPlaneService {
     await this.authorize('hosted.support.status', ['support_reader']);
     return this.serialized(async () => {
       const now = this.now();
-      const state = await this.config.store.read();
+      const state = await this.readState();
       const assignment = this.currentAssignmentWithArtifact(
         state,
         parseIsoTimestamp(now, 'service.now'),

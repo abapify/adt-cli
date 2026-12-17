@@ -262,6 +262,43 @@ describe('optional hosted control-plane HTTP exposure', () => {
     assert.match(responseText, /Control-plane request timeout/u);
   });
 
+  it('does not hold the service-operation queue while reading incomplete bodies', async () => {
+    const server = await startControlPlaneTestServer({
+      requestTimeoutMs: 1_000,
+    });
+    const port = Number(new URL(server.url).port);
+    const socket = net.connect(port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    await new Promise<void>((resolve) => {
+      socket.on('connect', () => {
+        socket.write(
+          `POST /v1/control-plane/heartbeats HTTP/1.1
+Host: 127.0.0.1
+Content-Type: application/json
+Content-Length: 100
+Connection: close
+
+{"instanceId":`,
+        );
+        resolve();
+      });
+    });
+    try {
+      const result = await Promise.race([
+        request(server, 'GET', '/v1/control-plane/status', {
+          token: server.tokens.support,
+        }),
+        new Promise<'pending'>((resolve) => {
+          setTimeout(() => resolve('pending'), 150);
+        }),
+      ]);
+      assert.notStrictEqual(result, 'pending');
+      if (result !== 'pending') assert.strictEqual(result.status, 200);
+    } finally {
+      socket.destroy();
+    }
+  });
+
   it('applies the bounded fixed-window admission limiter', async () => {
     const server = await startControlPlaneTestServer({ admissionLimit: 2 });
     const statuses = [];

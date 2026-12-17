@@ -167,11 +167,17 @@ Backup export and validation-only rehearsal SHALL require backup-operator author
 
 ### Requirement: Restore does not resurrect rotated enrollment authority
 
-Restore validation/rehearsal SHALL reject backup evidence that would replace newer enrolled instance credential authority for the same instance with older rotated-out credential authority. Rejection SHALL be atomic before mutation.
+Restore validation/rehearsal SHALL reject backup evidence that would replace newer enrolled instance credential authority for the same instance with older rotated-out credential authority, omit current enrollment anti-resurrection evidence, or move the newest activation assignment backward. Rejection SHALL be atomic before mutation.
 
 #### Scenario: Rotated instance credential is not resurrected
 
 - **GIVEN** a backup containing an older instance credential enrollment and current state containing a newer enrollment for the same instance
+- **WHEN** restore validation or rehearsal runs
+- **THEN** the backup is rejected as authority resurrection and no service mutation occurs
+
+#### Scenario: Superseded activation assignment is not restored
+
+- **GIVEN** a backup whose newest activation assignment is older than the current state's newest assignment
 - **WHEN** restore validation or rehearsal runs
 - **THEN** the backup is rejected as authority resurrection and no service mutation occurs
 

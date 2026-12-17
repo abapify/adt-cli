@@ -114,6 +114,10 @@ const controlPlaneHeartbeatBody = {
     generation: { type: 'integer', minimum: 1 },
     digest: sha256DigestSchema,
   },
+  dependentRequired: {
+    generation: ['digest'],
+    digest: ['generation'],
+  },
 } as const;
 const controlPlaneRecoveryBody = {
   type: 'object',

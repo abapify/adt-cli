@@ -18,7 +18,7 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { TextDecoder } from 'node:util';
 import {
   canonicalizeControlPlaneJson,
@@ -72,6 +72,34 @@ function writeAll(fd: number, text: string): void {
       );
     }
     offset += written;
+  }
+}
+
+function missingFileError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (!('code' in error)) return false;
+  return error.code === 'ENOENT';
+}
+
+function readAll(fd: number, size: number): Buffer {
+  const bytes = Buffer.alloc(size);
+  let offset = 0;
+  while (offset < size) {
+    const read = readSync(fd, bytes, offset, size - offset, null);
+    if (read === 0) break;
+    offset += read;
+  }
+  return bytes.subarray(0, offset);
+}
+
+function decodeStoreBytes(bytes: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    hostedControlPlaneError(
+      'HOSTED_STORE_CORRUPT',
+      'hosted control-plane store is not valid UTF-8',
+    );
   }
 }
 
@@ -175,7 +203,10 @@ function assertStoreDocumentScope(
   expectedTenantId: string,
   expectedDeploymentId: string,
 ): void {
-  if (document.tenantId !== expectedTenantId) {
+  if (
+    document.tenantId !== expectedTenantId ||
+    state.tenantId !== expectedTenantId
+  ) {
     hostedControlPlaneError(
       'HOSTED_STORE_TENANT_MISMATCH',
       'hosted control-plane store tenant does not match the configured tenant',
@@ -291,15 +322,18 @@ export class JsonFileHostedControlPlaneStateStore implements HostedControlPlaneS
   }
 
   private readSynchronously(): HostedControlPlaneState {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Operator-configured store path is validated and intentionally dynamic.
-    if (!existsSync(this.filePath)) {
-      return emptyHostedControlPlaneState(this.tenantId, this.deploymentId);
-    }
     let fd: number | undefined;
     try {
       // Operator-configured absolute store paths are the explicit purpose of this primitive.
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- Operator-configured store path is validated and intentionally dynamic.
       fd = openSync(this.filePath, constants.O_RDONLY | noFollowFlag());
+    } catch (error) {
+      if (missingFileError(error)) {
+        return emptyHostedControlPlaneState(this.tenantId, this.deploymentId);
+      }
+      throw error;
+    }
+    try {
       assertRegularFile(fd);
       const size = fstatSync(fd).size;
       if (size > this.maxBytes) {
@@ -308,29 +342,12 @@ export class JsonFileHostedControlPlaneStateStore implements HostedControlPlaneS
           'hosted control-plane store exceeds the configured byte bound',
         );
       }
-      const bytes = Buffer.alloc(size);
-      let offset = 0;
-      while (offset < size) {
-        const read = readSync(fd, bytes, offset, size - offset, null);
-        if (read === 0) break;
-        offset += read;
-      }
-      let text: string;
-      try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(
-          bytes.subarray(0, offset),
-        );
-      } catch {
-        hostedControlPlaneError(
-          'HOSTED_STORE_CORRUPT',
-          'hosted control-plane store is not valid UTF-8',
-        );
-      }
-      const parsed = parseStoreDocument(text);
+      const bytes = readAll(fd, size);
+      const parsed = parseStoreDocument(decodeStoreBytes(bytes));
       return validateStoreDocument(parsed, this.tenantId, this.deploymentId)
         .state;
     } finally {
-      if (fd !== undefined) closeBestEffort(fd);
+      closeBestEffort(fd);
     }
   }
 
@@ -360,7 +377,10 @@ export class JsonFileHostedControlPlaneStateStore implements HostedControlPlaneS
         'hosted control-plane store write exceeds the configured byte bound',
       );
     }
-    const temporaryPath = `${this.filePath}.tmp-${process.pid}-${randomUUID()}`;
+    const temporaryPath = join(
+      dirname(this.filePath),
+      `.hosted-cp-${process.pid}-${randomUUID()}.tmp`,
+    );
     let fd: number | undefined;
     try {
       // Operator-configured absolute store paths are the explicit purpose of this primitive.

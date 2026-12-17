@@ -610,16 +610,23 @@ async function authenticateControlPlaneOperator(
   };
 }
 
-async function executeControlPlaneRoute(
+type PreparedControlPlaneRoute = {
+  readonly service: HostedControlPlaneService;
+  readonly route: ControlPlaneRoute;
+  readonly body: unknown;
+  readonly artifactDigest: string;
+};
+
+async function prepareControlPlaneRoute(
   options: AdtServerControlPlaneOptions,
   limits: { readonly maxBodyBytes: number; readonly requestTimeoutMs: number },
   request: http.IncomingMessage,
   response: http.ServerResponse,
-): Promise<void> {
+): Promise<PreparedControlPlaneRoute | undefined> {
   const resolved = resolveControlPlaneRoute(request.method, request.url);
   if (!resolved) {
     writeProblem(response, { status: 404, title: 'Not found' });
-    return;
+    return undefined;
   }
   const authentication = await authenticateControlPlaneOperator(
     options,
@@ -628,21 +635,65 @@ async function executeControlPlaneRoute(
   );
   if (authentication.unauthorized || !authentication.authorizer) {
     writeProblem(response, { status: 401, title: 'Unauthorized' });
-    return;
+    return undefined;
   }
-  const service = options.createService(authentication.authorizer);
   const body = resolved.route.body
     ? await readJsonBody(request, {
         maxBodyBytes: limits.maxBodyBytes,
         timeoutMs: limits.requestTimeoutMs,
       })
     : undefined;
-  const result = await resolved.route.operation(
-    service,
+  return {
+    service: options.createService(authentication.authorizer),
+    route: resolved.route,
     body,
-    resolved.artifactDigest,
+    artifactDigest: resolved.artifactDigest,
+  };
+}
+
+type ControlPlaneExecutionContext = {
+  readonly options: AdtServerControlPlaneOptions;
+  readonly limits: {
+    readonly maxBodyBytes: number;
+    readonly requestTimeoutMs: number;
+  };
+  readonly acquire: ControlPlaneQueueAcquire;
+};
+
+async function executeControlPlaneRoute(
+  context: ControlPlaneExecutionContext,
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+): Promise<void> {
+  const { options, limits, acquire } = context;
+  // Bounded route resolution, operator authentication, and request-body reads
+  // are preflight work. Incomplete bodies must not occupy the serialized
+  // service-operation runner before their content is even available.
+  const prepared = await prepareControlPlaneRoute(
+    options,
+    limits,
+    request,
+    response,
   );
-  sendJson(response, result);
+  if (!prepared) return;
+  const release = await acquire();
+  if (!release) {
+    writeProblem(response, {
+      status: 503,
+      title: 'Control-plane operation queue full',
+    });
+    return;
+  }
+  try {
+    const result = await prepared.route.operation(
+      prepared.service,
+      prepared.body,
+      prepared.artifactDigest,
+    );
+    sendJson(response, result);
+  } finally {
+    release();
+  }
 }
 
 function writeControlPlaneFailure(
@@ -716,25 +767,18 @@ export function createControlPlaneHttpHandler(
       });
       return;
     }
-    const release = await acquire();
-    if (!release) {
-      writeProblem(response, {
-        status: 503,
-        title: 'Control-plane operation queue full',
-      });
-      return;
-    }
     try {
       await executeControlPlaneRoute(
-        options,
-        { maxBodyBytes, requestTimeoutMs },
+        {
+          options,
+          limits: { maxBodyBytes, requestTimeoutMs },
+          acquire,
+        },
         request,
         response,
       );
     } catch (error) {
       writeControlPlaneFailure(response, error);
-    } finally {
-      release();
     }
   };
 }

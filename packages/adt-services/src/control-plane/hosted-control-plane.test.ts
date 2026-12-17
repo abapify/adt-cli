@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -252,6 +252,67 @@ describe('reference digest operator authorizer', () => {
     });
   });
 
+  it('enforces the operator credential byte boundary with a matching digest', async () => {
+    const validCredential = `${'€'.repeat(85)}x`;
+    const oversizedCredential = `${validCredential}x`;
+    expect(Buffer.byteLength(validCredential, 'utf8')).toBe(256);
+    expect(validCredential).toHaveLength(86);
+    expect(Buffer.byteLength(oversizedCredential, 'utf8')).toBe(257);
+    const authorizer = createDigestHostedControlPlaneAuthorizer({
+      credential: () => validCredential,
+      entries: [
+        {
+          operatorIdDigest: digest('operator-one'),
+          credentialDigest: digest(validCredential),
+          tenantBindings: [
+            {
+              tenantId: 'tenant-one',
+              roles: ['operator_admin'],
+              bindingDigest: digest('binding:tenant-one'),
+            },
+          ],
+        },
+      ],
+    });
+    await expect(
+      requireHostedControlPlaneOperator({
+        operation: 'foundation.test',
+        tenantId: 'tenant-one',
+        deploymentId: 'deployment-one',
+        requiredRoles: ['operator_admin'],
+        authorizer,
+      }),
+    ).resolves.toMatchObject({ tenantId: 'tenant-one' });
+
+    const oversizedAuthorizer = createDigestHostedControlPlaneAuthorizer({
+      credential: () => oversizedCredential,
+      entries: [
+        {
+          operatorIdDigest: digest('operator-one'),
+          credentialDigest: digest(oversizedCredential),
+          tenantBindings: [
+            {
+              tenantId: 'tenant-one',
+              roles: ['operator_admin'],
+              bindingDigest: digest('binding:tenant-one'),
+            },
+          ],
+        },
+      ],
+    });
+    await expect(
+      requireHostedControlPlaneOperator({
+        operation: 'foundation.test',
+        tenantId: 'tenant-one',
+        deploymentId: 'deployment-one',
+        requiredRoles: ['operator_admin'],
+        authorizer: oversizedAuthorizer,
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_OPERATOR_IDENTITY_MISSING',
+    });
+  });
+
   it('bounds configured operator entries', () => {
     expect(() =>
       createDigestHostedControlPlaneAuthorizer({
@@ -481,7 +542,7 @@ describe('hosted control-plane JSON reference store', () => {
     await store.write(state);
     await expect(store.read()).resolves.toEqual(state);
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally inspects bounded temporary files under mkdtemp.
-    expect(existsSync(`${filePath}.tmp-${process.pid}`)).toBe(false);
+    expect(readdirSync(directory)).toEqual(['state.json']);
   });
 
   it('rejects a corrupted persistence file fail-closed', async () => {
@@ -579,6 +640,27 @@ describe('hosted control-plane JSON reference store', () => {
       reasonCode: 'HOSTED_STORE_TENANT_MISMATCH',
     });
   });
+
+  it('rejects embedded state tenant evidence that escapes the store scope', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const filePath = join(directory, 'state.json');
+    const state = emptyHostedControlPlaneState('tenant-two', 'deployment-one');
+    const document = {
+      schemaVersion: 'hosted-control-plane-store/v1',
+      tenantId: 'tenant-one',
+      stateDigest: digestControlPlaneJson(state),
+      state,
+    };
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes bounded temporary files under mkdtemp.
+    writeFileSync(filePath, JSON.stringify(document), 'utf8');
+    const store = new JsonFileHostedControlPlaneStateStore(filePath, {
+      tenantId: 'tenant-one',
+      deploymentId: 'deployment-one',
+    });
+    await expect(store.read()).rejects.toMatchObject({
+      reasonCode: 'HOSTED_STORE_TENANT_MISMATCH',
+    });
+  });
   it('rejects enrollment evidence with non-monotonic expiry timestamps', () => {
     const state = emptyHostedControlPlaneState(
       'tenant-one',
@@ -616,6 +698,8 @@ describe('hosted control-plane service operations', () => {
       typeof createControlPlaneTestFixture
     >['validationInput']['trustAnchors'];
     store?: InMemoryHostedControlPlaneStateStore;
+    heartbeatLeaseSeconds?: number;
+    enrollmentTtlSeconds?: number;
   }) {
     const fixture = createControlPlaneTestFixture();
     let now = CONTROL_PLANE_FIXTURE_NOW;
@@ -639,8 +723,8 @@ describe('hosted control-plane service operations', () => {
       authorizer,
       implementationCeilingMaxima:
         fixture.validationInput.implementationCeilingMaxima,
-      heartbeatLeaseSeconds: 60,
-      enrollmentTtlSeconds: 3600,
+      heartbeatLeaseSeconds: options?.heartbeatLeaseSeconds ?? 60,
+      enrollmentTtlSeconds: options?.enrollmentTtlSeconds ?? 3600,
       now: () => now,
     });
     return {
@@ -660,6 +744,44 @@ describe('hosted control-plane service operations', () => {
     ).rejects.toMatchObject({ reasonCode: 'HOSTED_BUNDLE_VALIDATION_FAILED' });
     const published = await service.publishBundle({ bundle: fixture.bundle });
     expect(published.validationReport.status).toBe('pass');
+  });
+
+  it('rejects stored state outside the configured service tenant scope', async () => {
+    const store = new InMemoryHostedControlPlaneStateStore(
+      'tenant-one',
+      'deployment-fixture',
+    );
+    await store.write(
+      emptyHostedControlPlaneState('tenant-two', 'deployment-fixture'),
+    );
+    const { service } = harness({ store });
+    await expect(service.supportStatus()).rejects.toMatchObject({
+      reasonCode: 'HOSTED_STORE_TENANT_MISMATCH',
+    });
+  });
+
+  it('clamps initial and renewed heartbeat leases to enrollment expiry', async () => {
+    const control = harness({
+      heartbeatLeaseSeconds: 60,
+      enrollmentTtlSeconds: 30,
+    });
+    const enrolled = await control.service.enrollInstance({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+    });
+    expect(enrolled.enrollment.leaseExpiresAt).toBe(
+      enrolled.enrollment.enrollmentExpiresAt,
+    );
+    control.setNow('2026-12-14T12:00:20Z');
+    const heartbeat = await control.service.heartbeat({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+      heartbeatId: 'heartbeat-clamped',
+    });
+    expect(heartbeat.heartbeat.status).toBe('accepted');
+    expect(heartbeat.heartbeat.leaseExpiresAt).toBe(
+      enrolled.enrollment.enrollmentExpiresAt,
+    );
   });
 
   it('publishes, inspects, and assigns a validated signed bundle without storing raw bundle content', async () => {
@@ -1686,6 +1808,74 @@ describe('hosted control-plane backup anti-resurrection and metadata exactness',
     expect(await source.store.read()).toEqual(before);
   });
 
+  it('rejects a backup that omits current enrollment authority evidence', async () => {
+    const source = harness();
+    const emptyExport = await source.service.exportBackup();
+    await source.service.enrollInstance({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+    });
+    const before = await source.store.read();
+    await expect(
+      source.service.rehearseRestore({
+        backup: structuredClone(emptyExport.backup),
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_BACKUP_AUTHORITY_RESURRECTION',
+    });
+    expect(await source.store.read()).toEqual(before);
+  });
+
+  it('rejects restore evidence that rolls back a superseded activation assignment', async () => {
+    const source = harness();
+    const firstGeneration = await publishAndAssign(source);
+    const unsigned = structuredClone(source.fixture.unsignedBundle) as Record<
+      string,
+      unknown
+    >;
+    unsigned.generation = firstGeneration + 1;
+    unsigned.bundleId = 'fixture-bundle-newer';
+    const second = await source.service.publishBundle({
+      bundle: source.fixture.signBundle(unsigned),
+    });
+    const exported = await source.service.exportBackup();
+    await source.service.assignActivation({
+      artifactDigest: second.artifact.artifactDigest,
+    });
+    const before = await source.store.read();
+    await expect(
+      source.service.rehearseRestore({
+        backup: structuredClone(exported.backup),
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_BACKUP_AUTHORITY_RESURRECTION',
+    });
+    await expect(
+      source.service.restoreBackup({
+        backup: structuredClone(exported.backup),
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_BACKUP_AUTHORITY_RESURRECTION',
+    });
+    expect(await source.store.read()).toEqual(before);
+  });
+
+  it('classifies malformed backup envelopes as stable backup errors', async () => {
+    const source = harness();
+    const exported = await source.service.exportBackup();
+    await expect(
+      source.service.rehearseRestore({
+        backup: resignBackup(exported.backup, { unexpected: true }),
+      }),
+    ).rejects.toMatchObject({ reasonCode: 'HOSTED_BACKUP_STATE_INVALID' });
+    const invalidTimestamp = resignBackup(exported.backup, {
+      generatedAt: 'not-a-timestamp',
+    });
+    await expect(
+      source.service.rehearseRestore({ backup: invalidTimestamp }),
+    ).rejects.toMatchObject({ reasonCode: 'HOSTED_BACKUP_STATE_INVALID' });
+  });
+
   it('rejects artifact metadata that does not exactly match artifact evidence', async () => {
     const source = harness();
     await publishAndAssign(source);
@@ -1898,12 +2088,15 @@ describe('hosted control-plane best-effort audit capture', () => {
   it('does not erase later audit capture evidence when restoring an older backup', async () => {
     const { fixture, service, store, sinkControl } = auditHarness();
     await service.publishBundle({ bundle: fixture.bundle });
-    const exported = await service.exportBackup();
-    sinkControl.throws = true;
     await service.enrollInstance({
       instanceId: 'instance-one',
       instanceCredential: 'instance-credential',
     });
+    const exported = await service.exportBackup();
+    sinkControl.throws = true;
+    // Backup export is non-mutating authority-wise, but its capture failure is
+    // later audit evidence that restore must not erase.
+    await service.exportBackup();
     expect((await store.read()).auditSupport.auditCapture).toBe(
       'capture_failed',
     );

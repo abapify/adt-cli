@@ -89,11 +89,15 @@ not exposed as current assignment and cannot match current authority.
 The reference abuse bounds are independent ceilings, not a capacity guarantee:
 contract input is limited to 16 retained bundle artifacts, 256 items per
 operational collection, 12 JSON levels, 4096 JSON nodes, and 256-byte strings.
-The JSON store defaults to 1 MiB and is hard-capped at 16 MiB; HTTP JSON
-bodies default to 1 MiB and are hard-capped at 4 MiB. Recovery observations
-fail closed at their collection bound rather than silently discarding conflict
-evidence; operational heartbeat and activation ledgers retain bounded newest
-entries. The JSON store and backup
+Persisted operational state reserves 64 of those nodes for the deterministic
+backup envelope so every accepted valid state can also be rehearsed as its
+exported backup. The JSON store defaults to 1 MiB and is hard-capped at 16
+MiB; HTTP JSON bodies default to 1 MiB and are hard-capped at 4 MiB. Recovery
+observations fail closed at their collection bound rather than silently
+discarding conflict evidence; operational heartbeat and activation ledgers
+retain bounded newest entries. Heartbeat replay rejection is therefore bounded
+best-effort idempotency evidence within the retained ledger, not indefinite
+anti-replay protection. The JSON store and backup
 digests are deterministic corruption/consistency evidence, not cryptographic
 authentication of the file or backup at rest. Operators must protect store and
 backup confidentiality and integrity through deployment custody. Instance and
@@ -117,7 +121,8 @@ artifact signatures with externally configured trust anchors. Active authority
 must also validate at rehearsal time; expired unassigned artifacts can remain
 anti-downgrade evidence without becoming authority. Restore also fails closed
 rather than replacing a newer enrolled instance credential with an older
-rotated-out credential. No interface intentionally
+rotated-out credential, erasing current enrollment anti-resurrection evidence,
+or moving the newest activation assignment backward. No interface intentionally
 returns raw private keys, signing secrets, bearer tokens, operator credentials,
 raw instance credentials, mounted file paths, or credential values in responses
 or errors. Authentication and tenant/role failures use bounded uniform HTTP
