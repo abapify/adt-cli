@@ -285,7 +285,9 @@ export class JsonFileHostedControlPlaneStateStore implements HostedControlPlaneS
   }
 
   async write(state: HostedControlPlaneState): Promise<void> {
-    return this.serialized(() => this.writeSynchronously(state));
+    return this.serialized(() => {
+      this.writeSynchronously(state);
+    });
   }
 
   private readSynchronously(): HostedControlPlaneState {

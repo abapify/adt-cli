@@ -129,6 +129,14 @@ function writeProblem(
   );
 }
 
+function parseJsonBodyChunks(chunks: readonly Buffer[]): unknown {
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    throw new InvalidControlPlaneJsonBodyError();
+  }
+}
+
 async function readJsonBodyUnchecked(
   request: http.IncomingMessage,
   maxBodyBytes: number,
@@ -141,11 +149,7 @@ async function readJsonBodyUnchecked(
     if (size > maxBodyBytes) throw new ControlPlaneBodyTooLargeError();
     chunks.push(bytes);
   }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  } catch {
-    throw new InvalidControlPlaneJsonBodyError();
-  }
+  return parseJsonBodyChunks(chunks);
 }
 
 async function readJsonBody(

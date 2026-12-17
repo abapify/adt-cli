@@ -156,6 +156,8 @@ async function request(
     readonly rawBody?: string;
   } = {},
 ): Promise<{ status: number; text: string; json: unknown }> {
+  // Test-only helper targets the ephemeral loopback server started by this test.
+  // nosemgrep
   const response = await fetch(`${server.url}${path}`, {
     method,
     headers: {

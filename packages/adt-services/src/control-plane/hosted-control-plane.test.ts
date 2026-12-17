@@ -290,9 +290,9 @@ describe('hosted control-plane bounded validation', () => {
         return reads;
       },
     });
-    expect(() =>
-      assertBoundedHostedControlPlaneInput(hostile, 'hostile'),
-    ).toThrowError(
+    expect(() => {
+      assertBoundedHostedControlPlaneInput(hostile, 'hostile');
+    }).toThrowError(
       expect.objectContaining({
         code: 'CP_HOSTED_CONTRACT_INPUT_INVALID',
         reasonCode: 'HOSTED_CONTRACT_INPUT_INVALID',
@@ -302,12 +302,12 @@ describe('hosted control-plane bounded validation', () => {
   });
 
   it('rejects collections beyond the bounded item count', () => {
-    expect(() =>
+    expect(() => {
       assertBoundedHostedControlPlaneInput(
         { items: Array.from({ length: 257 }, () => 'x') },
         'hostile',
-      ),
-    ).toThrowError(
+      );
+    }).toThrowError(
       expect.objectContaining({
         reasonCode: 'HOSTED_CONTRACT_INPUT_TOO_LARGE',
       }),
@@ -319,9 +319,9 @@ describe('hosted control-plane bounded validation', () => {
     for (let index = 0; index < 40; index += 1) {
       hostile = { next: hostile };
     }
-    expect(() =>
-      assertBoundedHostedControlPlaneInput(hostile, 'hostile'),
-    ).toThrowError(
+    expect(() => {
+      assertBoundedHostedControlPlaneInput(hostile, 'hostile');
+    }).toThrowError(
       expect.objectContaining({
         reasonCode: 'HOSTED_CONTRACT_INPUT_TOO_LARGE',
       }),
@@ -336,22 +336,24 @@ describe('hosted control-plane bounded validation', () => {
       enumerable: true,
       value: { polluted: true },
     });
-    expect(() => validateHostedControlPlaneState(state)).toThrowError(
+    expect(() => {
+      validateHostedControlPlaneState(state);
+    }).toThrowError(
       expect.objectContaining({ reasonCode: 'HOSTED_CONTRACT_INPUT_INVALID' }),
     );
   });
 
   it('rejects artifact evidence inconsistent with its signed bundle or assignment references', () => {
     const state = stateWithArtifact('tenant-one');
-    const artifact = state.bundleArtifacts[0];
+    const artifact = state.bundleArtifacts.at(0);
     if (artifact === undefined) throw new Error('artifact fixture missing');
-    expect(() =>
+    expect(() => {
       validateHostedControlPlaneState({
         ...state,
         bundleArtifacts: [{ ...artifact, generation: artifact.generation + 1 }],
-      }),
-    ).toThrowError(/exactly match artifact metadata/u);
-    expect(() =>
+      });
+    }).toThrowError(/exactly match artifact metadata/u);
+    expect(() => {
       validateHostedControlPlaneState({
         ...state,
         activationAssignments: [
@@ -364,8 +366,8 @@ describe('hosted control-plane bounded validation', () => {
             assignedByOperatorDigest: digest('operator-one'),
           },
         ],
-      }),
-    ).toThrowError(/missing or mismatched artifact evidence/u);
+      });
+    }).toThrowError(/missing or mismatched artifact evidence/u);
   });
 
   it('rejects artifact signed-bundle payload digest inconsistency', () => {
@@ -375,7 +377,7 @@ describe('hosted control-plane bounded validation', () => {
       ...artifact.signedBundle,
       bundleId: 'tampered-payload-bundle',
     };
-    expect(() =>
+    expect(() => {
       validateHostedControlPlaneState({
         ...state,
         bundleArtifacts: [
@@ -385,8 +387,8 @@ describe('hosted control-plane bounded validation', () => {
             signedBundle: tamperedSignedBundle,
           },
         ],
-      }),
-    ).toThrowError(/must exactly match artifact metadata/u);
+      });
+    }).toThrowError(/must exactly match artifact metadata/u);
   });
 
   it('rejects non-monotonic activation authority evidence', () => {
@@ -410,12 +412,12 @@ describe('hosted control-plane bounded validation', () => {
         assignedByOperatorDigest: digest('operator-one'),
       },
     ];
-    expect(() =>
+    expect(() => {
       validateHostedControlPlaneState({
         ...state,
         activationAssignments: assignments,
-      }),
-    ).toThrowError(/duplicate activation authority/u);
+      });
+    }).toThrowError(/duplicate activation authority/u);
     const fixture = createControlPlaneTestFixture();
     const lowerSignedBundle = requireStructurallyValidControlPlaneBundle(
       fixture.signBundle({
@@ -436,7 +438,7 @@ describe('hosted control-plane bounded validation', () => {
       signedBundle: lowerSignedBundle,
       evidenceClass: 'static' as const,
     };
-    expect(() =>
+    expect(() => {
       validateHostedControlPlaneState({
         ...state,
         bundleArtifacts: [artifact, lowerArtifact],
@@ -444,8 +446,8 @@ describe('hosted control-plane bounded validation', () => {
           assignments[0],
           { ...assignments[1], artifactDigest: lowerArtifact.artifactDigest },
         ],
-      }),
-    ).toThrowError(/non-monotonic activation authority/u);
+      });
+    }).toThrowError(/non-monotonic activation authority/u);
   });
 
   it('rejects child records that escape the state tenant scope', () => {
@@ -459,7 +461,9 @@ describe('hosted control-plane bounded validation', () => {
         },
       ],
     };
-    expect(() => validateHostedControlPlaneState(escaped)).toThrowError(
+    expect(() => {
+      validateHostedControlPlaneState(escaped);
+    }).toThrowError(
       expect.objectContaining({ reasonCode: 'HOSTED_CONTRACT_INPUT_INVALID' }),
     );
   });
@@ -589,9 +593,9 @@ describe('hosted control-plane JSON reference store', () => {
       enrollmentDigest: digest('enrollment'),
       instanceCredentialDigest: digest('credential'),
     };
-    expect(() =>
-      validateHostedControlPlaneState({ ...state, enrollments: [enrollment] }),
-    ).toThrowError(/timestamps are not in the required order/u);
+    expect(() => {
+      validateHostedControlPlaneState({ ...state, enrollments: [enrollment] });
+    }).toThrowError(/timestamps are not in the required order/u);
   });
 });
 
@@ -748,8 +752,9 @@ describe('hosted control-plane service operations', () => {
   });
 
   it('rejects an expired bundle at publication without mutation', async () => {
-    const { fixture, service, store, setNow } = harness();
-    setNow('2026-12-14T14:00:00Z');
+    const control = harness();
+    const { fixture, service, store } = control;
+    control.setNow('2026-12-14T14:00:00Z');
     await expect(
       service.publishBundle({ bundle: fixture.bundle }),
     ).rejects.toMatchObject({
@@ -808,9 +813,10 @@ describe('hosted control-plane service operations', () => {
         validUntil: '2026-12-14T12:30:00Z',
       }),
     );
-    const { service, setNow } = harness({ trustAnchors: expiringAnchors });
+    const control = harness({ trustAnchors: expiringAnchors });
+    const { service } = control;
     const published = await service.publishBundle({ bundle: fixture.bundle });
-    setNow('2026-12-14T12:40:00Z');
+    control.setNow('2026-12-14T12:40:00Z');
     await expect(
       service.assignActivation({
         artifactDigest: published.artifact.artifactDigest,
@@ -932,7 +938,8 @@ describe('hosted control-plane service operations', () => {
   });
 
   it('enrolls instances, accepts heartbeats, rejects replay without renewal, and expires leases', async () => {
-    const { fixture, service, setNow } = harness();
+    const control = harness();
+    const { fixture, service } = control;
     const published = await service.publishBundle({ bundle: fixture.bundle });
     await service.assignActivation({
       artifactDigest: published.artifact.artifactDigest,
@@ -967,7 +974,7 @@ describe('hosted control-plane service operations', () => {
     );
     expect(replay.assignment).toBeUndefined();
 
-    setNow('2026-12-14T12:02:00Z');
+    control.setNow('2026-12-14T12:02:00Z');
     const expired = await service.heartbeat({
       instanceId: 'instance-one',
       instanceCredential: credential,
@@ -981,7 +988,8 @@ describe('hosted control-plane service operations', () => {
   });
 
   it('does not expose or match expired activation authority', async () => {
-    const { fixture, service, setNow } = harness();
+    const control = harness();
+    const { fixture, service } = control;
     const longLivedBundle = fixture.signBundle({
       ...fixture.unsignedBundle,
       bundleId: 'long-lived-authority-bundle',
@@ -992,7 +1000,7 @@ describe('hosted control-plane service operations', () => {
       artifactDigest: published.artifact.artifactDigest,
     });
     const credential = 'instance-credential';
-    setNow('2026-12-14T15:40:00Z');
+    control.setNow('2026-12-14T15:40:00Z');
     await service.enrollInstance({
       instanceId: 'instance-one',
       instanceCredential: credential,

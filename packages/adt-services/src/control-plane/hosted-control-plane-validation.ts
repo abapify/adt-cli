@@ -594,7 +594,9 @@ function validateEntries(
       `${path}: collection exceeds the bounded item count`,
     );
   }
-  values.forEach((value, index) => validate(value, `${path}/${index}`));
+  values.forEach((value, index) => {
+    validate(value, `${path}/${index}`);
+  });
 }
 
 function assertUniqueArtifactState(
