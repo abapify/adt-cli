@@ -125,7 +125,8 @@ must also validate at rehearsal time; expired unassigned artifacts can remain
 anti-downgrade evidence without becoming authority. Restore also fails closed
 rather than replacing a newer enrolled instance credential with an older
 rotated-out credential, erasing current enrollment anti-resurrection evidence,
-or moving the newest activation assignment backward. No interface intentionally
+rolling back a heartbeat lease, reactivating the same expired lease, or moving
+the newest activation assignment backward. No interface intentionally
 returns raw private keys, signing secrets, bearer tokens, operator credentials,
 raw instance credentials, mounted file paths, or credential values in responses
 or errors. Authentication and tenant/role failures use bounded uniform HTTP

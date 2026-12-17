@@ -1,7 +1,15 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertBoundedHostedControlPlaneInput,
   ControlPlaneAuditProducer,
@@ -29,6 +37,20 @@ import {
   CONTROL_PLANE_FIXTURE_NOW,
   createControlPlaneTestFixture,
 } from './fixtures';
+
+const temporaryDirectories: string[] = [];
+
+afterEach(() => {
+  for (const directory of temporaryDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function temporaryDirectory(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+  temporaryDirectories.push(directory);
+  return directory;
+}
 
 function digest(value: string): string {
   return hostedControlPlaneSha256(value);
@@ -392,6 +414,18 @@ describe('hosted control-plane bounded validation', () => {
     );
   });
 
+  it('rejects invalid node-limit overrides at the public boundary', () => {
+    for (const maxNodes of [Number.NaN, Number.POSITIVE_INFINITY, 0, 4097]) {
+      expect(() => {
+        assertBoundedHostedControlPlaneInput(null, 'hostile', maxNodes);
+      }).toThrowError(
+        expect.objectContaining({
+          reasonCode: 'HOSTED_CONTRACT_INPUT_INVALID',
+        }),
+      );
+    }
+  });
+
   it('rejects deeply nested input with bounded traversal work', () => {
     let hostile: unknown = { leaf: true };
     for (let index = 0; index < 40; index += 1) {
@@ -549,7 +583,7 @@ describe('hosted control-plane bounded validation', () => {
 
 describe('hosted control-plane JSON reference store', () => {
   it('roundtrips canonical tenant state atomically within one process', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     const store = new JsonFileHostedControlPlaneStateStore(filePath, {
       tenantId: 'tenant-one',
@@ -563,7 +597,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('rejects a corrupted persistence file fail-closed', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes bounded temporary files under mkdtemp.
     writeFileSync(filePath, '{"schemaVersion":', 'utf8');
@@ -577,7 +611,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('rejects digest mismatch as corruption', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     const store = new JsonFileHostedControlPlaneStateStore(filePath, {
       tenantId: 'tenant-one',
@@ -608,7 +642,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('rejects cross-tenant and cross-deployment state writes', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const store = new JsonFileHostedControlPlaneStateStore(
       join(directory, 'state.json'),
       {
@@ -625,7 +659,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('continues serializing store operations after a rejected write', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     const store = new JsonFileHostedControlPlaneStateStore(filePath, {
       tenantId: 'tenant-one',
@@ -640,7 +674,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('rejects a persisted deployment scope mismatch on read', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     const writer = new JsonFileHostedControlPlaneStateStore(filePath, {
       tenantId: 'tenant-one',
@@ -659,7 +693,7 @@ describe('hosted control-plane JSON reference store', () => {
   });
 
   it('rejects embedded state tenant evidence that escapes the store scope', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'hosted-control-plane-'));
+    const directory = temporaryDirectory();
     const filePath = join(directory, 'state.json');
     const state = emptyHostedControlPlaneState('tenant-two', 'deployment-one');
     const document = {
@@ -678,6 +712,35 @@ describe('hosted control-plane JSON reference store', () => {
       reasonCode: 'HOSTED_STORE_TENANT_MISMATCH',
     });
   });
+  it('creates temporary writes in the resolved destination directory', async () => {
+    const directory = temporaryDirectory();
+    const child = join(directory, 'actual', 'child');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test creates bounded temporary directories under mkdtemp.
+    mkdirSync(child, { recursive: true });
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test creates a bounded temporary symlink under mkdtemp.
+    symlinkSync(child, join(directory, 'link'), 'dir');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test chmods only its bounded mkdtemp directory.
+    chmodSync(directory, 0o555);
+    try {
+      const filePath = `${join(directory, 'link')}/../state.json`;
+      const store = new JsonFileHostedControlPlaneStateStore(filePath, {
+        tenantId: 'tenant-one',
+        deploymentId: 'deployment-one',
+      });
+      const state = emptyHostedControlPlaneState(
+        'tenant-one',
+        'deployment-one',
+      );
+      await expect(store.write(state)).resolves.toBeUndefined();
+      await expect(store.read()).resolves.toEqual(state);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test reads only its bounded mkdtemp directory.
+      expect(readdirSync(join(directory, 'actual'))).toContain('state.json');
+    } finally {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test restores permissions only on its bounded mkdtemp directory.
+      chmodSync(directory, 0o700);
+    }
+  });
+
   it('rejects enrollment evidence with non-monotonic expiry timestamps', () => {
     const state = emptyHostedControlPlaneState(
       'tenant-one',
@@ -1815,6 +1878,44 @@ describe('hosted control-plane backup anti-resurrection and metadata exactness',
     expect(await source.store.read()).toEqual(before);
   });
 
+  it('rejects restore evidence that reactivates an expired heartbeat lease', async () => {
+    const source = harness();
+    await source.service.enrollInstance({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+    });
+    source.setNow('2026-12-14T12:00:30Z');
+    await source.service.heartbeat({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+      heartbeatId: 'heartbeat-renewal',
+    });
+    const exported = await source.service.exportBackup();
+    source.setNow('2026-12-14T12:01:31Z');
+    const expired = await source.service.heartbeat({
+      instanceId: 'instance-one',
+      instanceCredential: 'instance-credential',
+      heartbeatId: 'heartbeat-after-expiry',
+    });
+    expect(expired.heartbeat.status).toBe('expired');
+    const before = await source.store.read();
+    await expect(
+      source.service.rehearseRestore({
+        backup: structuredClone(exported.backup),
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_BACKUP_AUTHORITY_RESURRECTION',
+    });
+    await expect(
+      source.service.restoreBackup({
+        backup: structuredClone(exported.backup),
+      }),
+    ).rejects.toMatchObject({
+      reasonCode: 'HOSTED_BACKUP_AUTHORITY_RESURRECTION',
+    });
+    expect(await source.store.read()).toEqual(before);
+  });
+
   it('rejects restore evidence that would resurrect a rotated instance credential', async () => {
     const source = harness();
     await source.service.enrollInstance({
@@ -2137,6 +2238,7 @@ describe('hosted control-plane best-effort audit capture', () => {
     expect((await store.read()).auditSupport.auditCapture).toBe(
       'capture_failed',
     );
+    sinkControl.throws = false;
     await service.restoreBackup({ backup: structuredClone(exported.backup) });
     expect((await store.read()).auditSupport.auditCapture).toBe(
       'capture_failed',

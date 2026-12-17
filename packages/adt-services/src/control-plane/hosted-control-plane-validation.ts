@@ -154,6 +154,24 @@ export function assertBoundedHostedControlPlaneInput(
   path: string,
   maxNodes = HOSTED_CONTROL_PLANE_MAX_JSON_NODES,
 ): void {
+  if (!Number.isSafeInteger(maxNodes)) {
+    invalid(
+      path,
+      'node limit must be a positive safe integer within the supported maximum',
+    );
+  }
+  if (maxNodes < 1) {
+    invalid(
+      path,
+      'node limit must be a positive safe integer within the supported maximum',
+    );
+  }
+  if (maxNodes > HOSTED_CONTROL_PLANE_MAX_JSON_NODES) {
+    invalid(
+      path,
+      'node limit must be a positive safe integer within the supported maximum',
+    );
+  }
   assertBoundedJsonData(value, path, 0, { nodes: 0, maxNodes });
   try {
     canonicalizeControlPlaneJson(value);

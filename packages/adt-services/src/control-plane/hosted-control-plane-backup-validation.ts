@@ -203,7 +203,11 @@ export function validateHostedControlPlaneBackupPayload(
   assertBackupMetadataConsistency(input, backed);
   const state = normalizeBackupState(backed);
   revalidateBackupArtifacts(state, now, context);
-  assertBackupAuthorityNotResurrected(state, currentState);
+  assertBackupAuthorityNotResurrected(
+    state,
+    currentState,
+    parseIsoTimestamp(now, 'backup.rehearsalNow'),
+  );
   return Object.freeze({ state, backupDigest });
 }
 
@@ -607,9 +611,53 @@ function assertHighestObservedNotErased(
   }
 }
 
+function assertBackupEnrollmentNotResurrected(
+  enrollment: HostedControlPlaneState['enrollments'][number],
+  current: HostedControlPlaneState['enrollments'][number],
+  nowMs: number,
+): void {
+  const backupEnrolledMs = parseIsoTimestamp(
+    enrollment.enrolledAt,
+    'backupEnrollment.enrolledAt',
+  );
+  const currentEnrolledMs = parseIsoTimestamp(
+    current.enrolledAt,
+    'currentEnrollment.enrolledAt',
+  );
+  if (backupEnrolledMs < currentEnrolledMs) backupAuthorityResurrection();
+  const sameEnrollmentAuthority =
+    backupEnrolledMs === currentEnrolledMs &&
+    enrollment.instanceCredentialDigest === current.instanceCredentialDigest;
+  if (
+    backupEnrolledMs === currentEnrolledMs &&
+    enrollment.instanceCredentialDigest !== current.instanceCredentialDigest
+  ) {
+    backupAuthorityResurrection();
+  }
+  // Lease monotonicity is scoped to the same enrollment authority. A newer
+  // re-enrollment is distinct authority evidence and remains restorable even
+  // if deployment lease durations changed.
+  if (!sameEnrollmentAuthority) return;
+  const backupLeaseMs = parseIsoTimestamp(
+    enrollment.leaseExpiresAt,
+    'backupEnrollment.leaseExpiresAt',
+  );
+  const currentLeaseMs = parseIsoTimestamp(
+    current.leaseExpiresAt,
+    'currentEnrollment.leaseExpiresAt',
+  );
+  if (backupLeaseMs < currentLeaseMs) backupAuthorityResurrection();
+  // Once the current lease has expired, restoring the same enrollment
+  // authority must not make it authoritative again.
+  if (hostedExpirationReached(current.leaseExpiresAt, nowMs)) {
+    backupAuthorityResurrection();
+  }
+}
+
 function assertBackupEnrollmentAuthorityNotResurrected(
   state: HostedControlPlaneState,
   currentState: HostedControlPlaneState,
+  nowMs: number,
 ): void {
   for (const current of currentState.enrollments) {
     const enrollment = state.enrollments.find(
@@ -619,21 +667,7 @@ function assertBackupEnrollmentAuthorityNotResurrected(
     // enrollment would also erase the anti-resurrection evidence needed for a
     // later restore, so omission itself is a rollback of authority evidence.
     if (enrollment === undefined) backupAuthorityResurrection();
-    const backupEnrolledMs = parseIsoTimestamp(
-      enrollment.enrolledAt,
-      'backupEnrollment.enrolledAt',
-    );
-    const currentEnrolledMs = parseIsoTimestamp(
-      current.enrolledAt,
-      'currentEnrollment.enrolledAt',
-    );
-    if (backupEnrolledMs < currentEnrolledMs) backupAuthorityResurrection();
-    if (
-      backupEnrolledMs === currentEnrolledMs &&
-      enrollment.instanceCredentialDigest !== current.instanceCredentialDigest
-    ) {
-      backupAuthorityResurrection();
-    }
+    assertBackupEnrollmentNotResurrected(enrollment, current, nowMs);
   }
 }
 
@@ -666,9 +700,10 @@ function assertBackupAssignmentNotRolledBack(
 function assertBackupAuthorityNotResurrected(
   state: HostedControlPlaneState,
   currentState: HostedControlPlaneState,
+  nowMs: number,
 ): void {
   assertNoGenerationConflict(state, currentState);
-  assertBackupEnrollmentAuthorityNotResurrected(state, currentState);
+  assertBackupEnrollmentAuthorityNotResurrected(state, currentState, nowMs);
   assertBackupAssignmentNotRolledBack(state, currentState);
   const backupHighest = newestHostedArtifact(state.bundleArtifacts);
   const currentHighest = newestHostedArtifact(currentState.bundleArtifacts);

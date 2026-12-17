@@ -18,7 +18,7 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, sep } from 'node:path';
 import { TextDecoder } from 'node:util';
 import {
   canonicalizeControlPlaneJson,
@@ -377,10 +377,12 @@ export class JsonFileHostedControlPlaneStateStore implements HostedControlPlaneS
         'hosted control-plane store write exceeds the configured byte bound',
       );
     }
-    const temporaryPath = join(
-      dirname(this.filePath),
-      `.hosted-cp-${process.pid}-${randomUUID()}.tmp`,
-    );
+    // Concatenate rather than join(): preserving lexical `..` segments lets
+    // the kernel resolve symlinked parent components the same way it will
+    // resolve the final rename destination.
+    const temporaryPath = `${dirname(
+      this.filePath,
+    )}${sep}.hosted-cp-${process.pid}-${randomUUID()}.tmp`;
     let fd: number | undefined;
     try {
       // Operator-configured absolute store paths are the explicit purpose of this primitive.
