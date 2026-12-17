@@ -5,6 +5,489 @@ info:
 security:
   - bearerAuth: []
 paths:
+  /v1/control-plane/status:
+    get:
+      operationId: getControlPlaneStatus
+      description: Redacted hosted control-plane support/status evidence
+      security:
+        - controlPlaneOperatorAuth: []
+      responses:
+        '200':
+          description:
+            Redacted hosted control-plane support/status evidence — bounded
+            redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: &a1
+                    type: array
+                    items:
+                      type: string
+                    description:
+                      Fixed evidence non-claims; local reference behavior is never
+                      production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA,
+                      KMS/HSM, or distributed exact authority evidence.
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/bundles:
+    post:
+      operationId: publishControlPlaneBundle
+      description:
+        Publish a signed control-plane bundle through strict service-core
+        validation
+      security:
+        - controlPlaneOperatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - bundle
+              additionalProperties: false
+              properties:
+                bundle: &a3
+                  type: object
+                  additionalProperties: true
+      responses:
+        '200':
+          description:
+            Publish a signed control-plane bundle through strict service-core
+            validation — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/bundles/{artifactDigest}:
+    get:
+      operationId: inspectControlPlaneBundle
+      description: Inspect redacted validated bundle artifact metadata
+      security:
+        - controlPlaneOperatorAuth: []
+      responses:
+        '200':
+          description:
+            Inspect redacted validated bundle artifact metadata — bounded
+            redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+      parameters:
+        - name: artifactDigest
+          in: path
+          required: true
+          schema: &a2
+            type: string
+            pattern: ^[0-9a-f]{64}$
+  /v1/control-plane/activation-assignments:
+    post:
+      operationId: assignControlPlaneActivation
+      description:
+        Assign activation to validated bundle evidence in control-plane
+        reference state
+      security:
+        - controlPlaneOperatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - artifactDigest
+              additionalProperties: false
+              properties:
+                artifactDigest: *a2
+      responses:
+        '200':
+          description:
+            Assign activation to validated bundle evidence in control-plane
+            reference state — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/enrollments:
+    post:
+      operationId: enrollControlPlaneInstance
+      description:
+        Enroll a runtime instance through operator administration; the
+        service retains only a credential verifier digest
+      security:
+        - controlPlaneOperatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - instanceId
+                - instanceCredential
+              additionalProperties: false
+              properties:
+                instanceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                instanceCredential:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+      responses:
+        '200':
+          description:
+            Enroll a runtime instance through operator administration; the
+            service retains only a credential verifier digest — bounded redacted
+            machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/heartbeats:
+    post:
+      operationId: recordControlPlaneHeartbeat
+      description: Record instance-credential-authenticated bounded heartbeat evidence
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - instanceId
+                - instanceCredential
+                - heartbeatId
+              additionalProperties: false
+              properties:
+                instanceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                instanceCredential:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                heartbeatId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                generation:
+                  type: integer
+                  minimum: 1
+                digest: *a2
+      responses:
+        '200':
+          description:
+            Record instance-credential-authenticated bounded heartbeat evidence
+            — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/recovery-observations:
+    post:
+      operationId: recordControlPlaneRecoveryObservation
+      description: Record instance-credential-authenticated recovery observation evidence
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - instanceId
+                - instanceCredential
+                - generation
+                - digest
+              additionalProperties: false
+              properties:
+                instanceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                instanceCredential:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                generation:
+                  type: integer
+                  minimum: 1
+                digest: *a2
+      responses:
+        '200':
+          description:
+            Record instance-credential-authenticated recovery observation
+            evidence — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/recovery-posture:
+    get:
+      operationId: getControlPlaneRecoveryPosture
+      description: Read recovery posture evidence without adopting observations as authority
+      security:
+        - controlPlaneOperatorAuth: []
+      responses:
+        '200':
+          description:
+            Read recovery posture evidence without adopting observations as
+            authority — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/backups:export:
+    post:
+      operationId: exportControlPlaneBackup
+      description: Export an operator-confidential deterministic reference backup document
+      security:
+        - controlPlaneOperatorAuth: []
+      responses:
+        '200':
+          description:
+            Export an operator-confidential deterministic reference backup
+            document — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/restore-rehearsals:
+    post:
+      operationId: rehearseControlPlaneRestore
+      description: Validate a backup restore rehearsal without mutating reference state
+      security:
+        - controlPlaneOperatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &a4
+              type: object
+              required:
+                - backup
+              additionalProperties: false
+              properties:
+                backup: *a3
+      responses:
+        '200':
+          description:
+            Validate a backup restore rehearsal without mutating reference
+            state — bounded redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
+  /v1/control-plane/restores:
+    post:
+      operationId: restoreControlPlaneBackup
+      description: Explicitly restore a fully revalidated reference backup
+      security:
+        - controlPlaneOperatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *a4
+      responses:
+        '200':
+          description:
+            Explicitly restore a fully revalidated reference backup — bounded
+            redacted machine-checkable evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nonClaims: *a1
+                additionalProperties: true
+        '400':
+          description: Invalid bounded request
+        '401':
+          description: Missing or invalid operator authentication
+        '403':
+          description: Authenticated operator lacks typed tenant role authority
+        '404':
+          description: Route or addressed evidence is unavailable
+        '413':
+          description: Bounded request input is too large
+        '422':
+          description: Service-core validation rejected the operation
+        '429':
+          description: Control-plane admission limit exceeded
   /v1/destinations:
     get:
       operationId: listDestinations
@@ -706,7 +1189,7 @@ paths:
           description: Complete immutable source body under byte cap
           content:
             application/json:
-              schema: &a5
+              schema: &a9
                 $schema: https://json-schema.org/draft/2020-12/schema
                 type: object
                 properties:
@@ -768,7 +1251,7 @@ paths:
           description: Bounded canonical package search page
           content:
             application/json:
-              schema: &a1
+              schema: &a5
                 $schema: https://json-schema.org/draft/2020-12/schema
                 type: object
                 properties:
@@ -849,7 +1332,7 @@ paths:
           description: Bounded canonical package subtree rooted at the requested package
           content:
             application/json:
-              schema: *a1
+              schema: *a5
         '400':
           description: Invalid request
   /v1/destinations/{destination}/packages/{package}/objects:
@@ -862,7 +1345,7 @@ paths:
           in: query
           required: false
           description: Page size, maximum 200
-          schema: &a2
+          schema: &a6
             type: integer
             minimum: 1
             maximum: 200
@@ -870,7 +1353,7 @@ paths:
           in: query
           required: false
           description: Opaque package-bound page cursor
-          schema: &a3
+          schema: &a7
             type: string
             minLength: 1
             maxLength: 4096
@@ -879,7 +1362,7 @@ paths:
           description: Bounded direct package objects with canonical identity
           content:
             application/json:
-              schema: &a4
+              schema: &a8
                 $schema: https://json-schema.org/draft/2020-12/schema
                 type: object
                 properties:
@@ -993,18 +1476,18 @@ paths:
           in: query
           required: false
           description: Page size, maximum 200
-          schema: *a2
+          schema: *a6
         - name: cursor
           in: query
           required: false
           description: Opaque query-bound page cursor
-          schema: *a3
+          schema: *a7
       responses:
         '200':
           description: Bounded canonical repository object search page
           content:
             application/json:
-              schema: *a4
+              schema: *a8
         '400':
           description: Invalid request
   /v1/destinations/{destination}/objects/{type}/{name}:
@@ -1162,7 +1645,7 @@ paths:
         - name: name
           in: path
           required: true
-          schema: &a6
+          schema: &a10
             $schema: https://json-schema.org/draft/2020-12/schema
             type: string
             minLength: 1
@@ -1379,7 +1862,7 @@ paths:
           description: Complete bounded canonical object source body
           content:
             application/json:
-              schema: *a5
+              schema: *a9
         '400':
           description: Invalid request
         '413':
@@ -1642,6 +2125,12 @@ components:
       type: http
       scheme: bearer
       description: REST bearer token configured by ADT_SERVER_REST_TOKEN_FILE
+    controlPlaneOperatorAuth:
+      type: http
+      scheme: bearer
+      description: Deployment-owned control-plane operator credential; the exact
+        operator authentication hook and credential issuance are server
+        configuration, never hardcoded or self-asserted request body data.
   parameters:
     destination:
       name: destination
@@ -1684,4 +2173,4 @@ components:
       name: name
       in: path
       required: true
-      schema: *a6
+      schema: *a10
