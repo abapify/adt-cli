@@ -96,10 +96,12 @@ defaults to 1 MiB and is hard-capped at 16 MiB; HTTP JSON bodies default to 1
 MiB and are hard-capped at 4 MiB. At most four request bodies are read
 concurrently by default (hard-capped at 32), so incomplete body uploads cannot
 consume either unbounded memory or the serialized service-operation runner.
-Automatic heartbeat recovery telemetry retains bounded newest entries so an
-accepted lease renewal does not depend on evidence-ledger capacity. Direct
-recovery-observation recording fails closed at that collection bound rather
-than overwriting evidence. Operational heartbeat and activation ledgers also
+Automatic heartbeat recovery telemetry is retained only within its collection
+bound, so an accepted lease renewal does not depend on evidence-ledger capacity
+and never evicts existing recovery evidence. At the bound the heartbeat response
+returns the observation explicitly labeled `not-retained-capacity-bound`.
+Direct recovery-observation recording fails closed at that collection bound
+rather than overwriting evidence. Operational heartbeat and activation ledgers
 retain bounded newest entries. Heartbeat replay rejection is therefore
 bounded best-effort idempotency evidence within the retained ledger, not
 indefinite anti-replay protection. The JSON store and backup digests are

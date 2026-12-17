@@ -118,7 +118,8 @@ Runtime enrollment SHALL be operator-administered. Instance credentials SHALL au
 
 - **GIVEN** the recovery observation ledger is at its bounded capacity
 - **WHEN** an unexpired authenticated heartbeat includes generation and digest evidence
-- **THEN** the lease renewal succeeds and the ledger retains bounded newest evidence
+- **THEN** the lease renewal succeeds without evicting existing recovery evidence
+- **THEN** the observation is explicitly labeled as not retained at the capacity bound
 - **THEN** direct recovery recording still fails closed at the bound rather than overwriting evidence
 
 ### Requirement: Reference persistence is atomic bounded single-process storage

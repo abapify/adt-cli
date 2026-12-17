@@ -49,6 +49,7 @@ import {
   validatedBundleArtifact,
 } from './hosted-control-plane-artifact-utils';
 import {
+  authenticateHostedEnrollment,
   enrollmentExpired,
   parseHeartbeatInput,
   type ParsedHeartbeatInput,
@@ -70,7 +71,6 @@ import {
 import {
   appendRecoveryEvidence,
   boundedAppend,
-  digestEquals,
   hostedExpirationReached,
   newestHostedArtifact,
   newestHostedAssignment,
@@ -179,6 +179,7 @@ export interface HostedControlPlaneHeartbeatResult {
   readonly heartbeat: HostedControlPlaneHeartbeat;
   readonly assignment?: HostedControlPlaneActivationAssignmentEvidence;
   readonly recovery?: HostedControlPlaneRecoveryObservation;
+  readonly recoveryPersistence?: 'retained' | 'not-retained-capacity-bound';
   readonly nonClaims: readonly string[];
 }
 
@@ -818,50 +819,6 @@ export class HostedControlPlaneService {
     return Object.freeze({ ...outcome, audit });
   }
 
-  /**
-   * Scan all bounded enrollments without an early match exit. Unknown instance
-   * ids and wrong credentials intentionally use one stable denial so machine
-   * credentials do not become an enrollment-existence oracle.
-   */
-  private authenticatedEnrollment(
-    state: HostedControlPlaneState,
-    instanceId: string,
-    instanceCredential: string,
-  ): HostedControlPlaneEnrollment {
-    const instanceIdDigest = hostedControlPlaneSha256(instanceId);
-    let enrollment: HostedControlPlaneEnrollment | undefined;
-    for (const candidate of state.enrollments) {
-      if (
-        digestEquals(
-          hostedControlPlaneSha256(candidate.instanceId),
-          instanceIdDigest,
-        )
-      ) {
-        enrollment = candidate;
-      }
-    }
-    const expectedCredentialDigest =
-      enrollment?.instanceCredentialDigest ??
-      hostedControlPlaneSha256('missing-hosted-control-plane-instance');
-    const credentialValid = digestEquals(
-      expectedCredentialDigest,
-      hostedControlPlaneSha256(instanceCredential),
-    );
-    if (enrollment === undefined) {
-      hostedControlPlaneError(
-        'HOSTED_INSTANCE_EVIDENCE_INVALID',
-        'hosted control-plane instance credential evidence is invalid',
-      );
-    }
-    if (!credentialValid) {
-      hostedControlPlaneError(
-        'HOSTED_INSTANCE_EVIDENCE_INVALID',
-        'hosted control-plane instance credential evidence is invalid',
-      );
-    }
-    return enrollment;
-  }
-
   private activationAssignmentEvidence(
     assignment: HostedControlPlaneActivationAssignment,
   ): HostedControlPlaneActivationAssignmentEvidence {
@@ -978,8 +935,8 @@ export class HostedControlPlaneService {
     readonly enrollment: HostedControlPlaneEnrollment;
     readonly accepted: boolean;
   } {
-    const enrollment = this.authenticatedEnrollment(
-      state,
+    const enrollment = authenticateHostedEnrollment(
+      state.enrollments,
       parsed.instanceId,
       parsed.instanceCredential,
     );
@@ -1041,12 +998,17 @@ export class HostedControlPlaneService {
         now,
         accepted: applied.accepted,
       });
-      const finalState = recovery
+      const recoveryRetained =
+        recovery !== undefined &&
+        applied.state.recoveryObservations.length <
+          HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS;
+      const finalState = recoveryRetained
         ? copyState(applied.state, {
-            // Heartbeat renewal must not depend on evidence-ledger capacity.
-            // Automatic telemetry retains bounded newest evidence; direct
-            // recovery recording below remains fail-closed at the same bound.
-            recoveryObservations: boundedAppend(
+            // Heartbeat renewal must not depend on evidence-ledger capacity,
+            // but capacity must never evict existing recovery evidence. At the
+            // bound the observation is returned only as explicitly transient
+            // evidence; direct recording below remains fail-closed.
+            recoveryObservations: appendRecoveryEvidence(
               applied.state.recoveryObservations,
               recovery,
               HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS,
@@ -1068,7 +1030,14 @@ export class HostedControlPlaneService {
                 ),
               }
             : {}),
-          ...(recovery ? { recovery } : {}),
+          ...(recovery
+            ? {
+                recovery,
+                recoveryPersistence: recoveryRetained
+                  ? ('retained' as const)
+                  : ('not-retained-capacity-bound' as const),
+              }
+            : {}),
           nonClaims: HOSTED_CONTROL_PLANE_FIXED_NON_CLAIMS,
         }),
       };
@@ -1148,8 +1117,8 @@ export class HostedControlPlaneService {
     const generation = payload.generation as number;
     const digest = assertHostedDigest(payload.digest, 'recovery.digest');
     return this.mutate(async (state, now) => {
-      const enrollment = this.authenticatedEnrollment(
-        state,
+      const enrollment = authenticateHostedEnrollment(
+        state.enrollments,
         instanceId,
         instanceCredential,
       );

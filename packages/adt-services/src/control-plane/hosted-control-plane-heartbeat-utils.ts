@@ -6,7 +6,11 @@ import {
   assertHostedDigest,
   assertHostedOperationInput,
 } from './hosted-control-plane-input-utils';
-import { hostedExpirationReached } from './hosted-control-plane-state-utils';
+import {
+  digestEquals,
+  hostedExpirationReached,
+} from './hosted-control-plane-state-utils';
+import { hostedControlPlaneSha256 } from './hosted-control-plane-validation';
 
 export interface ParsedHeartbeatInput {
   readonly instanceId: string;
@@ -67,6 +71,51 @@ export function parseHeartbeatInput(input: unknown): ParsedHeartbeatInput {
     ...(generation === undefined ? {} : { generation }),
     ...(digest === undefined ? {} : { digest }),
   };
+}
+
+/**
+ * Authenticate enrollment evidence without persisting or emitting raw
+ * credentials. Scan all bounded enrollments without an early match exit;
+ * unknown instance ids and wrong credentials intentionally use one stable
+ * denial so credentials do not become an enrollment-existence oracle.
+ */
+export function authenticateHostedEnrollment(
+  enrollments: readonly HostedControlPlaneEnrollment[],
+  instanceId: string,
+  instanceCredential: string,
+): HostedControlPlaneEnrollment {
+  const instanceIdDigest = hostedControlPlaneSha256(instanceId);
+  let enrollment: HostedControlPlaneEnrollment | undefined;
+  for (const candidate of enrollments) {
+    if (
+      digestEquals(
+        hostedControlPlaneSha256(candidate.instanceId),
+        instanceIdDigest,
+      )
+    ) {
+      enrollment = candidate;
+    }
+  }
+  const expectedCredentialDigest =
+    enrollment?.instanceCredentialDigest ??
+    hostedControlPlaneSha256('missing-hosted-control-plane-instance');
+  const credentialValid = digestEquals(
+    expectedCredentialDigest,
+    hostedControlPlaneSha256(instanceCredential),
+  );
+  if (enrollment === undefined) {
+    hostedControlPlaneError(
+      'HOSTED_INSTANCE_EVIDENCE_INVALID',
+      'hosted control-plane instance credential evidence is invalid',
+    );
+  }
+  if (!credentialValid) {
+    hostedControlPlaneError(
+      'HOSTED_INSTANCE_EVIDENCE_INVALID',
+      'hosted control-plane instance credential evidence is invalid',
+    );
+  }
+  return enrollment;
 }
 
 export function enrollmentExpired(

@@ -1320,13 +1320,15 @@ describe('hosted control-plane service operations', () => {
     });
 
     expect(result.heartbeat.status).toBe('accepted');
-    const after = await store.read();
-    expect(after.recoveryObservations).toHaveLength(256);
-    expect(after.recoveryObservations[0]?.generation).toBe(2);
-    expect(after.recoveryObservations.at(-1)).toMatchObject({
+    expect(result.recovery).toMatchObject({
       generation: 300,
       digest: digest('heartbeat-recovery'),
     });
+    expect(result.recoveryPersistence).toBe('not-retained-capacity-bound');
+    const after = await store.read();
+    expect(after.recoveryObservations).toHaveLength(256);
+    expect(after.recoveryObservations[0]?.generation).toBe(1);
+    expect(after.recoveryObservations.at(-1)?.generation).toBe(256);
     expect(after.enrollments[0]?.leaseExpiresAt).toBe(
       result.heartbeat.leaseExpiresAt,
     );
