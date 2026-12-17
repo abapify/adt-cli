@@ -22,7 +22,11 @@ export const HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS = 256;
 export const HOSTED_CONTROL_PLANE_MAX_ARTIFACT_ITEMS = 16;
 export const HOSTED_CONTROL_PLANE_MAX_JSON_DEPTH = 12;
 export const HOSTED_CONTROL_PLANE_MAX_JSON_NODES = 4096;
-export const HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE = 64;
+// Backup export adds 23 fixed envelope nodes plus 7 metadata nodes for each
+// retained artifact. Reserve the worst case so every accepted state can be
+// rehearsed as its exported backup under the same document node budget.
+export const HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE =
+  23 + 7 * HOSTED_CONTROL_PLANE_MAX_ARTIFACT_ITEMS;
 
 const HEX_64 = /^[0-9a-f]{64}$/u;
 

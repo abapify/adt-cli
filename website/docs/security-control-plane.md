@@ -89,19 +89,19 @@ not exposed as current assignment and cannot match current authority.
 The reference abuse bounds are independent ceilings, not a capacity guarantee:
 contract input is limited to 16 retained bundle artifacts, 256 items per
 operational collection, 12 JSON levels, 4096 JSON nodes, and 256-byte strings.
-Persisted operational state reserves 64 of those nodes for the deterministic
-backup envelope so every accepted valid state can also be rehearsed as its
-exported backup. The JSON store defaults to 1 MiB and is hard-capped at 16
-MiB; HTTP JSON bodies default to 1 MiB and are hard-capped at 4 MiB. At most
-four request bodies are read concurrently by default (hard-capped at 32), so
-incomplete body uploads cannot consume either unbounded memory or the
-serialized service-operation runner. Recovery
-observations fail closed at their collection bound rather than silently
-discarding conflict evidence; operational heartbeat and activation ledgers
-retain bounded newest entries. Heartbeat replay rejection is therefore bounded
-best-effort idempotency evidence within the retained ledger, not indefinite
-anti-replay protection. The JSON store and backup
-digests are deterministic corruption/consistency evidence, not cryptographic
+Persisted operational state reserves 135 of those nodes for the deterministic
+backup envelope and worst-case artifact metadata duplication so every accepted
+valid state can also be rehearsed as its exported backup. The JSON store
+defaults to 1 MiB and is hard-capped at 16 MiB; HTTP JSON bodies default to 1
+MiB and are hard-capped at 4 MiB. At most four request bodies are read
+concurrently by default (hard-capped at 32), so incomplete body uploads cannot
+consume either unbounded memory or the serialized service-operation runner.
+Recovery observations fail closed at their collection bound rather than
+silently discarding conflict evidence; operational heartbeat and activation
+ledgers retain bounded newest entries. Heartbeat replay rejection is therefore
+bounded best-effort idempotency evidence within the retained ledger, not
+indefinite anti-replay protection. The JSON store and backup digests are
+deterministic corruption/consistency evidence, not cryptographic
 authentication of the file or backup at rest. Operators must protect store and
 backup confidentiality and integrity through deployment custody. Instance and
 operator credentials must be independent cryptographically random high-entropy

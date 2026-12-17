@@ -9,6 +9,7 @@ import {
   digestControlPlaneJson,
   emptyHostedControlPlaneState,
   hostedControlPlaneSha256,
+  HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE,
   HOSTED_CONTROL_PLANE_MAX_ARTIFACT_ITEMS,
   HOSTED_CONTROL_PLANE_MAX_COLLECTION_ITEMS,
   HostedControlPlaneService,
@@ -75,6 +76,22 @@ function stateWithArtifact(tenantId: string): HostedControlPlaneState {
       },
     ],
   };
+}
+
+function jsonNodeCount(value: unknown): number {
+  if (Array.isArray(value)) {
+    return value.reduce<number>(
+      (count, item) => count + jsonNodeCount(item),
+      1,
+    );
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).reduce<number>(
+      (count, item) => count + jsonNodeCount(item),
+      1,
+    );
+  }
+  return 1;
 }
 
 describe('hosted control-plane operator authorization foundation', () => {
@@ -744,6 +761,26 @@ describe('hosted control-plane service operations', () => {
     ).rejects.toMatchObject({ reasonCode: 'HOSTED_BUNDLE_VALIDATION_FAILED' });
     const published = await service.publishBundle({ bundle: fixture.bundle });
     expect(published.validationReport.status).toBe('pass');
+  });
+
+  it('reserves the measured worst-case backup envelope node overhead', async () => {
+    const { fixture, service, store } = harness();
+    for (
+      let index = 0;
+      index < HOSTED_CONTROL_PLANE_MAX_ARTIFACT_ITEMS;
+      index += 1
+    ) {
+      const unsigned = structuredClone(fixture.unsignedBundle);
+      unsigned.bundleId = `fixture-bundle-${index}`;
+      unsigned.generation =
+        (fixture.unsignedBundle.generation as number) + index;
+      await service.publishBundle({ bundle: fixture.signBundle(unsigned) });
+    }
+    const exported = await service.exportBackup();
+    const state = await store.read();
+    expect(jsonNodeCount(exported.backup) - jsonNodeCount(state)).toBe(
+      HOSTED_CONTROL_PLANE_BACKUP_ENVELOPE_NODE_RESERVE,
+    );
   });
 
   it('rejects stored state outside the configured service tenant scope', async () => {
