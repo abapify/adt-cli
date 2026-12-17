@@ -66,6 +66,7 @@ interface TestControlPlaneServer {
 
 async function startControlPlaneTestServer(options?: {
   readonly admissionLimit?: number;
+  readonly maxConcurrentBodyReads?: number;
   readonly requestTimeoutMs?: number;
 }): Promise<TestControlPlaneServer> {
   const fixture = createControlPlaneTestFixture();
@@ -111,6 +112,9 @@ async function startControlPlaneTestServer(options?: {
     controlPlane: {
       ...(options?.admissionLimit
         ? { admissionLimit: options.admissionLimit }
+        : {}),
+      ...(options?.maxConcurrentBodyReads
+        ? { maxConcurrentBodyReads: options.maxConcurrentBodyReads }
         : {}),
       ...(options?.requestTimeoutMs
         ? { requestTimeoutMs: options.requestTimeoutMs }
@@ -272,13 +276,13 @@ describe('optional hosted control-plane HTTP exposure', () => {
     await new Promise<void>((resolve) => {
       socket.on('connect', () => {
         socket.write(
-          `POST /v1/control-plane/heartbeats HTTP/1.1
-Host: 127.0.0.1
-Content-Type: application/json
-Content-Length: 100
-Connection: close
-
-{"instanceId":`,
+          'POST /v1/control-plane/heartbeats HTTP/1.1\r\n' +
+            'Host: 127.0.0.1\r\n' +
+            'Content-Type: application/json\r\n' +
+            'Content-Length: 100\r\n' +
+            'Connection: close\r\n' +
+            '\r\n' +
+            '{"instanceId":',
         );
         resolve();
       });
@@ -297,6 +301,50 @@ Connection: close
     } finally {
       socket.destroy();
     }
+  });
+
+  it('bounds concurrent body reads independently of the service-operation queue', async () => {
+    const server = await startControlPlaneTestServer({
+      maxConcurrentBodyReads: 1,
+      requestTimeoutMs: 1_000,
+    });
+    const port = Number(new URL(server.url).port);
+    const socket = net.connect(port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    await new Promise<void>((resolve) => {
+      socket.on('connect', () => {
+        socket.write(
+          'POST /v1/control-plane/heartbeats HTTP/1.1\r\n' +
+            'Host: 127.0.0.1\r\n' +
+            'Content-Type: application/json\r\n' +
+            'Content-Length: 100\r\n' +
+            'Connection: close\r\n' +
+            '\r\n' +
+            '{"instanceId":',
+        );
+        resolve();
+      });
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+    const queued = request(server, 'POST', '/v1/control-plane/heartbeats', {
+      body: {
+        instanceId: 'instance-one',
+        instanceCredential: 'credential-one',
+        heartbeatId: 'heartbeat-one',
+      },
+    });
+    const early = await Promise.race([
+      queued.then(() => 'done' as const),
+      new Promise<'pending'>((resolve) => {
+        setTimeout(() => resolve('pending'), 75);
+      }),
+    ]);
+    assert.strictEqual(early, 'pending');
+    socket.destroy();
+    const completed = await queued;
+    assert.strictEqual(completed.status, 401);
   });
 
   it('applies the bounded fixed-window admission limiter', async () => {

@@ -92,7 +92,10 @@ operational collection, 12 JSON levels, 4096 JSON nodes, and 256-byte strings.
 Persisted operational state reserves 64 of those nodes for the deterministic
 backup envelope so every accepted valid state can also be rehearsed as its
 exported backup. The JSON store defaults to 1 MiB and is hard-capped at 16
-MiB; HTTP JSON bodies default to 1 MiB and are hard-capped at 4 MiB. Recovery
+MiB; HTTP JSON bodies default to 1 MiB and are hard-capped at 4 MiB. At most
+four request bodies are read concurrently by default (hard-capped at 32), so
+incomplete body uploads cannot consume either unbounded memory or the
+serialized service-operation runner. Recovery
 observations fail closed at their collection bound rather than silently
 discarding conflict evidence; operational heartbeat and activation ledgers
 retain bounded newest entries. Heartbeat replay rejection is therefore bounded

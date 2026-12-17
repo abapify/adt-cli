@@ -15,6 +15,8 @@ const DEFAULT_ADMISSION_WINDOW_MS = 60_000;
 const MAX_ADMISSION_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_QUEUED_OPERATIONS = 16;
 const MAX_QUEUED_OPERATIONS_LIMIT = 64;
+const DEFAULT_MAX_CONCURRENT_BODY_READS = 4;
+const MAX_CONCURRENT_BODY_READS_LIMIT = 32;
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_REQUEST_TIMEOUT_MS = 60_000;
 
@@ -52,6 +54,8 @@ export interface AdtServerControlPlaneOptions {
   readonly admissionWindowMs?: number;
   /** Maximum operations waiting behind the serialized operation runner. */
   readonly maxQueuedOperations?: number;
+  /** Maximum simultaneous JSON body reads; defaults to 4 and is hard-capped at 32. */
+  readonly maxConcurrentBodyReads?: number;
   /** Total JSON body-read deadline; defaults to 10 seconds and is hard-capped at one minute. */
   readonly requestTimeoutMs?: number;
 }
@@ -579,6 +583,37 @@ function createControlPlaneOperationQueue(
   };
 }
 
+function createControlPlaneConcurrencySlots(
+  maxConcurrent: number,
+  maxWaiting: number,
+): ControlPlaneQueueAcquire {
+  let active = 0;
+  const waiting: Array<(release: () => void) => void> = [];
+  const createRelease = (): (() => void) => {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = waiting.shift();
+      if (next) {
+        next(createRelease());
+        return;
+      }
+      active -= 1;
+    };
+  };
+  return () => {
+    if (active < maxConcurrent) {
+      active += 1;
+      return Promise.resolve(createRelease());
+    }
+    if (waiting.length >= maxWaiting) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      waiting.push(resolve);
+    });
+  };
+}
+
 type OperatorAuthenticationResult = {
   readonly authorizer?: HostedControlPlaneAuthorizer;
   readonly unauthorized: boolean;
@@ -619,7 +654,11 @@ type PreparedControlPlaneRoute = {
 
 async function prepareControlPlaneRoute(
   options: AdtServerControlPlaneOptions,
-  limits: { readonly maxBodyBytes: number; readonly requestTimeoutMs: number },
+  limits: {
+    readonly maxBodyBytes: number;
+    readonly requestTimeoutMs: number;
+    readonly acquireBodyRead: ControlPlaneQueueAcquire;
+  },
   request: http.IncomingMessage,
   response: http.ServerResponse,
 ): Promise<PreparedControlPlaneRoute | undefined> {
@@ -637,12 +676,25 @@ async function prepareControlPlaneRoute(
     writeProblem(response, { status: 401, title: 'Unauthorized' });
     return undefined;
   }
-  const body = resolved.route.body
-    ? await readJsonBody(request, {
+  let body: unknown;
+  if (resolved.route.body) {
+    const releaseBodyRead = await limits.acquireBodyRead();
+    if (!releaseBodyRead) {
+      writeProblem(response, {
+        status: 503,
+        title: 'Control-plane body-read queue full',
+      });
+      return undefined;
+    }
+    try {
+      body = await readJsonBody(request, {
         maxBodyBytes: limits.maxBodyBytes,
         timeoutMs: limits.requestTimeoutMs,
-      })
-    : undefined;
+      });
+    } finally {
+      releaseBodyRead();
+    }
+  }
   return {
     service: options.createService(authentication.authorizer),
     route: resolved.route,
@@ -656,6 +708,7 @@ type ControlPlaneExecutionContext = {
   readonly limits: {
     readonly maxBodyBytes: number;
     readonly requestTimeoutMs: number;
+    readonly acquireBodyRead: ControlPlaneQueueAcquire;
   };
   readonly acquire: ControlPlaneQueueAcquire;
 };
@@ -750,6 +803,12 @@ export function createControlPlaneHttpHandler(
     maximum: MAX_QUEUED_OPERATIONS_LIMIT,
     name: 'controlPlane.maxQueuedOperations',
   });
+  const maxConcurrentBodyReads = boundedPositiveInteger({
+    value: options.maxConcurrentBodyReads,
+    fallback: DEFAULT_MAX_CONCURRENT_BODY_READS,
+    maximum: MAX_CONCURRENT_BODY_READS_LIMIT,
+    name: 'controlPlane.maxConcurrentBodyReads',
+  });
   const requestTimeoutMs = boundedPositiveInteger({
     value: options.requestTimeoutMs,
     fallback: DEFAULT_REQUEST_TIMEOUT_MS,
@@ -758,6 +817,10 @@ export function createControlPlaneHttpHandler(
   });
   const admit = createControlPlaneAdmission(admissionLimit, admissionWindowMs);
   const acquire = createControlPlaneOperationQueue(maxQueuedOperations);
+  const acquireBodyRead = createControlPlaneConcurrencySlots(
+    maxConcurrentBodyReads,
+    maxQueuedOperations,
+  );
 
   return async (request, response) => {
     if (!admit()) {
@@ -771,7 +834,7 @@ export function createControlPlaneHttpHandler(
       await executeControlPlaneRoute(
         {
           options,
-          limits: { maxBodyBytes, requestTimeoutMs },
+          limits: { maxBodyBytes, requestTimeoutMs, acquireBodyRead },
           acquire,
         },
         request,
