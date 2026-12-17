@@ -7,3 +7,5 @@ export {
   MockDistributedControlPlaneQuotaStore,
   type MockDistributedQuotaStoreFailureControl,
 } from './control-plane/quota-store-mock';
+
+export { InMemoryHostedControlPlaneStateStore } from './control-plane/hosted-control-plane-memory-store';

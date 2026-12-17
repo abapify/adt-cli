@@ -53,6 +53,10 @@ import {
   type TransportSourceManifestInput,
 } from './rest-schemas';
 import type { AdtServerOptions } from './server';
+import {
+  createControlPlaneHttpHandler,
+  isControlPlaneHttpPath,
+} from './control-plane-http';
 
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 
@@ -421,22 +425,31 @@ async function handleReady(
 }
 
 async function handleOpenApiJson(
-  _ctx: RequestHandlerContext,
+  ctx: RequestHandlerContext,
   _request: http.IncomingMessage,
   response: http.ServerResponse,
 ): Promise<void> {
-  const { openApiDocument } = await import('./openapi');
-  sendJson(response, openApiDocument);
+  const { createOpenApiDocument } = await import('./openapi');
+  sendJson(
+    response,
+    createOpenApiDocument({
+      controlPlaneEnabled: ctx.options.controlPlane !== undefined,
+    }),
+  );
 }
 
 async function handleOpenApiYaml(
-  _ctx: RequestHandlerContext,
+  ctx: RequestHandlerContext,
   _request: http.IncomingMessage,
   response: http.ServerResponse,
 ): Promise<void> {
   const { openApiYaml } = await import('./openapi');
   response.writeHead(200, { 'content-type': 'application/yaml' });
-  response.end(openApiYaml());
+  response.end(
+    openApiYaml({
+      controlPlaneEnabled: ctx.options.controlPlane !== undefined,
+    }),
+  );
 }
 
 async function handleListDestinations(
@@ -1081,10 +1094,14 @@ function handleServerError(
 export function createRequestHandler(
   ctx: RequestHandlerContext,
 ): (request: http.IncomingMessage, response: http.ServerResponse) => void {
+  const controlPlaneHandler = createControlPlaneHttpHandler(
+    ctx.options.controlPlane,
+  );
   return (request, response) => {
     const path = (request.url ?? '/').split('?', 1)[0];
-    void dispatchRoute(ctx, request, response, path).catch((error) =>
-      handleServerError(response, error),
-    );
+    const dispatch = isControlPlaneHttpPath(path)
+      ? controlPlaneHandler(request, response)
+      : dispatchRoute(ctx, request, response, path);
+    void dispatch.catch((error) => handleServerError(response, error));
   };
 }

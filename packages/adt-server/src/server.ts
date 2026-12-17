@@ -5,6 +5,7 @@ import {
   type McpInvocationVerifier,
 } from '@abapify/adt-mcp';
 import type { SapRequestSemaphore } from '@abapify/adt-client';
+import type { AdtServerControlPlaneOptions } from './control-plane-http';
 import { createRestAtcDocumentationCapabilityService } from './atc-documentation-capabilities';
 import { createRestSourceCapabilityService } from './source-capabilities';
 import { assertSecret } from './sealed-capability';
@@ -197,6 +198,8 @@ export interface AdtServerOptions {
   pageCursors?: ReturnType<typeof createRestPageCursorService>;
   /** Override the default test secret used to create page cursors. */
   pageCursorSecret?: string;
+  /** Optional thin hosted control-plane exposure; absent means its routes are unavailable. */
+  controlPlane?: AdtServerControlPlaneOptions;
   /** Optional deployment-owned dependency check for /readyz. */
   readinessProbe?: ReadinessProbe;
   /** Readiness deadline in milliseconds: > 0 and <= 2147483647; defaults to 2000. */

@@ -277,6 +277,13 @@ function validateStructuralBundle(
   return bundle;
 }
 
+/** Validate the strict signed-bundle envelope without validating trust anchors or deployment context. */
+export function requireStructurallyValidControlPlaneBundle(
+  input: unknown,
+): ControlPlaneBundle {
+  return validateStructuralBundle(input, []);
+}
+
 function validateActivationConstraints(
   bundle: ControlPlaneBundle,
   validationInput: ControlPlaneBundleValidationInput,

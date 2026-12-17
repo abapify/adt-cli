@@ -5,9 +5,12 @@ description: Proposed ARC-style hosted operator governance layer for server ceil
 
 # Hosted operator control plane design
 
-This page describes a **proposed future control plane**. It is a product and
-trust design, not an implemented hosted service and not a production-deployment
-claim. No runtime implementation is added by the design slice.
+This page describes the hosted operator control-plane trust design and the
+**local reference implementation now present in this repository**. The
+implementation is evidence for narrow service contracts and operator flows; it
+is not a production hosted service, production hardening validation, SAP BTP or
+XSUAA integration, HA/DR proof, compliance evidence, or a multi-tenant SaaS
+isolation claim.
 
 The current repository already has meaningful local controls: a shared
 write-policy evaluator, MCP read-only-safe write enforcement, exact static
@@ -20,10 +23,117 @@ surface. Those controls are documented in the [security posture](/security),
 [REST API and OpenAPI](/rest-api), and
 [compatibility evidence](/compatibility) pages.
 
-What does **not** exist today is a hosted ARC-style operator governance plane
-that centrally manages all of those controls across deployments. This page is
-the design boundary for closing that gap later without overstating current
-behavior.
+What still does **not** exist is a production hosted ARC-style operator
+governance plane that centrally manages all of those controls across live
+deployments. The implemented reference service is deliberately narrower than
+that target design.
+
+## Implemented local reference behavior
+
+`@abapify/adt-services` contains a transport-independent hosted control-plane
+service core. It supports strict signed-bundle publication, artifact
+inspection, activation assignment in control-plane reference state, runtime
+enrollment, instance-credential-authenticated heartbeats and recovery
+observations, recovery posture reconciliation, deterministic operator backup
+export, restore rehearsal, explicit restore, redacted support/status evidence,
+and additive best-effort audit evidence through the existing audit seam.
+Authorization uses injected typed operator identity with tenant bindings and
+separated roles; operation bodies are never accepted as operator identity,
+role, tenant, credential, or permission evidence. Local persistence is the
+bounded atomic single-process JSON reference store. Independently constructed
+service instances sharing one store must be exposed through one serialized
+logical writer; the reference HTTP adapter provides that serialization, while
+distributed or multi-writer authority remains unclaimed.
+
+`@abapify/adt-server` exposes those operations only when explicit
+`controlPlane` server configuration is supplied. Without that configuration
+control-plane paths return unavailable/not-found behavior rather than opening
+an unauthenticated surface. The HTTP adapter is intentionally thin: deployment
+configuration supplies a service-core factory and an operator authentication
+hook, while validation, tenant/role authorization, mutation, recovery,
+backup/restore, and audit semantics remain in the service core. Control-plane
+operator authentication is independent of the existing boolean REST bearer
+surface rather than implicitly inherited from it. The adapter
+adds a bounded JSON body cap, a process-local fixed-window admission limit,
+and serialized bounded execution for this reference API.
+
+Implemented versioned HTTP routes are:
+
+- `GET /v1/control-plane/status` — redacted support/status evidence for a
+  `support_reader` operator;
+- `POST /v1/control-plane/bundles` — publication by a `bundle_publisher`;
+- `GET /v1/control-plane/bundles/{artifactDigest}` — redacted artifact
+  inspection by a `support_reader`;
+- `POST /v1/control-plane/activation-assignments` — reference-state
+  activation assignment by an `activation_manager`;
+- `POST /v1/control-plane/enrollments` — enrollment administration by an
+  `enrollment_admin`;
+- `POST /v1/control-plane/heartbeats` and
+  `POST /v1/control-plane/recovery-observations` — runtime-instance evidence
+  authenticated by the enrolled instance credential in the service core;
+- `GET /v1/control-plane/recovery-posture` — posture reads by a
+  `recovery_observer`;
+- `POST /v1/control-plane/backups:export`,
+  `POST /v1/control-plane/restore-rehearsals`, and
+  `POST /v1/control-plane/restores` — backup-operator export, validation-only
+  rehearsal, and explicit restore.
+
+Recovery reconciliation distinguishes `matches-authority`,
+`not-current-authority`, `unknown-higher-generation`, `digest-conflict`,
+`generation-gap`, and `expired-lease`. A published but unassigned artifact is
+never current authority; only the newest explicit activation assignment can
+match authority. Expired activation evidence remains historical evidence but is
+not exposed as current assignment and cannot match current authority.
+
+The reference abuse bounds are independent ceilings, not a capacity guarantee:
+contract input is limited to 16 retained bundle artifacts, 256 items per
+operational collection, 12 JSON levels, 4096 JSON nodes, and 256-byte strings.
+The JSON store defaults to 1 MiB and is hard-capped at 16 MiB; HTTP JSON
+bodies default to 1 MiB and are hard-capped at 4 MiB. Recovery observations
+fail closed at their collection bound rather than silently discarding conflict
+evidence; operational heartbeat and activation ledgers retain bounded newest
+entries. The JSON store and backup
+digests are deterministic corruption/consistency evidence, not cryptographic
+authentication of the file or backup at rest. Operators must protect store and
+backup confidentiality and integrity through deployment custody. Instance and
+operator credentials must be independent cryptographically random high-entropy
+machine secrets; verifier digests are not password hashing and must not be
+used to protect reused or low-entropy passwords.
+
+The reference listener is plaintext HTTP like the rest of the local sidecar.
+Bind it to a trusted loopback/interface or place it behind a deployment-owned
+TLS-terminating authenticated proxy; direct remote plaintext exposure of
+operator bearer credentials or instance credentials is outside the validated
+boundary.
+
+Transport responses redact ordinary artifact inspection and publication output
+by omitting retained signed-bundle payloads. Enrollment transport receipts omit
+credential verifier digests. Backup export is different because the backup
+contract itself is an operator-confidential document that must retain signed
+bundle artifacts so restore can revalidate them; custody and confidentiality of
+that exported document remain operator-owned. Restore rehearsal revalidates
+artifact signatures with externally configured trust anchors. Active authority
+must also validate at rehearsal time; expired unassigned artifacts can remain
+anti-downgrade evidence without becoming authority. Restore also fails closed
+rather than replacing a newer enrolled instance credential with an older
+rotated-out credential. No interface intentionally
+returns raw private keys, signing secrets, bearer tokens, operator credentials,
+raw instance credentials, mounted file paths, or credential values in responses
+or errors. Authentication and tenant/role failures use bounded uniform HTTP
+failures and do not reveal unrelated resource existence.
+
+These are exact non-claims for the implemented reference behavior:
+
+- no production hardening or production hosted-service validation;
+- no validated multi-tenant SaaS isolation, including identical-anchor
+  operator misconfiguration;
+- no HA/DR, disaster-recovery, compliance, or certification evidence;
+- no live SAP, SAP BTP, XSUAA, or live-deployment evidence;
+- no KMS/HSM, signing-key custody, or production backup execution;
+- no distributed exact quota, distributed exact control-plane authority, or
+  cross-process persistence safety;
+- activation assignment is control-plane reference-state administration, not
+  proof of direct runtime mutation.
 
 ## Current state versus proposed state
 

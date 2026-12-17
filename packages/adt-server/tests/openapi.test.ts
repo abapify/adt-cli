@@ -278,3 +278,28 @@ it('documents canonical ATC runs and opaque bounded documentation reads', () => 
   assert.ok(!JSON.stringify(run).includes('/sap/bc/adt/'));
   assert.ok(!JSON.stringify(documentation).includes('/sap/bc/adt/'));
 });
+
+it('documents control-plane operator authentication as deployment-owned bearer authority', () => {
+  const paths = openApiDocument.paths as Record<
+    string,
+    { get?: { security?: unknown } }
+  >;
+  assert.deepStrictEqual(paths['/v1/control-plane/status']?.get?.security, [
+    { controlPlaneOperatorAuth: [] },
+  ]);
+});
+
+it('documents instance-credential control-plane routes without operator bearer security', () => {
+  const paths = openApiDocument.paths as Record<
+    string,
+    { post?: { security?: unknown } }
+  >;
+  assert.deepStrictEqual(
+    paths['/v1/control-plane/heartbeats']?.post?.security,
+    [],
+  );
+  assert.deepStrictEqual(
+    paths['/v1/control-plane/recovery-observations']?.post?.security,
+    [],
+  );
+});
