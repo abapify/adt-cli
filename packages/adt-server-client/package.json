@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-server-client",
-  "version": "0.4.203",
+  "version": "0.4.204",
   "description": "Generated client for @abapify/adt-server OpenAPI",
   "license": "MIT",
   "publishConfig": {

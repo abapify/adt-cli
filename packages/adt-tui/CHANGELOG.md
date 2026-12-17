@@ -1,3 +1,7 @@
+## 0.4.204 (2026-12-17)
+
+This was a version bump only for adt-tui to align it with other projects, there were no code changes.
+
 ## 0.4.203 (2026-12-16)
 
 This was a version bump only for adt-tui to align it with other projects, there were no code changes.

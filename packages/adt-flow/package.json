@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-flow",
-  "version": "0.4.203",
+  "version": "0.4.204",
   "description": "Incremental transport source-tree materialization for ADT",
   "license": "MIT",
   "type": "module",
@@ -15,14 +15,14 @@
     "README.md"
   ],
   "dependencies": {
-    "@abapify/adk": "0.4.203",
-    "@abapify/adt-config": "0.4.203",
-    "@abapify/adt-client": "0.4.203",
-    "@abapify/adt-plugin": "0.4.203",
+    "@abapify/adk": "0.4.204",
+    "@abapify/adt-config": "0.4.204",
+    "@abapify/adt-client": "0.4.204",
+    "@abapify/adt-plugin": "0.4.204",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@abapify/adt-plugin-abapgit": "0.4.203"
+    "@abapify/adt-plugin-abapgit": "0.4.204"
   },
   "publishConfig": {
     "access": "public"

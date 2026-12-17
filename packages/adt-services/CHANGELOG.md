@@ -1,3 +1,13 @@
+## 0.4.204 (2026-12-17)
+
+### 🚀 Features
+
+- **services:** add deployment validation workflow ([#581](https://github.com/abapify/adt-cli/pull/581))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.203 (2026-12-16)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.
