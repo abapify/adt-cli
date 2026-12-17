@@ -73,10 +73,11 @@ Implemented versioned HTTP routes are:
   authenticated by the enrolled instance credential in the service core;
 - `GET /v1/control-plane/recovery-posture` — posture reads by a
   `recovery_observer`;
-- `POST /v1/control-plane/backups:export`,
-  `POST /v1/control-plane/restore-rehearsals`, and
-  `POST /v1/control-plane/restores` — backup-operator export, validation-only
-  rehearsal, and explicit restore.
+- `POST /v1/control-plane/backups:export` and
+  `POST /v1/control-plane/restore-rehearsals` — backup-operator export and
+  validation-only rehearsal;
+- `POST /v1/control-plane/restores` — explicit restore by an `operator_admin`
+  because restore replaces cross-domain enrollment and activation evidence.
 
 Recovery reconciliation distinguishes `matches-authority`,
 `not-current-authority`, `unknown-higher-generation`, `digest-conflict`,

@@ -155,6 +155,16 @@ Backup creation SHALL emit deterministic schema-versioned manifests/digests bind
 - **THEN** expired material remains non-authoritative
 - **THEN** the result states no production restore execution or HA/DR validation
 
+### Requirement: Explicit restore requires independent operator administration authority
+
+Backup export and validation-only rehearsal SHALL require backup-operator authority. Explicit restore SHALL require operator-admin authority because it replaces cross-domain enrollment and activation evidence. Backup-operator authority alone SHALL NOT execute restore.
+
+#### Scenario: Backup operator cannot execute restore alone
+
+- **GIVEN** an operator identity with backup-operator authority but without operator-admin authority
+- **WHEN** explicit restore is requested
+- **THEN** the request fails closed before validation or mutation
+
 ### Requirement: Restore does not resurrect rotated enrollment authority
 
 Restore validation/rehearsal SHALL reject backup evidence that would replace newer enrolled instance credential authority for the same instance with older rotated-out credential authority. Rejection SHALL be atomic before mutation.

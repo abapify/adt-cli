@@ -1297,9 +1297,12 @@ export class HostedControlPlaneService {
   async restoreBackup(
     input: HostedControlPlaneBackupInput,
   ): Promise<HostedControlPlaneRestoreResult> {
+    // Restore replaces cross-domain enrollment and activation evidence, so a
+    // backup-only operator cannot execute it without independent operator-admin
+    // authority. Backup operators retain export and validation-only rehearsal.
     const authorized = await this.authorize(
       'hosted.backup.restore',
-      ['backup_operator'],
+      ['operator_admin'],
       input,
     );
     const backupInput = this.backupOperationPayload(input, 'restoreBackup');

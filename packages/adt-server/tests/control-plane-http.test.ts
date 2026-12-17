@@ -81,6 +81,7 @@ async function startControlPlaneTestServer(options?: {
     enrollment: randomUUID(),
     recovery: randomUUID(),
     backup: randomUUID(),
+    operatorAdmin: randomUUID(),
     support: randomUUID(),
     crossTenant: randomUUID(),
   } as const;
@@ -93,6 +94,10 @@ async function startControlPlaneTestServer(options?: {
     [tokens.enrollment, identity(tenantId, ['enrollment_admin'], 'enroll')],
     [tokens.recovery, identity(tenantId, ['recovery_observer'], 'recovery')],
     [tokens.backup, identity(tenantId, ['backup_operator'], 'backup')],
+    [
+      tokens.operatorAdmin,
+      identity(tenantId, ['operator_admin'], 'operator-admin'),
+    ],
     [tokens.support, identity(tenantId, ['support_reader'], 'support')],
     [
       tokens.crossTenant,
@@ -495,12 +500,23 @@ describe('hosted control-plane HTTP operations', () => {
     assert.strictEqual(rehearsal.status, 200, rehearsal.text);
     assert.match(rehearsal.text, /"valid":true/u);
 
-    const restore = await request(
+    const backupOnlyRestore = await request(
       server,
       'POST',
       '/v1/control-plane/restores',
       {
         token: server.tokens.backup,
+        body: { backup: exportedBody.backup },
+      },
+    );
+    assert.strictEqual(backupOnlyRestore.status, 403, backupOnlyRestore.text);
+
+    const restore = await request(
+      server,
+      'POST',
+      '/v1/control-plane/restores',
+      {
+        token: server.tokens.operatorAdmin,
         body: { backup: exportedBody.backup },
       },
     );

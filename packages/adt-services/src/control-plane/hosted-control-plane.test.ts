@@ -603,6 +603,7 @@ describe('hosted control-plane service operations', () => {
     'recovery_observer',
     'support_reader',
     'backup_operator',
+    'operator_admin',
   ];
 
   function harness(options?: {
@@ -1147,6 +1148,7 @@ describe('hosted control-plane backup/restore rehearsal and support evidence', (
     'recovery_observer',
     'support_reader',
     'backup_operator',
+    'operator_admin',
   ];
 
   function harness(options?: {
@@ -1508,7 +1510,7 @@ describe('hosted control-plane backup/restore rehearsal and support evidence', (
     ).rejects.not.toThrowError(/secret-canary-value/u);
   });
 
-  it('enforces backup_operator and support_reader role separation', async () => {
+  it('enforces backup, restore-admin, and support role separation', async () => {
     const supportOnly = harness({ roles: ['support_reader'] });
     await expect(supportOnly.service.exportBackup()).rejects.toMatchObject({
       reasonCode: 'HOSTED_OPERATOR_ROLE_MISSING',
@@ -1527,6 +1529,9 @@ describe('hosted control-plane backup/restore rehearsal and support evidence', (
     await expect(backupOnly.service.supportStatus()).rejects.toMatchObject({
       reasonCode: 'HOSTED_OPERATOR_ROLE_MISSING',
     });
+    await expect(
+      backupOnly.service.restoreBackup({ backup: {} }),
+    ).rejects.toMatchObject({ reasonCode: 'HOSTED_OPERATOR_ROLE_MISSING' });
   });
 });
 
@@ -1538,6 +1543,7 @@ describe('hosted control-plane backup anti-resurrection and metadata exactness',
     'recovery_observer',
     'support_reader',
     'backup_operator',
+    'operator_admin',
   ];
 
   function harness() {
@@ -1784,6 +1790,7 @@ describe('hosted control-plane best-effort audit capture', () => {
     'recovery_observer',
     'support_reader',
     'backup_operator',
+    'operator_admin',
   ];
 
   function auditHarness(options?: { readonly sinkThrows?: boolean }) {
