@@ -8,6 +8,8 @@ import type {
   ControlPlaneActiveBundleAuthority,
   ControlPlaneAuthorizationSnapshot,
   ControlPlaneBundleActivationResult,
+  ControlPlaneCandidateValidationResult,
+  ControlPlaneRollbackRehearsalOptions,
   ControlPlaneRollbackRehearsalResult,
   ControlPlaneRuntimeActivationEvidence,
   ControlPlaneRuntimeOptions,
@@ -30,6 +32,10 @@ import {
   captureControlPlaneRuntimeAudit,
   type ControlPlaneAuditCaptureEvidence,
 } from './audit-runtime-evidence';
+import type {
+  ControlPlaneAuditCorrelation,
+  ControlPlaneAuditPayload,
+} from './audit-contracts';
 import { parseIsoTimestamp } from './validate-core';
 
 function observedFromActivation(
@@ -179,6 +185,7 @@ function shouldReplaceHighestObserved(
 
 function rejectedRollbackRehearsal(
   result: ControlPlaneBundleActivationResult,
+  rehearsalState: ControlPlaneRuntimeState,
   runtime?: ControlPlaneRuntimeOptions,
 ): ControlPlaneRollbackRehearsalResult {
   return Object.freeze({
@@ -186,6 +193,7 @@ function rejectedRollbackRehearsal(
     report: result.report,
     evidenceClass: 'mock',
     mutatedRuntime: false,
+    rehearsalState,
     supersededGenerationReactivated: false,
     expiredLastKnownGoodResurrected: false,
     ...(runtime?.auditCapture
@@ -282,6 +290,10 @@ function captureBundleLifecycleEvidence(input: {
  * The class deliberately has no persistence, network synchronization, or
  * enrollment behavior.
  */
+type ValidatedControlPlaneBundle = ReturnType<
+  typeof requireValidControlPlaneBundle
+>;
+
 export class ControlPlaneBundleRuntime {
   readonly #options: ControlPlaneRuntimeOptions;
   #current?: ControlPlaneActiveBundleAuthority;
@@ -342,6 +354,96 @@ export class ControlPlaneBundleRuntime {
     };
   }
 
+  /**
+   * Validate a candidate against the same external trust/chain input activation
+   * would use, without mutating current or highest-observed runtime state.
+   * The returned validated-candidate metadata is deliberately limited to
+   * digest/generation/policy-gate evidence and never copies payload content.
+   */
+  validateCandidate(
+    candidate: unknown,
+    evidence: ControlPlaneRuntimeActivationEvidence,
+  ): ControlPlaneCandidateValidationResult {
+    const now = this.#now();
+    const validationInput = this.#validationInput(now, evidence);
+    const syncEvidenceMissing = missingSyncEvidence(evidence);
+    const syncEvidenceFailure = new ControlPlaneContractError(
+      'CP_RUNTIME_SYNC_EVIDENCE_REQUIRED',
+      'Runtime activation requires explicit last-successful-synchronization evidence.',
+    );
+    try {
+      const success = requireValidControlPlaneBundle(
+        candidate,
+        validationInput,
+      );
+      const report = finalizeReport({
+        ...optionalField(
+          'environmentFingerprint',
+          this.#options.environmentFingerprint,
+        ),
+        success,
+        ...(syncEvidenceMissing
+          ? { failure: syncEvidenceFailure, hasFailure: true }
+          : {}),
+      });
+      if (syncEvidenceMissing) {
+        return freezeControlPlaneData({
+          report,
+          rejectionCode: syncEvidenceFailure.code,
+        });
+      }
+      return freezeControlPlaneData({
+        report,
+        validatedCandidate: {
+          generation: success.bundle.generation,
+          digest: success.digest,
+          expiresAt: success.bundle.expiresAt,
+          maxOfflineUseSeconds: success.bundle.maxOfflineUseSeconds,
+          hasRollbackPins: success.bundle.rollback !== undefined,
+          requiredGates: success.bundle.payloads.validationPolicy.requiredGates,
+          allowedEvidenceClasses:
+            success.bundle.payloads.validationPolicy.allowedEvidenceClasses,
+        },
+      });
+    } catch {
+      const report = validateControlPlaneBundle(candidate, validationInput);
+      const rejectionCode = report.checks.find(
+        (check) => check.status === 'fail',
+      )?.code;
+      return freezeControlPlaneData({
+        report,
+        ...optionalField('rejectionCode', rejectionCode),
+      });
+    }
+  }
+
+  /**
+   * Create an isolated in-memory rehearsal clone with audit capture disabled.
+   * Mutating the clone through the normal activation path never mutates this
+   * production runtime; evidence produced by the clone remains rehearsal/mock.
+   */
+  createIsolatedRehearsalRuntime(): ControlPlaneBundleRuntime {
+    const rehearsal = new ControlPlaneBundleRuntime({
+      ...this.#options,
+      auditCapture: undefined,
+    });
+    rehearsal.#current = this.#current;
+    rehearsal.#highestObserved = this.#highestObserved;
+    return rehearsal;
+  }
+
+  /** Capture bounded audit evidence through the configured runtime seam, if any. */
+  captureAuditEvidence(
+    payload: ControlPlaneAuditPayload,
+    correlation?: ControlPlaneAuditCorrelation,
+  ): ControlPlaneAuditCaptureEvidence | undefined {
+    return captureControlPlaneRuntimeAudit({
+      capture: this.#options.auditCapture,
+      payload,
+      ...(correlation ? { correlation } : {}),
+    });
+  }
+
   /** Validate then atomically replace activation state. Rejections never mutate current/highest state. */
   activateBundle(
     candidate: unknown,
@@ -350,10 +452,96 @@ export class ControlPlaneBundleRuntime {
     return this.#activateBundleAt(candidate, evidence, this.#now());
   }
 
+  /**
+   * Validate then atomically activate a rollback bundle. Unlike ordinary
+   * same-digest revalidation, rollback commits require a newly issued bundle
+   * generation strictly above the latest observed generation at commit time.
+   */
+  activateRollbackBundle(
+    candidate: unknown,
+    evidence: ControlPlaneRuntimeActivationEvidence,
+  ): ControlPlaneBundleActivationResult {
+    return this.#activateBundleAt(candidate, evidence, this.#now(), true);
+  }
+
+  #isRollbackReplayGeneration(
+    generation: number,
+    requireHigherObservedGeneration: boolean,
+  ): boolean {
+    if (!requireHigherObservedGeneration) return false;
+    if (this.#highestObserved === undefined) return false;
+    return generation <= this.#highestObserved.generation;
+  }
+
+  #rollbackRejectionResult(
+    success: ValidatedControlPlaneBundle,
+    failure: ControlPlaneContractError,
+  ): ControlPlaneBundleActivationResult {
+    const report = finalizeReport({
+      ...optionalField(
+        'environmentFingerprint',
+        this.#options.environmentFingerprint,
+      ),
+      success,
+      failure,
+      hasFailure: true,
+    });
+    const auditCapture = captureBundleLifecycleEvidence({
+      runtime: this.#options,
+      report,
+      action: 'rejection',
+      rejectionCode: failure.code,
+      mutatedRuntime: false,
+    });
+    return Object.freeze({
+      activated: false,
+      report,
+      rejectionCode: failure.code,
+      ...(auditCapture ? { auditCapture } : {}),
+    });
+  }
+
+  #rollbackMetadataRejection(
+    success: ValidatedControlPlaneBundle,
+    requireHigherObservedGeneration: boolean,
+  ): ControlPlaneBundleActivationResult | undefined {
+    if (!requireHigherObservedGeneration) return undefined;
+    if (success.bundle.rollback !== undefined) return undefined;
+    return this.#rollbackRejectionResult(
+      success,
+      new ControlPlaneContractError(
+        'CP_ROLLBACK_METADATA_REQUIRED',
+        'Rollback activation requires rollback target metadata in the newly issued bundle.',
+      ),
+    );
+  }
+
+  #rollbackReplayRejection(
+    success: ValidatedControlPlaneBundle,
+    requireHigherObservedGeneration: boolean,
+  ): ControlPlaneBundleActivationResult | undefined {
+    if (
+      !this.#isRollbackReplayGeneration(
+        success.bundle.generation,
+        requireHigherObservedGeneration,
+      )
+    ) {
+      return undefined;
+    }
+    return this.#rollbackRejectionResult(
+      success,
+      new ControlPlaneContractError(
+        'CP_ROLLBACK_GENERATION_NOT_FORWARD',
+        'Rollback activation requires a newly issued generation above the latest observed generation at commit time.',
+      ),
+    );
+  }
+
   #activateBundleAt(
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
     now: string,
+    requireHigherObservedGeneration = false,
   ): ControlPlaneBundleActivationResult {
     if (missingSyncEvidence(evidence)) {
       throw new ControlPlaneContractError(
@@ -367,6 +555,16 @@ export class ControlPlaneBundleRuntime {
         candidate,
         validationInput,
       );
+      const metadataRejection = this.#rollbackMetadataRejection(
+        success,
+        requireHigherObservedGeneration,
+      );
+      if (metadataRejection !== undefined) return metadataRejection;
+      const replayRejection = this.#rollbackReplayRejection(
+        success,
+        requireHigherObservedGeneration,
+      );
+      if (replayRejection !== undefined) return replayRejection;
       // Build every returned/frozen value before mutating runtime state so a
       // candidate either activates completely or leaves state untouched.
       const artifacts = activationArtifacts({
@@ -397,6 +595,12 @@ export class ControlPlaneBundleRuntime {
       return Object.freeze({
         activated: true,
         report,
+        activation: freezeControlPlaneData({
+          generation: success.bundle.generation,
+          digest: success.digest,
+          activatedAt: now,
+          expiresAt: success.bundle.expiresAt,
+        }),
         ...(auditCapture ? { auditCapture } : {}),
       });
     } catch {
@@ -450,16 +654,15 @@ export class ControlPlaneBundleRuntime {
   rehearseRollback(
     candidate: unknown,
     evidence: ControlPlaneRuntimeActivationEvidence,
+    options: ControlPlaneRollbackRehearsalOptions = {},
   ): ControlPlaneRollbackRehearsalResult {
     // The rehearsal clone must not emit real activation/rejection evidence.
-    // Only the outer rehearsal result emits explicitly mock non-mutating
-    // rollback-rehearsal audit evidence.
-    const rehearsal = new ControlPlaneBundleRuntime({
-      ...this.#options,
-      auditCapture: undefined,
-    });
-    rehearsal.#current = this.#current;
-    rehearsal.#highestObserved = this.#highestObserved;
+    // By default only the outer rehearsal result emits explicitly mock
+    // non-mutating rollback-rehearsal audit evidence; workflow composition can
+    // suppress that inner emission and emit one richer stage payload instead.
+    const rehearsal = this.createIsolatedRehearsalRuntime();
+    const auditRuntime =
+      options.emitAudit === false ? undefined : this.#options;
     const beforeHighest = this.#highestObserved?.generation;
     const activationNow = this.#now();
     const result = rehearsal.#activateBundleAt(
@@ -468,19 +671,22 @@ export class ControlPlaneBundleRuntime {
       activationNow,
     );
     if (!result.activated) {
-      return rejectedRollbackRehearsal(result, this.#options);
+      return rejectedRollbackRehearsal(result, rehearsal.state(), auditRuntime);
     }
-    const auditCapture = captureBundleLifecycleEvidence({
-      runtime: this.#options,
-      report: result.report,
-      action: 'rollback_rehearsal',
-      mutatedRuntime: false,
-    });
+    const auditCapture = auditRuntime
+      ? captureBundleLifecycleEvidence({
+          runtime: auditRuntime,
+          report: result.report,
+          action: 'rollback_rehearsal',
+          mutatedRuntime: false,
+        })
+      : undefined;
     return Object.freeze({
       activated: result.activated,
       report: result.report,
       evidenceClass: 'mock',
       mutatedRuntime: false,
+      rehearsalState: rehearsal.state(),
       supersededGenerationReactivated: supersededGenerationReactivated(
         beforeHighest,
         rehearsal.#current?.bundle.generation,
