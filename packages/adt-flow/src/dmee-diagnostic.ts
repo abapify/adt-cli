@@ -1,5 +1,9 @@
 import { AdtFlowError } from './types';
 
+/** Re-exported from `@abapify/adk` so flow imports keep a single source
+ * of truth for the DMEE type predicate. */
+export { isDmeeObjectType } from '@abapify/adk';
+
 /**
  * Shared DMEE load-failure classification for flow.
  *
@@ -41,11 +45,6 @@ const DMEE_UNSUPPORTED_CODES = new Set([
   'DMEE_FORMAT_TREE_UNSUPPORTED',
   'DMEE_OBJECT_NAME_INVALID',
 ]);
-
-/** Whether an ADT type string names a DMEE object (main type match). */
-export function isDmeeObjectType(type: string): boolean {
-  return type.trim().toUpperCase().split('/')[0] === 'DMEE';
-}
 
 /** Bounded cause-chain records of an unknown thrown value. */
 function thrownErrorChain(error: unknown): Record<string, unknown>[] {

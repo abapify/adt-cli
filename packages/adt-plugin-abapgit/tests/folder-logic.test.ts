@@ -189,6 +189,11 @@ describe('abapGit package directory mapping', () => {
     );
     assert.equal(packageDir, 'zabapgit_examples');
   });
+
+  it('maps an empty package path (packageless objects) to the src root', () => {
+    assert.equal(__testing.calculatePackageDir([], 'full'), '');
+    assert.equal(__testing.calculatePackageDir([], 'prefix'), '');
+  });
 });
 
 describe('DDIC nested package resolution (abapgit-examples restructure)', () => {
