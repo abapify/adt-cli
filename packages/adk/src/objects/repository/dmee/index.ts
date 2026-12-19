@@ -5,3 +5,4 @@ export {
   type DmeeTreeKey,
   type ParsedDmeeObjectName,
 } from './dmee.model';
+export { isDmeeObjectType } from './dmee.type';
