@@ -80,8 +80,8 @@
       ]
     },
     {
-      "matching_content_path": "**/*.generated.ts",
-      "matching_content_path_doc": "Generated code is produced by tools and not maintained by hand; down-weight maintainability rules that do not apply.",
+      "matching_content_path": "**/generated.ts",
+      "matching_content_path_doc": "Generated code is produced by tools and not maintained by hand; down-weight maintainability rules that do not apply. The path intentionally matches generated.ts filenames used by repository client generators.",
       "rules": [
         {
           "name": "Complex Method",

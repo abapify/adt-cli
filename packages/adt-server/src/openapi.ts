@@ -68,6 +68,118 @@ const transportListResponseSchema = z.toJSONSchema(transportListResponse);
 const transportDetailResponseSchema = z.toJSONSchema(transportDetailResponse);
 const transportObjectsResponseSchema = z.toJSONSchema(transportObjectsResponse);
 const transportPathParameterSchema = z.toJSONSchema(transportPathParameter);
+const jsonObjectSchema = {
+  type: 'object',
+  additionalProperties: true,
+} as const;
+const sha256DigestSchema = {
+  type: 'string',
+  pattern: '^[0-9a-f]{64}$',
+} as const;
+const controlPlaneNonClaimsSchema = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence.',
+} as const;
+const controlPlaneArtifactBody = {
+  type: 'object',
+  required: ['bundle'],
+  additionalProperties: false,
+  properties: { bundle: jsonObjectSchema },
+} as const;
+const controlPlaneArtifactDigestBody = {
+  type: 'object',
+  required: ['artifactDigest'],
+  additionalProperties: false,
+  properties: { artifactDigest: sha256DigestSchema },
+} as const;
+const controlPlaneEnrollmentBody = {
+  type: 'object',
+  required: ['instanceId', 'instanceCredential'],
+  additionalProperties: false,
+  properties: {
+    instanceId: { type: 'string', minLength: 1, maxLength: 128 },
+    instanceCredential: { type: 'string', minLength: 1, maxLength: 256 },
+  },
+} as const;
+const controlPlaneHeartbeatBody = {
+  type: 'object',
+  required: ['instanceId', 'instanceCredential', 'heartbeatId'],
+  additionalProperties: false,
+  properties: {
+    instanceId: { type: 'string', minLength: 1, maxLength: 128 },
+    instanceCredential: { type: 'string', minLength: 1, maxLength: 256 },
+    heartbeatId: { type: 'string', minLength: 1, maxLength: 128 },
+    generation: { type: 'integer', minimum: 1 },
+    digest: sha256DigestSchema,
+  },
+  dependentRequired: {
+    generation: ['digest'],
+    digest: ['generation'],
+  },
+} as const;
+const controlPlaneRecoveryBody = {
+  type: 'object',
+  required: ['instanceId', 'instanceCredential', 'generation', 'digest'],
+  additionalProperties: false,
+  properties: {
+    instanceId: { type: 'string', minLength: 1, maxLength: 128 },
+    instanceCredential: { type: 'string', minLength: 1, maxLength: 256 },
+    generation: { type: 'integer', minimum: 1 },
+    digest: sha256DigestSchema,
+  },
+} as const;
+const controlPlaneBackupBody = {
+  type: 'object',
+  required: ['backup'],
+  additionalProperties: false,
+  properties: { backup: jsonObjectSchema },
+} as const;
+
+function controlPlaneOperation(
+  operationId: string,
+  description: string,
+  requestSchema?: Record<string, unknown>,
+) {
+  return {
+    operationId,
+    description,
+    security: [{ controlPlaneOperatorAuth: [] }],
+    ...(requestSchema
+      ? {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: requestSchema } },
+          },
+        }
+      : {}),
+    responses: {
+      '200': {
+        description: `${description} — bounded redacted machine-checkable evidence`,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: { nonClaims: controlPlaneNonClaimsSchema },
+              additionalProperties: true,
+            },
+          },
+        },
+      },
+      '400': { description: 'Invalid bounded request' },
+      '401': { description: 'Missing or invalid operator authentication' },
+      '403': {
+        description: 'Authenticated operator lacks typed tenant role authority',
+      },
+      '404': { description: 'Route or addressed evidence is unavailable' },
+      '413': { description: 'Bounded request input is too large' },
+      '422': { description: 'Service-core validation rejected the operation' },
+      '429': { description: 'Control-plane admission limit exceeded' },
+    },
+  } as const;
+}
+
 const transportQueryProperties =
   transportSearchQuerySchema.properties as Record<string, unknown>;
 const packageQueryProperties = packageSearchQuerySchema.properties as Record<
@@ -120,6 +232,95 @@ export const openApiDocument = {
   info: { title: 'ADT Server', version: '1.0.0' },
   security: [{ bearerAuth: [] }],
   paths: {
+    '/v1/control-plane/status': {
+      get: controlPlaneOperation(
+        'getControlPlaneStatus',
+        'Redacted hosted control-plane support/status evidence',
+      ),
+    },
+    '/v1/control-plane/bundles': {
+      post: controlPlaneOperation(
+        'publishControlPlaneBundle',
+        'Publish a signed control-plane bundle through strict service-core validation',
+        controlPlaneArtifactBody,
+      ),
+    },
+    '/v1/control-plane/bundles/{artifactDigest}': {
+      get: {
+        ...controlPlaneOperation(
+          'inspectControlPlaneBundle',
+          'Inspect redacted validated bundle artifact metadata',
+        ),
+        parameters: [
+          {
+            name: 'artifactDigest',
+            in: 'path',
+            required: true,
+            schema: sha256DigestSchema,
+          },
+        ],
+      },
+    },
+    '/v1/control-plane/activation-assignments': {
+      post: controlPlaneOperation(
+        'assignControlPlaneActivation',
+        'Assign activation to validated bundle evidence in control-plane reference state',
+        controlPlaneArtifactDigestBody,
+      ),
+    },
+    '/v1/control-plane/enrollments': {
+      post: controlPlaneOperation(
+        'enrollControlPlaneInstance',
+        'Enroll a runtime instance through operator administration; the service retains only a credential verifier digest',
+        controlPlaneEnrollmentBody,
+      ),
+    },
+    '/v1/control-plane/heartbeats': {
+      post: {
+        ...controlPlaneOperation(
+          'recordControlPlaneHeartbeat',
+          'Record instance-credential-authenticated bounded heartbeat evidence',
+          controlPlaneHeartbeatBody,
+        ),
+        security: [],
+      },
+    },
+    '/v1/control-plane/recovery-observations': {
+      post: {
+        ...controlPlaneOperation(
+          'recordControlPlaneRecoveryObservation',
+          'Record instance-credential-authenticated recovery observation evidence',
+          controlPlaneRecoveryBody,
+        ),
+        security: [],
+      },
+    },
+    '/v1/control-plane/recovery-posture': {
+      get: controlPlaneOperation(
+        'getControlPlaneRecoveryPosture',
+        'Read recovery posture evidence without adopting observations as authority',
+      ),
+    },
+    '/v1/control-plane/backups:export': {
+      post: controlPlaneOperation(
+        'exportControlPlaneBackup',
+        'Export an operator-confidential deterministic reference backup document',
+      ),
+    },
+    '/v1/control-plane/restore-rehearsals': {
+      post: controlPlaneOperation(
+        'rehearseControlPlaneRestore',
+        'Validate a backup restore rehearsal without mutating reference state',
+        controlPlaneBackupBody,
+      ),
+    },
+    '/v1/control-plane/restores': {
+      post: controlPlaneOperation(
+        'restoreControlPlaneBackup',
+        'Explicitly restore a fully revalidated reference backup',
+        controlPlaneBackupBody,
+      ),
+    },
     '/v1/destinations': {
       get: {
         operationId: 'listDestinations',
@@ -530,6 +731,12 @@ export const openApiDocument = {
         description:
           'REST bearer token configured by ADT_SERVER_REST_TOKEN_FILE',
       },
+      controlPlaneOperatorAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        description:
+          'Deployment-owned control-plane operator credential; the exact operator authentication hook and credential issuance are server configuration, never hardcoded or self-asserted request body data.',
+      },
     },
     parameters: {
       destination: {
@@ -566,4 +773,25 @@ export const openApiDocument = {
   },
 } as const;
 
-export const openApiYaml = (): string => YAML.stringify(openApiDocument);
+/** OpenAPI for the actual optional deployment surface; the static export retains all implemented routes for contract validation. */
+export function createOpenApiDocument(options: {
+  readonly controlPlaneEnabled: boolean;
+}): Record<string, unknown> {
+  if (options.controlPlaneEnabled) {
+    return openApiDocument as Record<string, unknown>;
+  }
+  return {
+    ...(openApiDocument as Record<string, unknown>),
+    paths: Object.fromEntries(
+      Object.entries(openApiDocument.paths).filter(
+        ([path]) => !path.startsWith('/v1/control-plane'),
+      ),
+    ),
+  };
+}
+
+export const openApiYaml = (
+  options: { readonly controlPlaneEnabled: boolean } = {
+    controlPlaneEnabled: true,
+  },
+): string => YAML.stringify(createOpenApiDocument(options));

@@ -141,6 +141,8 @@ export default [
     files: [
       'packages/adt-services/src/control-plane/audit-spool.ts',
       'packages/adt-services/src/control-plane/audit-integration.test.ts',
+      'packages/adt-services/src/control-plane/hosted-control-plane-store.ts',
+      'packages/adt-services/src/control-plane/hosted-control-plane.test.ts',
     ],
     plugins: {
       security,
