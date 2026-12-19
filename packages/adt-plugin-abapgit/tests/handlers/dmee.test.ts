@@ -129,7 +129,7 @@ describe('DMEE format.import package resolution', () => {
         );
         assert.deepEqual(
           imported.filesCreated.map((file) => file.slice(target.length + 1)),
-          ['src/paymz_demo_xml_ct.dmee.xml'],
+          [join('src', 'paymz_demo_xml_ct.dmee.xml')],
         );
         assert.equal(
           existsSync(join(target, 'src/paymz_demo_xml_ct.dmee.xml')),
