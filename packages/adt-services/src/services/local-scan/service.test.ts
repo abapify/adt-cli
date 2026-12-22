@@ -13,6 +13,7 @@ import { detectRepositoryFormat, scanLocalRepository } from './service';
 import { createConcurrencyLimiter } from './concurrency';
 
 const directories: string[] = [];
+const ABAPGIT_MARKER_CONTENT = 'abapgit test fixture\n';
 
 async function makeDirectory(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'adt-local-scan-'));
@@ -22,8 +23,14 @@ async function makeDirectory(): Promise<string> {
 
 async function makeAbapgitRepository(): Promise<string> {
   const directory = await makeDirectory();
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally creates fixture directories under the unique temporary directory it created.
   await mkdir(join(directory, 'src'), { recursive: true });
-  await writeFile(join(directory, '.abapgit.xml'), '<abapgit/>\n', 'utf8');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
+  await writeFile(
+    join(directory, '.abapgit.xml'),
+    ABAPGIT_MARKER_CONTENT,
+    'utf8',
+  );
   return directory;
 }
 
@@ -53,10 +60,12 @@ describe('detectRepositoryFormat', () => {
 
   it('detects abapgit via src/.abapgit.xml', async () => {
     const directory = await makeDirectory();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally creates fixture directories under the unique temporary directory it created.
     await mkdir(join(directory, 'src'), { recursive: true });
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', '.abapgit.xml'),
-      '<abapgit/>\n',
+      ABAPGIT_MARKER_CONTENT,
       'utf8',
     );
     expect(await detectRepositoryFormat(directory)).toBe('abapgit');
@@ -64,7 +73,9 @@ describe('detectRepositoryFormat', () => {
 
   it('detects AFF via json metadata with AFF shape', async () => {
     const directory = await makeDirectory();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally creates fixture directories under the unique temporary directory it created.
     await mkdir(join(directory, 'src'), { recursive: true });
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', 'zcl_test.clas.json'),
       affMetadata('2'),
@@ -82,6 +93,7 @@ describe('detectRepositoryFormat', () => {
 describe('scanLocalRepository', () => {
   it('scans abapgit objects into ADT URIs', async () => {
     const directory = await makeAbapgitRepository();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', 'zcl_test.clas.abap'),
       'CLASS zcl_test DEFINITION.\n',
@@ -104,7 +116,9 @@ describe('scanLocalRepository', () => {
 
   it('scans AFF objects into ADT URIs with namespace normalization', async () => {
     const directory = await makeDirectory();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally creates fixture directories under the unique temporary directory it created.
     await mkdir(join(directory, 'src'), { recursive: true });
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', '(ns)zif_test.intf.json'),
       affMetadata('2'),
@@ -132,7 +146,9 @@ describe('scanLocalRepository', () => {
 
   it('honors an explicit format override without detection', async () => {
     const directory = await makeDirectory();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally creates fixture directories under the unique temporary directory it created.
     await mkdir(join(directory, 'src'), { recursive: true });
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', 'zcl_test.clas.abap'),
       'CLASS zcl_test DEFINITION.\n',
@@ -152,11 +168,13 @@ describe('scanLocalRepository', () => {
   it('returns sorted deduplicated diagnostics as structured data', async () => {
     const directory = await makeAbapgitRepository();
     // Two ENHO source files without metadata each produce a diagnostic.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', 'zzb.enho.mut.abap'),
       '* mut\n',
       'utf8',
     );
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test intentionally writes fixture files under the unique temporary directory it created.
     await writeFile(
       join(directory, 'src', 'zza.enho.mut.abap'),
       '* mut\n',

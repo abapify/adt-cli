@@ -99,15 +99,18 @@ export async function detectRepositoryFormat(
   dir: string,
 ): Promise<LocalRepositoryFormat> {
   // Check for .abapgit.xml
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Format detection intentionally probes a fixed marker path under the operator-selected local repository.
   if (existsSync(join(dir, '.abapgit.xml'))) {
     return 'abapgit';
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Format detection intentionally probes a fixed marker path under the operator-selected local repository.
   if (existsSync(join(dir, 'src', '.abapgit.xml'))) {
     return 'abapgit';
   }
 
   // Check for AFF format (look for .json files with AFF root metadata)
   const srcDir = join(dir, 'src');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Format detection intentionally checks the fixed src directory under the operator-selected local repository.
   if (existsSync(srcDir) && (await srcTreeContainsAffMetadata(srcDir))) {
     return 'aff';
   }
@@ -122,9 +125,11 @@ export async function detectRepositoryFormat(
  */
 async function srcTreeContainsAffMetadata(srcDir: string): Promise<boolean> {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AFF detection intentionally enumerates the fixed src directory under the operator-selected local repository.
     const files = await readdir(srcDir, { recursive: true });
     for (const file of files) {
       if (file.toString().endsWith('.json')) {
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- AFF detection intentionally reads metadata files discovered within the operator-selected repository's src tree.
         const content = await readFile(join(srcDir, file.toString()), 'utf-8');
         if (hasAffMetadataShape(content)) {
           return true;
@@ -184,6 +189,7 @@ async function scanObjectTree(
   currentDir: string,
   context: ScanContext,
 ): Promise<ObjectFileScan[]> {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Object scanning intentionally traverses the operator-selected repository's src tree.
   const entries = await readdir(currentDir, { withFileTypes: true });
   const perEntry = await Promise.all(
     entries.map(async (entry): Promise<ObjectFileScan[]> => {
@@ -208,6 +214,7 @@ async function scanRepositoryFormat(input: {
 }): Promise<LocalRepositoryScanResult> {
   const diagnostics = new Set<string>();
   const srcDir = join(input.dir, 'src');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Object scanning intentionally checks the fixed src directory under the operator-selected local repository.
   if (!existsSync(srcDir)) return { objects: [], diagnostics: [] };
 
   const limitFileScan = createConcurrencyLimiter(SCAN_FILE_CONCURRENCY);
