@@ -5,7 +5,7 @@
  * 1. Flattens model/ subfolder → moves files to parent
  * 2. Normalizes schemaLocation paths: platform:/plugin/.../model/foo.xsd → foo.xsd
  *
- * Usage: npx tsx scripts/normalize-xsd.ts [xsd-dir]
+ * Usage: npx tsx scripts/normalize-xsd.ts
  */
 
 import {
@@ -16,25 +16,28 @@ import {
   rmdirSync,
   existsSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const xsdDir = resolve(process.argv[2] || '.xsd/sap');
+// The extraction root is fixed inside this package. Accepting an operator
+// path here made every filesystem operation below a path-injection finding
+// without adding a supported use case.
+const xsdDir = fileURLToPath(new URL('../.xsd/sap', import.meta.url));
 
-// Pattern to match platform:/plugin/.../model/foo.xsd
+if (process.argv.length > 2) {
+  console.error('Usage: npx tsx scripts/normalize-xsd.ts');
+  process.exit(2);
+}
+
+// Pattern to match any platform:/.../model/foo.xsd schema location
 const platformPattern =
   /schemaLocation="platform:\/[^"]*\/model\/([^"]+\.xsd)"/g;
-
-// Pattern to match platform:/resource/.../model/foo.xsd
-const resourcePattern =
-  /schemaLocation="platform:\/resource\/[^"]*\/model\/([^"]+\.xsd)"/g;
 
 function normalizeContent(content: string): string {
   return (
     content
-      // platform:/plugin/.../model/foo.xsd → foo.xsd
+      // platform:/<any-adt-bundle-path>/model/foo.xsd → foo.xsd
       .replaceAll(platformPattern, 'schemaLocation="$1"')
-      // platform:/resource/.../model/foo.xsd → foo.xsd
-      .replaceAll(resourcePattern, 'schemaLocation="$1"')
   );
 }
 

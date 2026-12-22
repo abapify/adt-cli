@@ -1,3 +1,14 @@
+## 0.4.207 (2026-12-22)
+
+### 🩹 Fixes
+
+- **adt-schemas:** constrain XSD normalization root ([#586](https://github.com/abapify/adt-cli/pull/586))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.206 (2026-12-22)
 
 ### 🚀 Features
