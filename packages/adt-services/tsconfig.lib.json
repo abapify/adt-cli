@@ -13,16 +13,19 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../adt-plugin-gcts/tsconfig.lib.json"
-    },
-    {
-      "path": "../adt-plugin-abapgit/tsconfig.lib.json"
+      "path": "../ts-xsd"
     },
     {
       "path": "../logger"
     },
     {
       "path": "../adt-schemas"
+    },
+    {
+      "path": "../adt-plugin-gcts/tsconfig.lib.json"
+    },
+    {
+      "path": "../adt-plugin-abapgit/tsconfig.lib.json"
     },
     {
       "path": "../adt-plugin/tsconfig.lib.json"

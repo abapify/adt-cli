@@ -14,7 +14,7 @@ import {
   normalizeAbapgitObjectName,
   normalizeAffObjectName,
   objectUri,
-} from './ls-object-names';
+} from './object-names';
 
 export interface SerializedObjectFileInput {
   fileName: string;
