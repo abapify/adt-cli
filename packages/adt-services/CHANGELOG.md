@@ -1,3 +1,14 @@
+## 0.4.206 (2026-12-22)
+
+### 🚀 Features
+
+- **services:** add hosted control-plane reference service ([#584](https://github.com/abapify/adt-cli/pull/584))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.205 (2026-12-19)
 
 This was a version bump only for adt-services to align it with other projects, there were no code changes.

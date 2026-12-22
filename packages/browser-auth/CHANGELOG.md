@@ -1,3 +1,7 @@
+## 0.4.206 (2026-12-22)
+
+This was a version bump only for @abapify/browser-auth to align it with other projects, there were no code changes.
+
 ## 0.4.205 (2026-12-19)
 
 This was a version bump only for @abapify/browser-auth to align it with other projects, there were no code changes.
