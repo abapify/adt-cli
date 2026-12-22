@@ -27,3 +27,8 @@ export * from './deployment-validation-types';
 export * from './deployment-validation-report';
 export * from './deployment-validation-audit';
 export * from './deployment-validation-workflow';
+export * from './hosted-control-plane-types';
+export * from './hosted-control-plane-validation';
+export * from './hosted-control-plane-authorizer';
+export * from './hosted-control-plane-store';
+export * from './hosted-control-plane-service';

@@ -31,6 +31,13 @@ type OperationDefinition = {
 };
 
 const operationDefinitions = {
+  assignControlPlaneActivation: {
+    method: 'POST',
+    path: '/v1/control-plane/activation-assignments',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
   buildTransportSourceManifest: {
     method: 'POST',
     path: '/v1/destinations/{destination}/transport-source-manifests',
@@ -38,11 +45,39 @@ const operationDefinitions = {
     queryParameters: [],
     hasBody: true,
   },
+  enrollControlPlaneInstance: {
+    method: 'POST',
+    path: '/v1/control-plane/enrollments',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
+  exportControlPlaneBackup: {
+    method: 'POST',
+    path: '/v1/control-plane/backups:export',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: false,
+  },
   getBadi: {
     method: 'GET',
     path: '/v1/destinations/{destination}/badi/{name}',
     pathParameters: ['destination', 'name'],
     queryParameters: ['implementations'],
+    hasBody: false,
+  },
+  getControlPlaneRecoveryPosture: {
+    method: 'GET',
+    path: '/v1/control-plane/recovery-posture',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: false,
+  },
+  getControlPlaneStatus: {
+    method: 'GET',
+    path: '/v1/control-plane/status',
+    pathParameters: [],
+    queryParameters: [],
     hasBody: false,
   },
   getObjectMetadata: {
@@ -70,6 +105,13 @@ const operationDefinitions = {
     method: 'GET',
     path: '/v1/destinations/{destination}/transports/{transport}',
     pathParameters: ['destination', 'transport'],
+    queryParameters: [],
+    hasBody: false,
+  },
+  inspectControlPlaneBundle: {
+    method: 'GET',
+    path: '/v1/control-plane/bundles/{artifactDigest}',
+    pathParameters: ['artifactDigest'],
     queryParameters: [],
     hasBody: false,
   },
@@ -110,6 +152,13 @@ const operationDefinitions = {
     ],
     hasBody: false,
   },
+  publishControlPlaneBundle: {
+    method: 'POST',
+    path: '/v1/control-plane/bundles',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
   readAtcFindingDocumentation: {
     method: 'POST',
     path: '/v1/destinations/{destination}/atc-finding-documentation:read',
@@ -128,6 +177,34 @@ const operationDefinitions = {
     method: 'POST',
     path: '/v1/destinations/{destination}/source-versions:read',
     pathParameters: ['destination'],
+    queryParameters: [],
+    hasBody: true,
+  },
+  recordControlPlaneHeartbeat: {
+    method: 'POST',
+    path: '/v1/control-plane/heartbeats',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
+  recordControlPlaneRecoveryObservation: {
+    method: 'POST',
+    path: '/v1/control-plane/recovery-observations',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
+  rehearseControlPlaneRestore: {
+    method: 'POST',
+    path: '/v1/control-plane/restore-rehearsals',
+    pathParameters: [],
+    queryParameters: [],
+    hasBody: true,
+  },
+  restoreControlPlaneBackup: {
+    method: 'POST',
+    path: '/v1/control-plane/restores',
+    pathParameters: [],
     queryParameters: [],
     hasBody: true,
   },
@@ -161,6 +238,13 @@ const operationDefinitions = {
   },
 } as const satisfies Record<string, OperationDefinition>;
 
+export type AssignControlPlaneActivationParams = {
+  body: { artifactDigest: string };
+};
+export type AssignControlPlaneActivationResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
 export type BuildTransportSourceManifestParams = {
   destination: string;
   body: { transports: Array<string> };
@@ -168,8 +252,22 @@ export type BuildTransportSourceManifestParams = {
 export type BuildTransportSourceManifestResponse = {
   requestedTransports: Array<string>;
   scopeTransports: Array<string>;
+  inventory: Array<{
+    pgmid: string;
+    type: string;
+    name: string;
+    wbtype?: string;
+    objFunc: string;
+    sourceTransport: string;
+  }>;
   entries: Array<{
     object: { pgmid: string; type: string; name: string; packageName?: string };
+    repositoryObject?: {
+      pgmid: string;
+      type: string;
+      name: string;
+      packageName?: string;
+    };
     component: { id: string };
     sourceTransport: string;
     changeKind:
@@ -206,6 +304,18 @@ export type BuildTransportSourceManifestResponse = {
     diagnostic?: { code: string; message: string };
   }>;
 };
+export type EnrollControlPlaneInstanceParams = {
+  body: { instanceId: string; instanceCredential: string };
+};
+export type EnrollControlPlaneInstanceResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
+export type ExportControlPlaneBackupParams = Record<string, never>;
+export type ExportControlPlaneBackupResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
 export type GetBadiParams = {
   destination: string;
   name: string;
@@ -236,6 +346,16 @@ export type GetBadiResponse = {
     masterLanguage?: string;
     masterSystem?: string;
   }>;
+};
+export type GetControlPlaneRecoveryPostureParams = Record<string, never>;
+export type GetControlPlaneRecoveryPostureResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
+export type GetControlPlaneStatusParams = Record<string, never>;
+export type GetControlPlaneStatusResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
 };
 export type GetObjectMetadataParams = {
   destination: string;
@@ -357,6 +477,11 @@ export type GetTransportDetailResponse = {
     lockStatus?: string;
   }>;
 };
+export type InspectControlPlaneBundleParams = { artifactDigest: string };
+export type InspectControlPlaneBundleResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
 export type ListDestinationsParams = Record<string, never>;
 export type ListDestinationsResponse = {
   data: Array<{
@@ -424,6 +549,13 @@ export type ListTransportsResponse = Array<{
   client?: string;
   changedAt?: string;
 }>;
+export type PublishControlPlaneBundleParams = {
+  body: { bundle: { [key: string]: unknown } };
+};
+export type PublishControlPlaneBundleResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
 export type ReadAtcFindingDocumentationParams = {
   destination: string;
   body: { documentationCapability: string; maxBytes?: number };
@@ -444,6 +576,45 @@ export type ReadSourceVersionParams = {
   body: { sourceCapability: string; maxBytes: number };
 };
 export type ReadSourceVersionResponse = { bytes: number; source: string };
+export type RecordControlPlaneHeartbeatParams = {
+  body: {
+    instanceId: string;
+    instanceCredential: string;
+    heartbeatId: string;
+    generation?: number;
+    digest?: string;
+  };
+};
+export type RecordControlPlaneHeartbeatResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
+export type RecordControlPlaneRecoveryObservationParams = {
+  body: {
+    instanceId: string;
+    instanceCredential: string;
+    generation: number;
+    digest: string;
+  };
+};
+export type RecordControlPlaneRecoveryObservationResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
+export type RehearseControlPlaneRestoreParams = {
+  body: { backup: { [key: string]: unknown } };
+};
+export type RehearseControlPlaneRestoreResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
+export type RestoreControlPlaneBackupParams = {
+  body: { backup: { [key: string]: unknown } };
+};
+export type RestoreControlPlaneBackupResponse = {
+  nonClaims?: Array<string>;
+  [key: string]: unknown;
+};
 export type RunAtcParams = {
   destination: string;
   body: {
@@ -462,6 +633,7 @@ export type RunAtcResponse = {
   findings: Array<{
     checkId: string;
     checkTitle: string;
+    checkCategory?: string;
     messageText: string;
     priority: number;
     objectType: string;
@@ -568,6 +740,15 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
   };
 
   return {
+    assignControlPlaneActivation: (
+      params: AssignControlPlaneActivationParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<AssignControlPlaneActivationResponse>(
+        operationDefinitions.assignControlPlaneActivation,
+        params,
+        requestOptions,
+      ),
     buildTransportSourceManifest: (
       params: BuildTransportSourceManifestParams,
       requestOptions?: AdtServerRequestOptions,
@@ -577,6 +758,21 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
         params,
         requestOptions,
       ),
+    enrollControlPlaneInstance: (
+      params: EnrollControlPlaneInstanceParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<EnrollControlPlaneInstanceResponse>(
+        operationDefinitions.enrollControlPlaneInstance,
+        params,
+        requestOptions,
+      ),
+    exportControlPlaneBackup: (requestOptions?: AdtServerRequestOptions) =>
+      request<ExportControlPlaneBackupResponse>(
+        operationDefinitions.exportControlPlaneBackup,
+        undefined,
+        requestOptions,
+      ),
     getBadi: (
       params: GetBadiParams,
       requestOptions?: AdtServerRequestOptions,
@@ -584,6 +780,20 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
       request<GetBadiResponse>(
         operationDefinitions.getBadi,
         params,
+        requestOptions,
+      ),
+    getControlPlaneRecoveryPosture: (
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<GetControlPlaneRecoveryPostureResponse>(
+        operationDefinitions.getControlPlaneRecoveryPosture,
+        undefined,
+        requestOptions,
+      ),
+    getControlPlaneStatus: (requestOptions?: AdtServerRequestOptions) =>
+      request<GetControlPlaneStatusResponse>(
+        operationDefinitions.getControlPlaneStatus,
+        undefined,
         requestOptions,
       ),
     getObjectMetadata: (
@@ -622,6 +832,15 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
         params,
         requestOptions,
       ),
+    inspectControlPlaneBundle: (
+      params: InspectControlPlaneBundleParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<InspectControlPlaneBundleResponse>(
+        operationDefinitions.inspectControlPlaneBundle,
+        params,
+        requestOptions,
+      ),
     listDestinations: (requestOptions?: AdtServerRequestOptions) =>
       request<ListDestinationsResponse>(
         operationDefinitions.listDestinations,
@@ -655,6 +874,15 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
         params,
         requestOptions,
       ),
+    publishControlPlaneBundle: (
+      params: PublishControlPlaneBundleParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<PublishControlPlaneBundleResponse>(
+        operationDefinitions.publishControlPlaneBundle,
+        params,
+        requestOptions,
+      ),
     readAtcFindingDocumentation: (
       params: ReadAtcFindingDocumentationParams,
       requestOptions?: AdtServerRequestOptions,
@@ -679,6 +907,42 @@ export function createAdtServerClient(options: AdtServerClientOptions) {
     ) =>
       request<ReadSourceVersionResponse>(
         operationDefinitions.readSourceVersion,
+        params,
+        requestOptions,
+      ),
+    recordControlPlaneHeartbeat: (
+      params: RecordControlPlaneHeartbeatParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<RecordControlPlaneHeartbeatResponse>(
+        operationDefinitions.recordControlPlaneHeartbeat,
+        params,
+        requestOptions,
+      ),
+    recordControlPlaneRecoveryObservation: (
+      params: RecordControlPlaneRecoveryObservationParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<RecordControlPlaneRecoveryObservationResponse>(
+        operationDefinitions.recordControlPlaneRecoveryObservation,
+        params,
+        requestOptions,
+      ),
+    rehearseControlPlaneRestore: (
+      params: RehearseControlPlaneRestoreParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<RehearseControlPlaneRestoreResponse>(
+        operationDefinitions.rehearseControlPlaneRestore,
+        params,
+        requestOptions,
+      ),
+    restoreControlPlaneBackup: (
+      params: RestoreControlPlaneBackupParams,
+      requestOptions?: AdtServerRequestOptions,
+    ) =>
+      request<RestoreControlPlaneBackupResponse>(
+        operationDefinitions.restoreControlPlaneBackup,
         params,
         requestOptions,
       ),
