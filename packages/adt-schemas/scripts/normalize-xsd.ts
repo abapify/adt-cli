@@ -29,21 +29,15 @@ if (process.argv.length > 2) {
   process.exit(2);
 }
 
-// Pattern to match platform:/plugin/.../model/foo.xsd
+// Pattern to match any platform:/.../model/foo.xsd schema location
 const platformPattern =
   /schemaLocation="platform:\/[^"]*\/model\/([^"]+\.xsd)"/g;
-
-// Pattern to match platform:/resource/.../model/foo.xsd
-const resourcePattern =
-  /schemaLocation="platform:\/resource\/[^"]*\/model\/([^"]+\.xsd)"/g;
 
 function normalizeContent(content: string): string {
   return (
     content
-      // platform:/plugin/.../model/foo.xsd → foo.xsd
+      // platform:/<any-adt-bundle-path>/model/foo.xsd → foo.xsd
       .replaceAll(platformPattern, 'schemaLocation="$1"')
-      // platform:/resource/.../model/foo.xsd → foo.xsd
-      .replaceAll(resourcePattern, 'schemaLocation="$1"')
   );
 }
 
