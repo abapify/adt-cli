@@ -10,6 +10,777 @@
     }
   ],
   "paths": {
+    "/v1/control-plane/status": {
+      "get": {
+        "operationId": "getControlPlaneStatus",
+        "description": "Redacted hosted control-plane support/status evidence",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Redacted hosted control-plane support/status evidence — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/bundles": {
+      "post": {
+        "operationId": "publishControlPlaneBundle",
+        "description": "Publish a signed control-plane bundle through strict service-core validation",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["bundle"],
+                "additionalProperties": false,
+                "properties": {
+                  "bundle": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Publish a signed control-plane bundle through strict service-core validation — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/bundles/{artifactDigest}": {
+      "get": {
+        "operationId": "inspectControlPlaneBundle",
+        "description": "Inspect redacted validated bundle artifact metadata",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect redacted validated bundle artifact metadata — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        },
+        "parameters": [
+          {
+            "name": "artifactDigest",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/control-plane/activation-assignments": {
+      "post": {
+        "operationId": "assignControlPlaneActivation",
+        "description": "Assign activation to validated bundle evidence in control-plane reference state",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["artifactDigest"],
+                "additionalProperties": false,
+                "properties": {
+                  "artifactDigest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Assign activation to validated bundle evidence in control-plane reference state — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/enrollments": {
+      "post": {
+        "operationId": "enrollControlPlaneInstance",
+        "description": "Enroll a runtime instance through operator administration; the service retains only a credential verifier digest",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["instanceId", "instanceCredential"],
+                "additionalProperties": false,
+                "properties": {
+                  "instanceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "instanceCredential": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enroll a runtime instance through operator administration; the service retains only a credential verifier digest — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/heartbeats": {
+      "post": {
+        "operationId": "recordControlPlaneHeartbeat",
+        "description": "Record instance-credential-authenticated bounded heartbeat evidence",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["instanceId", "instanceCredential", "heartbeatId"],
+                "additionalProperties": false,
+                "properties": {
+                  "instanceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "instanceCredential": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "heartbeatId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "dependentRequired": {
+                  "generation": ["digest"],
+                  "digest": ["generation"]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record instance-credential-authenticated bounded heartbeat evidence — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/recovery-observations": {
+      "post": {
+        "operationId": "recordControlPlaneRecoveryObservation",
+        "description": "Record instance-credential-authenticated recovery observation evidence",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "instanceId",
+                  "instanceCredential",
+                  "generation",
+                  "digest"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "instanceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "instanceCredential": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Record instance-credential-authenticated recovery observation evidence — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/recovery-posture": {
+      "get": {
+        "operationId": "getControlPlaneRecoveryPosture",
+        "description": "Read recovery posture evidence without adopting observations as authority",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read recovery posture evidence without adopting observations as authority — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/backups:export": {
+      "post": {
+        "operationId": "exportControlPlaneBackup",
+        "description": "Export an operator-confidential deterministic reference backup document",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export an operator-confidential deterministic reference backup document — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/restore-rehearsals": {
+      "post": {
+        "operationId": "rehearseControlPlaneRestore",
+        "description": "Validate a backup restore rehearsal without mutating reference state",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["backup"],
+                "additionalProperties": false,
+                "properties": {
+                  "backup": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validate a backup restore rehearsal without mutating reference state — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
+    "/v1/control-plane/restores": {
+      "post": {
+        "operationId": "restoreControlPlaneBackup",
+        "description": "Explicitly restore a fully revalidated reference backup",
+        "security": [
+          {
+            "controlPlaneOperatorAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["backup"],
+                "additionalProperties": false,
+                "properties": {
+                  "backup": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Explicitly restore a fully revalidated reference backup — bounded redacted machine-checkable evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nonClaims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Fixed evidence non-claims; local reference behavior is never production SaaS, HA/DR, compliance, live SAP/BTP/XSUAA, KMS/HSM, or distributed exact authority evidence."
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounded request"
+          },
+          "401": {
+            "description": "Missing or invalid operator authentication"
+          },
+          "403": {
+            "description": "Authenticated operator lacks typed tenant role authority"
+          },
+          "404": {
+            "description": "Route or addressed evidence is unavailable"
+          },
+          "413": {
+            "description": "Bounded request input is too large"
+          },
+          "422": {
+            "description": "Service-core validation rejected the operation"
+          },
+          "429": {
+            "description": "Control-plane admission limit exceeded"
+          }
+        }
+      }
+    },
     "/v1/destinations": {
       "get": {
         "operationId": "listDestinations",
@@ -2348,6 +3119,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "REST bearer token configured by ADT_SERVER_REST_TOKEN_FILE"
+      },
+      "controlPlaneOperatorAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Deployment-owned control-plane operator credential; the exact operator authentication hook and credential issuance are server configuration, never hardcoded or self-asserted request body data."
       }
     },
     "parameters": {

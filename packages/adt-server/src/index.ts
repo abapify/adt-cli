@@ -1,4 +1,10 @@
 export {
+  createControlPlaneHttpHandler,
+  isControlPlaneHttpPath,
+  type AdtServerControlPlaneOptions,
+  type ControlPlaneHttpOperatorAuthorizer,
+} from './control-plane-http';
+export {
   startAdtServer,
   type AdtServerMcpOptions,
   type AdtServerOperations,
@@ -9,7 +15,7 @@ export {
   type ReadinessProbe,
   type ReadinessFailureReason,
 } from './server';
-export { openApiDocument, openApiYaml } from './openapi';
+export { createOpenApiDocument, openApiDocument, openApiYaml } from './openapi';
 export {
   createAdtServerMcpOptions,
   executeWithDeadlineAndAbort,

@@ -176,6 +176,7 @@ export {
 export {
   AdkDmeeTree,
   parseDmeeObjectName,
+  isDmeeObjectType,
   type DmeeTreeData,
   type ParsedDmeeObjectName,
 } from './objects/repository/dmee';

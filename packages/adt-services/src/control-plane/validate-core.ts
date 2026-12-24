@@ -21,7 +21,7 @@ function assertDataPropertiesOnly(value: object, path: string): void {
   for (const descriptor of Object.values(
     Object.getOwnPropertyDescriptors(value),
   )) {
-    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+    if (!('value' in descriptor)) {
       contractError(
         'CP_CONTRACT_ACCESSOR_PROPERTY',
         `${path} must contain deterministic data properties, not accessors.`,

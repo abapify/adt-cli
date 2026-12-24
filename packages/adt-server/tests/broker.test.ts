@@ -1567,20 +1567,32 @@ test('enriches ATC findings with check categories from the variant form template
                               {
                                 uri: '/sap/bc/adt/atc/findings/itemid/ABC/index/1',
                                 priority: '2',
-                                checkId: 'SCI',
+                                checkId: '005056A509B11EEC9A8A1234567890AB',
                                 checkTitle: 'Safe check',
                                 messageTitle: 'Avoid unsafe access',
                                 location:
                                   '/sap/bc/adt/oo/classes/zcl_safe/source/main?start=12',
+                                link: [
+                                  {
+                                    rel: 'http://www.sap.com/adt/relations/documentation',
+                                    href: '/sap/bc/adt/documentation/atc/documents/itemid/ABC/index/1',
+                                  },
+                                ],
                               },
                               {
                                 uri: '/sap/bc/adt/atc/findings/itemid/ABC/index/2',
                                 priority: '2',
-                                checkId: 'UNKNOWN_IMPL',
+                                checkId: '005056A509B11EEC9A8A1234567890AC',
                                 checkTitle: 'Uncatalogued check',
                                 messageTitle: 'Outside the catalog',
                                 location:
                                   '/sap/bc/adt/oo/classes/zcl_safe/source/main?start=20',
+                                link: [
+                                  {
+                                    rel: 'http://www.sap.com/adt/relations/documentation',
+                                    href: '/sap/bc/adt/documentation/atc/documents/itemid/ABC/index/2',
+                                  },
+                                ],
                               },
                               {
                                 uri: '/sap/bc/adt/atc/findings/itemid/DEF/index/1',
@@ -1645,11 +1657,12 @@ test('enriches ATC findings with check categories from the variant form template
         },
         async readTextBounded(uri: string) {
           documentationReads.push(uri);
-          // The GUID finding's page names the catalogued class; the
-          // uncatalogued finding's page names a class outside the catalog
-          const checkClass = uri.endsWith('/DEF/index/1')
-            ? 'SCI'
-            : 'CL_UNCATALOGUED_IMPL';
+          // The catalogued findings' pages name the catalogued class; the
+          // uncatalogued finding's page names a class outside the catalog.
+          const checkClass =
+            uri.endsWith('/ABC/index/1') || uri.endsWith('/DEF/index/1')
+              ? 'SCI'
+              : 'CL_UNCATALOGUED_IMPL';
           return `<h3>Appl. Comp. Check / Check Class / Message Code</h3><p>BC-ABA-LA / ${checkClass} / 0501</p>`;
         },
       }) as never,
@@ -1659,16 +1672,25 @@ test('enriches ATC findings with check categories from the variant form template
     const result = await operations.runAtc!({
       destination: 'dev',
       scope: { kind: 'package', packageName: '$TEST' },
+      variant: 'ZCUSTOM_VARIANT',
     });
 
-    // The catalogued check gains its category directly; the uncatalogued
-    // one keeps none; the GUID-checkId finding gains its category through
-    // the documentation bridge
+    // Every finding carries the live GUID-checkId shape. The two catalogued
+    // GUIDs gain their category through the documentation bridge; the
+    // uncatalogued one keeps none.
+    assert.equal(result.checkVariant, 'ZCUSTOM_VARIANT');
     assert.ok(result.findings[0]!.checkCategory === 'CI_PERFORMANCE');
     assert.ok(result.findings[1]!.checkCategory === undefined);
     assert.ok(result.findings[2]!.checkCategory === 'CI_PERFORMANCE');
-    // The form template is fetched for the run's resolved variant
-    assert.deepStrictEqual(formtemplateCalls, [{ chkvName: 'DEFAULT' }]);
+    assert.deepStrictEqual(documentationReads.sort(), [
+      '/sap/bc/adt/documentation/atc/documents/itemid/ABC/index/1',
+      '/sap/bc/adt/documentation/atc/documents/itemid/ABC/index/2',
+      '/sap/bc/adt/documentation/atc/documents/itemid/DEF/index/1',
+    ]);
+    // The form template is fetched for the requested custom variant.
+    assert.deepStrictEqual(formtemplateCalls, [
+      { chkvName: 'ZCUSTOM_VARIANT' },
+    ]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

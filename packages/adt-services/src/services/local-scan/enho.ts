@@ -14,7 +14,7 @@ import {
   normalizeAbapgitObjectName,
   normalizeAffObjectName,
   objectUri,
-} from './ls-object-names';
+} from './object-names';
 
 export interface SerializedObjectFileInput {
   fileName: string;
@@ -166,6 +166,7 @@ async function missingSourceMetadata(
   metadataPath: string,
 ): Promise<ParsedEnhoFile | undefined> {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- ENHO scanning intentionally checks a metadata path derived from an evidence file within the operator-selected repository's src tree.
     const metadata = await stat(metadataPath);
     if (metadata.isFile()) return undefined;
   } catch {
@@ -193,6 +194,7 @@ export async function parseAbapgitEnhoFile(
 
   let xml: string;
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- ENHO parsing intentionally reads an evidence file discovered within the operator-selected repository's src tree.
     xml = await readFile(input.fullPath, 'utf8');
   } catch {
     return skippedEnho({ path, reason: 'unreadable object metadata' });
@@ -499,6 +501,7 @@ export async function parseAffEnhoFile(
 
   let json: string;
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- ENHO parsing intentionally reads an evidence file discovered within the operator-selected repository's src tree.
     json = await readFile(input.fullPath, 'utf8');
   } catch {
     return skippedEnho({ path, reason: 'unreadable object metadata' });

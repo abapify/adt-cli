@@ -137,10 +137,15 @@ export default [
   },
   {
     // Keep the Codacy ESLint security filename rule reproducible locally only
-    // on files whose audit-spool primitives intentionally accept operator paths.
+    // on files with intentional operator-selected or test-owned filesystem boundaries.
     files: [
       'packages/adt-services/src/control-plane/audit-spool.ts',
       'packages/adt-services/src/control-plane/audit-integration.test.ts',
+      'packages/adt-services/src/control-plane/hosted-control-plane-store.ts',
+      'packages/adt-services/src/control-plane/hosted-control-plane.test.ts',
+      'packages/adt-services/src/services/local-scan/enho.ts',
+      'packages/adt-services/src/services/local-scan/service.ts',
+      'packages/adt-services/src/services/local-scan/service.test.ts',
     ],
     plugins: {
       security,

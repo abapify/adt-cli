@@ -9,6 +9,7 @@ export * from './services/classic-badi';
 export * from './services/connection';
 export * from './services/cts';
 export * from './services/import/service';
+export * from './services/local-scan';
 export * from './services/object-clone';
 export * from './services/object-creation';
 export * from './services/package-objects';

@@ -11,7 +11,9 @@ import type {
   ControlPlaneQuotaPayload,
   ControlPlaneRuntimeSurface,
   ControlPlaneServerCeilingsPayload,
+  ControlPlaneValidationGate,
   ControlPlaneValidationReport,
+  ControlPlaneEvidenceClass,
 } from './types';
 import type { WriteSafetyOperationInvocation } from '../write-safety/policy-types';
 import type { ControlPlaneAuditCapture } from './audit-producer';
@@ -60,12 +62,37 @@ export interface ControlPlaneActiveBundleAuthority {
   readonly lastSuccessfulSyncAt: string;
 }
 
+/** Non-secret artifact metadata for a successful atomic runtime activation. */
+export interface ControlPlaneActivatedArtifact {
+  readonly generation: number;
+  readonly digest: string;
+  readonly activatedAt: string;
+  readonly expiresAt: string;
+}
+
 export interface ControlPlaneBundleActivationResult {
   readonly activated: boolean;
   readonly report: ControlPlaneValidationReport;
+  /** Present only when activation succeeded and runtime state was replaced atomically. */
+  readonly activation?: ControlPlaneActivatedArtifact;
   readonly rejectionCode?: string;
   /** Present when audit capture is configured; capture failure is explicit evidence. */
   readonly auditCapture?: readonly ControlPlaneAuditCaptureEvidence[];
+}
+
+/** Non-mutating candidate validation outcome with only operator-safe policy metadata. */
+export interface ControlPlaneCandidateValidationResult {
+  readonly report: ControlPlaneValidationReport;
+  readonly validatedCandidate?: {
+    readonly generation: number;
+    readonly digest: string;
+    readonly expiresAt: string;
+    readonly maxOfflineUseSeconds: number;
+    readonly hasRollbackPins: boolean;
+    readonly requiredGates: readonly ControlPlaneValidationGate[];
+    readonly allowedEvidenceClasses: readonly ControlPlaneEvidenceClass[];
+  };
+  readonly rejectionCode?: string;
 }
 
 export interface ControlPlaneRuntimeState {
@@ -83,11 +110,18 @@ export interface ControlPlaneRuntimeState {
   };
 }
 
+export interface ControlPlaneRollbackRehearsalOptions {
+  /** Defaults to true. Workflow composition may suppress inner capture and emit one richer stage payload itself. */
+  readonly emitAudit?: boolean;
+}
+
 export interface ControlPlaneRollbackRehearsalResult {
   readonly activated: boolean;
   readonly report: ControlPlaneValidationReport;
   readonly evidenceClass: 'mock';
   readonly mutatedRuntime: false;
+  /** State of the isolated rehearsal clone after the non-mutating rehearsal attempt. */
+  readonly rehearsalState: ControlPlaneRuntimeState;
   readonly supersededGenerationReactivated: boolean;
   readonly expiredLastKnownGoodResurrected: boolean;
   /** Present when audit capture is configured; rehearsal evidence remains mock/non-mutating. */

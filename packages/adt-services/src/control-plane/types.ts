@@ -374,11 +374,20 @@ export const CONTROL_PLANE_EVIDENCE_CLASSES = [
 export type ControlPlaneEvidenceClass =
   (typeof CONTROL_PLANE_EVIDENCE_CLASSES)[number];
 
+export const CONTROL_PLANE_VALIDATION_GATES = [
+  'preflight',
+  'canary',
+  'activation',
+  'postflight',
+  'rollback',
+] as const;
+
+export type ControlPlaneValidationGate =
+  (typeof CONTROL_PLANE_VALIDATION_GATES)[number];
+
 export interface ControlPlaneValidationPolicyPayload {
   readonly schemaVersion: typeof CONTROL_PLANE_VALIDATION_POLICY_SCHEMA_VERSION;
-  readonly requiredGates: readonly (
-    'preflight' | 'canary' | 'activation' | 'postflight' | 'rollback'
-  )[];
+  readonly requiredGates: readonly ControlPlaneValidationGate[];
   readonly allowedEvidenceClasses: readonly ControlPlaneEvidenceClass[];
 }
 

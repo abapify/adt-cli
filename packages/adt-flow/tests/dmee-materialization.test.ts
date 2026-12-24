@@ -405,6 +405,54 @@ describe('DMEE format-tree checkout', () => {
     expect(content).toContain('<TreeID>Z_DEMO_XML_CT</TreeID>');
   });
 
+  it('materializes a packageless DMEE tree flat at the src root with full folder logic', async () => {
+    const root = await workspace();
+    const loadObject = vi.fn(async () => ({
+      object: {
+        name: DMEE_NAME,
+        dataSync: {
+          name: DMEE_NAME,
+          type: 'DMEE',
+          treeType: 'PAYM',
+          treeId: 'Z_DEMO_XML_CT',
+          xmlContent: SINGLE_LINE_XML,
+        },
+      },
+      packagePath: [],
+      metadataCalls: 1,
+    }));
+    const service = createAdtFlowService(dependencies(loadObject));
+
+    const result = await service.checkout({
+      root,
+      transports: [TRANSPORT],
+      mode: 'head',
+      verifyInventory: true,
+      config: { format: { id: 'abapgit', options: { folderLogic: 'full' } } },
+    });
+
+    expect(loadObject).toHaveBeenCalledTimes(1);
+    expect(result.skipped).toEqual([]);
+    const content = await readFile(
+      join(root, 'src/paymz_demo_xml_ct.dmee.xml'),
+      'utf8',
+    );
+    expect(content).toContain('<TreeID>Z_DEMO_XML_CT</TreeID>');
+    await expect(
+      readFile(join(root, 'src/paymz_demo_xml_ct/paymz_demo_xml_ct.dmee.xml')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    const descriptor = JSON.parse(
+      await readFile(
+        join(root, '.adt/objects/DMEE/paymz_demo_xml_ct.dmee.adt.json'),
+        'utf8',
+      ),
+    );
+    expect(descriptor.packagePath).toEqual([]);
+    expect(
+      descriptor.ownedFiles.map((file: { path: string }) => file.path),
+    ).toEqual(['src/paymz_demo_xml_ct.dmee.xml']);
+  });
+
   it('excludes a packageless DMEE tree from a package-scoped checkout', async () => {
     const root = await workspace();
     const loadObject = vi.fn(async () => ({

@@ -146,3 +146,17 @@ export {
   type BadiReadResult,
   type ClassicBadiMetadata,
 } from '@abapify/adt-services';
+
+// Local repository object scanning — transport-agnostic scan/evidence
+// logic backing `adt ls`; exported for programmatic reuse (MCP parity).
+export {
+  detectRepositoryFormat,
+  scanLocalRepository,
+  scanAbapgitFormat,
+  scanAffFormat,
+  type LocalRepositoryFormat,
+  type LocalRepositoryScanResult,
+  type ScanLocalRepositoryInput,
+  type ScanLocalRepositoryResult,
+  type ScannedRepositoryObject,
+} from '@abapify/adt-services';

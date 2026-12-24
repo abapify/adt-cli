@@ -4,7 +4,7 @@ import {
   type ImportContext,
   type DeleteResult,
 } from '@abapify/adt-plugin';
-import type { AdtClient } from '@abapify/adk';
+import { isDmeeObjectType, type AdtClient, type AdkObject } from '@abapify/adk';
 import { AbapGitSerializationError, AbapGitSerializer } from './serializer';
 import { getSupportedTypes, isSupported } from './handlers';
 import { deserialize } from './deserializer';
@@ -214,6 +214,37 @@ function partialSerializationFiles(error: unknown): string[] {
 }
 
 /**
+ * Resolve the package path for an imported object.
+ *
+ * R3TR/DMEE format trees are non-TADIR workbench objects: they carry no
+ * package, so there is nothing to resolve and the tree materializes flat at
+ * `src/<name>.dmee.xml`. That flat path is the single canonical layout
+ * post-fix; existing snapshot commits that still hold the nested
+ * `src/<name>/<name>.dmee.xml` duplicate are migrated separately.
+ *
+ * Every other object keeps the established behaviour: DEVC objects use
+ * their own name as the package, everything else falls back to the object's
+ * package, then its name, then `ROOT`.
+ */
+async function resolveImportPackagePath(
+  object: AdkObject,
+  resolvePackagePath: (packageName: string) => Promise<string[]>,
+): Promise<string[]> {
+  const objectPackage = (object as unknown as { package?: string }).package;
+  if (
+    !object.type?.startsWith('DEVC') &&
+    !objectPackage?.trim() &&
+    isDmeeObjectType(object.type ?? '')
+  ) {
+    return [];
+  }
+  const objPackage = object.type?.startsWith('DEVC')
+    ? object.name
+    : objectPackage || object.name || 'ROOT';
+  return resolvePackagePath(objPackage);
+}
+
+/**
  * abapGit Plugin
  *
  * Provides import/export of ADK objects to abapGit repository format.
@@ -234,16 +265,12 @@ export const abapGitPlugin: AdtPlugin = createPlugin({
     async import(object, targetPath, context) {
       let serializationCompleted = false;
       try {
-        // Get the object's package - for DEVC objects, use name; for others, use package property
-        // Note: object.type might be 'DEVC/K' not just 'DEVC'
-        const isPackage = object.type?.startsWith('DEVC');
-        const objPackage = isPackage
-          ? object.name
-          : (object as any).package || object.name || 'ROOT';
-
-        // Resolve full package path from SAP (root → ... → current)
-        // This uses ADK to load package hierarchy via super package references
-        const packagePath = await context.resolvePackagePath(objPackage);
+        // Resolve the package path. Packageless DMEE format trees skip the
+        // resolver entirely and materialize flat at `src/<name>.dmee.xml`.
+        const packagePath = await resolveImportPackagePath(
+          object,
+          (packageName) => context.resolvePackagePath(packageName),
+        );
 
         // Resolve folder logic with precedence:
         // 1) CLI format options

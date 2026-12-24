@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-15
+goal: Implement the local/mock/deployment-rehearsal operator deployment validation workflow for control-plane bundle preflight, canary, activation gating, postflight receipts, rollback rehearsal/activation, failure injection, and truthful audit evidence without claiming hosted-service or live SAP/BTP validation

@@ -1,3 +1,29 @@
+## 0.4.208 (2026-12-24)
+
+This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
+
+## 0.4.207 (2026-12-22)
+
+This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
+
+## 0.4.206 (2026-12-22)
+
+This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
+
+## 0.4.205 (2026-12-19)
+
+### 🩹 Fixes
+
+- **adk,abapgit,flow:** materialize packageless R3TR/DMEE flat at src/<name>.dmee.xml ([#585](https://github.com/abapify/adt-cli/pull/585))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
+## 0.4.204 (2026-12-17)
+
+This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
+
 ## 0.4.203 (2026-12-16)
 
 ### 🚀 Features

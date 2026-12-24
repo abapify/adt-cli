@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
+import { fixtures } from '@abapify/adt-fixtures';
+import { chkvFormTemplate } from '@abapify/adt-schemas';
 import {
   parseCheckCategoryIndex,
   fetchCheckCategoryIndex,
@@ -39,65 +41,10 @@ afterEach(() => {
   }
 });
 
-/** Structural parsed form template modeled after the sanitized fixture. */
-function formTemplateDocument(): FormTemplateDocument {
-  return {
-    formTemplate: {
-      availableCheckCategories: {
-        availableCheckCategory: [
-          {
-            checkCategoryObject: {
-              name: 'CI_PERFORMANCE',
-              description: 'Performance',
-            },
-            check: [
-              {
-                checkObject: {
-                  name: 'CI_ANALYZE_WHERE',
-                  content: {
-                    category: { name: 'CI_PERFORMANCE' },
-                    implementingClass: { name: 'CL_CI_TEST_SELECT_TAW_A' },
-                    remoteEnabled: true,
-                  },
-                },
-              },
-              {
-                checkObject: {
-                  name: 'CI_SELECT_TAW_BYBUF',
-                  content: {
-                    category: { name: 'CI_PERFORMANCE' },
-                    implementingClass: { name: 'CL_CI_TEST_SELECT_TAW_BYBUF' },
-                  },
-                },
-              },
-            ],
-          },
-          {
-            checkCategoryObject: {
-              name: 'ZEXAMPLE_CI_CATEGORY',
-              description: 'Example custom category',
-            },
-            check: [
-              {
-                checkObject: {
-                  name: 'ZEXAMPLE_CI_CHECK',
-                  content: {
-                    category: { name: 'ZEXAMPLE_CI_CATEGORY' },
-                    implementingClass: { name: 'ZEXAMPLE_CL_CHECK_IMPL' },
-                  },
-                },
-              },
-            ],
-          },
-          {
-            // Malformed entry: no category name, no checks
-            checkCategoryObject: { description: 'Broken entry' },
-            check: [],
-          },
-        ],
-      },
-    },
-  };
+/** Parse the sanitized live form-template fixture through the real schema. */
+async function formTemplateDocument(): Promise<FormTemplateDocument> {
+  const xml = await fixtures.atc.formtemplate.load();
+  return chkvFormTemplate.parse(xml) as FormTemplateDocument;
 }
 
 function finding(
@@ -118,9 +65,9 @@ function finding(
 }
 
 describe('parseCheckCategoryIndex', () => {
-  it('maps implementing classes to category names', () => {
-    const index = parseCheckCategoryIndex(formTemplateDocument());
-    assert.equal(index.size, 3);
+  it('maps implementing classes to category names from the real fixture shape', async () => {
+    const index = parseCheckCategoryIndex(await formTemplateDocument());
+    assert.equal(index.size, 6);
     assert.equal(index.get('CL_CI_TEST_SELECT_TAW_A'), 'CI_PERFORMANCE');
     assert.equal(index.get('CL_CI_TEST_SELECT_TAW_BYBUF'), 'CI_PERFORMANCE');
     assert.equal(index.get('ZEXAMPLE_CL_CHECK_IMPL'), 'ZEXAMPLE_CI_CATEGORY');
@@ -173,10 +120,32 @@ describe('fetchCheckCategoryIndex', () => {
           },
         },
       },
+      async readTextBounded() {
+        return '<h3>Appl. Comp. Check / Check Class / Message Code</h3><p>ZEXAMPLE / ZEXAMPLE_CL_CHECK_IMPL / 001</p>';
+      },
     };
     const index = await fetchCheckCategoryIndex(client, 'ZCUSTOM_VARIANT');
-    assert.equal(index.get('CL_CI_TEST_SELECT_TAW_A'), 'CI_PERFORMANCE');
+    assert.equal(index.get('ZEXAMPLE_CL_CHECK_IMPL'), 'ZEXAMPLE_CI_CATEGORY');
     assert.deepEqual(requested, ['ZCUSTOM_VARIANT']);
+
+    const findings: Array<{
+      checkId: string;
+      documentationUri: string;
+      checkCategory?: string;
+    }> = [
+      {
+        checkId: '2C3E62BB1A9457158CC55162E1BF7932',
+        documentationUri:
+          '/sap/bc/adt/documentation/atc/documents/itemid/ZCUSTOM/index/1',
+      },
+    ];
+    const bridged = await resolveCategoriesViaDocumentation(
+      client,
+      findings,
+      index,
+    );
+    assert.equal(bridged, 1);
+    assert.equal(findings[0].checkCategory, 'ZEXAMPLE_CI_CATEGORY');
   });
 
   it('never throws: client failures return an empty index', async () => {
@@ -202,8 +171,8 @@ describe('fetchCheckCategoryIndex', () => {
 });
 
 describe('enrichFindingsWithCategories', () => {
-  it('enriches findings with known checkIds and skips unknown ones', () => {
-    const index = parseCheckCategoryIndex(formTemplateDocument());
+  it('enriches findings with known checkIds and skips unknown ones', async () => {
+    const index = parseCheckCategoryIndex(await formTemplateDocument());
     const findings = [
       finding('CL_CI_TEST_SELECT_TAW_A'),
       finding('CL_UNKNOWN_CHECK'),
@@ -216,8 +185,8 @@ describe('enrichFindingsWithCategories', () => {
     assert.equal(findings[2].checkCategory, 'ZEXAMPLE_CI_CATEGORY');
   });
 
-  it('enriches a result in place', () => {
-    const index = parseCheckCategoryIndex(formTemplateDocument());
+  it('enriches a result in place', async () => {
+    const index = parseCheckCategoryIndex(await formTemplateDocument());
     const result: AtcResult = {
       checkVariant: 'DEFAULT',
       totalFindings: 1,
@@ -373,7 +342,7 @@ describe('formatters', () => {
     };
     enrichResultWithCategories(
       result,
-      parseCheckCategoryIndex(formTemplateDocument()),
+      parseCheckCategoryIndex(await formTemplateDocument()),
     );
 
     await outputGitLabCodeQuality(result, output);
@@ -400,7 +369,7 @@ describe('formatters', () => {
     };
     enrichResultWithCategories(
       result,
-      parseCheckCategoryIndex(formTemplateDocument()),
+      parseCheckCategoryIndex(await formTemplateDocument()),
     );
 
     await outputSarifReport(result, output);

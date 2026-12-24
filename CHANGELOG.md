@@ -1,3 +1,56 @@
+## 0.4.208 (2026-12-24)
+
+### 🩹 Fixes
+
+- **deps:** patch vite development server vulnerability ([#588](https://github.com/abapify/adt-cli/pull/588))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
+## 0.4.207 (2026-12-22)
+
+### 🩹 Fixes
+
+- **adt-schemas:** constrain XSD normalization root ([#586](https://github.com/abapify/adt-cli/pull/586))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
+## 0.4.206 (2026-12-22)
+
+### 🚀 Features
+
+- **services:** add hosted control-plane reference service ([#584](https://github.com/abapify/adt-cli/pull/584))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
+## 0.4.205 (2026-12-19)
+
+### 🩹 Fixes
+
+- **adk,abapgit,flow:** materialize packageless R3TR/DMEE flat at src/<name>.dmee.xml ([#585](https://github.com/abapify/adt-cli/pull/585))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
+## 0.4.204 (2026-12-17)
+
+### 🚀 Features
+
+- **services:** add deployment validation workflow ([#581](https://github.com/abapify/adt-cli/pull/581))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.203 (2026-12-16)
 
 ### 🚀 Features

@@ -9,12 +9,16 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
-import type { FileTree } from '@abapify/adt-plugin';
+import type { FileTree, ImportContext } from '@abapify/adt-plugin';
 import { getHandler } from '../../src/lib/handlers/base.ts';
 import '../../src/lib/handlers/objects/index.ts';
 import { formatDmeeXml } from '../../src/lib/handlers/objects/dmee.ts';
 import { abapgitFormatPlugin } from '../../src/lib/format-plugin.ts';
+import { abapGitPlugin } from '../../src/lib/abapgit.ts';
 import { deserialize } from '../../src/lib/deserializer.ts';
 
 const SINGLE_LINE_XML =
@@ -88,6 +92,72 @@ function dmeeObject(xmlContent: string = SINGLE_LINE_XML) {
     },
   } as never;
 }
+
+describe('DMEE format.import package resolution', () => {
+  for (const folderLogic of ['full', 'prefix'] as const) {
+    it(`materializes a packageless DMEE flat at the src root with folderLogic=${folderLogic}`, async () => {
+      const target = mkdtempSync(join(tmpdir(), 'abapgit-dmee-import-'));
+      try {
+        const resolvedPackages: string[] = [];
+        const context: ImportContext = {
+          resolvePackagePath: async (packageName) => {
+            resolvedPackages.push(packageName);
+            return [packageName];
+          },
+          formatOptions: { folderLogic },
+        };
+        const imported = await abapGitPlugin.format.import(
+          {
+            name: 'PAYMZ_DEMO_XML_CT',
+            type: 'DMEE',
+            package: '',
+            dataSync: {
+              name: 'PAYMZ_DEMO_XML_CT',
+              type: 'DMEE',
+              treeType: 'PAYM',
+              treeId: 'Z_DEMO_XML_CT',
+              xmlContent: SINGLE_LINE_XML,
+            },
+          } as never,
+          target,
+          context,
+        );
+        assert.equal(
+          imported.success,
+          true,
+          imported.errors?.join(', ') ?? 'Import failed',
+        );
+        assert.deepEqual(
+          imported.filesCreated.map((file) => file.slice(target.length + 1)),
+          [join('src', 'paymz_demo_xml_ct.dmee.xml')],
+        );
+        assert.equal(
+          existsSync(join(target, 'src/paymz_demo_xml_ct.dmee.xml')),
+          true,
+        );
+        assert.equal(
+          existsSync(
+            join(target, 'src/paymz_demo_xml_ct/paymz_demo_xml_ct.dmee.xml'),
+          ),
+          false,
+          'nested src/<name>/<name>.dmee.xml must not be produced',
+        );
+        assert.equal(
+          resolvedPackages.length,
+          0,
+          `resolvePackagePath must not be called, got: ${resolvedPackages.join(', ')}`,
+        );
+        assert.equal(
+          resolvedPackages.includes('PAYMZ_DEMO_XML_CT'),
+          false,
+          'the object name must never be invented as a package',
+        );
+      } finally {
+        rmSync(target, { recursive: true, force: true });
+      }
+    });
+  }
+});
 
 describe('DMEE abapGit handler', () => {
   it('is registered for type "DMEE"', () => {

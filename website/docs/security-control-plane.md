@@ -5,9 +5,12 @@ description: Proposed ARC-style hosted operator governance layer for server ceil
 
 # Hosted operator control plane design
 
-This page describes a **proposed future control plane**. It is a product and
-trust design, not an implemented hosted service and not a production-deployment
-claim. No runtime implementation is added by the design slice.
+This page describes the hosted operator control-plane trust design and the
+**local reference implementation now present in this repository**. The
+implementation is evidence for narrow service contracts and operator flows; it
+is not a production hosted service, production hardening validation, SAP BTP or
+XSUAA integration, HA/DR proof, compliance evidence, or a multi-tenant SaaS
+isolation claim.
 
 The current repository already has meaningful local controls: a shared
 write-policy evaluator, MCP read-only-safe write enforcement, exact static
@@ -20,10 +23,131 @@ surface. Those controls are documented in the [security posture](/security),
 [REST API and OpenAPI](/rest-api), and
 [compatibility evidence](/compatibility) pages.
 
-What does **not** exist today is a hosted ARC-style operator governance plane
-that centrally manages all of those controls across deployments. This page is
-the design boundary for closing that gap later without overstating current
-behavior.
+What still does **not** exist is a production hosted ARC-style operator
+governance plane that centrally manages all of those controls across live
+deployments. The implemented reference service is deliberately narrower than
+that target design.
+
+## Implemented local reference behavior
+
+`@abapify/adt-services` contains a transport-independent hosted control-plane
+service core. It supports strict signed-bundle publication, artifact
+inspection, activation assignment in control-plane reference state, runtime
+enrollment, instance-credential-authenticated heartbeats and recovery
+observations, recovery posture reconciliation, deterministic operator backup
+export, restore rehearsal, explicit restore, redacted support/status evidence,
+and additive best-effort audit evidence through the existing audit seam.
+Authorization uses injected typed operator identity with tenant bindings and
+separated roles; operation bodies are never accepted as operator identity,
+role, tenant, credential, or permission evidence. Local persistence is the
+bounded atomic single-process JSON reference store. Independently constructed
+service instances sharing one store must be exposed through one serialized
+logical writer; the reference HTTP adapter provides that serialization, while
+distributed or multi-writer authority remains unclaimed.
+
+`@abapify/adt-server` exposes those operations only when explicit
+`controlPlane` server configuration is supplied. Without that configuration
+control-plane paths return unavailable/not-found behavior rather than opening
+an unauthenticated surface. The HTTP adapter is intentionally thin: deployment
+configuration supplies a service-core factory and an operator authentication
+hook, while validation, tenant/role authorization, mutation, recovery,
+backup/restore, and audit semantics remain in the service core. Control-plane
+operator authentication is independent of the existing boolean REST bearer
+surface rather than implicitly inherited from it. The adapter
+adds a bounded JSON body cap, a process-local fixed-window admission limit,
+and serialized bounded execution for this reference API.
+
+Implemented versioned HTTP routes are:
+
+- `GET /v1/control-plane/status` — redacted support/status evidence for a
+  `support_reader` operator;
+- `POST /v1/control-plane/bundles` — publication by a `bundle_publisher`;
+- `GET /v1/control-plane/bundles/{artifactDigest}` — redacted artifact
+  inspection by a `support_reader`;
+- `POST /v1/control-plane/activation-assignments` — reference-state
+  activation assignment by an `activation_manager`;
+- `POST /v1/control-plane/enrollments` — enrollment administration by an
+  `enrollment_admin`;
+- `POST /v1/control-plane/heartbeats` and
+  `POST /v1/control-plane/recovery-observations` — runtime-instance evidence
+  authenticated by the enrolled instance credential in the service core;
+- `GET /v1/control-plane/recovery-posture` — posture reads by a
+  `recovery_observer`;
+- `POST /v1/control-plane/backups:export` and
+  `POST /v1/control-plane/restore-rehearsals` — backup-operator export and
+  validation-only rehearsal;
+- `POST /v1/control-plane/restores` — explicit restore by an `operator_admin`
+  because restore replaces cross-domain enrollment and activation evidence.
+
+Recovery reconciliation distinguishes `matches-authority`,
+`not-current-authority`, `unknown-higher-generation`, `digest-conflict`,
+`generation-gap`, and `expired-lease`. A published but unassigned artifact is
+never current authority; only the newest explicit activation assignment can
+match authority. Expired activation evidence remains historical evidence but is
+not exposed as current assignment and cannot match current authority.
+
+The reference abuse bounds are independent ceilings, not a capacity guarantee:
+contract input is limited to 16 retained bundle artifacts, 256 items per
+operational collection, 12 JSON levels, 4096 JSON nodes, and 256-byte strings.
+Persisted operational state reserves 135 of those nodes for the deterministic
+backup envelope and worst-case artifact metadata duplication so every accepted
+valid state can also be rehearsed as its exported backup. The JSON store
+defaults to 1 MiB and is hard-capped at 16 MiB; HTTP JSON bodies default to 1
+MiB and are hard-capped at 4 MiB. At most four request bodies are read
+concurrently by default (hard-capped at 32), so incomplete body uploads cannot
+consume either unbounded memory or the serialized service-operation runner.
+Automatic heartbeat recovery telemetry is retained only within its collection
+bound, so an accepted lease renewal does not depend on evidence-ledger capacity
+and never evicts existing recovery evidence. At the bound the heartbeat response
+returns the observation explicitly labeled `not-retained-capacity-bound`.
+Direct recovery-observation recording fails closed at that collection bound
+rather than overwriting evidence. Operational heartbeat and activation ledgers
+retain bounded newest entries. Heartbeat replay rejection is therefore
+bounded best-effort idempotency evidence within the retained ledger, not
+indefinite anti-replay protection. The JSON store and backup digests are
+deterministic corruption/consistency evidence, not cryptographic
+authentication of the file or backup at rest. Operators must protect store and
+backup confidentiality and integrity through deployment custody. Instance and
+operator credentials must be independent cryptographically random high-entropy
+machine secrets; verifier digests are not password hashing and must not be
+used to protect reused or low-entropy passwords.
+
+The reference listener is plaintext HTTP like the rest of the local sidecar.
+Bind it to a trusted loopback/interface or place it behind a deployment-owned
+TLS-terminating authenticated proxy; direct remote plaintext exposure of
+operator bearer credentials or instance credentials is outside the validated
+boundary.
+
+Transport responses redact ordinary artifact inspection and publication output
+by omitting retained signed-bundle payloads. Enrollment transport receipts omit
+credential verifier digests. Backup export is different because the backup
+contract itself is an operator-confidential document that must retain signed
+bundle artifacts so restore can revalidate them; custody and confidentiality of
+that exported document remain operator-owned. Restore rehearsal revalidates
+artifact signatures with externally configured trust anchors. Active authority
+must also validate at rehearsal time; expired unassigned artifacts can remain
+anti-downgrade evidence without becoming authority. Restore also fails closed
+rather than replacing a newer enrolled instance credential with an older
+rotated-out credential, erasing current enrollment anti-resurrection evidence,
+rolling back a heartbeat lease, reactivating the same expired lease, or moving
+the newest activation assignment backward. No interface intentionally
+returns raw private keys, signing secrets, bearer tokens, operator credentials,
+raw instance credentials, mounted file paths, or credential values in responses
+or errors. Authentication and tenant/role failures use bounded uniform HTTP
+failures and do not reveal unrelated resource existence.
+
+These are exact non-claims for the implemented reference behavior:
+
+- no production hardening or production hosted-service validation;
+- no validated multi-tenant SaaS isolation, including identical-anchor
+  operator misconfiguration;
+- no HA/DR, disaster-recovery, compliance, or certification evidence;
+- no live SAP, SAP BTP, XSUAA, or live-deployment evidence;
+- no KMS/HSM, signing-key custody, or production backup execution;
+- no distributed exact quota, distributed exact control-plane authority, or
+  cross-process persistence safety;
+- activation assignment is control-plane reference-state administration, not
+  proof of direct runtime mutation.
 
 ## Current state versus proposed state
 
@@ -352,7 +476,66 @@ events that were never captured.
 Validated operation means an operator can inspect evidence for exactly what
 was checked. It does not mean live SAP/BTP evidence exists today.
 
-The proposed deployment flow is:
+A local phase-5 workflow implementation now exists in
+`@abapify/adt-services` through
+`runControlPlaneDeploymentValidationWorkflow` and
+`runControlPlaneRollbackValidationWorkflow`. It composes the existing strict
+bundle validator and atomic `ControlPlaneBundleRuntime.activateBundle` path;
+it does not introduce a hosted control-plane service or operator console.
+Preflight validation is non-mutating. Canary/rollback rehearsal uses an
+isolated in-memory runtime clone and is explicitly mock/deployment-rehearsal
+evidence. Production mutation occurs only after the fail-closed activation
+gate and only through the existing atomic runtime activation behavior. Signed
+required validation gates are operation-aware: a gate the selected deployment
+or rollback operation cannot truthfully produce fails closed, and rollback
+metadata cannot enter the deployment canary path. Activation remains bound to
+the immutable candidate/evidence snapshot that passed rehearsal; evidence that
+cannot be represented consistently as cloneable contract data fails before
+rehearsal rather than passing preflight and failing only at commit. One
+runtime reference captured at workflow entry serves rehearsal, activation,
+postflight, and audit evidence. Activation
+and postflight stages are explicitly `local_runtime` evidence, not
+static offline proof or live-service health. Postflight receipts expose actual
+process-local artifact, authority or safe-baseline, audit-capture, and
+rollback-availability evidence; authority evidence is refreshed after
+postflight hooks and carries its process-local `authorityObservedAt`
+observation boundary, missing core evidence is explicit, and authority-read
+failure after mutation preserves the real no-undo boundary rather than becoming
+green. Typed rehearsal hooks
+can inject
+canary, postflight, and rollback-rehearsal failures for local testing. Their
+registrations are copied into frozen validated entries before callbacks run;
+callers do not need to freeze registration objects themselves. Hook results
+must be closed synchronous data shapes; malformed or asynchronous results are
+invalid evidence, never pass evidence. Their
+failure evidence is classified and bounded, and it is never production health
+or live SAP evidence.
+
+The workflow report contract is
+`control-plane-deployment-validation-workflow/v1`. It is strict,
+machine-checkable canonical JSON evidence with artifact generations, digests,
+schema versions, per-stage status/failure classifications, evidence classes,
+expiry/non-repeatability caveats, optional operator environment fingerprint,
+and fixed non-claims. Strict validation rejects accessor/non-data properties
+and keeps hostile nested input within an explicit traversal budget before
+canonicalization. It omits raw bundle payloads, source, credentials,
+URLs, arbitrary tool input, unverified principal claims, and hook exception
+text. When the runtime audit capture hook is configured, the workflow uses
+the existing deployment-validation audit actions `preflight`, `canary`,
+`postflight`, and `rollback_rehearsal`; capture failure remains explicit
+best-effort local evidence and never changes activation or rollback authority
+decisions.
+
+Rollback remains rehearsal-first and monotonic: only a newly issued
+higher-generation rollback bundle validated against external unexpired
+last-known-good pins may activate. The public rollback runtime entry itself
+also rejects bundles without rollback target metadata before mutation. A
+superseded generation is never
+reactivated directly, expired last-known-good privilege is never resurrected,
+and rollback affects future control-plane admissions only. It does not undo
+SAP mutations, transport changes, object writes, or external side effects.
+
+The target deployment flow remains:
 
 1. **Preflight** — validate schemas, signatures, monotonic generations,
    expiry, ceiling bounds, role/quota references, active-surface membership,
@@ -387,8 +570,9 @@ proof.
 
 ## Implementation phases
 
-The design is intentionally split into independently verifiable slices. These
-are future implementation phases, not completed work:
+The design is intentionally split into independently verifiable slices. Early
+local/runtime contract slices now exist, but the hosted-service and live SAP/BTP
+phases remain future work:
 
 1. Preserve and inventory the current merged baseline.
 2. Build offline contract schemas, canonical serialization, signed-bundle
@@ -400,12 +584,15 @@ are future implementation phases, not completed work:
 4. Implement governed quota accounting adapters with strict and bounded
    approximation modes, reconciliation, retry/cancellation tests, and
    multi-instance exposure evidence.
-5. Integrate control-plane audit payloads after the centralized audit pipeline
-   verifier/exporter phases exist.
+5. Integrate control-plane audit payloads at real local runtime seams; the
+   current implementation remains best-effort local evidence, not centralized
+   production audit.
 6. Implement deployment preflight/canary/postflight/rollback tooling and
-   operator-visible reports.
+   operator-visible reports; the current implementation is the local/mock
+   workflow described above, without a hosted operator surface.
 7. Implement a narrow reference hosted control-plane service and prove its
-   deployment operations before considering multi-tenant SaaS hardening.
+   deployment operations before considering multi-tenant SaaS hardening. This
+   remains future work.
 8. Validate SAP BTP/XSUAA/Destination Service/Cloud Connector/principal
    propagation only when official documentation, credentials, security review,
    and a live validation environment exist.

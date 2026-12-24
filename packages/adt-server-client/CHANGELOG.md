@@ -1,3 +1,30 @@
+## 0.4.208 (2026-12-24)
+
+This was a version bump only for adt-server-client to align it with other projects, there were no code changes.
+
+## 0.4.207 (2026-12-22)
+
+This was a version bump only for adt-server-client to align it with other projects, there were no code changes.
+
+## 0.4.206 (2026-12-22)
+
+### 🚀 Features
+
+- **services:** add hosted control-plane reference service ([#584](https://github.com/abapify/adt-cli/pull/584))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
+## 0.4.205 (2026-12-19)
+
+This was a version bump only for adt-server-client to align it with other projects, there were no code changes.
+
+## 0.4.204 (2026-12-17)
+
+This was a version bump only for adt-server-client to align it with other projects, there were no code changes.
+
 ## 0.4.203 (2026-12-16)
 
 This was a version bump only for adt-server-client to align it with other projects, there were no code changes.
