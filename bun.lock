@@ -609,7 +609,7 @@
     },
     "tools/p2-cli": {
       "name": "@abapify/p2-cli",
-      "version": "0.4.26",
+      "version": "0.5.1",
       "bin": {
         "p2": "./dist/cli.mjs",
       },
