@@ -3739,17 +3739,17 @@ describe('buildTransportSourceManifest', () => {
       );
       mockResolution(
         objects,
-        objects.map(() => 'S0DK958193'),
-        ['S0DK958193'],
+        objects.map(() => 'DEVK958193'),
+        ['DEVK958193'],
       );
-      const head = version('00002', 0, ['S0DK958193']);
-      const base = version('00001', 1, ['S0DK958000']);
+      const head = version('00002', 0, ['DEVK958193']);
+      const base = version('00001', 1, ['DEVK958000']);
       const { ctx, readVersionSource } = contextWithVersions(
         vi.fn().mockResolvedValue([head, base]),
       );
 
       const manifest = await buildTransportSourceManifest(
-        ['S0DK958193'],
+        ['DEVK958193'],
         {},
         ctx,
       );
@@ -3778,7 +3778,7 @@ describe('buildTransportSourceManifest', () => {
             name,
             packageName: 'ZPACKAGE',
           },
-          sourceTransport: 'S0DK958193',
+          sourceTransport: 'DEVK958193',
           changeKind: 'modified',
           exact: true,
           base,
@@ -3969,9 +3969,9 @@ describe('buildTransportSourceManifest', () => {
       metadata: rootSourceMetadata(),
     });
     functionModuleObject('ZFG_PY_LEAN', 'ZFM_PY_LEAN_PAYMEDIUM_EVENT_21');
-    mockResolution([functionModule], ['S0DK955760'], ['S0DK955760']);
+    mockResolution([functionModule], ['DEVK955760'], ['DEVK955760']);
     const { ctx, quickSearch } = contextWithVersions(
-      vi.fn().mockResolvedValue([version('00001', 0, ['S0DK955760'])]),
+      vi.fn().mockResolvedValue([version('00001', 0, ['DEVK955760'])]),
     );
     // A same-named non-FUGR result (e.g. a program) appears before the
     // valid function-module result. The resolver must skip the non-FUGR
@@ -3992,7 +3992,7 @@ describe('buildTransportSourceManifest', () => {
       },
     });
     const manifest = await buildTransportSourceManifest(
-      ['S0DK955760'],
+      ['DEVK955760'],
       {},
       ctx,
     );
@@ -4044,11 +4044,11 @@ describe('buildTransportSourceManifest', () => {
     });
     mockResolution(
       functionModules,
-      ['S0DK955760', 'S0DK955760'],
-      ['S0DK955760'],
+      ['DEVK955760', 'DEVK955760'],
+      ['DEVK955760'],
     );
     const { ctx, quickSearch } = contextWithVersions(
-      vi.fn().mockResolvedValue([version('00001', 0, ['S0DK955760'])]),
+      vi.fn().mockResolvedValue([version('00001', 0, ['DEVK955760'])]),
     );
     quickSearch.mockImplementation(async ({ query }: { query: string }) => ({
       objectReferences: {
@@ -4062,7 +4062,7 @@ describe('buildTransportSourceManifest', () => {
     }));
 
     const manifest = await buildTransportSourceManifest(
-      ['S0DK955760'],
+      ['DEVK955760'],
       {},
       ctx,
     );
@@ -9920,7 +9920,7 @@ describe('function group metadata failure attribution', () => {
       factoryName: 'ZFG_MISSING',
       metadata: rootSourceMetadata(),
     });
-    mockResolution([functionModule], ['S0DK955760'], ['S0DK955760']);
+    mockResolution([functionModule], ['DEVK955760'], ['DEVK955760']);
     const { ctx, quickSearch } = contextWithVersions(vi.fn());
     quickSearch.mockResolvedValue({
       objectReferences: {
@@ -9937,7 +9937,7 @@ describe('function group metadata failure attribution', () => {
     );
 
     const manifest = await buildTransportSourceManifest(
-      ['S0DK955760'],
+      ['DEVK955760'],
       {},
       ctx,
     );

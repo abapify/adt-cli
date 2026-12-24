@@ -78,7 +78,7 @@ describe('legacy ImportService generic transport acquisition', () => {
   });
 
   it('names the aggregate transport scope in every sidecar for a bulk import', async () => {
-    const scope = ['S0DK958192', 'S0DK958193'];
+    const scope = ['DEVK958192', 'DEVK958193'];
     const ref = new AdkTransportObjectRef({ client: { adt: {} } } as never, {
       pgmid: 'R3TR',
       type: 'TOBJ',
@@ -98,7 +98,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     const { ImportService } =
       await import('../../../src/services/import/service');
     const result = await new ImportService().importTransport({
-      transportNumber: 's0dk958192, S0DK958193, s0dk958192',
+      transportNumber: 'devk958192, DEVK958193, devk958192',
       outputPath,
       format: 'abapgit',
       saveTrMetadata: true,
@@ -198,7 +198,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     const { ImportService } =
       await import('../../../src/services/import/service');
     const result = await new ImportService().importTransport({
-      transportNumber: 'S0DK958193',
+      transportNumber: 'DEVK958193',
       outputPath,
       format: 'abapgit',
       removeMissingObjects: true,
@@ -236,7 +236,7 @@ describe('legacy ImportService generic transport acquisition', () => {
       ['src/91000229.pdts.xml', 'src/zvim_di3_chkblnks.tobj.xml'].sort(),
     );
 
-    const metadataPath = join(outputPath, '.adt', 'tr', 'S0DK958193.json');
+    const metadataPath = join(outputPath, '.adt', 'tr', 'DEVK958193.json');
     const metadata = JSON.parse(await readFile(metadataPath, 'utf8')) as {
       import: {
         success: number;
@@ -248,7 +248,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     };
     expect(metadata.import).toMatchObject({
       format: 'abapgit',
-      transports: ['S0DK958193'],
+      transports: ['DEVK958193'],
       success: 2,
       skipped: 0,
       failed: 2,
@@ -313,7 +313,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     const { ImportService } =
       await import('../../../src/services/import/service');
     const result = await new ImportService().importTransport({
-      transportNumber: 'S0DK958193',
+      transportNumber: 'DEVK958193',
       outputPath,
       format: 'abapgit',
     });
@@ -375,7 +375,7 @@ describe('legacy ImportService generic transport acquisition', () => {
     const { ImportService } =
       await import('../../../src/services/import/service');
     const result = await new ImportService().importTransport({
-      transportNumber: 'S0DK958193',
+      transportNumber: 'DEVK958193',
       outputPath,
       format: 'abapgit',
     });
@@ -393,7 +393,7 @@ describe('legacy ImportService generic transport acquisition', () => {
 
   function setTransport(objects: AdkTransportObjectRef[]): void {
     const task = {
-      number: 'S0DK958193',
+      number: 'DEVK958193',
       owner: 'DEV',
       description: 'Saved task inventory',
       status: 'D',
@@ -401,7 +401,7 @@ describe('legacy ImportService generic transport acquisition', () => {
       objects,
     };
     mockTransportGet.mockResolvedValue({
-      number: 'S0DK958193',
+      number: 'DEVK958193',
       owner: 'DEV',
       description: 'Saved parent scope',
       status: 'D',
