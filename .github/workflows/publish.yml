@@ -359,7 +359,8 @@ jobs:
           done
           mkdir -p /tmp/scoped-publish-smoke && cd /tmp/scoped-publish-smoke
           npm init -y >/dev/null
-          npm install "$PACKAGE@$VERSION" --no-fund --no-audit --loglevel=error
+          npm install --package-lock-only --ignore-scripts "$PACKAGE@$VERSION" --no-fund --no-audit --loglevel=error
+          npm ci --ignore-scripts --no-fund --no-audit --loglevel=error
           test -d "node_modules/$PACKAGE/dist"
           BIN_NAME=$(node -e '
             const path = require("node:path");
