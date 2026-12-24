@@ -91,7 +91,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "8.70.0",
     "verdaccio": "6.10.3",
-    "vite": "8.2.4",
+    "vite": "8.4.6",
     "vitest": "^4.1.12",
     "@nx/devkit": "24.0.2"
   },
