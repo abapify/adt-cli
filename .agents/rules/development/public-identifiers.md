@@ -35,8 +35,12 @@ is the only reliable control — deletion does not un-leak.
 - **Review (strict):** `REVIEW.md` lists real-world identifiers as a
   non-negotiable gate — reviewers must reject any diff containing them and
   require `DEVK` replacements before re-review.
-- **CI:** the identifier scrub scan runs over the tracked tree; a red scan
-  blocks merge. Extend the scan patterns instead of weakening them.
+- **CI (planned):** no identifier scrub scan is wired into CI yet — until it
+  lands, a red scan cannot block a merge and enforcement is review-time only.
+  Wire the scan into CI as a follow-up, and never weaken its patterns.
+- **Local:** where installed, a pre-push identifier scan (husky hook +
+  scrub script) guards local pushes. Treat it as a convenience on individual
+  machines, not a repository guarantee.
 - **Agents:** when writing tests or fixtures, derive identifiers from the
   `DEVK958193`-style examples already used in the test suite. If an existing
   fixture uses a non-`DEVK` sid, replace it in the same change instead of
