@@ -1,3 +1,14 @@
+## 0.4.208 (2026-12-24)
+
+### 🩹 Fixes
+
+- **deps:** patch vite development server vulnerability ([#588](https://github.com/abapify/adt-cli/pull/588))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.207 (2026-12-22)
 
 ### 🩹 Fixes
