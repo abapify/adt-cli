@@ -24,8 +24,11 @@ exclude_paths:
 engines:
   csslint:
     exclude_paths:
-      # CSSLint does not support CSS custom properties used by Docusaurus/Infima
+      # CSSLint does not support CSS custom properties, modern grid/flex syntax,
+      # or custom-property color values used by Docusaurus/Infima CSS modules.
       - 'website/src/css/custom.css'
+      - 'website/src/pages/index.module.css'
+      - 'website/src/pages/comparison.module.css'
   eslint-8:
     exclude_paths:
       # eslint-plugin-security-node crashes the whole Codacy ESLint container on
