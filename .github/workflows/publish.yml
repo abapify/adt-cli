@@ -26,10 +26,6 @@ on:
         required: false
         default: true
         type: boolean
-      publish_project:
-        description: 'Optional single Nx project to publish directly'
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       version:
@@ -97,8 +93,10 @@ jobs:
           ./node_modules/.bin/nx show project "$PROJECT" --json > /tmp/publish-project.json
           node <<'EOF'
           const fs = require('node:fs');
-          const project = require('/tmp/publish-project.json');
-          const pkg = require(`${process.cwd()}/${project.root}/package.json`);
+          const project = JSON.parse(fs.readFileSync('/tmp/publish-project.json', 'utf8'));
+          const pkg = JSON.parse(
+            fs.readFileSync(`${process.cwd()}/${project.root}/package.json`, 'utf8'),
+          );
           const sections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
           const internal = sections.flatMap((section) =>
             Object.keys(pkg[section] ?? {}).filter((dep) => dep.startsWith('@abapify/')),
@@ -176,10 +174,6 @@ jobs:
           cat "$NPM_CONFIG_USERCONFIG" 2>/dev/null || echo "(no userconfig file)"
           echo "--- repo .npmrc ---"
           cat .npmrc
-          echo "--- OIDC token preview ---"
-          token=$(curl -sSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | jq -r .value)
-          echo "$token" | cut -d. -f2 | base64 -d 2>/dev/null | jq '{iss, sub, workflow, workflow_ref, job_workflow_ref, repository, ref}'
 
       - name: Build packages
         # `nx release publish` already builds via the nx-release-publish
@@ -359,8 +353,18 @@ jobs:
           done
           mkdir -p /tmp/scoped-publish-smoke && cd /tmp/scoped-publish-smoke
           npm init -y >/dev/null
-          npm install --package-lock-only --ignore-scripts "$PACKAGE@$VERSION" --no-fund --no-audit --loglevel=error
-          npm ci --ignore-scripts --no-fund --no-audit --loglevel=error
+          for i in $(seq 1 15); do
+            if npm install --package-lock-only --ignore-scripts "$PACKAGE@$VERSION" --no-fund --no-audit --loglevel=error &&
+               npm ci --ignore-scripts --no-fund --no-audit --loglevel=error; then
+              break
+            fi
+            if [ "$i" = "15" ]; then
+              echo "scoped smoke install still failing after 15 attempts" >&2
+              exit 1
+            fi
+            echo "scoped smoke install attempt $i failed, retrying in 30s"
+            sleep 30
+          done
           test -d "node_modules/$PACKAGE/dist"
           BIN_NAME=$(node -e '
             const path = require("node:path");
