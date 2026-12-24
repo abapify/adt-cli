@@ -1,3 +1,7 @@
+## 0.4.209 (2026-12-24)
+
+This was a version bump only for @abapify/adt-client to align it with other projects, there were no code changes.
+
 ## 0.4.208 (2026-12-24)
 
 This was a version bump only for @abapify/adt-client to align it with other projects, there were no code changes.

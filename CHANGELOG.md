@@ -1,3 +1,15 @@
+## 0.4.209 (2026-12-24)
+
+### 🩹 Fixes
+
+- **infra:** resolve scanner findings in devcontainer and css ([#589](https://github.com/abapify/adt-cli/pull/589))
+- **p2-cli:** prepare patched 0.5.1 security release ([#595](https://github.com/abapify/adt-cli/pull/595))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.208 (2026-12-24)
 
 ### 🩹 Fixes
