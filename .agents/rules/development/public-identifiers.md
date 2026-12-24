@@ -17,7 +17,10 @@ All test fixtures, test files, scripts, docs, examples, and commit messages use
 - System sid: `DEV`
 - Transport numbers: `DEVK` + 6 digits (e.g. `DEVK958193`)
 - Task/subtask numbers: same pattern under their transport
-- Client numbers: `100` (the SAP default demo client)
+- Client numbers: `100` (the SAP default demo client); `200` is allowed as a
+  second synthetic client for tests that need distinguishable clients (e.g.
+  override assertions). Never use a client that exists in a real landscape.
+- Hostnames: `dev.example.com` (or `<purpose>.example.com`)
 
 Only `DEV`/`DEVK` is allowed. **Any other sid-like prefix is forbidden** — do
 not document, enumerate, or "test" other prefixes either: naming a real prefix
