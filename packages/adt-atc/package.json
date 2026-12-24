@@ -31,6 +31,10 @@
     "@abapify/adt-plugin": "0.4.208",
     "chalk": "^5.3.0"
   },
+  "devDependencies": {
+    "@abapify/adt-fixtures": "0.4.208",
+    "@abapify/adt-schemas": "0.4.208"
+  },
   "module": "./dist/index.mjs",
   "repository": {
     "type": "git",

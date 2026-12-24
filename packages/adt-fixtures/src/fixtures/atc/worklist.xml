@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Source: GET /sap/bc/adt/atc/worklists/{id}?includeExemptedFindings=false -->
-<!-- Sanitized: worklist ID, transport ID, usernames anonymized -->
+<!-- Sanitized: worklist ID, transport ID, usernames anonymized; finding checkIds replaced with deterministic GUID-shaped placeholders preserving the live worklist shape -->
 <atcworklist:worklist
   xmlns:atcworklist="http://www.sap.com/adt/atc/worklist"
   atcworklist:id="0A7425B8447B1FE0B782885C456468EE"
@@ -54,7 +54,7 @@
           atcfinding:processor="TESTUSER"
           atcfinding:lastChangedBy="TESTUSER"
           atcfinding:priority="3"
-          atcfinding:checkId="CL_CI_TEST_SELECT"
+          atcfinding:checkId="005056A509B11EEC9A8A1234567890AB"
           atcfinding:checkTitle="Analysis of WHERE Condition for SELECT"
           atcfinding:messageId="001"
           atcfinding:messageTitle="Table SFLIGHT: No WHERE condition"
@@ -69,7 +69,7 @@
           atcfinding:processor="TESTUSER"
           atcfinding:lastChangedBy="TESTUSER"
           atcfinding:priority="3"
-          atcfinding:checkId="CL_CI_TEST_SELECT_STAR"
+          atcfinding:checkId="005056A509B11EEC9A8A1234567890AC"
           atcfinding:checkTitle="Search problematic SELECT * statements"
           atcfinding:messageId="002"
           atcfinding:messageTitle="Existence check. No fields used"

@@ -20,6 +20,12 @@
   "references": [
     {
       "path": "../adt-plugin"
+    },
+    {
+      "path": "../adt-schemas"
+    },
+    {
+      "path": "../adt-fixtures"
     }
   ]
 }
