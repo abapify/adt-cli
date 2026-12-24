@@ -10,6 +10,13 @@ These rules must always be observed when reviewing or contributing to `abapify/a
 - `bunx nx lint` produces no errors and auto-fixes are applied.
 - `bunx nx format:write` is run before every commit; `bunx nx format:check` passes before push.
 - No secrets, credentials, tokens, or `.env` files are committed.
+- **No real-world SAP identifiers** — system sids, transport numbers, or task
+  numbers — anywhere in the diff (tests, fixtures, scripts, docs, commit
+  messages). Test and script files must use only neutral `DEV`/`DEVK`-prefixed
+  placeholders (`DEVK958193`-style, per
+  [`.agents/rules/development/public-identifiers.md`](.agents/rules/development/public-identifiers.md)).
+  This is a hard review blocker: reject the PR and require replacement with
+  `DEVK` placeholders before re-review — do not approve with a follow-up TODO.
 - No `any` type or reflection-based lazy attribute access without a documented reason and a TODO linking to a cleanup issue.
 
 ## Dependencies and CI

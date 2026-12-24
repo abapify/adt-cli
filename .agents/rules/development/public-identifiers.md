@@ -1,0 +1,50 @@
+---
+trigger: always_on
+description: Neutral identifiers only — all test fixtures, tests, scripts, docs and examples must use DEV/DEVK-prefixed SAP system ids and transport numbers; real-world sids are forbidden in the repository.
+---
+
+# Public Identifier Policy (Neutral DEV Sids Only)
+
+**Never commit real-world SAP system identifiers** — system sids, transport
+numbers, task numbers, hostnames, or client numbers that exist (or existed) in
+any real landscape — into this repository, in any file type.
+
+## Required convention
+
+All test fixtures, test files, scripts, docs, examples, and commit messages use
+**neutral `DEV`/`DEVK`-prefixed placeholders** only:
+
+- System sid: `DEV`
+- Transport numbers: `DEVK` + 6 digits (e.g. `DEVK958193`)
+- Task/subtask numbers: same pattern under their transport
+- Client numbers: `100` (the SAP default demo client)
+
+Only `DEV`/`DEVK` is allowed. **Any other sid-like prefix is forbidden** — do
+not document, enumerate, or "test" other prefixes either: naming a real prefix
+in a rule, comment, or fixture is itself a leak.
+
+## Why
+
+A past incident shipped real transport numbers inside public test fixtures.
+Removing them later required a sanitization PR **and** a history-purge request,
+and the strings remain reachable in old tags forever. Prevention at write time
+is the only reliable control — deletion does not un-leak.
+
+## Enforcement
+
+- **Review (strict):** `REVIEW.md` lists real-world identifiers as a
+  non-negotiable gate — reviewers must reject any diff containing them and
+  require `DEVK` replacements before re-review.
+- **CI:** the identifier scrub scan runs over the tracked tree; a red scan
+  blocks merge. Extend the scan patterns instead of weakening them.
+- **Agents:** when writing tests or fixtures, derive identifiers from the
+  `DEVK958193`-style examples already used in the test suite. If an existing
+  fixture uses a non-`DEVK` sid, replace it in the same change instead of
+  copying it forward.
+
+## Quick self-check before committing
+
+Scan your staged diff for sid-like strings (`XXK999999` where `XX` is not
+`DEV`-derived, `XX999999` system-style ids, real hostnames). Anything that
+looks like it came from a real system gets replaced with the neutral
+convention above before the commit is created.
