@@ -37,6 +37,10 @@ on:
         required: false
         default: true
         type: boolean
+      publish_project:
+        description: 'Optional single Nx project to publish directly (for example p2-cli)'
+        required: false
+        type: string
 
 jobs:
   publish:
@@ -71,6 +75,41 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Resolve publish scope
+        id: scope
+        env:
+          PUBLISH_PROJECT_INPUT: ${{ inputs.publish_project }}
+        run: |
+          PROJECT="$PUBLISH_PROJECT_INPUT"
+          if [ -z "$PROJECT" ]; then
+            echo 'project=' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$PROJECT" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "invalid publish_project: $PROJECT" >&2
+            exit 1
+          fi
+          ./node_modules/.bin/nx show project "$PROJECT" --json > /tmp/publish-project.json
+          node <<'EOF'
+          const fs = require('node:fs');
+          const project = JSON.parse(fs.readFileSync('/tmp/publish-project.json', 'utf8'));
+          const pkg = JSON.parse(
+            fs.readFileSync(`${process.cwd()}/${project.root}/package.json`, 'utf8'),
+          );
+          const sections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+          const internal = sections.flatMap((section) =>
+            Object.keys(pkg[section] ?? {}).filter((dep) => dep.startsWith('@abapify/')),
+          );
+          if (internal.length > 0) {
+            console.error(`${pkg.name} cannot use publish_project because it has internal dependencies: ${internal.join(', ')}`);
+            process.exit(1);
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `project=${project.name}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `package_name=${pkg.name}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `package_version=${pkg.version}\n`);
+          EOF
+        shell: bash
 
       - name: Override @abapify scope registry for npmjs publishing
         # The repo-level .npmrc is shaped for CI CONSUMERS of the package
@@ -135,27 +174,37 @@ jobs:
           cat "$NPM_CONFIG_USERCONFIG" 2>/dev/null || echo "(no userconfig file)"
           echo "--- repo .npmrc ---"
           cat .npmrc
-          echo "--- OIDC token preview ---"
-          token=$(curl -sSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=npm:registry.npmjs.org" | jq -r .value)
-          echo "$token" | cut -d. -f2 | base64 -d 2>/dev/null | jq '{iss, sub, workflow, workflow_ref, job_workflow_ref, repository, ref}'
 
-      - name: Build all packages
+      - name: Build packages
         # `nx release publish` already builds via the nx-release-publish
         # target's `dependsOn: ["build"]`, but we build explicitly so the
         # pack-check gate below has real artifacts to inspect — and so a
         # future config drift can never again ship package.json + README
         # only tarballs (see @abapify/*@0.3.5/0.3.6, which went out empty).
-        run: ./node_modules/.bin/nx run-many -t build
+        run: |
+          if [ -n "$PUBLISH_PROJECT" ]; then
+            ./node_modules/.bin/nx run "$PUBLISH_PROJECT:build"
+          else
+            ./node_modules/.bin/nx run-many -t build
+          fi
         shell: bash
+        env:
+          PUBLISH_PROJECT: ${{ steps.scope.outputs.project }}
 
       - name: Preflight npm trusted publishing checks
         # --require-existing: OIDC trusted publishing cannot create a
         #   package — anything absent from npm must be bootstrapped first
         #   (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
         # --pack-check: `npm pack --dry-run` must contain dist/ files.
-        run: ./node_modules/.bin/nx run-many -t npm-trust-check --require-existing --pack-check
+        run: |
+          if [ -n "$PUBLISH_PROJECT" ]; then
+            ./node_modules/.bin/nx run "$PUBLISH_PROJECT:npm-trust-check" --require-existing --pack-check
+          else
+            ./node_modules/.bin/nx run-many -t npm-trust-check --require-existing --pack-check
+          fi
         shell: bash
+        env:
+          PUBLISH_PROJECT: ${{ steps.scope.outputs.project }}
 
       - name: Publish packages
         # affected_only (default): only projects changed since the previous
@@ -172,8 +221,17 @@ jobs:
         # --nxBail=false: a single package failing must not cascade-skip
         # its dependents — publish everything that can publish so the
         # registry state stays as complete as possible.
+        # publish_project is the scoped path for independently publishable
+        # tools outside the fixed release group (currently p2-cli). Use it
+        # only for packages without internal workspace dependency pins: it
+        # skips the release-train manifest rewrite.
         id: pub
         run: |
+          if [ -n "$PUBLISH_PROJECT" ]; then
+            echo "affected=$PUBLISH_PROJECT" >> "$GITHUB_OUTPUT"
+            ./node_modules/.bin/nx run "$PUBLISH_PROJECT:nx-release-publish"
+            exit 0
+          fi
           if [ "${{ inputs.affected_only }}" = "false" ]; then
             echo "affected=adt-cli,adt-mcp,adt" >> "$GITHUB_OUTPUT"
             ./node_modules/.bin/nx release publish --nxBail=false
@@ -273,8 +331,55 @@ jobs:
           NPM_CONFIG_ACCESS: public
           NPM_CONFIG_LOGLEVEL: verbose
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_PROJECT: ${{ steps.scope.outputs.project }}
+
+      - name: Scoped post-publish smoke test
+        if: ${{ steps.scope.outputs.project != '' }}
+        env:
+          PACKAGE: ${{ steps.scope.outputs.package_name }}
+          VERSION: ${{ steps.scope.outputs.package_version }}
+        run: |
+          set -e
+          for i in $(seq 1 15); do
+            if npm view "$PACKAGE@$VERSION" version --loglevel=error >/dev/null; then
+              break
+            fi
+            if [ "$i" = "15" ]; then
+              echo "$PACKAGE@$VERSION not visible after 15 attempts" >&2
+              exit 1
+            fi
+            echo "registry propagation attempt $i failed, retrying in 30s"
+            sleep 30
+          done
+          mkdir -p /tmp/scoped-publish-smoke && cd /tmp/scoped-publish-smoke
+          npm init -y >/dev/null
+          for i in $(seq 1 15); do
+            if npm install --package-lock-only --ignore-scripts "$PACKAGE@$VERSION" --no-fund --no-audit --loglevel=error &&
+               npm ci --ignore-scripts --no-fund --no-audit --loglevel=error; then
+              break
+            fi
+            if [ "$i" = "15" ]; then
+              echo "scoped smoke install still failing after 15 attempts" >&2
+              exit 1
+            fi
+            echo "scoped smoke install attempt $i failed, retrying in 30s"
+            sleep 30
+          done
+          test -d "node_modules/$PACKAGE/dist"
+          BIN_NAME=$(node -e '
+            const path = require("node:path");
+            const pkg = require(path.resolve(process.argv[1], "package.json"));
+            const bin = typeof pkg.bin === "string" ? pkg.name?.split("/").pop() : Object.keys(pkg.bin ?? {})[0];
+            if (bin) console.log(bin);
+          ' "node_modules/$PACKAGE")
+          if [ -n "$BIN_NAME" ]; then
+            "./node_modules/.bin/$BIN_NAME" --help >/dev/null
+          fi
+          echo "$PACKAGE@$VERSION scoped smoke OK"
+        shell: bash
 
       - name: Post-publish smoke test
+        if: ${{ steps.scope.outputs.project == '' }}
         # The monorepo hoists a single zod (v4) for local dev, so version-
         # range bugs in published deps only surface on a clean install —
         # see adt-schemas using `.loose()` while gcts-cli pinned zod 3,
