@@ -8,7 +8,7 @@ import type { TransportSourceManifest } from '@abapify/adk';
 import { abapgitFormatPlugin } from '@abapify/adt-plugin-abapgit';
 import { createAdtFlowService } from '../src/service';
 
-const TRANSPORT = 'S0DK958193';
+const TRANSPORT = 'DEVK958193';
 const CLASS_NAME = 'ZCL_VIM_DI3_UTILS';
 const CLASS_URI = '/sap/bc/adt/oo/classes/zcl_vim_di3_utils';
 const HEAD_SOURCE =
@@ -26,7 +26,7 @@ const baseVersion: SourceVersionRef = {
   id: '00001',
   ordinal: 1,
   sourceUri: '/sap/bc/adt/repository/source/versions/00001/content',
-  transports: ['S0DK958000'],
+  transports: ['DEVK958000'],
 };
 
 const workspaces: string[] = [];
@@ -184,7 +184,7 @@ describe('class transport materialization', () => {
         })),
       );
       const descriptor = JSON.parse(
-        await readFile(join(workspace, '.adt/tr/S0DK958193.json'), 'utf8'),
+        await readFile(join(workspace, '.adt/tr/DEVK958193.json'), 'utf8'),
       );
       expect(descriptor.inventory).toHaveLength(3);
       expect(descriptor.objects).toHaveLength(1);
