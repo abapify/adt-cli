@@ -39,6 +39,7 @@ export async function loadOptionalRestBearerAuthorizer(
     tokenFile,
     'REST bearer token file path',
   );
+  // codeql[js/path-injection] operator-controlled startup config, not requester input
   const token = (await readFile(resolved, 'utf8')).trim();
   return token ? createRestBearerAuthorizer(token) : undefined;
 }

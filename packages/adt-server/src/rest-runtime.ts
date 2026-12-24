@@ -28,6 +28,7 @@ async function readOptionalMountedSecret(
     secretFile,
     'Mounted secret file path',
   );
+  // codeql[js/path-injection] operator-controlled startup config, not requester input
   const secret = (await readFile(resolved, 'utf8')).trim();
   return secret || undefined;
 }

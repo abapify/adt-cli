@@ -209,7 +209,7 @@ export function compareControlPlaneCanonicalJson(
 
 /** SHA-256 hex digest over canonical UTF-8 JSON bytes. */
 export function digestControlPlaneJson(value: unknown): string {
-  return createHash('sha256')
-    .update(canonicalizeControlPlaneJson(value), 'utf8')
-    .digest('hex');
+  const canonicalJson = canonicalizeControlPlaneJson(value);
+  // codeql[js/insufficient-password-hash] canonical JSON integrity digest, never password hashing
+  return createHash('sha256').update(canonicalJson, 'utf8').digest('hex');
 }

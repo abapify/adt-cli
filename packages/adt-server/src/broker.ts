@@ -1061,9 +1061,12 @@ function brokerLeaseHelpers(options: HttpBrokerOptions) {
       options.tokenFile,
       'Broker token file path',
     );
-    const token = (
-      await readFile(resolvedTokenFile, { encoding: 'utf8', signal })
-    ).trim();
+    // codeql[js/path-injection] operator-controlled startup config, not requester input
+    const rawToken = await readFile(resolvedTokenFile, {
+      encoding: 'utf8',
+      signal,
+    });
+    const token = rawToken.trim();
     signal?.throwIfAborted();
     if (!token) throw new Error('ADT Server broker token file is empty');
     return token;
