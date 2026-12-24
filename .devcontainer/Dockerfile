@@ -8,46 +8,47 @@ COPY --from=cloudfoundry-cli /usr/local/bin/cf /usr/local/bin/cf
 # Copy the binary from the previous stage
 COPY --from=docker-mcp-gateway /docker-mcp /usr/libexec/docker/cli-plugins/docker-mcp
 
-# Install necessary libraries for Chromium. Debian package versions are pinned
-# to the bookworm candidates observed in the base image; refresh them with the
-# base image when Debian publishes security updates.
+# Install necessary libraries for Chromium. Versions intentionally follow the
+# current Debian security repository at image build time; exact pins become
+# uninstallable when Debian rotates package versions.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates=20250419~deb12u2 \
-    fonts-liberation=1:1.07.4-11 \
-    libasound2=1.2.8-1+b1 \
-    libatk-bridge2.0-0=2.46.0-5 \
-    libatk1.0-0=2.46.0-5 \
-    libc6=2.36-9+deb12u15 \
-    libcairo2=1.16.0-7 \
-    libcups2=2.4.2-3+deb12u11 \
-    libdbus-1-3=1.14.10-1~deb12u2 \
-    libexpat1=2.5.0-1+deb12u6 \
-    libfontconfig1=2.14.1-4 \
-    libgbm1=22.3.6-1+deb12u2 \
-    libgcc-s1=12.2.0-14+deb12u1 \
-    libglib2.0-0=2.74.6-2+deb12u9 \
-    libgtk-3-0=3.24.38-2~deb12u3 \
-    libnspr4=2:4.35-1 \
-    libnss3=2:3.87.1-1+deb12u4 \
-    libpango-1.0-0=1.50.12+ds-1 \
-    libpangocairo-1.0-0=1.50.12+ds-1 \
-    libstdc++6=12.2.0-14+deb12u1 \
-    libx11-6=2:1.8.4-2+deb12u2 \
-    libx11-xcb1=2:1.8.4-2+deb12u2 \
-    libxcb1=1.15-1 \
-    libxcomposite1=1:0.4.5-1 \
-    libxcursor1=1:1.2.1-1 \
-    libxdamage1=1:1.1.6-1 \
-    libxext6=2:1.3.4-1+b1 \
-    libxfixes3=1:6.0.0-2 \
-    libxi6=2:1.8-1+b1 \
-    libxrandr2=2:1.5.2-2+b1 \
-    libxrender1=1:0.9.10-1.1 \
-    libxss1=1:1.2.3-1 \
-    libxtst6=2:1.2.3-1.1 \
-    lsb-release=12.0-1 \
-    wget=1.21.3-1+deb12u1 \
-    xdg-utils=1.1.3-4.1 \
+    ca-certificates \
+    fonts-liberation \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libc6 \
+    libcairo2 \
+    libcups2 \
+    libdbus-1-3 \
+    libexpat1 \
+    libfontconfig1 \
+    libgbm1 \
+    libgcc-s1 \
+    libglib2.0-0 \
+    libgtk-3-0 \
+    libnspr4 \
+    libnss3 \
+    libpango-1.0-0 \
+    libpangocairo-1.0-0 \
+    libstdc++6 \
+    libx11-6 \
+    libx11-xcb1 \
+    libxcb1 \
+    libxcomposite1 \
+    libxcursor1 \
+    libxdamage1 \
+    libxext6 \
+    libxfixes3 \
+    libxi6 \
+    libxrandr2 \
+    libxrender1 \
+    libxss1 \
+    libxtst6 \
+    lsb-release \
+    wget \
+    xdg-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # # Get latest npm
