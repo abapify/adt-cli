@@ -1,5 +1,6 @@
 // tools/nx-npm-trust/src/gate.spec.ts
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -65,6 +66,16 @@ function checkResult(problems: string[], exists?: boolean): RunCheckResult {
     stdout: `✓ summary line\n${`__NPM_CHECK_JSON__ ${JSON.stringify(report)}`}\n`,
     stderr: '',
   };
+}
+
+function writeNestedPkg(relUnderPackages: string, name: string): void {
+  const dir = join(workspace, 'packages', relUnderPackages);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({ name, version: '1.0.0' }, null, 2) + '\n',
+    'utf-8',
+  );
 }
 
 function reportLine(problems: string[]): RunCheckResult {
@@ -305,6 +316,64 @@ describe('cascadeSkips', () => {
     expect(skipped.get('proj-a')).toEqual(['proj-b']);
     expect(skipped.get('proj-c')).toEqual([]);
   });
+});
+
+describe('discovery failures', () => {
+  // Root ignores permission bits, so an unreadable-dir fixture only fails
+  // reliably when running unprivileged (as CI does).
+  const itUnlessRoot = process.getuid?.() === 0 ? it.skip : it;
+
+  it('rejects duplicate project ids with both paths', () => {
+    writeNestedPkg('one/core', '@abapify/core');
+    writeNestedPkg('two/core', '@abapify/core');
+    expect(() => enumerateProjects(workspace)).toThrow(
+      /duplicate nx project id 'core'/,
+    );
+    expect(() => enumerateProjects(workspace)).toThrow(/one\/core/);
+    expect(() => enumerateProjects(workspace)).toThrow(/two\/core/);
+  });
+
+  it('fails the gate on duplicate project ids before any check runs', async () => {
+    writeNestedPkg('one/core', '@abapify/core');
+    writeNestedPkg('two/core', '@abapify/core');
+    const checked: string[] = [];
+    const result = await runGate({
+      workspaceRoot: workspace,
+      runCheck: async (project) => {
+        checked.push(project.project);
+        return reportLine([]);
+      },
+      log: () => undefined,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(checked).toEqual([]); // discovery aborts before any check
+    expect(result.blocking).toEqual([]);
+    expect(result.mutated).toEqual([]);
+  });
+
+  itUnlessRoot(
+    'fails the gate when a package subtree is unreadable',
+    async () => {
+      const locked = join(workspace, 'packages', 'locked');
+      mkdirSync(join(locked, 'inner'), { recursive: true });
+      writeFileSync(
+        join(locked, 'inner', 'package.json'),
+        JSON.stringify({ name: '@abapify/locked', version: '1.0.0' }, null, 2),
+      );
+      chmodSync(locked, 0o000);
+      try {
+        const result = await runGate({
+          workspaceRoot: workspace,
+          runCheck: async () => reportLine([]),
+          log: () => undefined,
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.mutated).toEqual([]);
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+    },
+  );
 });
 
 describe('runGate', () => {

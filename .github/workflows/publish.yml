@@ -250,8 +250,21 @@ jobs:
               // (see v0.4.18: adk@0.4.17 pinned adt-client@0.4.16, which was
               // never published, breaking the whole install tree).
               if (prev && finalVer.get(name) === prev.version) {
-                fs.writeFileSync(`${root}/package.json`, JSON.stringify(prev, null, 2) + '\n');
-                console.log(`restored ${name} -> ${prev.version} (on npm, will be skipped)`);
+                // Preserve the preflight gate's skip marker across the
+                // restore: a package marked private (absent from npm) must
+                // not be resurrected as publishable, or trusted publishing
+                // would fail on a version that cannot exist.
+                const marked = JSON.parse(
+                  fs.readFileSync(`${root}/package.json`, 'utf8'),
+                );
+                const markerKept =
+                  marked.private === true &&
+                  marked.nx?.targets?.['nx-release-publish'] !== undefined;
+                const restored = markerKept
+                  ? { ...prev, private: true, nx: marked.nx }
+                  : prev;
+                fs.writeFileSync(`${root}/package.json`, JSON.stringify(restored, null, 2) + '\n');
+                console.log(`restored ${name} -> ${prev.version} (on npm, will be skipped)${markerKept ? ' [gate skip marker preserved]' : ''}`);
                 continue;
               }
               console.log(`keep ${name} -> ${pkg.version} (prev ${prev?.version ?? '?'} missing on npm — publishing)`);

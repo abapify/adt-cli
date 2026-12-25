@@ -149,7 +149,10 @@ export interface GateOptions {
  * excluded) whose manifest is non-private and has a name. The plugin
  * matches package manifests at any depth, so nested publishable packages
  * must be enumerated too — a direct-children-only walk would let them
- * publish ungated.
+ * publish ungated. Throws when a subtree cannot be read or when two
+ * packages resolve to the same nx project id — both must fail the gate
+ * instead of silently skipping packages (an unchecked package would
+ * publish ungated).
  */
 export function enumerateProjects(
   workspaceRoot: string,
@@ -160,19 +163,26 @@ export function enumerateProjects(
   if (!existsSync(rootsDir)) return [];
   const dirs: string[] = [];
   collectManifestDirs(rootsDir, dirs);
-  return dirs
+  const projects = dirs
     .map((root) => readGateProject(root))
     .filter((p): p is GateProject => p !== null);
+  rejectDuplicateProjectIds(projects);
+  return projects;
 }
 
-/** Recursively collect directories under `dir` holding a package.json. */
+/** Recursively collect directories under `dir` holding a package.json.
+ * Propagates read failures — a subtree the gate cannot see must fail the
+ * release, not silently skip its packages. */
 function collectManifestDirs(dir: string, out: string[]): void {
   let entries: Dirent[];
   try {
     // codacy-disable-next-line
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return; // unreadable subtree — nothing to enumerate from it
+  } catch (err) {
+    throw new Error(
+      `unreadable package directory ${dir} — cannot gate its packages: ${String(err)}`,
+      { cause: err },
+    );
   }
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name === 'node_modules') continue;
@@ -180,6 +190,22 @@ function collectManifestDirs(dir: string, out: string[]): void {
     // codacy-disable-next-line
     if (existsSync(join(root, 'package.json'))) out.push(root);
     collectManifestDirs(root, out);
+  }
+}
+
+/** Two publishable packages must never share an nx project id: the check
+ * pool, partition and skip markers all key on it, so a collision would
+ * hide one package's verdict entirely. Throws with both paths. */
+function rejectDuplicateProjectIds(projects: GateProject[]): void {
+  const seen = new Map<string, string>();
+  for (const project of projects) {
+    const previous = seen.get(project.project);
+    if (previous) {
+      throw new Error(
+        `duplicate nx project id '${project.project}' — both ${previous} and ${project.root} are publishable; rename one project or give it a project.json name`,
+      );
+    }
+    seen.set(project.project, project.root);
   }
 }
 
@@ -693,7 +719,16 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     },
   } = options;
 
-  const projects = enumerateProjects(workspaceRoot, packagesDir);
+  let projects: GateProject[];
+  try {
+    projects = enumerateProjects(workspaceRoot, packagesDir);
+  } catch (err) {
+    // Discovery failures (unreadable subtree, duplicate project ids) are
+    // blocking: a package the gate cannot see or disambiguate would
+    // publish ungated.
+    log(`[publish-gate] BLOCKING — package discovery failed: ${String(err)}`);
+    return { ready: [], skipped: [], blocking: [], mutated: [], exitCode: 1 };
+  }
   if (projects.length === 0) {
     log(`[publish-gate] no publishable packages found under ${packagesDir}/`);
     return { ready: [], skipped: [], blocking: [], mutated: [], exitCode: 1 };
