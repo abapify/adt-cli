@@ -1,3 +1,14 @@
+## 0.4.212 (2026-12-25)
+
+### 🩹 Fixes
+
+- **adt-plugin-abapgit:** reject invalid PROG properties companions ([#602](https://github.com/abapify/adt-cli/pull/602))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.211 (2026-12-25)
 
 This was a version bump only for adt-plugin-abapgit to align it with other projects, there were no code changes.
