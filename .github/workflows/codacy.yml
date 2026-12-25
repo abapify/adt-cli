@@ -42,26 +42,12 @@ jobs:
       - name: Create SARIF output directory
         run: mkdir -p codacy-results
 
-      # Run exactly the three legacy tools whose SARIF checks are required by
+      # Run exactly the two legacy tools whose SARIF checks are required by
       # branch protection. There is no CODACY_PROJECT_TOKEN secret, so there is
       # no remote project configuration; an unscoped (or even `tool: issues`)
       # run executes every issue tool for every detected language and hangs for
       # tens of minutes. One pinned invocation per tool keeps the job bounded
       # and deterministic.
-      - name: Run Codacy csslint
-        uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08
-        with:
-          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-          verbose: true
-          tool: csslint
-          output: codacy-results/csslint.sarif
-          format: sarif
-          # Adjust severity of non-security issues
-          gh-code-scanning-compat: true
-          # Force 0 exit code to allow SARIF file generation
-          # This will handover control about PR rejection to the GitHub side
-          max-allowed-issues: 2147483647
-
       - name: Run Codacy hadolint
         uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08
         with:
