@@ -629,6 +629,23 @@ describe('runGate', () => {
     ).not.toHaveProperty('private');
   });
 
+  it('writes the skipped project names to the skip list file', async () => {
+    writePkg('skip-me');
+    writePkg('ship-me');
+    const skipFile = join(workspace, 'skips.txt');
+    const result = await runGate(
+      base({
+        skipListFile: skipFile,
+        runCheck: stubRunCheck({
+          'skip-me': reportLine([NOT_ON_NPM]),
+          'ship-me': reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(skipFile, 'utf-8')).toBe('skip-me\n');
+  });
+
   it('fails with exit 1 when no publishable packages exist', async () => {
     const result = await runGate(base());
     expect(result.exitCode).toBe(1);

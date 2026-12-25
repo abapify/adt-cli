@@ -160,7 +160,13 @@ jobs:
         # problem (pack-check, hygiene, registry timeout, crashed check,
         # not-on-npm combined with anything else) fails the release —
         # "at least one ready" must never greenlight a broken package.
-        run: bun tools/nx-npm-trust/src/gate.ts
+        # The gate publishes the skip list (one nx project name per line)
+        # so the smoke test resolves latest for skipped packages instead
+        # of their unpublished disk versions.
+        id: preflight
+        run: >-
+          bun tools/nx-npm-trust/src/gate.ts
+          --skip-list-file "${{ github.workspace }}/npm-trust-skips.json"
         shell: bash
 
       - name: Publish packages
@@ -301,6 +307,7 @@ jobs:
         # just-published packages in isolation and execute them.
         env:
           PUBLISH_AFFECTED: ${{ steps.pub.outputs.affected }}
+          PUBLISH_SKIPPED_FILE: ${{ github.workspace }}/npm-trust-skips.json
           WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           set -e
@@ -309,13 +316,21 @@ jobs:
           # minutes; the v0.4.7 smoke resolved a stale adt-mcp@0.4.6).
           # Packages NOT in the release keep their latest published
           # version — resolving latest for them is correct, not stale.
+          # Packages the preflight gate SKIPPED (absent from npm, plus
+          # their internal dependents) also resolve latest: they never
+          # reach the registry in this run, so their disk version cannot
+          # be installed (the gate publishes the skip list for exactly
+          # this purpose).
           AFFECTED=",$PUBLISH_AFFECTED,"
           in_set() { local item="$1"; case "$AFFECTED" in *",$item,"*) return 0;; *) return 1;; esac; }
+          skipped_by_gate() {
+            [ -n "$PUBLISH_SKIPPED_FILE" ] && [ -f "$PUBLISH_SKIPPED_FILE" ] && grep -Fxq "$1" "$PUBLISH_SKIPPED_FILE";
+          }
           disk_ver() { local project="$1"; node -p "require('$WORKSPACE_DIR/packages/$project/package.json').version"; }
           want_ver() {
             # $1=nx project name $2=npm package name
             local project="$1" package="$2"
-            if in_set "$project"; then
+            if in_set "$project" && ! skipped_by_gate "$project"; then
               disk_ver "$project"
             else
               npm view "$package" version --loglevel=error

@@ -137,6 +137,11 @@ export interface GateOptions {
   registry?: string;
   /** Report skips without mutating package.json files. @default false */
   dryRun?: boolean;
+  /** When set, the gate writes the skipped nx project names (one per
+   * line) to this file after the run — consumers downstream (e.g. the
+   * publish workflow's smoke test) use it to resolve the latest
+   * PUBLISHED version for packages this run will not ship. */
+  skipListFile?: string;
   /** Check runner override (tests inject a stub here). */
   runCheck?: RunCheckFn;
   /** Line logger (defaults to console.log). */
@@ -713,6 +718,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     packagesDir = DEFAULT_PACKAGES_DIR,
     registry = DEFAULT_REGISTRY,
     dryRun = false,
+    skipListFile,
     runCheck = defaultRunCheck,
     log = (message: string) => {
       console.log(message);
@@ -754,6 +760,16 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   const exitCode = blocking.length > 0 || partition.ready.length === 0 ? 1 : 0;
   const mutated =
     exitCode === 0 && !dryRun ? applySkipMarkers(skipped, byProject) : [];
+  // Downstream consumers (the publish workflow's smoke test) need to know
+  // which packages this run will NOT ship, so they resolve the latest
+  // published version for them instead of an unpublished disk version.
+  if (skipListFile) {
+    writeFileSync(
+      skipListFile,
+      skipped.map((s) => s.project).join('\n') + '\n',
+      'utf-8',
+    );
+  }
 
   logSummary(
     {
@@ -792,6 +808,9 @@ async function main(): Promise<number> {
     packagesDir: getFlag('packages-dir', DEFAULT_PACKAGES_DIR),
     registry: getFlag('registry', DEFAULT_REGISTRY),
     dryRun: hasFlag('dry-run'),
+    skipListFile: hasFlag('skip-list-file')
+      ? getFlag('skip-list-file', '')
+      : undefined,
   });
   return result.exitCode;
 }
