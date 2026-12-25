@@ -890,6 +890,85 @@ describe('transport checkout', () => {
     ]);
   });
 
+  it('filters deduplicates and sorts component deletions across scoped transports', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_MIXED';
+    const deletion = (
+      component: string,
+      sourceTransport: string,
+    ): TransportSourceManifest['entries'][number] => ({
+      ...progPxEntry(name, component, 'deleted', 'v2'),
+      sourceTransport,
+    });
+    const modifiedOther = {
+      ...progPxEntry('ZTEXTPOOL_OTHER', 'texts', 'modified', 'v2'),
+      sourceTransport: 'DEVK900001',
+    };
+    const inexactDeletion = {
+      ...progPxEntry('ZTEXTPOOL_INEXACT', 'headings', 'deleted', 'v2'),
+      exact: false,
+    };
+    const current = {
+      ...progPxManifest([
+        deletion('selections', 'DEVK900002'),
+        deletion('symbols', 'DEVK900001'),
+        deletion('headings', 'DEVK900001'),
+        deletion('headings', 'DEVK900001'),
+        modifiedOther,
+        inexactDeletion,
+      ]),
+      requestedTransports: ['DEVK900001', 'DEVK900002'],
+      scopeTransports: ['DEVK900001', 'DEVK900002'],
+    };
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async (object) => ({
+        object: { name: object.name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001', 'DEVK900002'],
+      config: affTextPoolConfig,
+      partial: true,
+    });
+
+    const first = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(first.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'symbols',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+    const second = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900002.json'), 'utf8'),
+    );
+    expect(second.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'selections',
+        sourceTransport: 'DEVK900002',
+      },
+    ]);
+  });
+
   it('never invents a present PROG/PX descriptor for component-only absence without an index', async () => {
     // Regression for the no-invented-package policy: component-only absence
     // with no indexed present descriptor must neither write a present
