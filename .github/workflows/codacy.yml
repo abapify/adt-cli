@@ -42,24 +42,32 @@ jobs:
       - name: Create SARIF output directory
         run: mkdir -p codacy-results
 
-      # Run ONE unscoped analysis: it follows Codacy's current toolset
-      # automatically, so removing deprecated tools server-side (CSSLint was
-      # the proof) can no longer break the pipeline through a stale tool pin.
-      # There is no CODACY_PROJECT_TOKEN-based remote project configuration
-      # to bound the run, so the step carries its own guardrails instead:
-      # tool-timeout caps each tool (duration-string form — required by
-      # analysis CLI v7+) and timeout-minutes caps the whole step.
-      - name: Run Codacy Analysis CLI
+      # Run exactly the two fast legacy tools (hadolint for Dockerfiles,
+      # remark-lint for markdown) whose SARIF checks are required by branch
+      # protection. Broad unscoped analysis is covered by CodeQL, SonarCloud
+      # and the repo ESLint gate; pinned invocations keep this job bounded
+      # (~seconds) and immune to Codacy tool deprecations.
+      - name: Run Codacy hadolint
         uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08
         with:
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
           verbose: true
-          output: codacy-results/static.sarif
+          tool: hadolint
+          output: codacy-results/hadolint.sarif
           format: sarif
           gh-code-scanning-compat: true
           max-allowed-issues: 2147483647
-          tool-timeout: 3minutes
-        timeout-minutes: 60
+
+      - name: Run Codacy remark-lint
+        uses: codacy/codacy-analysis-cli-action@562ee3e92b8e92df8b67e0a5ff8aa8e261919c08
+        with:
+          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
+          verbose: true
+          tool: remark-lint
+          output: codacy-results/remark-lint.sarif
+          format: sarif
+          gh-code-scanning-compat: true
+          max-allowed-issues: 2147483647
 
       # Upload the SARIF files generated in the previous steps
       # (upload-sarif accepts a directory of SARIF files)
