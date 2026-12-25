@@ -59,7 +59,7 @@ jobs:
           gh-code-scanning-compat: true
           max-allowed-issues: 2147483647
           tool-timeout: 3minutes
-        timeout-minutes: 25
+        timeout-minutes: 60
 
       # Upload the SARIF files generated in the previous steps
       # (upload-sarif accepts a directory of SARIF files)
