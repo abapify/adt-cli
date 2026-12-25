@@ -829,6 +829,65 @@ describe('transport checkout', () => {
     expect(
       descriptor.ownedFiles.map((file: { path: string }) => file.path),
     ).toEqual([selectionsPath, symbolsPath]);
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('records only the explicit PROG/PX component for a fresh deletion with no local object', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_FRESH_DELETE';
+    const current = progPxManifest([
+      progPxEntry(name, 'headings', 'deleted', 'v2'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config: affTextPoolConfig,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(result.changed).toEqual([]);
+    await expect(
+      readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/ztextpool_fresh_delete.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
   });
 
   it('never invents a present PROG/PX descriptor for component-only absence without an index', async () => {
@@ -882,6 +941,18 @@ describe('transport checkout', () => {
         'utf8',
       ),
     ).rejects.toMatchObject({ code: 'ENOENT' });
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
   });
 
   it('does not let a fresh PROG/PX checkout claim or delete ordinary PROG sources', async () => {

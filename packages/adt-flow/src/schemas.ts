@@ -110,6 +110,20 @@ export const transportObjectInventoryEntrySchema = z.object({
   sourceTransport: z.string().min(1),
 });
 
+/**
+ * Component-granular deletion evidence normalized from the exact source
+ * manifest. CTS inventory rows do not identify source components, so this
+ * transport-scoped record is the precise audit shape for component deletions
+ * that do not justify an object-level tombstone.
+ */
+export const componentDeletionSchema = z.object({
+  pgmid: z.string().min(1),
+  type: z.string().min(1),
+  name: z.string().min(1),
+  component: z.string().min(1),
+  sourceTransport: z.string().min(1),
+});
+
 export const objectDescriptorSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -184,6 +198,12 @@ export const transportDescriptorSchema = z.object({
   requestedTransports: z.array(z.string().min(1)),
   scopeTransports: z.array(z.string().min(1)),
   inventory: z.array(transportObjectInventoryEntrySchema).optional(),
+  /**
+   * Exact component deletions carried by this transport. Unlike a deleted
+   * object descriptor, one row names only the deleted source component and
+   * does not imply anything about the containing object's other components.
+   */
+  componentDeletions: z.array(componentDeletionSchema).min(1).optional(),
   objects: z.array(z.string().min(1)),
   configDigest: z.string().regex(/^[a-f0-9]{64}$/),
   formatDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -317,6 +337,7 @@ export const noteDescriptorSchema = z
   });
 
 export type ObjectDescriptor = z.infer<typeof objectDescriptorSchema>;
+export type ComponentDeletion = z.infer<typeof componentDeletionSchema>;
 export type TransportDescriptor = z.infer<typeof transportDescriptorSchema>;
 export type NoteDescriptor = z.infer<typeof noteDescriptorSchema>;
 export type NoteTouchedObject = z.infer<typeof noteTouchedObjectSchema>;

@@ -53,6 +53,7 @@ import {
   flowConfigSchema,
   objectDescriptorSchema,
   transportDescriptorSchema,
+  type ComponentDeletion,
   type ObjectDescriptor,
   type OwnedFile,
   type TransportDescriptor,
@@ -3061,6 +3062,50 @@ async function processAllGroups(
   };
 }
 
+function componentDeletionKey(record: ComponentDeletion): string {
+  return JSON.stringify([
+    record.pgmid,
+    record.type,
+    record.name,
+    record.component,
+    record.sourceTransport,
+  ]);
+}
+
+/**
+ * Normalize exact deletion entries without widening them to object state.
+ * CTS inventory proves object rows, while these rows preserve the precise
+ * source component whose head boundary is absent.
+ */
+function exactComponentDeletions(
+  manifest: TransportSourceManifest,
+  transport: string,
+): ComponentDeletion[] {
+  const records = new Map<string, ComponentDeletion>();
+  for (const entry of manifest.entries) {
+    if (
+      entry.sourceTransport !== transport ||
+      entry.changeKind !== 'deleted' ||
+      !entry.exact
+    ) {
+      continue;
+    }
+    const identity = objectIdentity(materializedObject(entry));
+    const record: ComponentDeletion = {
+      pgmid: identity.pgmid,
+      type: identity.type,
+      name: identity.name,
+      component: entry.component.id,
+      sourceTransport: entry.sourceTransport,
+    };
+    const key = componentDeletionKey(record);
+    if (!records.has(key)) records.set(key, record);
+  }
+  return [...records.values()].sort((left, right) =>
+    compareStrings(componentDeletionKey(left), componentDeletionKey(right)),
+  );
+}
+
 async function addTransportDescriptors(
   ctx: FlowContext,
   manifest: TransportSourceManifest,
@@ -3108,6 +3153,7 @@ async function addTransportDescriptors(
       ownedOwners.set(path, 'flow-index');
     }
     if (ctx.mode === 'head') {
+      const componentDeletions = exactComponentDeletions(manifest, transport);
       const descriptor: TransportDescriptor = {
         schemaVersion: 1,
         requestedTransports: ctx.requested,
@@ -3115,6 +3161,7 @@ async function addTransportDescriptors(
         inventory: (manifest.inventory ?? []).filter(
           (object) => object.sourceTransport === transport,
         ),
+        ...(componentDeletions.length > 0 ? { componentDeletions } : {}),
         objects: relevantObjectDescriptors,
         configDigest: ctx.configDigest,
         formatDigest: ctx.formatDigest,
