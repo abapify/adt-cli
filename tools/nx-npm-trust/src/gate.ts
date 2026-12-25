@@ -487,12 +487,12 @@ async function runCheckPool(
   registry: string,
 ): Promise<Map<string, CheckOutcome>> {
   const outcomes = new Map<string, CheckOutcome>();
-  let next = 0;
+  // shift() keeps the exactly-once claim without computed indexing
+  // (which the security linters flag as an object-injection sink).
+  const pending = [...projects];
   const worker = async (): Promise<void> => {
-    while (next < projects.length) {
-      // codacy-disable-next-line
-      const project = projects[next];
-      next += 1;
+    while (pending.length > 0) {
+      const project = pending.shift();
       if (!project) continue;
       outcomes.set(
         project.project,
@@ -688,7 +688,9 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     registry = DEFAULT_REGISTRY,
     dryRun = false,
     runCheck = defaultRunCheck,
-    log = (message: string) => console.log(message),
+    log = (message: string) => {
+      console.log(message);
+    },
   } = options;
 
   const projects = enumerateProjects(workspaceRoot, packagesDir);
