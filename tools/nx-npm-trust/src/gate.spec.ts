@@ -233,42 +233,47 @@ describe('enumerateProjects', () => {
 
 describe('cascadeSkips', () => {
   it('propagates skips transitively over reverse dependency edges', () => {
+    // Project and package names deliberately differ (the graph must be
+    // keyed by project name while matching happens on package names).
     const dependents = buildInternalDependents([
       {
-        project: 'a',
-        packageName: 'a',
+        project: 'proj-a',
+        packageName: 'pkg-a',
         root: '',
         pkgPath: '',
-        pkg: { name: 'a', dependencies: { b: '1.0.0' } },
+        pkg: { name: 'pkg-a', dependencies: { 'pkg-b': '1.0.0' } },
       },
       {
-        project: 'b',
-        packageName: 'b',
+        project: 'proj-b',
+        packageName: 'pkg-b',
         root: '',
         pkgPath: '',
-        pkg: { name: 'b', dependencies: { c: '1.0.0', external: '^1' } },
+        pkg: {
+          name: 'pkg-b',
+          dependencies: { 'pkg-c': '1.0.0', external: '^1' },
+        },
       },
       {
-        project: 'c',
-        packageName: 'c',
+        project: 'proj-c',
+        packageName: 'pkg-c',
         root: '',
         pkgPath: '',
-        pkg: { name: 'c' },
+        pkg: { name: 'pkg-c' },
       },
       {
-        project: 'd',
-        packageName: 'd',
+        project: 'proj-d',
+        packageName: 'pkg-d',
         root: '',
         pkgPath: '',
-        pkg: { name: 'd' },
+        pkg: { name: 'pkg-d' },
       },
     ]);
-    const direct = new Set(['c']);
+    const direct = new Set(['proj-c']);
     const skipped = cascadeSkips(direct, dependents);
-    expect([...skipped.keys()].sort()).toEqual(['a', 'b', 'c']);
-    expect(skipped.get('b')).toEqual(['c']);
-    expect(skipped.get('a')).toEqual(['b']);
-    expect(skipped.get('c')).toEqual([]);
+    expect([...skipped.keys()].sort()).toEqual(['proj-a', 'proj-b', 'proj-c']);
+    expect(skipped.get('proj-b')).toEqual(['proj-c']);
+    expect(skipped.get('proj-a')).toEqual(['proj-b']);
+    expect(skipped.get('proj-c')).toEqual([]);
   });
 });
 
@@ -413,6 +418,29 @@ describe('runGate', () => {
     ).toMatchObject({ private: true });
     expect(
       JSON.parse(readFileSync(join(pkgDir('dep'), 'package.json'), 'utf-8')),
+    ).toMatchObject({ private: true });
+  });
+
+  it('cascades skips when the package name differs from the project name', async () => {
+    // Scoped package names differ from Nx project names (the real shape
+    // of this monorepo): the dependency graph must match manifests on
+    // package names while skipping on project names.
+    writePkg('dep', { name: '@abapify/dep' });
+    writePkg('app', { name: '@abapify/app' }, { '@abapify/dep': '1.0.0' });
+    writePkg('unrelated', { name: '@abapify/unrelated' });
+    const result = await runGate(
+      base({
+        runCheck: async (project) =>
+          project.project === 'dep' ? reportLine([NOT_ON_NPM]) : reportLine([]),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['unrelated']);
+    const byId = new Map(result.skipped.map((s) => [s.project, s]));
+    expect(byId.get('dep')).toMatchObject({ blockedBy: [] });
+    expect(byId.get('app')).toMatchObject({ blockedBy: ['dep'] });
+    expect(
+      JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
     ).toMatchObject({ private: true });
   });
 

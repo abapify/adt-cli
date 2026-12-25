@@ -44,8 +44,10 @@ const REPORT_PREFIX = '__NPM_CHECK_JSON__ ';
 
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
 const DEFAULT_PACKAGES_DIR = 'packages';
-/** One check.ts run: npm view + access probes + npm pack --dry-run. */
-const DEFAULT_CHECK_TIMEOUT_MS = 120_000;
+/** One check.ts run: npm view + access probes + npm pack --dry-run. The
+ * outer cap must exceed check.ts's own budget (4 npm probes à 20s + a
+ * 90s pack check + runtime startup) so a healthy check is never killed. */
+const DEFAULT_CHECK_TIMEOUT_MS = 240_000;
 /** Parallel check runs (network-bound npm probes). */
 const CHECK_CONCURRENCY = 8;
 
@@ -290,17 +292,28 @@ function internalDeps(project: GateProject, known: Set<string>): string[] {
 }
 
 /**
- * Reverse dependency graph across the workspace: maps each internal
- * package name to the projects that depend on it.
+ * Reverse dependency graph across the workspace, keyed by NX PROJECT
+ * name — the same key space `cascadeSkips` seeds and looks up. Dependents
+ * are matched via the dependency's npm package name (what the manifest
+ * actually lists, e.g. `@abapify/adk`) and mapped to that package's
+ * project name (`adk`); keying by package name would never match for
+ * scoped packages and silently disable the cascade.
  */
 export function buildInternalDependents(
   projects: GateProject[],
 ): Map<string, string[]> {
-  const known = new Set(projects.map((p) => p.packageName));
+  const projectOfPackage = new Map(
+    projects.map((p) => [p.packageName, p.project]),
+  );
+  const knownPackages = new Set(projectOfPackage.keys());
   const dependents = new Map<string, string[]>();
   for (const project of projects) {
-    for (const dep of internalDeps(project, known)) {
-      dependents.set(dep, [...(dependents.get(dep) ?? []), project.project]);
+    for (const dep of internalDeps(project, knownPackages)) {
+      const depProject = projectOfPackage.get(dep) as string;
+      dependents.set(depProject, [
+        ...(dependents.get(depProject) ?? []),
+        project.project,
+      ]);
     }
   }
   return dependents;
@@ -344,12 +357,22 @@ function addDependents(
   }
 }
 
+/**
+ * check.ts is TypeScript — run it with bun. When gate.ts itself runs
+ * under bun, reuse the exact binary; otherwise resolve `bun` from PATH
+ * (`node gate.ts` during local debugging must not silently fail the
+ * check for every package).
+ */
+function checkRuntime(): string {
+  return basename(process.execPath) === 'bun' ? process.execPath : 'bun';
+}
+
 /** Default runner: execute check.ts with the CI gates + verbose report. */
 export const defaultRunCheck: RunCheckFn = (project, registry) =>
   new Promise((resolve) => {
     const checkScript = join(import.meta.dirname, 'check.ts');
     const child = spawn(
-      process.execPath,
+      checkRuntime(),
       [
         checkScript,
         '--require-existing',
