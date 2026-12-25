@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_PROG" serializer_version="v1.0.0" xmlns:asx="http://www.sap.com/abapxml">
+  <asx:abap version="1.0">
+    <asx:values>
+      <PROGDIR>
+        <NAME>ZTEXTPOOL</NAME>
+        <STATE>A</STATE>
+        <SUBC>1</SUBC>
+        <FIXPT>X</FIXPT>
+        <UNICODE>X</UNICODE>
+      </PROGDIR>
+    </asx:values>
+  </asx:abap>
+</abapGit>

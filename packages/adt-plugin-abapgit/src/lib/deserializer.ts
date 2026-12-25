@@ -81,7 +81,7 @@ export class AbapGitInvalidProgPropertiesCompanionError extends Error {
  * `.properties` files are text pools), so anything the strict parser
  * rejects here is invalid input, never a payload to preserve.
  */
-const PROG_PROPERTIES_COMPANION_SHAPE = /^[^.]+\.prog(?:\..+)?\.properties$/i;
+const PROG_PROPERTIES_COMPANION_SHAPE = /^[^.]+\.prog(?:\..*)?\.properties$/i;
 
 /**
  * Group related files by object (name + type)

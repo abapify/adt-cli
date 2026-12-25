@@ -165,6 +165,7 @@ describe('companion file deserialization', () => {
       ['uppercase language suffix', 'prog-properties-uppercase-lang'],
       ['unknown text-pool segment', 'prog-properties-invalid-segment'],
       ['malformed language token', 'prog-properties-invalid-lang'],
+      ['empty text-pool segment', 'prog-properties-empty-segment'],
       [
         'namespaced object with uppercase language',
         'prog-properties-namespaced',
