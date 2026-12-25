@@ -153,36 +153,50 @@ export function enumerateProjects(
 ): GateProject[] {
   const rootsDir = join(workspaceRoot, packagesDir);
   if (!existsSync(rootsDir)) return [];
-  const projects: GateProject[] = [];
-  for (const entry of readdirSync(rootsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const root = join(rootsDir, entry.name);
-    const pkgPath = join(root, 'package.json');
-    if (!existsSync(pkgPath)) continue;
-    let pkg: PkgJson;
-    try {
-      pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as PkgJson;
-    } catch {
-      continue; // unparseable manifests are not publishable either
-    }
-    // Private packages never publish and the plugin registers no check
-    // target for them — keep both sides consistent.
-    if (pkg.private || !pkg.name) continue;
-    let project = basename(root);
-    const projectJsonPath = join(root, 'project.json');
-    if (existsSync(projectJsonPath)) {
-      try {
-        const projectJson = JSON.parse(
-          readFileSync(projectJsonPath, 'utf-8'),
-        ) as { name?: string };
-        if (projectJson.name) project = projectJson.name;
-      } catch {
-        /* fall back to the directory name */
-      }
-    }
-    projects.push({ project, packageName: pkg.name, root, pkgPath, pkg });
+  return readdirSync(rootsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => readGateProject(join(rootsDir, entry.name)))
+    .filter((p): p is GateProject => p !== null);
+}
+
+/** Parse one package directory into a gate project, or null to skip it. */
+function readGateProject(root: string): GateProject | null {
+  const pkgPath = join(root, 'package.json');
+  if (!existsSync(pkgPath)) return null;
+  const pkg = readPkgJson(pkgPath);
+  if (!pkg) return null;
+  // Private packages never publish and the plugin registers no check
+  // target for them — keep both sides consistent.
+  if (pkg.private || !pkg.name) return null;
+  return {
+    project: readProjectName(root) ?? basename(root),
+    packageName: pkg.name,
+    root,
+    pkgPath,
+    pkg,
+  };
+}
+
+function readPkgJson(pkgPath: string): PkgJson | null {
+  try {
+    return JSON.parse(readFileSync(pkgPath, 'utf-8')) as PkgJson;
+  } catch {
+    return null; // unparseable manifests are not publishable either
   }
-  return projects;
+}
+
+/** project.json `name` wins over the directory name (mirrors the plugin). */
+function readProjectName(root: string): string | null {
+  const projectJsonPath = join(root, 'project.json');
+  if (!existsSync(projectJsonPath)) return null;
+  try {
+    const projectJson = JSON.parse(readFileSync(projectJsonPath, 'utf-8')) as {
+      name?: string;
+    };
+    return projectJson.name ?? null;
+  } catch {
+    return null; // fall back to the directory name
+  }
 }
 
 /**
@@ -239,7 +253,7 @@ export function classifyCheck(result: RunCheckResult): CheckOutcome {
 export function isSoleNotOnNpm(outcome: CheckOutcome): boolean {
   return (
     outcome.problems.length === 1 &&
-    /^not on npm/.test(outcome.problems[0]) &&
+    outcome.problems[0].startsWith('not on npm') &&
     outcome.exists === false
   );
 }
@@ -268,22 +282,25 @@ export function applySkipMarker(pkgPath: string): void {
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
 }
 
+/** Internal package names a project depends on (any dependency section). */
+function internalDeps(project: GateProject, known: Set<string>): string[] {
+  return DEP_SECTIONS.flatMap((section) =>
+    Object.keys(project.pkg[section] ?? {}),
+  ).filter((dep) => known.has(dep));
+}
+
 /**
  * Reverse dependency graph across the workspace: maps each internal
- * package name to the projects that depend on it (any dependency section).
+ * package name to the projects that depend on it.
  */
 export function buildInternalDependents(
   projects: GateProject[],
 ): Map<string, string[]> {
-  const byPackage = new Map(projects.map((p) => [p.packageName, p]));
+  const known = new Set(projects.map((p) => p.packageName));
   const dependents = new Map<string, string[]>();
-  for (const p of projects) {
-    for (const section of DEP_SECTIONS) {
-      for (const dep of Object.keys(p.pkg[section] ?? {})) {
-        if (byPackage.has(dep)) {
-          dependents.set(dep, [...(dependents.get(dep) ?? []), p.project]);
-        }
-      }
+  for (const project of projects) {
+    for (const dep of internalDeps(project, known)) {
+      dependents.set(dep, [...(dependents.get(dep) ?? []), project.project]);
     }
   }
   return dependents;
@@ -302,20 +319,29 @@ export function cascadeSkips(
   const skipped = new Map<string, string[]>();
   const queue: string[] = [];
   for (const project of directProjects) {
-    if (!skipped.has(project)) {
-      skipped.set(project, []);
-      queue.push(project);
-    }
+    if (skipped.has(project)) continue;
+    skipped.set(project, []);
+    queue.push(project);
   }
   while (queue.length > 0) {
-    const dep = queue.pop() as string;
-    for (const dependent of dependents.get(dep) ?? []) {
-      if (skipped.has(dependent)) continue;
-      skipped.set(dependent, [dep]);
-      queue.push(dependent);
-    }
+    const dep = queue.pop() ?? '';
+    addDependents(dep, dependents.get(dep) ?? [], skipped, queue);
   }
   return skipped;
+}
+
+/** Enqueue not-yet-skipped dependents of `dep` (blocked by it). */
+function addDependents(
+  dep: string,
+  names: string[],
+  skipped: Map<string, string[]>,
+  queue: string[],
+): void {
+  for (const dependent of names) {
+    if (skipped.has(dependent)) continue;
+    skipped.set(dependent, [dep]);
+    queue.push(dependent);
+  }
 }
 
 /** Default runner: execute check.ts with the CI gates + verbose report. */
@@ -355,48 +381,53 @@ export const defaultRunCheck: RunCheckFn = (project, registry) =>
     });
   });
 
-function operatorHint(skipped: SkippedProject, project: string): string {
-  if (skipped.problems.some((p) => p.includes('not on npm'))) {
-    return `fix: run \`nx run ${project}:prepare-for-publish\` locally (needs npm login + 2FA), then re-tag`;
+/** How a package's check outcome is treated by the gate. */
+type Verdict = 'ready' | 'skipped' | 'blocking';
+
+function verdictOf(outcome: CheckOutcome): Verdict {
+  if (outcome.ready) return 'ready';
+  if (isSoleNotOnNpm(outcome)) return 'skipped';
+  return 'blocking';
+}
+
+const VERDICT_LABELS: Record<Verdict, string> = {
+  ready: 'ready to publish',
+  skipped: 'not on npm yet (will be skipped)',
+  blocking: 'BLOCKING — release fails',
+};
+
+/** check.ts human summary lines (everything except the JSON report). */
+function checkSummaryLines(
+  project: GateProject,
+  outcome: CheckOutcome,
+  verdict: Verdict,
+): string[] {
+  const symbol = verdict === 'ready' ? '✓' : '✗';
+  const lines = [
+    `${symbol} ${project.packageName} — ${VERDICT_LABELS[verdict]}`,
+  ];
+  for (const problem of outcome.problems) {
+    lines.push(`  ! ${problem}`);
   }
-  return `fix: ${skipped.problems[0] ?? 'unknown problem'}`;
+  return lines;
+}
+
+interface Partition {
+  ready: GateProject[];
+  skippableProblems: Map<string, string[]>;
+  blockingProblems: Map<string, string[]>;
 }
 
 /**
- * Run the publish gate over all publishable packages. Checks run with a
- * small concurrency pool (network-bound npm probes); a sequential loop
- * would blow the publish job's 15-minute budget across 40+ packages.
- *
- * Blocking semantics: only a confirmed-absent-from-npm package whose sole
- * problem is `not on npm` is skipped (non-blocking) — together with its
- * internal dependents. Any other problem fails the whole release
- * (exit 1). Mutates package.json files of skipped packages unless
- * {@link GateOptions.dryRun} is set; no mutations happen when the gate
- * fails.
+ * Run check.ts for every publishable package with a bounded-concurrency
+ * pool (network-bound npm probes; a sequential loop would blow the
+ * publish job's 15-minute budget across 40+ packages).
  */
-export async function runGate(options: GateOptions): Promise<GateResult> {
-  const {
-    workspaceRoot,
-    packagesDir = DEFAULT_PACKAGES_DIR,
-    registry = DEFAULT_REGISTRY,
-    dryRun = false,
-    runCheck = defaultRunCheck,
-    log = (message: string) => console.log(message),
-  } = options;
-
-  const projects = enumerateProjects(workspaceRoot, packagesDir);
-  if (projects.length === 0) {
-    log(`[publish-gate] no publishable packages found under ${packagesDir}/`);
-    return {
-      ready: [],
-      skipped: [],
-      blocking: [],
-      mutated: [],
-      exitCode: 1,
-    };
-  }
-
-  // Bounded-concurrency check pool.
+async function runCheckPool(
+  projects: GateProject[],
+  runCheck: RunCheckFn,
+  registry: string,
+): Promise<Map<string, CheckOutcome>> {
   const outcomes = new Map<string, CheckOutcome>();
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -415,148 +446,236 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       worker(),
     ),
   );
+  return outcomes;
+}
 
-  const ready: GateProject[] = [];
-  const skippableProblems = new Map<string, string[]>();
-  const blockingProblems = new Map<string, string[]>();
+/** Split outcomes into ready / skippable / blocking, logging per package. */
+function partitionOutcomes(
+  projects: GateProject[],
+  outcomes: Map<string, CheckOutcome>,
+  log: (message: string) => void,
+): Partition {
+  const partition: Partition = {
+    ready: [],
+    skippableProblems: new Map(),
+    blockingProblems: new Map(),
+  };
   // Emit summaries in project order for deterministic CI logs.
   for (const project of projects) {
     const outcome = outcomes.get(project.project);
     if (!outcome) continue;
     // Re-emit the per-package check summary (minus the machine report
     // line) so CI logs stay as readable as the previous `nx run-many`.
-    const verdict = outcome.ready
-      ? 'ready'
-      : isSoleNotOnNpm(outcome)
-        ? 'skipped'
-        : 'blocking';
+    const verdict = verdictOf(outcome);
     for (const line of checkSummaryLines(project, outcome, verdict)) {
       log(line);
     }
-    if (outcome.ready) {
-      ready.push(project);
-    } else if (isSoleNotOnNpm(outcome)) {
-      skippableProblems.set(project.project, outcome.problems);
+    if (verdict === 'ready') {
+      partition.ready.push(project);
+    } else if (verdict === 'skipped') {
+      partition.skippableProblems.set(project.project, outcome.problems);
     } else {
-      blockingProblems.set(project.project, outcome.problems);
+      partition.blockingProblems.set(project.project, outcome.problems);
     }
   }
+  return partition;
+}
 
-  const projectsByName = new Map(projects.map((p) => [p.project, p]));
-  // Cascade from the skippable seeds only — a blocking package fails the
-  // release anyway, and dependents of an absent-from-npm package must not
-  // publish (they would pin a version that never reaches the registry).
-  const cascade = cascadeSkips(
-    skippableProblems.keys(),
-    buildInternalDependents(projects),
-  );
-  // Cascade-skipped dependents must not publish either — drop them from
-  // the ready set.
+/** Cascade-skipped dependents must not publish either — drop them. */
+function dropCascaded(
+  ready: GateProject[],
+  cascade: Map<string, string[]>,
+): void {
   const stillReady = ready.filter((p) => !cascade.has(p.project));
   ready.length = 0;
   ready.push(...stillReady);
-  const skipped: SkippedProject[] = [...cascade.entries()].map(
-    ([project, blockedBy]) => {
-      const info = projectsByName.get(project) as GateProject;
-      return {
-        project,
-        packageName: info.packageName,
-        problems:
-          blockedBy.length === 0 ? (skippableProblems.get(project) ?? []) : [],
-        blockedBy,
-      };
-    },
-  );
-  const blocking: BlockingProject[] = [...blockingProblems.entries()].map(
-    ([project, problems]) => {
-      const info = projectsByName.get(project) as GateProject;
-      return { project, packageName: info.packageName, problems };
-    },
-  );
+}
 
-  // Blocking problems and a publish-nothing run both fail the release.
-  const exitCode = blocking.length > 0 || ready.length === 0 ? 1 : 0;
+function toSkippedProjects(
+  cascade: Map<string, string[]>,
+  seedProblems: Map<string, string[]>,
+  byProject: Map<string, GateProject>,
+): SkippedProject[] {
+  return [...cascade.entries()].map(([project, blockedBy]) => {
+    const info = byProject.get(project) as GateProject;
+    return {
+      project,
+      packageName: info.packageName,
+      problems: blockedBy.length === 0 ? (seedProblems.get(project) ?? []) : [],
+      blockedBy,
+    };
+  });
+}
 
+function toBlockingProjects(
+  blockingProblems: Map<string, string[]>,
+  byProject: Map<string, GateProject>,
+): BlockingProject[] {
+  return [...blockingProblems.entries()].map(([project, problems]) => {
+    const info = byProject.get(project) as GateProject;
+    return { project, packageName: info.packageName, problems };
+  });
+}
+
+/** Apply the skip marker to every skipped package; return mutated paths. */
+function applySkipMarkers(
+  skipped: SkippedProject[],
+  byProject: Map<string, GateProject>,
+): string[] {
   const mutated: string[] = [];
-  if (exitCode === 0 && !dryRun) {
-    for (const skippedProject of skipped) {
-      const info = projectsByName.get(skippedProject.project) as GateProject;
-      applySkipMarker(info.pkgPath);
-      mutated.push(info.pkgPath);
-    }
+  for (const skippedProject of skipped) {
+    const info = byProject.get(skippedProject.project) as GateProject;
+    applySkipMarker(info.pkgPath);
+    mutated.push(info.pkgPath);
   }
+  return mutated;
+}
 
-  // Summary
+function operatorHint(skipped: SkippedProject, project: string): string {
+  if (skipped.problems.some((p) => p.startsWith('not on npm'))) {
+    return `fix: run \`nx run ${project}:prepare-for-publish\` locally (needs npm login + 2FA), then re-tag`;
+  }
+  return `fix: ${skipped.problems[0] ?? 'unknown problem'}`;
+}
+
+interface SummaryState {
+  projectCount: number;
+  readyCount: number;
+  skipped: SkippedProject[];
+  blocking: BlockingProject[];
+  mutated: string[];
+  dryRun: boolean;
+  exitCode: number;
+}
+
+function logSummary(state: SummaryState, log: (message: string) => void): void {
   log(
-    `[publish-gate] ${ready.length}/${projects.length} package(s) passed the trusted-publishing preflight.`,
+    `[publish-gate] ${state.readyCount}/${state.projectCount} package(s) passed the trusted-publishing preflight.`,
   );
-  if (skipped.length > 0) {
-    log(
-      `[publish-gate] ${skipped.length} package(s) skipped (marked \`"private": true\` + explicit nx-release-publish target; \`nx release publish\` will skip them with a warning):`,
-    );
-    for (const s of skipped) {
-      if (s.blockedBy.length > 0) {
-        log(
-          `[publish-gate]   - ${s.project} (${s.packageName}): internal dependency ${s.blockedBy.join(', ')} is not on npm yet — skipped so no package ships with an unpublished dep pin`,
-        );
-      } else {
-        log(
-          `[publish-gate]   - ${s.project} (${s.packageName}): ${s.problems.join('; ')}`,
-        );
-        log(`[publish-gate]     ${operatorHint(s, s.project)}`);
-      }
-    }
-  }
-  if (blocking.length > 0) {
-    log(
-      `[publish-gate] ${blocking.length} package(s) have BLOCKING problems — failing the release:`,
-    );
-    for (const b of blocking) {
-      log(
-        `[publish-gate]   - ${b.project} (${b.packageName}): ${b.problems.join('; ')}`,
-      );
-    }
-  }
-  if (dryRun && skipped.length > 0 && exitCode === 0) {
-    log('[publish-gate] --dry-run: package.json files were NOT modified.');
-  } else if (mutated.length > 0) {
-    log(
-      `[publish-gate] mutated ${mutated.length} package.json file(s) for this run only (never committed).`,
-    );
-  }
-  if (ready.length === 0) {
+  logSkipped(state.skipped, log);
+  logBlocking(state.blocking, log);
+  logFooter(state, log);
+  if (state.readyCount === 0) {
     log(
       '[publish-gate] NO package is ready to publish — failing the gate (systemic registry/build problem?).',
     );
   }
+}
+
+function logSkipped(
+  skipped: SkippedProject[],
+  log: (message: string) => void,
+): void {
+  if (skipped.length === 0) return;
+  log(
+    `[publish-gate] ${skipped.length} package(s) skipped (marked \`"private": true\` + explicit nx-release-publish target; \`nx release publish\` will skip them with a warning):`,
+  );
+  for (const s of skipped) {
+    if (s.blockedBy.length > 0) {
+      log(
+        `[publish-gate]   - ${s.project} (${s.packageName}): internal dependency ${s.blockedBy.join(', ')} is not on npm yet — skipped so no package ships with an unpublished dep pin`,
+      );
+    } else {
+      log(
+        `[publish-gate]   - ${s.project} (${s.packageName}): ${s.problems.join('; ')}`,
+      );
+      log(`[publish-gate]     ${operatorHint(s, s.project)}`);
+    }
+  }
+}
+
+function logBlocking(
+  blocking: BlockingProject[],
+  log: (message: string) => void,
+): void {
+  if (blocking.length === 0) return;
+  log(
+    `[publish-gate] ${blocking.length} package(s) have BLOCKING problems — failing the release:`,
+  );
+  for (const b of blocking) {
+    log(
+      `[publish-gate]   - ${b.project} (${b.packageName}): ${b.problems.join('; ')}`,
+    );
+  }
+}
+
+function logFooter(state: SummaryState, log: (message: string) => void): void {
+  const passing = state.exitCode === 0;
+  if (state.dryRun && passing && state.skipped.length > 0) {
+    log('[publish-gate] --dry-run: package.json files were NOT modified.');
+    return;
+  }
+  if (state.mutated.length > 0) {
+    log(
+      `[publish-gate] mutated ${state.mutated.length} package.json file(s) for this run only (never committed).`,
+    );
+  }
+}
+
+/**
+ * Run the publish gate over all publishable packages. Only a confirmed
+ * `not on npm` sole problem is non-blocking (skip + cascade); everything
+ * else fails the release. Mutates package.json files of skipped packages
+ * unless {@link GateOptions.dryRun} is set; a failing gate mutates
+ * nothing.
+ */
+export async function runGate(options: GateOptions): Promise<GateResult> {
+  const {
+    workspaceRoot,
+    packagesDir = DEFAULT_PACKAGES_DIR,
+    registry = DEFAULT_REGISTRY,
+    dryRun = false,
+    runCheck = defaultRunCheck,
+    log = (message: string) => console.log(message),
+  } = options;
+
+  const projects = enumerateProjects(workspaceRoot, packagesDir);
+  if (projects.length === 0) {
+    log(`[publish-gate] no publishable packages found under ${packagesDir}/`);
+    return { ready: [], skipped: [], blocking: [], mutated: [], exitCode: 1 };
+  }
+
+  const outcomes = await runCheckPool(projects, runCheck, registry);
+  const partition = partitionOutcomes(projects, outcomes, log);
+
+  const byProject = new Map(projects.map((p) => [p.project, p]));
+  const cascade = cascadeSkips(
+    partition.skippableProblems.keys(),
+    buildInternalDependents(projects),
+  );
+  dropCascaded(partition.ready, cascade);
+  const skipped = toSkippedProjects(
+    cascade,
+    partition.skippableProblems,
+    byProject,
+  );
+  const blocking = toBlockingProjects(partition.blockingProblems, byProject);
+
+  // Blocking problems and a publish-nothing run both fail the release.
+  const exitCode = blocking.length > 0 || partition.ready.length === 0 ? 1 : 0;
+  const mutated =
+    exitCode === 0 && !dryRun ? applySkipMarkers(skipped, byProject) : [];
+
+  logSummary(
+    {
+      projectCount: projects.length,
+      readyCount: partition.ready.length,
+      skipped,
+      blocking,
+      mutated,
+      dryRun,
+      exitCode,
+    },
+    log,
+  );
 
   return {
-    ready,
+    ready: partition.ready,
     skipped,
     blocking,
     mutated,
     exitCode,
   };
-}
-
-/** check.ts human summary lines (everything except the JSON report). */
-function checkSummaryLines(
-  project: GateProject,
-  outcome: CheckOutcome,
-  verdict: 'ready' | 'skipped' | 'blocking',
-): string[] {
-  const symbol = verdict === 'ready' ? '✓' : '✗';
-  const label =
-    verdict === 'ready'
-      ? 'ready to publish'
-      : verdict === 'skipped'
-        ? 'not on npm yet (will be skipped)'
-        : 'BLOCKING — release fails';
-  const lines = [`${symbol} ${project.packageName} — ${label}`];
-  for (const problem of outcome.problems) {
-    lines.push(`  ! ${problem}`);
-  }
-  return lines;
 }
 
 async function main(): Promise<number> {
@@ -579,5 +698,5 @@ async function main(): Promise<number> {
 }
 
 if (import.meta.main) {
-  main().then((code) => process.exit(code));
+  process.exit(await main());
 }
