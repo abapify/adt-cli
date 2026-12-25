@@ -360,6 +360,11 @@ describe('discovery failures', () => {
         join(locked, 'inner', 'package.json'),
         JSON.stringify({ name: '@abapify/locked', version: '1.0.0' }, null, 2),
       );
+      // A readable sibling keeps the gate non-empty: under the old
+      // silent-skip behavior the locked subtree vanished, the sibling alone
+      // was ready, and the gate still exited 0 — masking the bug. With the
+      // fix the discovery error propagates and the gate exits 1.
+      writePkg('unlocked');
       chmodSync(locked, 0o000);
       try {
         const result = await runGate({
@@ -368,6 +373,7 @@ describe('discovery failures', () => {
           log: () => undefined,
         });
         expect(result.exitCode).toBe(1);
+        expect(result.ready).toEqual([]);
         expect(result.mutated).toEqual([]);
       } finally {
         chmodSync(locked, 0o700);
