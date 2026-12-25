@@ -273,10 +273,20 @@ describe('service-key OAuth callback binding', () => {
     },
   );
 
+  const canBindIpv6Loopback = async (): Promise<boolean> =>
+    new Promise((resolve) => {
+      const probe = createTcpServer();
+      probe.once('error', () => probe.close(() => resolve(false)));
+      probe.listen(0, '::1', () => probe.close(() => resolve(true)));
+    });
+
   it(
     'binds an IPv6 loopback redirect URI to ::1',
     { retry: 2, timeout: 15_000 },
-    async () => {
+    async (ctx) => {
+      if (!(await canBindIpv6Loopback())) {
+        return ctx.skip('IPv6 loopback is not available in this environment');
+      }
       const mock = await startMockUaa();
       uaa = mock;
       const port = await getFreeLoopbackPort();
