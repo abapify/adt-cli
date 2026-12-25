@@ -623,8 +623,11 @@ function logBlocking(
 }
 
 function logFooter(state: SummaryState, log: (message: string) => void): void {
-  const passing = state.exitCode === 0;
-  if (state.dryRun && passing && state.skipped.length > 0) {
+  // Precomputed outside the branch: CodeScene flags multi-operator
+  // conditions inside if-statements (complex conditional smell).
+  const dryRunNotice =
+    state.dryRun && state.exitCode === 0 && state.skipped.length > 0;
+  if (dryRunNotice) {
     log('[publish-gate] --dry-run: package.json files were NOT modified.');
     return;
   }
