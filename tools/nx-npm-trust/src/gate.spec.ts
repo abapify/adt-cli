@@ -15,6 +15,7 @@ import {
   cascadeSkips,
   classifyCheck,
   enumerateProjects,
+  isSoleNotOnNpm,
   parseCheckReport,
   runGate,
   type GateOptions,
@@ -51,10 +52,10 @@ function writePkg(
   );
 }
 
-function reportLine(problems: string[]): RunCheckResult {
+function checkResult(problems: string[], exists?: boolean): RunCheckResult {
   const report = {
     name: 'irrelevant',
-    checks: { exists: problems.length === 0 },
+    checks: { exists: exists ?? problems.length === 0 },
     problems,
   };
   return {
@@ -63,6 +64,16 @@ function reportLine(problems: string[]): RunCheckResult {
     stderr: '',
   };
 }
+
+function reportLine(problems: string[]): RunCheckResult {
+  return checkResult(problems);
+}
+
+const NOT_ON_NPM =
+  'not on npm — OIDC trusted publishing cannot create a package; run `nx run <pkg>:prepare-for-publish` locally first (needs npm login + 2FA)';
+const PACK_EMPTY =
+  'npm pack would ship no dist/ files — run the build first (`nx run <pkg>:build`), otherwise the tarball is empty';
+const HYGIENE = 'publishConfig.access missing (run with --fix)';
 
 function stubRunCheck(
   outcomes: Record<string, RunCheckResult>,
@@ -100,6 +111,7 @@ describe('classifyCheck', () => {
     expect(classifyCheck(reportLine([]))).toEqual({
       ready: true,
       problems: [],
+      exists: true,
     });
   });
 
@@ -107,6 +119,7 @@ describe('classifyCheck', () => {
     const outcome = classifyCheck(reportLine(['not on npm']));
     expect(outcome.ready).toBe(false);
     expect(outcome.problems).toEqual(['not on npm']);
+    expect(outcome.exists).toBe(false);
   });
 
   it('treats a missing report as a problem (crashed check)', () => {
@@ -118,6 +131,45 @@ describe('classifyCheck', () => {
     expect(outcome.ready).toBe(false);
     expect(outcome.problems[0]).toContain('no report');
     expect(outcome.problems[0]).toContain('spawn boom');
+  });
+});
+
+describe('isSoleNotOnNpm', () => {
+  it('is true only for a confirmed-absent package whose sole problem is not-on-npm', () => {
+    expect(isSoleNotOnNpm(classifyCheck(reportLine([NOT_ON_NPM])))).toBe(true);
+  });
+
+  it('is false for any other single problem, even with exists=false', () => {
+    expect(
+      isSoleNotOnNpm(classifyCheck(checkResult([PACK_EMPTY], false))),
+    ).toBe(false);
+    expect(
+      isSoleNotOnNpm(
+        classifyCheck({
+          code: 2,
+          stdout: '',
+          stderr: 'spawn boom',
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('is false when not-on-npm is combined with any other problem', () => {
+    expect(
+      isSoleNotOnNpm(
+        classifyCheck(checkResult([NOT_ON_NPM, PACK_EMPTY], false)),
+      ),
+    ).toBe(false);
+  });
+
+  it('is false when the existence probe could not confirm absence', () => {
+    // Guard against wording drift: the report must say exists=false, not
+    // just carry a problem that happens to mention npm.
+    expect(
+      isSoleNotOnNpm(
+        classifyCheck(checkResult(['not on npm — weird wording'], true)),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -239,21 +291,20 @@ describe('runGate', () => {
     expect(result.exitCode).toBe(0);
     expect(result.ready.map((p) => p.project).sort()).toEqual(['a', 'b']);
     expect(result.skipped).toEqual([]);
+    expect(result.blocking).toEqual([]);
     expect(result.mutated).toEqual([]);
     expect(
       JSON.parse(readFileSync(join(pkgDir('a'), 'package.json'), 'utf-8')),
     ).not.toHaveProperty('private', true);
   });
 
-  it('skips (and marks private) a not-ready leaf but keeps exit 0', async () => {
+  it('skips (and marks private) a sole not-on-npm leaf but keeps exit 0', async () => {
     writePkg('a');
     writePkg('b');
     const result = await runGate(
       base({
         runCheck: stubRunCheck({
-          a: reportLine([
-            'not on npm — OIDC trusted publishing cannot create a package',
-          ]),
+          a: reportLine([NOT_ON_NPM]),
           b: reportLine([]),
         }),
       }),
@@ -263,15 +314,81 @@ describe('runGate', () => {
     expect(result.skipped).toHaveLength(1);
     expect(result.skipped[0]).toMatchObject({
       project: 'a',
-      problems: [
-        'not on npm — OIDC trusted publishing cannot create a package',
-      ],
+      problems: [NOT_ON_NPM],
       blockedBy: [],
     });
+    expect(result.blocking).toEqual([]);
     expect(result.mutated).toHaveLength(1);
     expect(
       JSON.parse(readFileSync(join(pkgDir('a'), 'package.json'), 'utf-8')),
     ).toMatchObject({ private: true });
+  });
+
+  it('fails with exit 1 when an EXISTING package fails pack-check, even with ready packages', async () => {
+    writePkg('bad');
+    writePkg('good');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          // On npm (exists=true) but the tarball would be empty.
+          bad: checkResult([PACK_EMPTY], true),
+          good: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.blocking).toHaveLength(1);
+    expect(result.blocking[0]).toMatchObject({
+      project: 'bad',
+      problems: [PACK_EMPTY],
+    });
+    expect(result.ready.map((p) => p.project)).toEqual(['good']);
+    // A failing gate mutates nothing.
+    expect(result.mutated).toEqual([]);
+    expect(
+      JSON.parse(readFileSync(join(pkgDir('bad'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private');
+    expect(
+      JSON.parse(readFileSync(join(pkgDir('good'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private');
+  });
+
+  it('fails with exit 1 when an EXISTING package has a manifest-hygiene problem', async () => {
+    writePkg('bad');
+    writePkg('good');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          bad: checkResult([HYGIENE], true),
+          good: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.blocking).toHaveLength(1);
+    expect(result.blocking[0]).toMatchObject({
+      project: 'bad',
+      problems: [HYGIENE],
+    });
+    expect(result.skipped).toEqual([]);
+  });
+
+  it('fails with exit 1 when not-on-npm is combined with any other problem', async () => {
+    writePkg('bad');
+    writePkg('good');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          // gcts-blob before a build: absent from npm AND no dist/.
+          bad: checkResult([NOT_ON_NPM, PACK_EMPTY], false),
+          good: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.blocking).toHaveLength(1);
+    expect(result.blocking[0]).toMatchObject({ project: 'bad' });
+    expect(result.skipped).toEqual([]);
   });
 
   it('cascades the skip to internal dependents of a not-ready package', async () => {
@@ -281,9 +398,7 @@ describe('runGate', () => {
     const result = await runGate(
       base({
         runCheck: async (project) =>
-          project.project === 'dep'
-            ? reportLine(['not on npm'])
-            : reportLine([]),
+          project.project === 'dep' ? reportLine([NOT_ON_NPM]) : reportLine([]),
       }),
     );
     expect(result.exitCode).toBe(0);
@@ -301,32 +416,39 @@ describe('runGate', () => {
     ).toMatchObject({ private: true });
   });
 
-  it('fails with exit 1 when no package is ready', async () => {
+  it('fails with exit 1 when every package has blocking problems', async () => {
     writePkg('a');
     writePkg('b');
     const result = await runGate(
       base({
-        runCheck: stubRunCheck({ a: reportLine(['x']), b: reportLine(['y']) }),
+        runCheck: stubRunCheck({
+          a: checkResult([PACK_EMPTY], true),
+          b: checkResult([HYGIENE], true),
+        }),
       }),
     );
     expect(result.exitCode).toBe(1);
-    expect(result.skipped).toHaveLength(2);
+    expect(result.blocking).toHaveLength(2);
+    expect(result.skipped).toEqual([]);
+    expect(result.mutated).toEqual([]);
   });
 
-  it('fails with exit 1 when every package is not ready', async () => {
+  it('fails with exit 1 when no package is ready', async () => {
     writePkg('a');
     const result = await runGate(
       base({
-        runCheck: stubRunCheck({ a: reportLine(['not on npm']) }),
+        runCheck: stubRunCheck({ a: reportLine([NOT_ON_NPM]) }),
       }),
     );
     expect(result.exitCode).toBe(1);
     expect(result.ready).toEqual([]);
     expect(result.skipped[0]).toMatchObject({ project: 'a', blockedBy: [] });
+    expect(result.blocking).toEqual([]);
   });
 
-  it('treats a crashed check as a skip with a problem line', async () => {
+  it('treats a crashed check as a blocking problem, not a skip', async () => {
     writePkg('a');
+    writePkg('ready-pkg');
     const result = await runGate(
       base({
         runCheck: async (project) =>
@@ -335,8 +457,15 @@ describe('runGate', () => {
             : reportLine([]),
       }),
     );
-    expect(result.skipped[0]).toMatchObject({ project: 'a' });
-    expect(result.skipped[0]?.problems[0]).toContain('no report');
+    expect(result.exitCode).toBe(1);
+    expect(result.blocking).toHaveLength(1);
+    expect(result.blocking[0]).toMatchObject({ project: 'a' });
+    expect(result.blocking[0]?.problems[0]).toContain('no report');
+    expect(result.skipped).toEqual([]);
+    expect(result.mutated).toEqual([]);
+    expect(
+      JSON.parse(readFileSync(join(pkgDir('a'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private');
   });
 
   it('dry-run reports skips without mutating package.json', async () => {
@@ -346,7 +475,7 @@ describe('runGate', () => {
       base({
         dryRun: true,
         runCheck: stubRunCheck({
-          a: reportLine(['not on npm']),
+          a: reportLine([NOT_ON_NPM]),
           b: reportLine([]),
         }),
       }),

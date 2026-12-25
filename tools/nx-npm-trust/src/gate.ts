@@ -4,29 +4,35 @@
 // CI publish gate for the `Publish` workflow. Runs the per-package
 // trusted-publishing preflight (check.ts with `--require-existing
 // --pack-check`) for every publishable package, then — and this is the
-// difference to a plain `nx run-many -t npm-trust-check` — makes a single
-// not-ready package NON-blocking for the release:
+// difference to a plain `nx run-many -t npm-trust-check` — makes exactly
+// one failure mode NON-blocking for the release:
 //
 //   - Packages that pass every check are left untouched and get published.
-//   - Packages that fail any check (not on npm, empty tarball, manifest
-//     hygiene, …) are marked `"private": true` with an explicit
+//   - A package whose SOLE problem is `not on npm` (confirmed absent via
+//     the registry probe) is marked `"private": true` with an explicit
 //     `nx-release-publish` target. `@nx/js:release-publish` skips private
 //     packages with a warning (and exits successfully), so `nx release
 //     publish` stays green while everything that CAN publish DOES publish.
-//   - Internal dependents of a not-ready package are skipped too: they
-//     would otherwise pin a dependency version that never reaches the
-//     registry and ship a broken install tree (see the v0.4.18 incident
-//     described in publish.yml).
+//   - Internal dependents of such a package are skipped too: they would
+//     otherwise pin a dependency version that never reaches the registry
+//     and ship a broken install tree (see the v0.4.18 incident described
+//     in publish.yml).
+//   - EVERY other problem — empty tarball, manifest hygiene, registry
+//     timeout, crashed check, or `not on npm` combined with anything
+//     else — BLOCKS the release (exit 1). With 40+ packages, "at least
+//     one ready" must never greenlight a broken existing package.
 //
 // Exit codes:
-//   0 — at least one package is ready to publish (skips are reported).
-//   1 — no package is ready (systemic registry/build failure; abort the
-//       release before publishing nothing).
+//   0 — at least one package is ready and nothing is blocking (skips are
+//       reported).
+//   1 — any package has a blocking problem, or no package is ready
+//       (systemic registry/build failure; abort the release).
 //
 // The skip marker is a mutation of the package.json in the job's working
 // tree. It is intentionally ephemeral: CI runners discard the workspace,
 // and a package becomes publishable automatically once an operator runs
-// `nx run <pkg>:prepare-for-publish` (npm login + 2FA) for it. Pass
+// `nx run <pkg>:prepare-for-publish` (npm login + 2FA) for it. Markers are
+// only applied when the gate passes; a failing gate mutates nothing. Pass
 // `--dry-run` to report without mutating (useful locally).
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -90,10 +96,22 @@ export interface SkippedProject {
   blockedBy: string[];
 }
 
+/** A package whose problems BLOCK the release (never skippable). */
+export interface BlockingProject {
+  project: string;
+  packageName: string;
+  problems: string[];
+}
+
 export interface GateResult {
   ready: GateProject[];
+  /** Sole `not on npm` packages (plus their internal dependents) — the
+   * only non-blocking skips. */
   skipped: SkippedProject[];
-  /** package.json files mutated with the skip marker (empty in dry-run). */
+  /** Packages with any other problem — they fail the release. */
+  blocking: BlockingProject[];
+  /** package.json files mutated with the skip marker (empty in dry-run
+   * and whenever the gate fails). */
   mutated: string[];
   exitCode: number;
 }
@@ -181,14 +199,24 @@ export function parseCheckReport(stdout: string): CheckReport | null {
   }
 }
 
-/** Ready = the check ran and reported zero blocking problems. */
-export function classifyCheck(result: RunCheckResult): {
+/** The check ran: ready flag, blocking problems, and the registry
+ * existence flag from the report. */
+export interface CheckOutcome {
   ready: boolean;
   problems: string[];
-} {
+  /** `checks.exists`: true/false, or 'unknown' when the registry probe
+   * itself failed. */
+  exists?: boolean | string;
+}
+
+export function classifyCheck(result: RunCheckResult): CheckOutcome {
   const report = parseCheckReport(result.stdout);
   if (report && Array.isArray(report.problems)) {
-    return { ready: report.problems.length === 0, problems: report.problems };
+    return {
+      ready: report.problems.length === 0,
+      problems: report.problems,
+      exists: report.checks?.exists,
+    };
   }
   return {
     ready: false,
@@ -198,6 +226,22 @@ export function classifyCheck(result: RunCheckResult): {
       }`,
     ],
   };
+}
+
+/**
+ * The ONLY non-blocking problem: the package is confirmed absent from npm
+ * (`checks.exists === false`) and that is the package's sole problem. Any
+ * other problem — pack-check failure, manifest hygiene, registry timeout,
+ * crashed check, or not-on-npm combined with anything else — must fail
+ * the release: with 40+ packages, "at least one ready" must never
+ * greenlight a broken existing package.
+ */
+export function isSoleNotOnNpm(outcome: CheckOutcome): boolean {
+  return (
+    outcome.problems.length === 1 &&
+    /^not on npm/.test(outcome.problems[0]) &&
+    outcome.exists === false
+  );
 }
 
 /**
@@ -322,8 +366,13 @@ function operatorHint(skipped: SkippedProject, project: string): string {
  * Run the publish gate over all publishable packages. Checks run with a
  * small concurrency pool (network-bound npm probes); a sequential loop
  * would blow the publish job's 15-minute budget across 40+ packages.
- * Mutates package.json files of skipped packages unless
- * {@link GateOptions.dryRun} is set.
+ *
+ * Blocking semantics: only a confirmed-absent-from-npm package whose sole
+ * problem is `not on npm` is skipped (non-blocking) — together with its
+ * internal dependents. Any other problem fails the whole release
+ * (exit 1). Mutates package.json files of skipped packages unless
+ * {@link GateOptions.dryRun} is set; no mutations happen when the gate
+ * fails.
  */
 export async function runGate(options: GateOptions): Promise<GateResult> {
   const {
@@ -338,11 +387,17 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   const projects = enumerateProjects(workspaceRoot, packagesDir);
   if (projects.length === 0) {
     log(`[publish-gate] no publishable packages found under ${packagesDir}/`);
-    return { ready: [], skipped: [], mutated: [], exitCode: 1 };
+    return {
+      ready: [],
+      skipped: [],
+      blocking: [],
+      mutated: [],
+      exitCode: 1,
+    };
   }
 
   // Bounded-concurrency check pool.
-  const outcomes = new Map<string, { ready: boolean; problems: string[] }>();
+  const outcomes = new Map<string, CheckOutcome>();
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < projects.length) {
@@ -362,24 +417,37 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   );
 
   const ready: GateProject[] = [];
-  const directProblems = new Map<string, string[]>();
+  const skippableProblems = new Map<string, string[]>();
+  const blockingProblems = new Map<string, string[]>();
   // Emit summaries in project order for deterministic CI logs.
   for (const project of projects) {
     const outcome = outcomes.get(project.project);
     if (!outcome) continue;
     // Re-emit the per-package check summary (minus the machine report
     // line) so CI logs stay as readable as the previous `nx run-many`.
-    for (const line of checkSummaryLines(project, outcome)) log(line);
+    const verdict = outcome.ready
+      ? 'ready'
+      : isSoleNotOnNpm(outcome)
+        ? 'skipped'
+        : 'blocking';
+    for (const line of checkSummaryLines(project, outcome, verdict)) {
+      log(line);
+    }
     if (outcome.ready) {
       ready.push(project);
+    } else if (isSoleNotOnNpm(outcome)) {
+      skippableProblems.set(project.project, outcome.problems);
     } else {
-      directProblems.set(project.project, outcome.problems);
+      blockingProblems.set(project.project, outcome.problems);
     }
   }
 
-  const skippedByName = new Map(projects.map((p) => [p.project, p]));
+  const projectsByName = new Map(projects.map((p) => [p.project, p]));
+  // Cascade from the skippable seeds only — a blocking package fails the
+  // release anyway, and dependents of an absent-from-npm package must not
+  // publish (they would pin a version that never reaches the registry).
   const cascade = cascadeSkips(
-    directProblems.keys(),
+    skippableProblems.keys(),
     buildInternalDependents(projects),
   );
   // Cascade-skipped dependents must not publish either — drop them from
@@ -389,21 +457,30 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   ready.push(...stillReady);
   const skipped: SkippedProject[] = [...cascade.entries()].map(
     ([project, blockedBy]) => {
-      const info = skippedByName.get(project) as GateProject;
+      const info = projectsByName.get(project) as GateProject;
       return {
         project,
         packageName: info.packageName,
         problems:
-          blockedBy.length === 0 ? (directProblems.get(project) ?? []) : [],
+          blockedBy.length === 0 ? (skippableProblems.get(project) ?? []) : [],
         blockedBy,
       };
     },
   );
+  const blocking: BlockingProject[] = [...blockingProblems.entries()].map(
+    ([project, problems]) => {
+      const info = projectsByName.get(project) as GateProject;
+      return { project, packageName: info.packageName, problems };
+    },
+  );
+
+  // Blocking problems and a publish-nothing run both fail the release.
+  const exitCode = blocking.length > 0 || ready.length === 0 ? 1 : 0;
 
   const mutated: string[] = [];
-  if (!dryRun) {
+  if (exitCode === 0 && !dryRun) {
     for (const skippedProject of skipped) {
-      const info = skippedByName.get(skippedProject.project) as GateProject;
+      const info = projectsByName.get(skippedProject.project) as GateProject;
       applySkipMarker(info.pkgPath);
       mutated.push(info.pkgPath);
     }
@@ -420,7 +497,7 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
     for (const s of skipped) {
       if (s.blockedBy.length > 0) {
         log(
-          `[publish-gate]   - ${s.project} (${s.packageName}): internal dependency ${s.blockedBy.join(', ')} is not publishable in this run — skipped so no package ships with an unpublished dep pin`,
+          `[publish-gate]   - ${s.project} (${s.packageName}): internal dependency ${s.blockedBy.join(', ')} is not on npm yet — skipped so no package ships with an unpublished dep pin`,
         );
       } else {
         log(
@@ -430,7 +507,17 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
       }
     }
   }
-  if (dryRun && skipped.length > 0) {
+  if (blocking.length > 0) {
+    log(
+      `[publish-gate] ${blocking.length} package(s) have BLOCKING problems — failing the release:`,
+    );
+    for (const b of blocking) {
+      log(
+        `[publish-gate]   - ${b.project} (${b.packageName}): ${b.problems.join('; ')}`,
+      );
+    }
+  }
+  if (dryRun && skipped.length > 0 && exitCode === 0) {
     log('[publish-gate] --dry-run: package.json files were NOT modified.');
   } else if (mutated.length > 0) {
     log(
@@ -446,20 +533,26 @@ export async function runGate(options: GateOptions): Promise<GateResult> {
   return {
     ready,
     skipped,
+    blocking,
     mutated,
-    exitCode: ready.length > 0 ? 0 : 1,
+    exitCode,
   };
 }
 
 /** check.ts human summary lines (everything except the JSON report). */
 function checkSummaryLines(
   project: GateProject,
-  outcome: { ready: boolean; problems: string[] },
+  outcome: CheckOutcome,
+  verdict: 'ready' | 'skipped' | 'blocking',
 ): string[] {
-  const symbol = outcome.ready ? '✓' : '✗';
-  const lines = [
-    `${symbol} ${project.packageName} — ${outcome.ready ? 'ready to publish' : 'NOT ready (will be skipped)'}`,
-  ];
+  const symbol = verdict === 'ready' ? '✓' : '✗';
+  const label =
+    verdict === 'ready'
+      ? 'ready to publish'
+      : verdict === 'skipped'
+        ? 'not on npm yet (will be skipped)'
+        : 'BLOCKING — release fails';
+  const lines = [`${symbol} ${project.packageName} — ${label}`];
   for (const problem of outcome.problems) {
     lines.push(`  ! ${problem}`);
   }

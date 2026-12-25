@@ -152,13 +152,14 @@ jobs:
         #     package — anything absent from npm must be bootstrapped first
         #     (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
         #   --pack-check: `npm pack --dry-run` must contain dist/ files.
-        # A single package failing these checks must not abort the whole
-        # release — one unpublishable package blocked every release since
-        # 0.4.94 shipped. The gate marks not-ready packages (and anything
-        # that depends on them) `private: true` with an explicit
+        # Exactly one failure mode is non-blocking: a package confirmed
+        # absent from npm whose SOLE problem is that absence (plus its
+        # internal dependents) is marked `private: true` with an explicit
         # nx-release-publish target; `nx release publish` skips those with
-        # a warning while everything ready still ships. The gate fails the
-        # run only when NO package is ready (systemic registry/build error).
+        # a warning while everything ready still ships. EVERY other
+        # problem (pack-check, hygiene, registry timeout, crashed check,
+        # not-on-npm combined with anything else) fails the release —
+        # "at least one ready" must never greenlight a broken package.
         run: bun tools/nx-npm-trust/src/gate.ts
         shell: bash
 

@@ -57,17 +57,25 @@ The gate runs the same `--require-existing --pack-check` preflight per
 package, then:
 
 - **Ready packages** — published as usual.
-- **Not-ready packages** (any blocking problem) — marked `"private": true`
-  with an explicit `nx-release-publish` target in their `package.json`.
-  `@nx/js:release-publish` skips private packages with a warning and exits
-  successfully, so the publish job stays green while everything that CAN
-  publish DOES publish. The marker is ephemeral (runner workspace only,
-  never committed) and self-healing: once `nx run <pkg>:prepare-for-publish`
-  has bootstrapped the package on npm, the gate leaves it untouched.
-- **Internal dependents** of a not-ready package are skipped too — they
-  would otherwise pin a dependency version that never reaches the registry
-  and ship a broken install tree.
-- **Exit code** — `0` when at least one package is ready, `1` when none is
+- **Sole `not on npm` packages** — a package that is _confirmed absent_
+  from the registry (`checks.exists === false`) and whose only problem is
+  that absence is marked `"private": true` with an explicit
+  `nx-release-publish` target. `@nx/js:release-publish` skips private
+  packages with a warning and exits successfully, so the publish job stays
+  green while everything that CAN publish DOES publish. The marker is
+  ephemeral (runner workspace only, never committed) and self-healing:
+  once `nx run <pkg>:prepare-for-publish` has bootstrapped the package on
+  npm, the gate leaves it untouched.
+- **Internal dependents** of such a package are skipped too — they would
+  otherwise pin a dependency version that never reaches the registry and
+  ship a broken install tree.
+- **Everything else BLOCKS the release** (exit 1): pack-check failures,
+  manifest-hygiene problems, registry timeouts, crashed checks, or
+  `not on npm` combined with any other problem. With 40+ packages, "at
+  least one ready" must never greenlight a broken existing package. A
+  failing gate mutates nothing.
+- **Exit code** — `0` when at least one package is ready and nothing is
+  blocking; `1` when any package has a blocking problem or none is ready
   (systemic registry/build failure; abort before publishing nothing).
 
 Unit tests: `bunx nx run nx-npm-trust:test`.
