@@ -1,3 +1,14 @@
+## 0.4.210 (2026-12-25)
+
+### 🩹 Fixes
+
+- **adt-flow:** require indexed present descriptor for PROG/PX component absence ([#600](https://github.com/abapify/adt-cli/pull/600))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.209 (2026-12-24)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.
