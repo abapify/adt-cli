@@ -54,6 +54,36 @@ export class AbapGitUnsupportedTextPoolImportError extends Error {
 }
 
 /**
+ * Fail-closed error for `.properties` files that are shaped like a PROG
+ * text-pool companion (`{name}.prog….properties`) but are not accepted by
+ * `parseAbapGitFilename` — e.g. an uppercase language suffix
+ * (`texts.ENG`), an unknown text-pool segment, or a malformed language
+ * token. Without this guard such files fall through the parser and get
+ * attached as opaque binary companions, silently dropping their payload.
+ */
+export class AbapGitInvalidProgPropertiesCompanionError extends Error {
+  readonly code = 'ABAPGIT_PROG_PROPERTIES_COMPANION_INVALID' as const;
+
+  constructor(path: string) {
+    super(
+      `Invalid PROG .properties companion (not a valid text-pool filename shape): ${path}`,
+    );
+    this.name = 'AbapGitInvalidProgPropertiesCompanionError';
+  }
+}
+
+/**
+ * Companion shape for PROG `.properties` files: second dot-segment is the
+ * `prog` type and the filename ends in `.properties`. Matched
+ * case-insensitively — the binary-companion indexer uppercases the type
+ * segment, so `PROG`/`Prog` variants would attach just the same. PROG
+ * objects have no legitimate binary `.properties` companions (their only
+ * `.properties` files are text pools), so anything the strict parser
+ * rejects here is invalid input, never a payload to preserve.
+ */
+const PROG_PROPERTIES_COMPANION_SHAPE = /^[^.]+\.prog(?:\..+)?\.properties$/i;
+
+/**
  * Group related files by object (name + type)
  */
 interface ObjectFiles {
@@ -126,6 +156,12 @@ function assertNoUnsupportedTextPoolProperties(allFiles: string[]): void {
     const filename = sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
     if (parseAbapGitFilename(filename)?.extension === 'properties') {
       throw new AbapGitUnsupportedTextPoolImportError(sourcePath);
+    }
+    // Fail closed: a PROG `.properties` companion the strict parser does
+    // not accept must never reach collectBinaryCompanions, where it would
+    // be attached as an opaque binary payload and silently dropped.
+    if (PROG_PROPERTIES_COMPANION_SHAPE.test(filename)) {
+      throw new AbapGitInvalidProgPropertiesCompanionError(sourcePath);
     }
   }
 }
