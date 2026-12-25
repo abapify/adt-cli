@@ -1,3 +1,14 @@
+## 0.4.211 (2026-12-25)
+
+### 🩹 Fixes
+
+- **adt-flow:** record component-scoped deletions precisely ([#601](https://github.com/abapify/adt-cli/pull/601))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.210 (2026-12-25)
 
 ### 🩹 Fixes

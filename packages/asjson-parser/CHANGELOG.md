@@ -1,3 +1,7 @@
+## 0.4.211 (2026-12-25)
+
+This was a version bump only for asjson-parser to align it with other projects, there were no code changes.
+
 ## 0.4.210 (2026-12-25)
 
 This was a version bump only for asjson-parser to align it with other projects, there were no code changes.
