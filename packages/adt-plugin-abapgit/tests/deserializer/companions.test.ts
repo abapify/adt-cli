@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AbapGitInvalidProgPropertiesCompanionError,
   AbapGitUnsupportedTextPoolImportError,
   deserialize,
 } from '../../src/lib/deserializer.ts';
@@ -156,6 +157,50 @@ describe('companion file deserialization', () => {
       (error: unknown) =>
         error instanceof AbapGitUnsupportedTextPoolImportError &&
         error.code === 'ABAPGIT_PROG_TEXTPOOL_IMPORT_UNSUPPORTED',
+    );
+  });
+
+  describe('invalid PROG .properties companions fail closed', () => {
+    const invalidCases: Array<[string, string]> = [
+      ['uppercase language suffix', 'prog-properties-uppercase-lang'],
+      ['unknown text-pool segment', 'prog-properties-invalid-segment'],
+      ['malformed language token', 'prog-properties-invalid-lang'],
+      ['empty text-pool segment', 'prog-properties-empty-segment'],
+      [
+        'namespaced object with uppercase language',
+        'prog-properties-namespaced',
+      ],
+    ];
+    for (const [label, fixture] of invalidCases) {
+      it(`rejects ${label} instead of attaching a binary companion`, async () => {
+        await assert.rejects(
+          collect(
+            createMockFileTree(
+              path.join(import.meta.dirname, 'fixtures', fixture),
+            ),
+          ),
+          (error: unknown) =>
+            error instanceof AbapGitInvalidProgPropertiesCompanionError &&
+            error.code === 'ABAPGIT_PROG_PROPERTIES_COMPANION_INVALID',
+        );
+      });
+    }
+  });
+
+  it('SMIM: keeps a legitimate .properties MIME payload as a binary companion', async () => {
+    const objects = await collect(
+      createMockFileTree(
+        path.join(import.meta.dirname, 'fixtures', 'smim-properties-companion'),
+      ),
+    );
+
+    assert.strictEqual(objects.length, 1);
+    const data = unwrapData<Record<string, unknown>>(objects[0]);
+    assert.strictEqual(data.fileName, 'config.properties');
+    assert.strictEqual(typeof data.content, 'string');
+    assert.strictEqual(
+      Buffer.from(data.content as string, 'base64').toString('utf-8'),
+      'mime-payload-bytes',
     );
   });
 });
