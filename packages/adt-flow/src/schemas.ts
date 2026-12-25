@@ -202,8 +202,10 @@ export const transportDescriptorSchema = z.object({
    * Exact component deletions carried by this transport. Unlike a deleted
    * object descriptor, one row names only the deleted source component and
    * does not imply anything about the containing object's other components.
+   * New descriptors always carry the array, even when empty: a missing field
+   * is pre-component-audit cache and must not satisfy the exact-head fast path.
    */
-  componentDeletions: z.array(componentDeletionSchema).min(1).optional(),
+  componentDeletions: z.array(componentDeletionSchema).optional(),
   objects: z.array(z.string().min(1)),
   configDigest: z.string().regex(/^[a-f0-9]{64}$/),
   formatDigest: z.string().regex(/^[a-f0-9]{64}$/),

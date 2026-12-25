@@ -134,7 +134,7 @@ describe('flow contracts', () => {
         ...descriptor,
         componentDeletions: [],
       }).success,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       transportDescriptorSchema.safeParse({
         ...descriptor,

@@ -1324,6 +1324,36 @@ describe('transport checkout', () => {
     ).resolves.toContain('DEVK900001');
   });
 
+  it('rewrites pre-component-audit transport descriptors instead of reusing exact-head cache', async () => {
+    const workspace = await root();
+    const ports = dependencies(() =>
+      manifest('modified', version('before'), version('after')),
+    );
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    const descriptorPath = join(workspace, '.adt/tr/DEVK900001.json');
+    const legacyDescriptor = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    delete legacyDescriptor.componentDeletions;
+    await writeFile(descriptorPath, JSON.stringify(legacyDescriptor));
+    ports.buildManifest.mockClear();
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    expect(result.fastPath).not.toBe('exact-head');
+    expect(ports.buildManifest).toHaveBeenCalledOnce();
+    const rewritten = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(rewritten.componentDeletions).toEqual([]);
+  });
+
   it('updates every scoped descriptor during a repeated task-only checkout', async () => {
     const workspace = await root();
     let current = manifest(
