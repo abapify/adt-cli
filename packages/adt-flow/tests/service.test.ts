@@ -831,6 +831,59 @@ describe('transport checkout', () => {
     ).toEqual([selectionsPath, symbolsPath]);
   });
 
+  it('never invents a present PROG/PX descriptor for component-only absence without an index', async () => {
+    // Regression for the no-invented-package policy: component-only absence
+    // with no indexed present descriptor must neither write a present
+    // descriptor with an empty packagePath nor tombstone the object on
+    // partial evidence. Matching pre-existing tree files stay untouched.
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_NOINDEX';
+    await mkdir(join(workspace, 'src/feature'), { recursive: true });
+    const textsPath = 'src/feature/ztextpool_noindex.prog.texts.en.properties';
+    const selectionsPath =
+      'src/feature/ztextpool_noindex.prog.selections.en.properties';
+    await writeFile(join(workspace, textsPath), 'user-authored texts\n');
+    await writeFile(join(workspace, selectionsPath), 'user-authored sel\n');
+    const current = progPxManifest([
+      progPxEntry(name, 'headings', 'deleted', 'v2'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config: affTextPoolConfig,
+      partial: true,
+    });
+
+    // Component-scoped deletions are not whole-object evidence: nothing is
+    // removed, nothing is written, and no descriptor is invented.
+    expect(result.removed).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(await readFile(join(workspace, textsPath), 'utf8')).toBe(
+      'user-authored texts\n',
+    );
+    expect(await readFile(join(workspace, selectionsPath), 'utf8')).toBe(
+      'user-authored sel\n',
+    );
+    await expect(
+      readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/ztextpool_noindex.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('does not let a fresh PROG/PX checkout claim or delete ordinary PROG sources', async () => {
     const workspace = await root();
     const name = 'ZCROSS_FAMILY';

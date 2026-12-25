@@ -22,7 +22,6 @@ import { compareStrings, digest, sha256, stableJson } from './deterministic';
 import { preserveUnselectedClassComponents } from './class-component-preservation';
 import {
   isProgTextPoolFilename,
-  parseOwnedProgTextPoolFilename,
   progTextPoolSourceKey,
 } from './prog-text-pool';
 import {
@@ -1856,16 +1855,15 @@ function isOwnedComponentAbsence(ctx: ProcessGroupContext): boolean {
 function hasPresentOwnedComponent(ctx: ProcessGroupContext): boolean {
   if (ctx.pending.previous?.state === 'present') return true;
   const type = ctx.group.identity.type.toUpperCase();
+  if (type === 'PROG/PX') {
+    // The PROG/PX absence branch reuses the indexed package location, so it
+    // requires an indexed present descriptor. A merely matching tree file
+    // carries no recorded ownership or package provenance: adopting it here
+    // would write a present descriptor with an invented empty packagePath
+    // for an object that was never materialized.
+    return false;
+  }
   return ctx.pending.ownedPaths.some((path) => {
-    if (type === 'PROG/PX') {
-      return (
-        parseOwnedProgTextPoolFilename(
-          ctx.dependencies.format,
-          path,
-          ctx.group.identity.name,
-        ) !== undefined
-      );
-    }
     const parsed = ctx.dependencies.format.parseFilename?.(basename(path));
     return parsed?.extension === 'abap';
   });
@@ -1879,10 +1877,19 @@ async function buildComponentAbsenceResult(
     // source map: no payload may be invented. Component-only absence instead
     // reuses the indexed package location and lets preservation retain exactly
     // the owned parts for which the transport carries no deletion evidence.
+    // The indexed present descriptor is the only legitimate package
+    // provenance here; without it this branch must never run.
+    if (ctx.pending.previous?.state !== 'present') {
+      throw new AdtFlowError(
+        'internal_error',
+        'PROG/PX component absence requires an indexed present descriptor.',
+        { object: ctx.group.identity.canonical },
+      );
+    }
     return buildResultFromMaterializedFiles(
       ctx,
       {
-        packagePath: ctx.pending.previous?.packagePath ?? [],
+        packagePath: ctx.pending.previous.packagePath,
         presentSelections: [],
         reusedIndexedSource: false,
       },
@@ -1931,8 +1938,24 @@ async function handleEmptyGroup(
 ): Promise<GroupResult> {
   const appComponentResult = await maybeSkipByAppComponent(ctx);
   if (appComponentResult) return appComponentResult;
-  if (isOwnedComponentAbsence(ctx) && hasPresentOwnedComponent(ctx)) {
-    return buildComponentAbsenceResult(ctx);
+  if (isOwnedComponentAbsence(ctx)) {
+    if (hasPresentOwnedComponent(ctx)) {
+      return buildComponentAbsenceResult(ctx);
+    }
+    if (ctx.group.identity.type.toUpperCase() === 'PROG/PX') {
+      // Component-scoped absence is never whole-object evidence. Without an
+      // indexed present descriptor there is no recorded ownership to
+      // preserve and no package location to reuse, so the checkout neither
+      // invents a present descriptor nor tombstones the object on partial
+      // evidence. Matching pre-existing tree files stay untouched and
+      // unowned; with nothing materialized or indexed the group is a no-op.
+      return {
+        ...emptyGroupResult(),
+        hasPresentObject: ctx.pending.ownedPaths.some(
+          (path) => !path.startsWith('.adt/'),
+        ),
+      };
+    }
   }
 
   return resolveEmptyGroup(
