@@ -146,11 +146,20 @@ jobs:
         shell: bash
 
       - name: Preflight npm trusted publishing checks
-        # --require-existing: OIDC trusted publishing cannot create a
-        #   package — anything absent from npm must be bootstrapped first
-        #   (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
-        # --pack-check: `npm pack --dry-run` must contain dist/ files.
-        run: ./node_modules/.bin/nx run-many -t npm-trust-check --require-existing --pack-check
+        # Per-package gate (tools/nx-npm-trust/src/gate.ts) running check.ts
+        # with the same CI flags as before:
+        #   --require-existing: OIDC trusted publishing cannot create a
+        #     package — anything absent from npm must be bootstrapped first
+        #     (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
+        #   --pack-check: `npm pack --dry-run` must contain dist/ files.
+        # A single package failing these checks must not abort the whole
+        # release — one unpublishable package blocked every release since
+        # 0.4.94 shipped. The gate marks not-ready packages (and anything
+        # that depends on them) `private: true` with an explicit
+        # nx-release-publish target; `nx release publish` skips those with
+        # a warning while everything ready still ships. The gate fails the
+        # run only when NO package is ready (systemic registry/build error).
+        run: bun tools/nx-npm-trust/src/gate.ts
         shell: bash
 
       - name: Publish packages
