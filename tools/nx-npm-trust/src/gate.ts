@@ -35,7 +35,13 @@
 // only applied when the gate passes; a failing gate mutates nothing. Pass
 // `--dry-run` to report without mutating (useful locally).
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  type Dirent,
+} from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -146,8 +152,11 @@ export interface GateOptions {
 
 /**
  * Enumerate publishable packages the same way the nx-npm-trust plugin
- * does: every directory under `packagesDir` with a non-private
- * package.json that has a name.
+ * does: every package.json under `packagesDir` (recursively, node_modules
+ * excluded) whose manifest is non-private and has a name. The plugin
+ * matches package manifests at any depth, so nested publishable packages
+ * must be enumerated too — a direct-children-only walk would let them
+ * publish ungated.
  */
 export function enumerateProjects(
   workspaceRoot: string,
@@ -155,10 +164,27 @@ export function enumerateProjects(
 ): GateProject[] {
   const rootsDir = join(workspaceRoot, packagesDir);
   if (!existsSync(rootsDir)) return [];
-  return readdirSync(rootsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => readGateProject(join(rootsDir, entry.name)))
+  const dirs: string[] = [];
+  collectManifestDirs(rootsDir, dirs);
+  return dirs
+    .map((root) => readGateProject(root))
     .filter((p): p is GateProject => p !== null);
+}
+
+/** Recursively collect directories under `dir` holding a package.json. */
+function collectManifestDirs(dir: string, out: string[]): void {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return; // unreadable subtree — nothing to enumerate from it
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === 'node_modules') continue;
+    const root = join(dir, entry.name);
+    if (existsSync(join(root, 'package.json'))) out.push(root);
+    collectManifestDirs(root, out);
+  }
 }
 
 /** Parse one package directory into a gate project, or null to skip it. */

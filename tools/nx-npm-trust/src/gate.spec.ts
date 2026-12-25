@@ -229,6 +229,24 @@ describe('enumerateProjects', () => {
   it('returns [] for a missing packages dir', () => {
     expect(enumerateProjects(join(workspace, 'nowhere'))).toEqual([]);
   });
+
+  it('enumerates nested publishable packages like the plugin glob does', () => {
+    writePkg('top');
+    // Nested under a group directory — the plugin matches **/package.json.
+    mkdirSync(join(pkgDir('group'), 'nested'), { recursive: true });
+    writeFileSync(
+      join(pkgDir('group'), 'nested', 'package.json'),
+      JSON.stringify({ name: '@abapify/nested', version: '1.0.0' }, null, 2),
+    );
+    // node_modules manifests must stay excluded.
+    mkdirSync(join(pkgDir('top'), 'node_modules', 'dep'), { recursive: true });
+    writeFileSync(
+      join(pkgDir('top'), 'node_modules', 'dep', 'package.json'),
+      JSON.stringify({ name: 'extraneous', version: '1.0.0' }, null, 2),
+    );
+    const projects = enumerateProjects(workspace);
+    expect(projects.map((p) => p.project).sort()).toEqual(['nested', 'top']);
+  });
 });
 
 describe('cascadeSkips', () => {
