@@ -35,6 +35,7 @@ export {
   transportDescriptorPath,
 } from './identity';
 export {
+  componentDeletionSchema,
   flowConfigSchema,
   noteDescriptorSchema,
   noteImpactedCallerSchema,
@@ -51,6 +52,7 @@ export {
   type NoteImpact,
   type NoteObjectImpact,
   type NoteTouchedObject,
+  type ComponentDeletion,
   type ObjectDescriptor,
   type OwnedFile,
   type TransportDescriptor,

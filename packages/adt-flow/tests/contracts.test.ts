@@ -5,6 +5,7 @@ import {
   objectDescriptorPath,
   objectIdentity,
   objectDescriptorSchema,
+  transportDescriptorSchema,
 } from '../src';
 import {
   findDivergedOwnedPath,
@@ -107,6 +108,39 @@ describe('flow contracts', () => {
     );
     expect(() => safeRelativePath('../outside')).toThrow();
     expect(() => safeRelativePath('src\\outside')).toThrow();
+  });
+
+  it('accepts component-scoped deletion evidence on transport descriptors', () => {
+    const componentDeletion = {
+      pgmid: 'R3TR',
+      type: 'PROG/PX',
+      name: 'ZTEXTPOOL_NOINDEX',
+      component: 'headings',
+      sourceTransport: 'DEVK900001',
+    } as const;
+    const descriptor = {
+      schemaVersion: 1,
+      requestedTransports: ['DEVK900001'],
+      scopeTransports: ['DEVK900001'],
+      componentDeletions: [componentDeletion],
+      objects: [],
+      configDigest: '0'.repeat(64),
+      formatDigest: '0'.repeat(64),
+    } as const;
+
+    expect(transportDescriptorSchema.safeParse(descriptor).success).toBe(true);
+    expect(
+      transportDescriptorSchema.safeParse({
+        ...descriptor,
+        componentDeletions: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      transportDescriptorSchema.safeParse({
+        ...descriptor,
+        componentDeletions: [{ ...componentDeletion, component: '' }],
+      }).success,
+    ).toBe(false);
   });
 
   it('accepts caveat evidence only on present object descriptors', () => {

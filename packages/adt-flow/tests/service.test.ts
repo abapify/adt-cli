@@ -829,6 +829,144 @@ describe('transport checkout', () => {
     expect(
       descriptor.ownedFiles.map((file: { path: string }) => file.path),
     ).toEqual([selectionsPath, symbolsPath]);
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('records only the explicit PROG/PX component for a fresh deletion with no local object', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_FRESH_DELETE';
+    const current = progPxManifest([
+      progPxEntry(name, 'headings', 'deleted', 'v2'),
+    ]);
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async () => ({
+        object: { name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    const result = await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config: affTextPoolConfig,
+      partial: true,
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(result.changed).toEqual([]);
+    await expect(
+      readFile(
+        join(
+          workspace,
+          '.adt/objects/PROG%2FPX/ztextpool_fresh_delete.prog%2fpx.adt.json',
+        ),
+        'utf8',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+  });
+
+  it('filters deduplicates and sorts component deletions across scoped transports', async () => {
+    const workspace = await root();
+    const name = 'ZTEXTPOOL_MIXED';
+    const deletion = (
+      component: string,
+      sourceTransport: string,
+    ): TransportSourceManifest['entries'][number] => ({
+      ...progPxEntry(name, component, 'deleted', 'v2'),
+      sourceTransport,
+    });
+    const modifiedOther = {
+      ...progPxEntry('ZTEXTPOOL_OTHER', 'texts', 'modified', 'v2'),
+      sourceTransport: 'DEVK900001',
+    };
+    const inexactDeletion = {
+      ...progPxEntry('ZTEXTPOOL_INEXACT', 'headings', 'deleted', 'v2'),
+      exact: false,
+    };
+    const current = {
+      ...progPxManifest([
+        deletion('selections', 'DEVK900002'),
+        deletion('symbols', 'DEVK900001'),
+        deletion('headings', 'DEVK900001'),
+        deletion('headings', 'DEVK900001'),
+        modifiedOther,
+        inexactDeletion,
+      ]),
+      requestedTransports: ['DEVK900001', 'DEVK900002'],
+      scopeTransports: ['DEVK900001', 'DEVK900002'],
+    };
+    const ports = {
+      ...dependencies(() => current),
+      format: progAffFormat(),
+      loadObject: vi.fn(async (object) => ({
+        object: { name: object.name, textLanguage: 'EN' },
+        packagePath: ['ZROOT', 'ZROOT_FEATURE'],
+      })),
+    };
+
+    await createAdtFlowService(ports).checkout({
+      root: workspace,
+      transports: ['DEVK900001', 'DEVK900002'],
+      config: affTextPoolConfig,
+      partial: true,
+    });
+
+    const first = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(first.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'symbols',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
+    const second = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900002.json'), 'utf8'),
+    );
+    expect(second.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'selections',
+        sourceTransport: 'DEVK900002',
+      },
+    ]);
   });
 
   it('never invents a present PROG/PX descriptor for component-only absence without an index', async () => {
@@ -882,6 +1020,18 @@ describe('transport checkout', () => {
         'utf8',
       ),
     ).rejects.toMatchObject({ code: 'ENOENT' });
+    const transportDescriptor = JSON.parse(
+      await readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
+    );
+    expect(transportDescriptor.componentDeletions).toEqual([
+      {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name,
+        component: 'headings',
+        sourceTransport: 'DEVK900001',
+      },
+    ]);
   });
 
   it('does not let a fresh PROG/PX checkout claim or delete ordinary PROG sources', async () => {
@@ -1251,6 +1401,36 @@ describe('transport checkout', () => {
     await expect(
       readFile(join(workspace, '.adt/tr/DEVK900001.json'), 'utf8'),
     ).resolves.toContain('DEVK900001');
+  });
+
+  it('rewrites pre-component-audit transport descriptors instead of reusing exact-head cache', async () => {
+    const workspace = await root();
+    const ports = dependencies(() =>
+      manifest('modified', version('before'), version('after')),
+    );
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    const descriptorPath = join(workspace, '.adt/tr/DEVK900001.json');
+    const legacyDescriptor = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    delete legacyDescriptor.componentDeletions;
+    await writeFile(descriptorPath, JSON.stringify(legacyDescriptor));
+    ports.buildManifest.mockClear();
+
+    const result = await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    expect(result.fastPath).not.toBe('exact-head');
+    expect(ports.buildManifest).toHaveBeenCalledOnce();
+    const rewritten = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    expect(rewritten.componentDeletions).toEqual([]);
   });
 
   it('updates every scoped descriptor during a repeated task-only checkout', async () => {
