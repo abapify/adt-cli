@@ -39,7 +39,7 @@
     {
       "plugin": "./tools/nx-npm-trust/src/index.ts",
       "options": {
-        "publishablePaths": ["packages/", "tools/"]
+        "publishablePaths": ["packages/"]
       }
     },
     {
