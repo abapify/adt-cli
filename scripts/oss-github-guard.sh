@@ -23,11 +23,13 @@
 #   2. Sid/transport-like tokens (2-3 uppercase chars, optional K, 6 digits)
 #      outside the neutral convention — see
 #      .agents/rules/development/public-identifiers.md. A token is neutral
-#      when its leading-letter prefix is one of the declared synthetic
-#      prefixes below (the repository's established example-transport
-#      conventions, e.g. DEVK958193). Any other sid-shaped token fails the
-#      scan without ever naming a real-world system — digit-bearing sids of
-#      the kind behind past incidents are always flagged.
+#      when the identifier remaining after stripping its six-digit serial and
+#      the optional trailing K is one of the declared synthetic sids below
+#      (the repository's established example-transport conventions, e.g.
+#      DEVK958193). Comparing the full identifier keeps digit-bearing sids —
+#      the common real-world shape behind past incidents — flagged even when
+#      their letters match a synthetic sid; no real-world system is ever
+#      named by the patterns themselves.
 #
 # Ratchet: the tracked-tree scan grandfathered pre-existing non-neutral tokens
 # at the exact path:token pairs listed in GRANDFATHERED below. Existing
@@ -47,9 +49,12 @@ set -o pipefail
 LABEL='internal / non-public context'
 GENERIC_PATTERNS='@(corp|internal)\.example'
 SID_CANDIDATE='\b[A-Z][A-Z0-9]{1,2}K?[0-9]{6}\b'
-# Declared synthetic example-transport prefixes (see
-# .agents/rules/development/public-identifiers.md). Space-separated.
-SID_NEUTRAL_PREFIXES='DEV TRL MOCK FIX OTH TST TR XX'
+# Declared synthetic example-transport sids (see
+# .agents/rules/development/public-identifiers.md). Space-separated; a token
+# is neutral when its serial-stripped identifier is one of these. MOC is the
+# parsed sid of the MOCK+serial convention: the candidate shape caps the
+# identifier at three characters, so MOCK900001 parses as MOC + K + serial.
+SID_NEUTRAL_PREFIXES='DEV TRL MOC FIX OTH TST TR XX'
 
 # Ratchet baseline: path:token pairs for pre-existing non-neutral tokens that
 # predate this guard. Kept inside this script because the baseline ships with
@@ -71,7 +76,7 @@ website/docs/cli/reference/aunit.md|NPLK|900042
 '
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/oss-guard.XXXXXX") || exit 2
-trap 'rm -f "$TMP" "$TMP.hits" "$TMP.grep" "$TMP.pairs" "$TMP.offenders" "$TMP.sid" "$TMP.stream" "$TMP.toks" "$TMP.grand" "$TMP.ev" "$TMP.filtered"' EXIT
+trap 'rm -f "$TMP" "$TMP.hits" "$TMP.grep" "$TMP.pairs" "$TMP.offenders" "$TMP.sid" "$TMP.stream" "$TMP.toks" "$TMP.grand" "$TMP.ev" "$TMP.filtered" "$TMP.x" "$TMP.sidtoks" "$TMP.sidchk"' EXIT
 
 usage() {
   echo "usage: $0 [--diff <base> <head> | --file <path>]" >&2
@@ -83,78 +88,75 @@ producer_failed() {
   exit 2
 }
 
-# non_neutral_tokens — stdin: token candidates; stdout: tokens whose
-# leading-letter prefix is not a declared synthetic prefix. A trailing K
-# (customizing-transport marker, e.g. TRLK900123 for prefix TRL) is stripped
-# before the membership check.
+# non_neutral_tokens — stdin: token candidates; stdout: tokens outside the
+# neutral convention. A token is neutral when the identifier remaining after
+# stripping its six-digit serial and the optional trailing K (customizing
+# marker, e.g. TRLK900123 for TRL) is one of the declared synthetic sids.
+# Comparing the FULL identifier (digits included) keeps digit-bearing sids —
+# which are the common real-world shape — out of the allowed set.
 non_neutral_tokens() {
   awk -v neutral="$SID_NEUTRAL_PREFIXES" '
     BEGIN {
       n = split(neutral, arr, " ")
       for (i = 1; i <= n; i++) N[arr[i]] = 1
     }
-    function neutral_prefix(p) {
-      if (p in N) return 1
-      if (length(p) > 1 && substr(p, length(p), 1) == "K") {
-        return substr(p, 1, length(p) - 1) in N
-      }
-      return 0
+    function neutral_token(tok,   sid) {
+      sid = tok
+      sub(/[0-9][0-9][0-9][0-9][0-9][0-9]$/, "", sid)
+      sub(/K$/, "", sid)
+      return sid in N
     }
     {
-      p = ""
-      for (j = 1; j <= length($0); j++) {
-        c = substr($0, j, 1)
-        if (c ~ /^[A-Z]$/) p = p c
-        else break
-      }
-      if (!neutral_prefix(p)) print
+      if (!neutral_token($0)) print
     }
   '
 }
 
-# non_neutral_pairs — stdin: "path:token" lines; stdout: those whose token
-# prefix is not a declared synthetic prefix. Token follows the first colon;
-# repository paths must not contain colons.
+# non_neutral_pairs — stdin: "path:token" lines; stdout: those whose token is
+# outside the neutral convention. Token follows the first colon; repository
+# paths must not contain colons.
 non_neutral_pairs() {
   awk -v neutral="$SID_NEUTRAL_PREFIXES" '
     BEGIN {
       n = split(neutral, arr, " ")
       for (i = 1; i <= n; i++) N[arr[i]] = 1
     }
-    function neutral_prefix(p) {
-      if (p in N) return 1
-      if (length(p) > 1 && substr(p, length(p), 1) == "K") {
-        return substr(p, 1, length(p) - 1) in N
-      }
-      return 0
+    function neutral_token(tok,   sid) {
+      sid = tok
+      sub(/[0-9][0-9][0-9][0-9][0-9][0-9]$/, "", sid)
+      sub(/K$/, "", sid)
+      return sid in N
     }
     {
       i = index($0, ":")
       if (i == 0) next
-      path = substr($0, 1, i - 1)
-      tok = substr($0, i + 1)
-      p = ""
-      for (j = 1; j <= length(tok); j++) {
-        c = substr(tok, j, 1)
-        if (c ~ /^[A-Z]$/) p = p c
-        else break
-      }
-      if (!neutral_prefix(p)) print $0
+      if (!neutral_token(substr($0, i + 1))) print $0
     }
   '
 }
 
 # sid_line_has_offender — true when a "path:line:text" line carries at least
-# one sid/transport-like token outside the neutral prefix set.
+# one sid/transport-like token outside the neutral convention. Token flow is
+# file-to-file (never grep -q on a pipe): with pipefail, a SIGPIPE-killed
+# producer would turn a match into a false "clean" on large scans.
 sid_line_has_offender() {
   printf '%s\n' "$1" | grep -oE -e "$SID_CANDIDATE" 2>/dev/null |
-    non_neutral_tokens | grep -q .
+    non_neutral_tokens > "$TMP.sidchk"
+  [ -s "$TMP.sidchk" ]
 }
 
 # strip_evidence — reduce "path:line:text" lines to "path:line" so leaked
-# identifiers are located without being reproduced in output.
+# identifiers are located without being reproduced in output. A record that
+# cannot be reduced (e.g. a path containing a colon) is replaced with a
+# placeholder — an unreduced record could still carry the matched text.
 strip_evidence() {
-  sed -E 's/^([^:]+):([0-9]+):.*/  \1:\2/'
+  awk '{
+    if (match($0, /^[^:]+:[0-9]+:/)) {
+      print "  " substr($0, 1, RLENGTH - 1)
+    } else {
+      print "  [unreducible record - inspect the flagged file locally]"
+    }
+  }'
 }
 
 # sid_evidence <annotated-file> <offender-pairs-file> — print "  path:line"
@@ -238,14 +240,17 @@ require_git() {
 load_patterns() {
   PATTERNS="$GENERIC_PATTERNS"
   if [ -f "$PATTERN_FILE" ]; then
+    printf 'x\n' > "$TMP.x"
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in ''|\#*) continue ;; esac
-      if ! printf 'x\n' | grep -qE -e "$line" 2>/dev/null; then
-        status=$?
-        if [ "$status" -ge 2 ]; then
-          echo "OSS-GUARD: invalid pattern in $PATTERN_FILE: $line" >&2
-          exit 2
-        fi
+      # Validate against a file, capturing the exit code directly: inside
+      # `if ! pipeline; then ... fi`, `$?` is the logical-NOT status of the
+      # pipeline (0 whenever the condition held), never grep's own code.
+      grep -qE -e "$line" "$TMP.x" 2>/dev/null
+      status=$?
+      if [ "$status" -ge 2 ]; then
+        echo "OSS-GUARD: invalid pattern in $PATTERN_FILE: $line" >&2
+        exit 2
       fi
       PATTERNS="$PATTERNS|$line"
     done < "$PATTERN_FILE"
@@ -259,22 +264,14 @@ load_patterns() {
 }
 
 # scan_annotated <stream-file> <label> — scan "path:line:text" lines with the
-# neutral-prefix rule only (no ratchet: newly added lines must be clean).
+# neutral rule only (no ratchet: newly added lines must be clean — the
+# scanner's own baseline is stored as split path|prefix|digits triples that
+# never form a scannable token, so no self-file exemption is needed).
 # Returns 0 clean, 1 forbidden content found.
 scan_annotated() {
   stream="$1"
   label="$2"
   status=0
-
-  # Self-reference exemption: this script documents the neutral convention
-  # with example-shaped tokens; its own annotations are declarations, not
-  # repository content (mirrors filter_baseline_data's self check). Filtering
-  # before both passes keeps the fast token pre-check honest too.
-  self="$(self_path)"
-  if [ -n "$self" ]; then
-    grep -v "^${self}:" "$stream" > "${TMP}.filtered" 2>/dev/null || : > "${TMP}.filtered"
-    stream="${TMP}.filtered"
-  fi
 
   # Pass 1: generic + local organization patterns (line-based, ERE).
   rc=0
@@ -289,14 +286,17 @@ scan_annotated() {
   fi
 
   # Pass 2: sid/transport-like tokens outside the neutral convention.
-  # Fast token-level pre-check first so the per-line evidence loop only runs
-  # on the failure path.
+  # The pre-check classifies tokens file-to-file (never grep -q on a pipe:
+  # with pipefail a SIGPIPE-killed producer would flip a match into a clean
+  # result on large scans); the per-line evidence loop only runs on the
+  # failure path.
   rc=0
   grep -oE -e "$SID_CANDIDATE" "$stream" > "$TMP.toks" 2>/dev/null || rc=$?
   if [ "$rc" -ge 2 ]; then
     producer_failed "grep sid tokens [$label]"
   fi
-  if non_neutral_tokens < "$TMP.toks" | grep -q .; then
+  non_neutral_tokens < "$TMP.toks" > "$TMP.sidtoks"
+  if [ -s "$TMP.sidtoks" ]; then
     : > "$TMP.sid"
     while IFS= read -r al; do
       if sid_line_has_offender "$al"; then
@@ -304,7 +304,7 @@ scan_annotated() {
       fi
     done < "$stream"
     echo "OSS-GUARD: non-neutral sid/transport-like tokens detected in [$label]" >&2
-    echo "OSS-GUARD: (only declared synthetic prefixes are allowed —" >&2
+    echo "OSS-GUARD: (only declared synthetic sids are allowed —" >&2
     echo "OSS-GUARD: see .agents/rules/development/public-identifiers.md):" >&2
     sort -u "$TMP.sid" >&2
     status=1
@@ -348,7 +348,7 @@ scan_tree() {
   grep -vE '^N(GRAND|SELF)=' "$TMP.filtered" > "$TMP.ev"
   if [ -s "$TMP.ev" ]; then
     echo "OSS-GUARD: non-neutral sid/transport-like tokens detected in the tracked tree" >&2
-    echo "OSS-GUARD: (only declared synthetic prefixes are allowed —" >&2
+    echo "OSS-GUARD: (only declared synthetic sids are allowed —" >&2
     echo "OSS-GUARD: see .agents/rules/development/public-identifiers.md):" >&2
     sid_evidence "$TMP.grep" "$TMP.ev" | sort -u >&2
     status=1
@@ -365,10 +365,14 @@ scan_tree() {
 
 # annotate_diff <base> <head> — emit "path:line:text" for added lines only.
 # Deleted lines are already part of history; scrubbing them does not un-leak.
+# The +++ header rule only applies before the first hunk of a file: an added
+# line whose content begins "++ " arrives as "+++ ..." and would otherwise be
+# mistaken for a file header, skipping its scan and corrupting the filename
+# for later lines.
 annotate_diff() {
   git diff --no-color -U0 "$1" "$2" | awk '
-    /^diff --git / { file = "" }
-    /^\+\+\+ / {
+    /^diff --git / { file = ""; in_hunk = 0; lineno = 1 }
+    /^\+\+\+ / && !in_hunk {
       f = $0
       sub(/^\+\+\+ /, "", f)
       sub(/^b\//, "", f)
@@ -376,6 +380,7 @@ annotate_diff() {
       next
     }
     /^@@ / {
+      in_hunk = 1
       match($0, /\+[0-9]+/)
       if (RSTART > 0) {
         lineno = substr($0, RSTART + 1, RLENGTH - 1) + 0
