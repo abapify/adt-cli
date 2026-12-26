@@ -40,63 +40,90 @@ function presentText(value: unknown): string | undefined {
  * spellings. Such flat input is intentionally outside the loaded-metadata
  * contract rather than being reinterpreted as an ADT envelope.
  */
+function envelopeMatches(
+  candidate: Record<string, unknown>,
+  acceptedEnvelopeKeys: readonly string[],
+): PreloadedAdtMetadataEnvelope[] {
+  return [...new Set(acceptedEnvelopeKeys)].flatMap((envelopeKey) => {
+    const value = candidate[envelopeKey];
+    return isPlainRecord(value) ? [{ envelopeKey, document: value }] : [];
+  });
+}
+
+function singleEnvelopeMatch(
+  matches: readonly PreloadedAdtMetadataEnvelope[],
+): PreloadedAdtMetadataEnvelope | undefined {
+  if (matches.length === 0) return undefined;
+  if (matches.length === 1) return matches[0];
+  throw new Error(
+    `ambiguous preloaded ADT metadata envelopes: ${matches
+      .map((match) => match.envelopeKey)
+      .join(', ')}`,
+  );
+}
+
+function nonEmptyDocument(
+  match: PreloadedAdtMetadataEnvelope,
+): Record<string, unknown> {
+  const document = asLoadedMetadataDocument(match.document);
+  if (document) return document;
+  throw new Error(
+    `preloaded ADT metadata envelope '${match.envelopeKey}' is empty`,
+  );
+}
+
+function coreEvidence(
+  match: PreloadedAdtMetadataEnvelope,
+  document: Record<string, unknown>,
+): { name: string; type: string } {
+  const name = presentText(document['name']);
+  const type = presentText(document['type']);
+  if (name && type) return { name, type };
+  throw new Error(
+    `preloaded ADT metadata envelope '${match.envelopeKey}' is missing required adtcore name/type evidence`,
+  );
+}
+
+function assertAcceptedType(
+  match: PreloadedAdtMetadataEnvelope,
+  documentType: string,
+  acceptedTypes: readonly string[] | undefined,
+): void {
+  if (!acceptedTypes?.length || acceptedTypes.includes(documentType)) return;
+  throw new Error(
+    `mismatched preloaded ADT metadata type '${documentType}' for envelope '${match.envelopeKey}'`,
+  );
+}
+
+function sameObjectName(left: string, right: string): boolean {
+  return left.toUpperCase() === right.toUpperCase();
+}
+
+function assertMatchingOuterName(
+  candidate: Record<string, unknown>,
+  documentName: string,
+): void {
+  const outerName = presentText(candidate['name']);
+  if (!outerName || sameObjectName(outerName, documentName)) return;
+  throw new Error(
+    `mismatched preloaded ADT metadata object names: constructor input '${outerName}', envelope '${documentName}'`,
+  );
+}
+
 export function preloadedAdtMetadataEnvelope(
   candidate: Record<string, unknown>,
   acceptedEnvelopeKeys: readonly string[],
   options?: { acceptedTypes?: readonly string[] },
 ): PreloadedAdtMetadataEnvelope | undefined {
-  const matches: PreloadedAdtMetadataEnvelope[] = [];
-  for (const envelopeKey of new Set(acceptedEnvelopeKeys)) {
-    const value = candidate[envelopeKey];
-    if (isPlainRecord(value)) {
-      matches.push({ envelopeKey, document: value });
-    }
-  }
+  const match = singleEnvelopeMatch(
+    envelopeMatches(candidate, acceptedEnvelopeKeys),
+  );
+  if (!match) return undefined;
 
-  if (matches.length === 0) return undefined;
-  if (matches.length > 1) {
-    throw new Error(
-      `ambiguous preloaded ADT metadata envelopes: ${matches
-        .map((match) => match.envelopeKey)
-        .join(', ')}`,
-    );
-  }
-
-  const [match] = matches;
-  const document = asLoadedMetadataDocument(match.document);
-  if (!document) {
-    throw new Error(
-      `preloaded ADT metadata envelope '${match.envelopeKey}' is empty`,
-    );
-  }
-
-  const documentName = presentText(document['name']);
-  const documentType = presentText(document['type']);
-  if (!documentName || !documentType) {
-    throw new Error(
-      `preloaded ADT metadata envelope '${match.envelopeKey}' is missing required adtcore name/type evidence`,
-    );
-  }
-
-  if (
-    options?.acceptedTypes !== undefined &&
-    options.acceptedTypes.length > 0 &&
-    !options.acceptedTypes.includes(documentType)
-  ) {
-    throw new Error(
-      `mismatched preloaded ADT metadata type '${documentType}' for envelope '${match.envelopeKey}'`,
-    );
-  }
-
-  const outerName = presentText(candidate['name']);
-  if (
-    outerName !== undefined &&
-    outerName.toUpperCase() !== documentName.toUpperCase()
-  ) {
-    throw new Error(
-      `mismatched preloaded ADT metadata object names: constructor input '${outerName}', envelope '${documentName}'`,
-    );
-  }
+  const document = nonEmptyDocument(match);
+  const evidence = coreEvidence(match, document);
+  assertAcceptedType(match, evidence.type, options?.acceptedTypes);
+  assertMatchingOuterName(candidate, evidence.name);
 
   return { ...match, document };
 }
