@@ -1,3 +1,15 @@
+## 0.4.214 (2026-12-26)
+
+### 🩹 Fixes
+
+- **adt-flow:** fail closed on conflicting PROG subtype evidence ([#604](https://github.com/abapify/adt-cli/pull/604))
+- **publish:** trust-preflight gate blocks only on real blockers ([#599](https://github.com/abapify/adt-cli/pull/599))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.213 (2026-12-26)
 
 ### 🩹 Fixes

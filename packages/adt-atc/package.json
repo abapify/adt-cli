@@ -1,6 +1,6 @@
 {
   "name": "@abapify/adt-atc",
-  "version": "0.4.213",
+  "version": "0.4.214",
   "description": "ABAP Test Cockpit (ATC) CLI plugin for adt-cli",
   "license": "MIT",
   "publishConfig": {
@@ -28,12 +28,12 @@
     "gitlab"
   ],
   "dependencies": {
-    "@abapify/adt-plugin": "0.4.213",
+    "@abapify/adt-plugin": "0.4.214",
     "chalk": "^5.3.0"
   },
   "devDependencies": {
-    "@abapify/adt-fixtures": "0.4.213",
-    "@abapify/adt-schemas": "0.4.213"
+    "@abapify/adt-fixtures": "0.4.214",
+    "@abapify/adt-schemas": "0.4.214"
   },
   "module": "./dist/index.mjs",
   "repository": {
