@@ -54,8 +54,9 @@ function envelopeMatches(
   candidate: Record<string, unknown>,
   acceptedEnvelopeKeys: readonly string[],
 ): PreloadedAdtMetadataEnvelope[] {
+  const entries = new Map(Object.entries(candidate));
   return [...new Set(acceptedEnvelopeKeys)].flatMap((envelopeKey) => {
-    const value = candidate[envelopeKey];
+    const value = entries.get(envelopeKey);
     return isPlainRecord(value) ? [{ envelopeKey, document: value }] : [];
   });
 }
