@@ -8,5 +8,6 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],
+  "exclude": ["vitest.config.ts", "src/**/*.spec.ts", "src/**/*.test.ts"],
   "references": []
 }

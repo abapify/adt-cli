@@ -40,6 +40,46 @@ straight to the script — no `--args="..."` wrapping required.
 | `--trust-repo=…`     | `<owner>/<repo>` allowed to publish via OIDC. Auto-detected from `git remote`.             | —               |
 | `--trust-provider=…` | `github` (default) or `gitlab`. GitLab also needs `--trust-namespace` + `--trust-project`. | —               |
 
+## Publish gate (CI)
+
+`.github/workflows/publish.yml` does **not** run a bare
+`nx run-many -t npm-trust-check` before publishing — one failing package
+would abort the run and block every release (that is how the public
+registry stalled at 0.4.94 while the repo kept releasing). Instead it runs
+the gate:
+
+```bash
+bun tools/nx-npm-trust/src/gate.ts          # mutating (CI)
+bun tools/nx-npm-trust/src/gate.ts --dry-run # report only, local
+```
+
+The gate runs the same `--require-existing --pack-check` preflight per
+package, then:
+
+- **Ready packages** — published as usual.
+- **Sole `not on npm` packages** — a package that is _confirmed absent_
+  from the registry (`checks.exists === false`) and whose only problem is
+  that absence is marked `"private": true` with an explicit
+  `nx-release-publish` target. `@nx/js:release-publish` skips private
+  packages with a warning and exits successfully, so the publish job stays
+  green while everything that CAN publish DOES publish. The marker is
+  ephemeral (runner workspace only, never committed) and self-healing:
+  once `nx run <pkg>:prepare-for-publish` has bootstrapped the package on
+  npm, the gate leaves it untouched.
+- **Internal dependents** of such a package are skipped too — they would
+  otherwise pin a dependency version that never reaches the registry and
+  ship a broken install tree.
+- **Everything else BLOCKS the release** (exit 1): pack-check failures,
+  manifest-hygiene problems, registry timeouts, crashed checks, or
+  `not on npm` combined with any other problem. With 40+ packages, "at
+  least one ready" must never greenlight a broken existing package. A
+  failing gate mutates nothing.
+- **Exit code** — `0` when at least one package is ready and nothing is
+  blocking; `1` when any package has a blocking problem or none is ready
+  (systemic registry/build failure; abort before publishing nothing).
+
+Unit tests: `bunx nx run nx-npm-trust:test`.
+
 ## What is actually checked
 
 For each non-private publishable workspace:

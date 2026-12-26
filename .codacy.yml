@@ -21,6 +21,12 @@ exclude_paths:
   # repo-derived paths and imports a constant list of plugin modules, so the
   # non-literal-fs, HTML-context and dynamic-import rules are false positives.
   - 'tools/docs-gen/src/**'
+  # Publish preflight gate + tests: every fs path is derived from the
+  # workspace package layout (or tmpdir test fixtures) by design, so the
+  # non-literal-fs-filename audit rule only produces false positives here.
+  # Inline disable comments are not honoured by Codacy's bundled pipeline,
+  # hence path exclusion (same rationale as the entries above).
+  - 'tools/nx-npm-trust/src/**'
 engines:
   csslint:
     exclude_paths:

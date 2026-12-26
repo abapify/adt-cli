@@ -4,7 +4,10 @@
 // Validates that a single @abapify/* package (located in $cwd) is ready to be
 // published from CI. Run per-package via Nx
 // (`nx run <pkg>:npm-trust-check`) or for all publishable packages at once
-// (`nx run-many -t npm-trust-check`). Mutations are opt-in:
+// (`nx run-many -t npm-trust-check`). The `Publish` workflow drives this
+// through tools/nx-npm-trust/src/gate.ts, which turns per-package failures
+// into non-blocking skips instead of aborting the whole release.
+// Mutations are opt-in:
 //   --fix      patch publishConfig + `npm access set`
 //   --prepare  publish 0.0.0 placeholder (if new) + `npm trust github`
 //   --require-existing  CI gate: fail when the package is not on npm yet
@@ -427,9 +430,11 @@ if (name) {
 // 5b. --pack-check: the tarball must contain real build output. `files`
 // allowlists silently skip missing entries, so a publish that ran before
 // `build` produces a package.json + README-only tarball — exactly what
-// shipped as @abapify/*@0.3.5/0.3.6.
+// shipped as @abapify/*@0.3.5/0.3.6. The publish gate runs several checks
+// concurrently, so npm can be slow on cold caches / slow filesystems —
+// allow a generous timeout instead of spuriously failing the package.
 if (packCheck) {
-  const pack = npm(['pack', '--dry-run'], { timeout: 30_000 });
+  const pack = npm(['pack', '--dry-run'], { timeout: 90_000 });
   const packedRaw = pack.json;
   let packed: { files?: { path?: string }[] } | null | undefined;
   if (Array.isArray(packedRaw)) {

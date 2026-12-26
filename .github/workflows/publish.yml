@@ -146,11 +146,27 @@ jobs:
         shell: bash
 
       - name: Preflight npm trusted publishing checks
-        # --require-existing: OIDC trusted publishing cannot create a
-        #   package — anything absent from npm must be bootstrapped first
-        #   (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
-        # --pack-check: `npm pack --dry-run` must contain dist/ files.
-        run: ./node_modules/.bin/nx run-many -t npm-trust-check --require-existing --pack-check
+        # Per-package gate (tools/nx-npm-trust/src/gate.ts) running check.ts
+        # with the same CI flags as before:
+        #   --require-existing: OIDC trusted publishing cannot create a
+        #     package — anything absent from npm must be bootstrapped first
+        #     (`nx run <pkg>:prepare-for-publish`, needs npm login + 2FA).
+        #   --pack-check: `npm pack --dry-run` must contain dist/ files.
+        # Exactly one failure mode is non-blocking: a package confirmed
+        # absent from npm whose SOLE problem is that absence (plus its
+        # internal dependents) is marked `private: true` with an explicit
+        # nx-release-publish target; `nx release publish` skips those with
+        # a warning while everything ready still ships. EVERY other
+        # problem (pack-check, hygiene, registry timeout, crashed check,
+        # not-on-npm combined with anything else) fails the release —
+        # "at least one ready" must never greenlight a broken package.
+        # The gate publishes the skip list (one nx project name per line)
+        # so the smoke test resolves latest for skipped packages instead
+        # of their unpublished disk versions.
+        id: preflight
+        run: >-
+          bun tools/nx-npm-trust/src/gate.ts
+          --skip-list-file "${{ github.workspace }}/npm-trust-skips.json"
         shell: bash
 
       - name: Publish packages
@@ -240,8 +256,21 @@ jobs:
               // (see v0.4.18: adk@0.4.17 pinned adt-client@0.4.16, which was
               // never published, breaking the whole install tree).
               if (prev && finalVer.get(name) === prev.version) {
-                fs.writeFileSync(`${root}/package.json`, JSON.stringify(prev, null, 2) + '\n');
-                console.log(`restored ${name} -> ${prev.version} (on npm, will be skipped)`);
+                // Preserve the preflight gate's skip marker across the
+                // restore: a package marked private (absent from npm) must
+                // not be resurrected as publishable, or trusted publishing
+                // would fail on a version that cannot exist.
+                const marked = JSON.parse(
+                  fs.readFileSync(`${root}/package.json`, 'utf8'),
+                );
+                const markerKept =
+                  marked.private === true &&
+                  marked.nx?.targets?.['nx-release-publish'] !== undefined;
+                const restored = markerKept
+                  ? { ...prev, private: true, nx: marked.nx }
+                  : prev;
+                fs.writeFileSync(`${root}/package.json`, JSON.stringify(restored, null, 2) + '\n');
+                console.log(`restored ${name} -> ${prev.version} (on npm, will be skipped)${markerKept ? ' [gate skip marker preserved]' : ''}`);
                 continue;
               }
               console.log(`keep ${name} -> ${pkg.version} (prev ${prev?.version ?? '?'} missing on npm — publishing)`);
@@ -278,6 +307,7 @@ jobs:
         # just-published packages in isolation and execute them.
         env:
           PUBLISH_AFFECTED: ${{ steps.pub.outputs.affected }}
+          PUBLISH_SKIPPED_FILE: ${{ github.workspace }}/npm-trust-skips.json
           WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           set -e
@@ -286,13 +316,21 @@ jobs:
           # minutes; the v0.4.7 smoke resolved a stale adt-mcp@0.4.6).
           # Packages NOT in the release keep their latest published
           # version — resolving latest for them is correct, not stale.
+          # Packages the preflight gate SKIPPED (absent from npm, plus
+          # their internal dependents) also resolve latest: they never
+          # reach the registry in this run, so their disk version cannot
+          # be installed (the gate publishes the skip list for exactly
+          # this purpose).
           AFFECTED=",$PUBLISH_AFFECTED,"
           in_set() { local item="$1"; case "$AFFECTED" in *",$item,"*) return 0;; *) return 1;; esac; }
+          skipped_by_gate() {
+            [ -n "$PUBLISH_SKIPPED_FILE" ] && [ -f "$PUBLISH_SKIPPED_FILE" ] && grep -Fxq "$1" "$PUBLISH_SKIPPED_FILE";
+          }
           disk_ver() { local project="$1"; node -p "require('$WORKSPACE_DIR/packages/$project/package.json').version"; }
           want_ver() {
             # $1=nx project name $2=npm package name
             local project="$1" package="$2"
-            if in_set "$project"; then
+            if in_set "$project" && ! skipped_by_gate "$project"; then
               disk_ver "$project"
             else
               npm view "$package" version --loglevel=error
