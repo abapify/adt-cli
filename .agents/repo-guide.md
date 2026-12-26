@@ -131,6 +131,7 @@ All AI agent rules live in `.agents/rules/` (single source of truth).
 | Rule                                                                            | Description                                                                  |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [`git/autonomous-delivery`](rules/git/autonomous-delivery.md)                   | Commit and push authorized feature work without re-prompting                 |
+| [`git/act-watch-ownership`](rules/git/act-watch-ownership.md)                   | Keep ownership of act gates until they settle or hand off explicitly         |
 | [`development/coding-conventions`](rules/development/coding-conventions.md)     | TS strict, ESM only, naming, formatting, import conventions                  |
 | [`development/public-identifiers`](rules/development/public-identifiers.md)     | Neutral `DEV`/`DEVK` sids only in tests, scripts, docs — real sids forbidden |
 | [`development/file-lifecycle`](rules/development/file-lifecycle.md)             | Generated/downloaded file guardrails                                         |
