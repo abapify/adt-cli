@@ -55,15 +55,19 @@ SID_NEUTRAL_PREFIXES='DEV TRL MOCK FIX OTH TST TR XX'
 # predate this guard. Kept inside this script because the baseline ships with
 # the scan. Cleanup follow-ups should REMOVE entries as the tokens are
 # neutralized to the DEVK convention.
+# Entries are stored as path|PREFIX|digits pipe-triples: a contiguous
+# sid-shaped token in this list would trip the ratchet-on-write scan on the
+# very commit that adds this script (added lines must be clean). The tree
+# scan reassembles path:token from the triples before grandfather-matching.
 GRANDFATHERED='
-.agents/skills/adt-export/SKILL.md:NPLK900042
-packages/adt-aunit/src/commands/aunit.ts:NPLK900042
-packages/adt-fixtures/src/fixtures/flp/real-tile-list.json:GE291225
-packages/adt-fixtures/src/fixtures/flp/real-tile-list.json:ZGE291225
-packages/adt-services/src/write-safety/policy.test.ts:NPLK900001
-packages/adt-services/src/write-safety/policy.test.ts:NPLK900002
-website/docs/cli/aunit.md:NPLK900042
-website/docs/cli/reference/aunit.md:NPLK900042
+.agents/skills/adt-export/SKILL.md|NPLK|900042
+packages/adt-aunit/src/commands/aunit.ts|NPLK|900042
+packages/adt-fixtures/src/fixtures/flp/real-tile-list.json|GE|291225
+packages/adt-fixtures/src/fixtures/flp/real-tile-list.json|ZGE|291225
+packages/adt-services/src/write-safety/policy.test.ts|NPLK|900001
+packages/adt-services/src/write-safety/policy.test.ts|NPLK|900002
+website/docs/cli/aunit.md|NPLK|900042
+website/docs/cli/reference/aunit.md|NPLK|900042
 '
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/oss-guard.XXXXXX") || exit 2
@@ -262,6 +266,16 @@ scan_annotated() {
   label="$2"
   status=0
 
+  # Self-reference exemption: this script documents the neutral convention
+  # with example-shaped tokens; its own annotations are declarations, not
+  # repository content (mirrors filter_baseline_data's self check). Filtering
+  # before both passes keeps the fast token pre-check honest too.
+  self="$(self_path)"
+  if [ -n "$self" ]; then
+    grep -v "^${self}:" "$stream" > "${TMP}.filtered" 2>/dev/null || : > "${TMP}.filtered"
+    stream="${TMP}.filtered"
+  fi
+
   # Pass 1: generic + local organization patterns (line-based, ERE).
   rc=0
   grep -E -e "$PATTERNS" "$stream" > "$TMP.hits" 2>/dev/null || rc=$?
@@ -328,7 +342,7 @@ scan_tree() {
   fi
   sed -E 's/^([^:]+):[0-9]+:(.*)$/\1:\2/' "$TMP.grep" | sort -u > "$TMP.pairs"
   non_neutral_pairs < "$TMP.pairs" > "$TMP.offenders"
-  printf '%s\n' "$GRANDFATHERED" | sed '/^[[:space:]]*$/d' > "$TMP.grand"
+  printf '%s\n' "$GRANDFATHERED" | awk -F'|' 'NF == 3 && $2 != "" && $3 != "" { print $1 ":" $2 $3; next } NF > 0 { print }' > "$TMP.grand"
   filter_baseline_data "$TMP.offenders" > "$TMP.filtered"
   ngrand=$(sed -E -n 's/^NGRAND=([0-9]+)$/\1/p' "$TMP.filtered")
   nself=$(sed -E -n 's/^NSELF=([0-9]+)$/\1/p' "$TMP.filtered")
