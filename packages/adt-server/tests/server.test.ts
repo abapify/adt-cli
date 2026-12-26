@@ -1417,6 +1417,28 @@ test('REST source reads redeem an opaque destination-bound manifest capability',
                 message: 'Only active head metadata can be materialized.',
               },
             },
+            {
+              object: {
+                pgmid: 'R3TR',
+                type: 'PROG',
+                name: 'ZDEMO_INCL_01',
+              },
+              component: {
+                id: 'object',
+              },
+              sourceTransport: 'DEVK900001',
+              changeKind: 'ambiguous',
+              exact: false,
+              diagnostic: {
+                code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+                message:
+                  'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+                details: {
+                  object: 'R3TR/PROG/ZDEMO_INCL_01',
+                  subtypes: ['PROG/I', 'PROG/P'],
+                },
+              },
+            },
           ],
         };
       },
@@ -1474,7 +1496,7 @@ test('REST source reads redeem an opaque destination-bound manifest capability',
         sourceTransport: 'DEVK900001',
       },
     ]);
-    assert.strictEqual(manifest.entries.length, 2);
+    assert.strictEqual(manifest.entries.length, 3);
     const sourceCapability = manifest.entries[0]?.head?.sourceCapability;
     assert.ok(sourceCapability);
     assert.deepStrictEqual(
@@ -1491,6 +1513,29 @@ test('REST source reads redeem an opaque destination-bound manifest capability',
         diagnostic: {
           code: 'SOURCE_COMPONENTS_UNAVAILABLE',
           message: 'The object metadata exposes no source component.',
+        },
+      },
+    );
+    assert.deepStrictEqual(
+      manifest.entries[2] as {
+        diagnostic?: {
+          details?: { object?: string; subtypes?: readonly string[] };
+        };
+      },
+      {
+        object: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_INCL_01' },
+        component: { id: 'object' },
+        sourceTransport: 'DEVK900001',
+        changeKind: 'ambiguous',
+        exact: false,
+        diagnostic: {
+          code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+          message:
+            'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+          details: {
+            object: 'R3TR/PROG/ZDEMO_INCL_01',
+            subtypes: ['PROG/I', 'PROG/P'],
+          },
         },
       },
     );
