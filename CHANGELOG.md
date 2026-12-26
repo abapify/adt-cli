@@ -1,3 +1,14 @@
+## 0.4.213 (2026-12-26)
+
+### 🩹 Fixes
+
+- **adk:** define preloaded metadata semantics ([#603](https://github.com/abapify/adt-cli/pull/603))
+
+### ❤️ Thank You
+
+- Devin AI @devin-ai-integration[bot]
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.212 (2026-12-25)
 
 ### 🩹 Fixes
