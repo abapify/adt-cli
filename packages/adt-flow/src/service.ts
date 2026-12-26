@@ -616,6 +616,7 @@ async function exactHeadFastPath(
         // component was omitted from the transport record. Force one full
         // checkout so the descriptor is rewritten with explicit evidence.
         descriptor.componentDeletions === undefined ||
+        descriptor.subtypeConflictAudit !== true ||
         stableJson(descriptor.requestedTransports) !== stableJson(transports) ||
         // Note descriptors must be rebuilt and validated on every head
         // checkout: a deleted or corrupted `.adt/notes/<note>.json` must
@@ -656,6 +657,7 @@ async function exactHeadFastPath(
         descriptor.formatDigest !== formatDigest ||
         descriptor.inventory === undefined ||
         descriptor.componentDeletions === undefined ||
+        descriptor.subtypeConflictAudit !== true ||
         stableJson(descriptor.requestedTransports) !== stableJson(transports) ||
         stableJson(descriptor.scopeTransports) !==
           stableJson(scopeTransports) ||
@@ -3208,6 +3210,7 @@ async function addTransportDescriptors(
           (object) => object.sourceTransport === transport,
         ),
         componentDeletions,
+        subtypeConflictAudit: true,
         objects: relevantObjectDescriptors,
         configDigest: ctx.configDigest,
         formatDigest: ctx.formatDigest,

@@ -1433,6 +1433,59 @@ describe('transport checkout', () => {
     expect(ports.buildManifest).toHaveBeenCalledOnce();
     const rewritten = JSON.parse(await readFile(descriptorPath, 'utf8'));
     expect(rewritten.componentDeletions).toEqual([]);
+    expect(rewritten.subtypeConflictAudit).toBe(true);
+  });
+
+  it('does not reuse pre-subtype-audit exact-head cache when the manifest now carries a conflict', async () => {
+    const workspace = await root();
+    let current = manifest('modified', version('before'), version('after'));
+    const ports = dependencies(() => current);
+    const flow = createAdtFlowService(ports);
+    await flow.checkout({
+      root: workspace,
+      transports: ['DEVK900001'],
+      config,
+    });
+
+    const descriptorPath = join(workspace, '.adt/tr/DEVK900001.json');
+    const legacyDescriptor = JSON.parse(await readFile(descriptorPath, 'utf8'));
+    delete legacyDescriptor.subtypeConflictAudit;
+    await writeFile(descriptorPath, JSON.stringify(legacyDescriptor));
+    ports.buildManifest.mockClear();
+
+    const entry = current.entries[0]!;
+    current = {
+      ...current,
+      entries: [
+        {
+          ...entry,
+          changeKind: 'ambiguous' as const,
+          exact: false,
+          diagnostic: {
+            code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT' as const,
+            message:
+              'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+            details: {
+              object: 'R3TR/PROG/ZDEMO_INCL_01',
+              subtypes: ['PROG/I', 'PROG/P'] as const,
+            },
+          },
+        },
+      ],
+    };
+
+    const failure = await flow
+      .checkout({
+        root: workspace,
+        transports: ['DEVK900001'],
+        config,
+      })
+      .catch((error: unknown) => error);
+
+    if (!isFlowManifestSubtypeConflictError(failure)) {
+      throw new Error('Expected a public manifest subtype-conflict error.');
+    }
+    expect(ports.buildManifest).toHaveBeenCalledOnce();
   });
 
   it('updates every scoped descriptor during a repeated task-only checkout', async () => {

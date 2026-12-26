@@ -25,6 +25,16 @@ and subtype detail.
   diagnostic before object metadata loading, source reads, source writes, or
   descriptor writes
 
+#### Scenario: Pre-conflict-audit exact-head cache is not reused
+
+- **GIVEN** an exact-head transport descriptor written before the subtype
+  conflict audit exists
+- **WHEN** a later checkout could reuse that descriptor without rebuilding
+  the manifest
+- **THEN** the descriptor does not satisfy the exact-head fast path
+- **THEN** checkout rebuilds and evaluates the manifest before selecting any
+  cached source state
+
 #### Scenario: PROG/P and PROG/I evidence conflicts in either row order
 
 - **GIVEN** transport evidence resolves the same canonical `R3TR/PROG/<NAME>`
@@ -35,6 +45,16 @@ and subtype detail.
   subtypes `['PROG/I', 'PROG/P']`
 - **THEN** checkout fails before object metadata loading, source reads,
   source writes, or descriptor writes
+
+#### Scenario: Missing include metadata cannot hide contradictory evidence
+
+- **GIVEN** explicit evidence identifies one row as `PROG/I` and another row
+  for the same canonical `R3TR/PROG/<NAME>` object as `PROG/P`
+- **WHEN** loading the include metadata fails or exposes no source component
+- **THEN** the unresolved metadata does not reclassify the row as ordinary
+  missing evidence
+- **THEN** checkout or indexing still fails closed with the public conflict
+  diagnostic
 
 #### Scenario: Compatible program subtype evidence still deduplicates
 

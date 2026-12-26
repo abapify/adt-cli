@@ -1679,6 +1679,26 @@ function unresolvedRepsReference(
   };
 }
 
+/**
+ * Explicit include identity evidence is authoritative even when the include
+ * metadata load fails: keep the repository identity fail-closed instead of
+ * dropping back to the LIMU leaf key, where a same-named program row could
+ * hide contradictory subtype evidence.
+ */
+function unresolvedStandaloneIncludeReference(
+  reference: TransportObjectReference,
+  includeName: string,
+  diagnostic: TransportSourceDiagnostic,
+): RepositoryObjectReference {
+  return {
+    pgmid: 'R3TR',
+    type: 'PROG/I',
+    name: includeName,
+    isDeleted: reference.isDeleted,
+    resolutionDiagnostic: diagnostic,
+  };
+}
+
 function unresolvedRepsOwnership(
   reference: TransportObjectReference,
   message = 'The LIMU/REPS leaf does not expose enough structural evidence to identify its source owner.',
@@ -1938,7 +1958,7 @@ async function resolveStandaloneIncludeReference(
     objectUri = loaded.objectUri;
   } catch (error) {
     if (error instanceof ObjectSourceHistoryError) {
-      return unresolvedRepsReference(reference, {
+      return unresolvedStandaloneIncludeReference(reference, includeName, {
         code: error.code,
         message: error.message,
       });
@@ -1948,7 +1968,7 @@ async function resolveStandaloneIncludeReference(
 
   const components = discoverSourceComponents(metadata, objectUri);
   if (components.length === 0) {
-    return unresolvedRepsReference(reference, {
+    return unresolvedStandaloneIncludeReference(reference, includeName, {
       code: 'SOURCE_COMPONENTS_UNAVAILABLE',
       message: 'The standalone include metadata exposes no source component.',
     });
@@ -2349,7 +2369,7 @@ async function resolveRepsReference(
     }
     return {
       pgmid: 'R3TR',
-      type: candidate.repoType,
+      type: wbtype === 'PROG/P' ? 'PROG/P' : candidate.repoType,
       name: ownerName,
       isDeleted: reference.isDeleted,
     };
