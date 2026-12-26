@@ -9,6 +9,7 @@
 import { createLockService, resolveLockCorrelation } from '@abapify/adt-locks';
 import {
   detectMethodBoundary,
+  lintArtifactFilename,
   lintSource,
   normalizeMethodBody,
 } from '@abapify/adt-lint';
@@ -142,9 +143,14 @@ async function applyMethodEdit(
 function lintGateError(
   args: SourceWriteOperationInput,
   sourceToWrite: string,
+  objectUri: string,
 ): string | undefined {
   const diagnostics = lintSource(sourceToWrite, {
-    filename: `${args.objectName.toLowerCase()}.abap`,
+    filename: lintArtifactFilename({
+      objectName: args.objectName,
+      objectType: args.objectType,
+      objectUri,
+    }),
     systemType: args.lintPreset,
   });
   const blocking = diagnostics.filter((d) =>
@@ -175,7 +181,7 @@ async function prepareSourceToWrite(
   const sourceToWrite = prepared.sourceToWrite;
   if (!args.lintBeforeWrite) return { sourceToWrite };
 
-  const lintError = lintGateError(args, sourceToWrite);
+  const lintError = lintGateError(args, sourceToWrite, uri);
   return lintError === undefined ? { sourceToWrite } : { errorText: lintError };
 }
 

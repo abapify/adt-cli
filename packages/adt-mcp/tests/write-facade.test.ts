@@ -621,14 +621,11 @@ describe('sap_write canonical facade integration', () => {
 
   it('threads lintBeforeWrite/lintPreset through the exact shared write gate', async () => {
     await mockAdt.reset();
-    // NOTE: the shared lint gate (inherited verbatim by fine-grained
-    // update_source, facade update_source, and this composite) names lint
-    // input `<objectName>.abap`, which abaplint artifact resolution does not
-    // parse; blocking keys therefore cannot fire today. That pre-existing
-    // behavior is preserved exactly across all three surfaces rather than
-    // repaired in this slice. This test evidences that lintBeforeWrite input
-    // is accepted, threaded into the shared write path, and does not alter
-    // the successful write result shape.
+    // The shared lint gate (inherited verbatim by fine-grained update_source,
+    // facade update_source, and this composite) resolves a real abaplint
+    // object-artifact filename from object type/URI, so blocking parser,
+    // cloud, and strict-sql diagnostics fire. Clean source must pass through
+    // unchanged on every surface.
     const result = await callTool('sap_write', {
       ...connArgs(),
       action: 'create_object_with_source',
@@ -664,11 +661,98 @@ describe('sap_write canonical facade integration', () => {
     assert.equal(update.raw.isError, undefined, resultText(update));
   });
 
+  it('blocks parser-error source through the shared lint gate on all write surfaces', async () => {
+    // Regression coverage for the pre-fix defect: the gate used to lint with
+    // `<objectName>.abap`, which abaplint artifact resolution never parses, so
+    // blocking parser_error diagnostics could not fire. The broken source
+    // below yields a parser_error as soon as a real object artifact filename
+    // is used.
+    const brokenSource =
+      'CLASS zcl_lintpass DEFINITION.\nENDCLASS.\n@@@garbage###\n';
+    const lintArgs = {
+      objectName: 'ZCL_LINTPASS',
+      objectType: 'CLAS',
+      lintBeforeWrite: true,
+      lintPreset: 'btp',
+      sourceCode: brokenSource,
+    } as const;
+
+    const assertBlocked = (
+      result: { json: unknown; raw: { isError?: boolean; content: unknown } },
+      surface: string,
+    ) => {
+      assert.equal(
+        result.raw.isError,
+        true,
+        `${surface} must fail with a lint-blocked error, got: ${resultText(result)}`,
+      );
+      const text = resultText(result);
+      assert.match(text, /blocked_by_lint/, `${surface} must be lint-blocked`);
+      assert.match(
+        text,
+        /parser_error/,
+        `${surface} must report the parser_error diagnostic`,
+      );
+    };
+
+    // Fine-grained update_source surface.
+    await mockAdt.reset();
+    sourceWriteEvents.length = 0;
+    const fine = await callTool('update_source', {
+      ...connArgs(),
+      ...lintArgs,
+    });
+    assertBlocked(fine, 'fine-grained update_source');
+    assert.equal(
+      sourceWriteEvents.includes('write'),
+      false,
+      'lint-blocked fine-grained write must not PUT source',
+    );
+
+    // Canonical facade sap_write.update_source surface.
+    await mockAdt.reset();
+    sourceWriteEvents.length = 0;
+    const facade = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'update_source',
+      ...lintArgs,
+    });
+    assertBlocked(facade, 'facade sap_write.update_source');
+    assert.equal(
+      sourceWriteEvents.includes('write'),
+      false,
+      'lint-blocked facade write must not PUT source',
+    );
+
+    // Composite create_object_with_source shares the exact same gate.
+    await mockAdt.reset();
+    sourceWriteEvents.length = 0;
+    const composite = await callTool('sap_write', {
+      ...connArgs(),
+      action: 'create_object_with_source',
+      description: 'Lint blocked class',
+      ...lintArgs,
+    });
+    assertBlocked(composite, 'composite create_object_with_source');
+    assert.equal(
+      sourceWriteEvents.includes('write'),
+      false,
+      'lint-blocked composite write must not PUT source',
+    );
+  });
+
   it('creates BDEF and SRVD shells with initial source through type-based URI resolution', async () => {
     for (const objectType of ['BDEF', 'SRVD'] as const) {
       await mockAdt.reset();
       const objectName =
         objectType === 'BDEF' ? 'ZBDEF_COMPOSITE' : 'ZSRVD_COMPOSITE';
+      const sourceCode =
+        objectType === 'BDEF'
+          ? 'managed implementation in class zbp_mock_bdef unique;\n' +
+            'strict ( 2 );\n\n' +
+            'define behavior for ZI_MOCK_ROOT alias Root\n' +
+            '{\n  create;\n  update;\n  delete;\n}'
+          : 'define service ZSRVD_COMPOSITE { expose ZI_MOCK_ROOT; }';
       const result = await callTool('sap_write', {
         ...connArgs(),
         action: 'create_object_with_source',
@@ -676,7 +760,8 @@ describe('sap_write canonical facade integration', () => {
         objectType,
         description: `${objectType} composite`,
         packageName: '$TMP',
-        sourceCode: `${objectType} initial source`,
+        lintBeforeWrite: true,
+        sourceCode,
       });
       assert.equal(result.raw.isError, undefined, resultText(result));
       const parsed = result.json as {

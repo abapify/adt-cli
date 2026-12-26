@@ -1,5 +1,7 @@
 export { buildPreset } from './lib/preset';
 export { lintSource, lintAndFix, listRules } from './lib/lint';
+export { lintArtifactFilename } from './lib/artifact-filename';
+export type { LintArtifactInput } from './lib/artifact-filename';
 export {
   stripToPublicApi,
   extractDependencies,
