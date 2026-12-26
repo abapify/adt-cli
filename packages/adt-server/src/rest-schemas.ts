@@ -70,10 +70,21 @@ const transportSourceManifestComponent = z
   })
   .strict();
 
+const transportSourceDiagnosticDetails = z
+  .object({
+    object: z.string().trim().min(1).max(256),
+    subtypes: z.tuple([
+      z.string().trim().min(1).max(64),
+      z.string().trim().min(1).max(64),
+    ]),
+  })
+  .strict();
+
 const transportSourceDiagnostic = z
   .object({
     code: z.string().trim().min(1).max(128),
     message: z.string().max(1_024),
+    details: transportSourceDiagnosticDetails.optional(),
   })
   .strict();
 

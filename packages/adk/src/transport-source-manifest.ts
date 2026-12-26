@@ -86,6 +86,7 @@ export type SourceHistoryDiagnosticCode =
   | 'MESS_SOURCE_OWNER_UNRESOLVED'
   | 'REPS_SOURCE_OWNER_UNRESOLVED'
   | 'REPT_SOURCE_OWNER_UNRESOLVED'
+  | 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT'
   | 'SNOTE_CORRECTION_INSTRUCTION'
   | 'SNOTE_SAP_NOTE'
   | 'SOURCE_COMPONENT_CONFLICT'
@@ -100,9 +101,56 @@ export type SourceHistoryDiagnosticCode =
   | 'SOURCE_HISTORY_RETRIEVAL_FAILED'
   | 'SOURCE_HISTORY_SCOPE_VERSION_MISSING';
 
+/** Structured identity evidence for one repository subtype contradiction. */
+export interface RepositoryObjectSubtypeConflictDiagnosticDetails {
+  /** Canonical main-type object identity, for example `R3TR/PROG/ZREPORT`. */
+  readonly object: string;
+  /** The two conflicting explicit subtypes in lexicographic order. */
+  readonly subtypes: readonly [string, string];
+}
+
 export interface SourceHistoryDiagnostic {
   code: SourceHistoryDiagnosticCode;
   message: string;
+  details?: RepositoryObjectSubtypeConflictDiagnosticDetails;
+}
+
+/** Narrow public diagnostic for contradictory repository subtype evidence. */
+export interface RepositoryObjectSubtypeConflictDiagnostic extends SourceHistoryDiagnostic {
+  code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT';
+  details: RepositoryObjectSubtypeConflictDiagnosticDetails;
+}
+
+/** Identify the public subtype-conflict diagnostic without trusting `message`. */
+export function isRepositoryObjectSubtypeConflictDiagnostic(
+  diagnostic: unknown,
+): diagnostic is RepositoryObjectSubtypeConflictDiagnostic {
+  if (typeof diagnostic !== 'object' || diagnostic === null) return false;
+  if (
+    !('code' in diagnostic) ||
+    diagnostic.code !== 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT' ||
+    !('details' in diagnostic)
+  ) {
+    return false;
+  }
+  const details = diagnostic.details;
+  if (typeof details !== 'object' || details === null) return false;
+  if (
+    !('object' in details) ||
+    typeof details.object !== 'string' ||
+    details.object.length === 0 ||
+    !('subtypes' in details)
+  ) {
+    return false;
+  }
+  const subtypes = details.subtypes;
+  return (
+    Array.isArray(subtypes) &&
+    subtypes.length === 2 &&
+    typeof subtypes[0] === 'string' &&
+    typeof subtypes[1] === 'string' &&
+    subtypes[0] < subtypes[1]
+  );
 }
 
 export type TransportSourceDiagnostic = SourceHistoryDiagnostic;
@@ -1631,6 +1679,26 @@ function unresolvedRepsReference(
   };
 }
 
+/**
+ * Explicit include identity evidence is authoritative even when the include
+ * metadata load fails: keep the repository identity fail-closed instead of
+ * dropping back to the LIMU leaf key, where a same-named program row could
+ * hide contradictory subtype evidence.
+ */
+function unresolvedStandaloneIncludeReference(
+  reference: TransportObjectReference,
+  includeName: string,
+  diagnostic: TransportSourceDiagnostic,
+): RepositoryObjectReference {
+  return {
+    pgmid: 'R3TR',
+    type: 'PROG/I',
+    name: includeName,
+    isDeleted: reference.isDeleted,
+    resolutionDiagnostic: diagnostic,
+  };
+}
+
 function unresolvedRepsOwnership(
   reference: TransportObjectReference,
   message = 'The LIMU/REPS leaf does not expose enough structural evidence to identify its source owner.',
@@ -1890,7 +1958,7 @@ async function resolveStandaloneIncludeReference(
     objectUri = loaded.objectUri;
   } catch (error) {
     if (error instanceof ObjectSourceHistoryError) {
-      return unresolvedRepsReference(reference, {
+      return unresolvedStandaloneIncludeReference(reference, includeName, {
         code: error.code,
         message: error.message,
       });
@@ -1900,7 +1968,7 @@ async function resolveStandaloneIncludeReference(
 
   const components = discoverSourceComponents(metadata, objectUri);
   if (components.length === 0) {
-    return unresolvedRepsReference(reference, {
+    return unresolvedStandaloneIncludeReference(reference, includeName, {
       code: 'SOURCE_COMPONENTS_UNAVAILABLE',
       message: 'The standalone include metadata exposes no source component.',
     });
@@ -2301,7 +2369,7 @@ async function resolveRepsReference(
     }
     return {
       pgmid: 'R3TR',
-      type: candidate.repoType,
+      type: wbtype === 'PROG/P' ? 'PROG/P' : candidate.repoType,
       name: ownerName,
       isDeleted: reference.isDeleted,
     };
@@ -3569,7 +3637,10 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
         baseIdentity,
         { id: 'object' },
         sourceTransport,
-        'unsupported',
+        repository.resolutionDiagnostic.code ===
+          'REPOSITORY_OBJECT_SUBTYPE_CONFLICT'
+          ? 'ambiguous'
+          : 'unsupported',
         repository.resolutionDiagnostic,
       ),
     ];

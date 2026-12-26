@@ -5,7 +5,10 @@ import {
 } from './cts-deletions';
 import { mkdir, open, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { METADATA_SNAPSHOT_OBJECT_TYPES } from '@abapify/adk';
+import {
+  isRepositoryObjectSubtypeConflictDiagnostic,
+  METADATA_SNAPSHOT_OBJECT_TYPES,
+} from '@abapify/adk';
 import type {
   TransportSourceManifest,
   TransportSourceManifestEntry,
@@ -387,10 +390,46 @@ function materializedObject(entry: TransportSourceManifestEntry) {
   return entry.repositoryObject ?? entry.object;
 }
 
+function manifestSubtypeConflictError(
+  object: string,
+  leftSubtype: string,
+  rightSubtype: string,
+): AdtFlowError {
+  const subtypes: readonly [string, string] =
+    compareStrings(leftSubtype, rightSubtype) <= 0
+      ? [leftSubtype, rightSubtype]
+      : [rightSubtype, leftSubtype];
+  return new AdtFlowError(
+    'invalid_input',
+    'Manifest entries disagree on the ADT subtype for one object.',
+    {
+      diagnostic: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+      object,
+      subtypes,
+    },
+  );
+}
+
+function assertNoSubtypeConflictDiagnostics(
+  entries: readonly TransportSourceManifestEntry[],
+): void {
+  for (const entry of entries) {
+    if (!isRepositoryObjectSubtypeConflictDiagnostic(entry.diagnostic)) {
+      continue;
+    }
+    const { object, subtypes } = entry.diagnostic.details;
+    throw manifestSubtypeConflictError(object, subtypes[0], subtypes[1]);
+  }
+}
+
 function selectedVersion(
   entry: TransportSourceManifestEntry,
   mode: 'base' | 'head',
 ): SourceVersionRef | undefined {
+  if (isRepositoryObjectSubtypeConflictDiagnostic(entry.diagnostic)) {
+    const { object, subtypes } = entry.diagnostic.details;
+    throw manifestSubtypeConflictError(object, subtypes[0], subtypes[1]);
+  }
   if (!entry.exact && (!isDerivedEntry(entry) || isTextPoolEntry(entry))) {
     throw new AdtFlowError(
       'manifest_inexact',
@@ -463,15 +502,10 @@ function groupByCanonicalIdentity(
       group.identity.adtType &&
       identity.adtType !== group.identity.adtType
     ) {
-      throw new AdtFlowError(
-        'invalid_input',
-        'Manifest entries disagree on the ADT subtype for one object.',
-        {
-          object: identity.canonical,
-          subtypes: [group.identity.adtType, identity.adtType].sort(
-            compareStrings,
-          ),
-        },
+      throw manifestSubtypeConflictError(
+        identity.canonical,
+        group.identity.adtType,
+        identity.adtType,
       );
     }
     if (identity.adtType && !group.identity.adtType) {
@@ -582,6 +616,7 @@ async function exactHeadFastPath(
         // component was omitted from the transport record. Force one full
         // checkout so the descriptor is rewritten with explicit evidence.
         descriptor.componentDeletions === undefined ||
+        descriptor.subtypeConflictAudit !== true ||
         stableJson(descriptor.requestedTransports) !== stableJson(transports) ||
         // Note descriptors must be rebuilt and validated on every head
         // checkout: a deleted or corrupted `.adt/notes/<note>.json` must
@@ -622,6 +657,7 @@ async function exactHeadFastPath(
         descriptor.formatDigest !== formatDigest ||
         descriptor.inventory === undefined ||
         descriptor.componentDeletions === undefined ||
+        descriptor.subtypeConflictAudit !== true ||
         stableJson(descriptor.requestedTransports) !== stableJson(transports) ||
         stableJson(descriptor.scopeTransports) !==
           stableJson(scopeTransports) ||
@@ -2762,6 +2798,13 @@ async function buildManifestAndGroups(
     ctx.requested,
     buildManifestRequestOptions(ctx.config),
   );
+  // A subtype contradiction is stronger than an incomplete boundary or a
+  // package-scope filter. Conflict evidence is produced before package
+  // metadata is known, so filtering first could silently discard the only
+  // row that proves the input is contradictory. Even partial/index callers
+  // must not turn it into an omission that downstream consumers could
+  // mistake for a merely unsupported or unavailable object.
+  assertNoSubtypeConflictDiagnostics(manifest.entries);
   const scopedEntries = manifest.entries.filter((entry) =>
     packageMatches(entry.object.packageName, ctx.config.include?.packages),
   );
@@ -3167,6 +3210,7 @@ async function addTransportDescriptors(
           (object) => object.sourceTransport === transport,
         ),
         componentDeletions,
+        subtypeConflictAudit: true,
         objects: relevantObjectDescriptors,
         configDigest: ctx.configDigest,
         formatDigest: ctx.formatDigest,

@@ -206,6 +206,13 @@ export const transportDescriptorSchema = z.object({
    * is pre-component-audit cache and must not satisfy the exact-head fast path.
    */
   componentDeletions: z.array(componentDeletionSchema).optional(),
+  /**
+   * Present only after the manifest was checked for explicit subtype
+   * conflicts before any exact-head reuse. New descriptors always carry it;
+   * older descriptors may predate that fail-closed audit and must not satisfy
+   * the exact-head fast path.
+   */
+  subtypeConflictAudit: z.literal(true).optional(),
   objects: z.array(z.string().min(1)),
   configDigest: z.string().regex(/^[a-f0-9]{64}$/),
   formatDigest: z.string().regex(/^[a-f0-9]{64}$/),

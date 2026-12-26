@@ -7,6 +7,63 @@ ownership and source components outside the transport scope.
 
 ## Requirements
 
+### Requirement: Conflicting explicit PROG subtype evidence fails closed
+
+Conflicting explicit ADT subtype evidence for one canonical PROG repository
+object SHALL fail closed. Neither row SHALL win by encounter order, no source
+version SHALL be selected, and partial or index-only modes SHALL NOT convert
+the contradiction into an ordinary omission. The public diagnostic SHALL use
+the stable `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` code with structured object
+and subtype detail.
+
+#### Scenario: Conflict evidence is not filtered out by package scope
+
+- **GIVEN** a manifest-carried subtype-conflict row has no package because
+  package metadata discovery has not run
+- **WHEN** package-scope configuration selects only unrelated packages
+- **THEN** checkout or indexing still fails closed with the public conflict
+  diagnostic before object metadata loading, source reads, source writes, or
+  descriptor writes
+
+#### Scenario: Pre-conflict-audit exact-head cache is not reused
+
+- **GIVEN** an exact-head transport descriptor written before the subtype
+  conflict audit exists
+- **WHEN** a later checkout could reuse that descriptor without rebuilding
+  the manifest
+- **THEN** the descriptor does not satisfy the exact-head fast path
+- **THEN** checkout rebuilds and evaluates the manifest before selecting any
+  cached source state
+
+#### Scenario: PROG/P and PROG/I evidence conflicts in either row order
+
+- **GIVEN** transport evidence resolves the same canonical `R3TR/PROG/<NAME>`
+  object once as `PROG/P` and once as `PROG/I`
+- **WHEN** the rows are supplied in either order
+- **THEN** the manifest does not select the first row as the object identity
+- **THEN** the diagnostic details contain object `R3TR/PROG/<NAME>` and
+  subtypes `['PROG/I', 'PROG/P']`
+- **THEN** checkout fails before object metadata loading, source reads,
+  source writes, or descriptor writes
+
+#### Scenario: Missing include metadata cannot hide contradictory evidence
+
+- **GIVEN** explicit evidence identifies one row as `PROG/I` and another row
+  for the same canonical `R3TR/PROG/<NAME>` object as `PROG/P`
+- **WHEN** loading the include metadata fails or exposes no source component
+- **THEN** the unresolved metadata does not reclassify the row as ordinary
+  missing evidence
+- **THEN** checkout or indexing still fails closed with the public conflict
+  diagnostic
+
+#### Scenario: Compatible program subtype evidence still deduplicates
+
+- **GIVEN** one bare `PROG` row and one explicit `PROG/I` row resolve to the
+  same canonical object, or two rows carry the identical explicit subtype
+- **WHEN** checkout groups the entries
+- **THEN** they remain one deterministic object group
+- **THEN** the explicit subtype is preserved for object metadata loading
+
 ### Requirement: Selected class updates preserve unselected baseline components
 
 Flow checkout SHALL retain existing class source components that the transport

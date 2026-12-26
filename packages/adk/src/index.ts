@@ -293,6 +293,7 @@ export {
 // CTS source-history manifest (metadata references only)
 export {
   buildTransportSourceManifest,
+  isRepositoryObjectSubtypeConflictDiagnostic,
   listObjectSourceVersions,
   METADATA_SNAPSHOT_OBJECT_TYPES,
   ObjectSourceHistoryError,
@@ -303,6 +304,8 @@ export {
   type ObjectSourceHistoryIdentity,
   type ObjectSourceVersionsComponent,
   type ObjectSourceVersionsResult,
+  type RepositoryObjectSubtypeConflictDiagnostic,
+  type RepositoryObjectSubtypeConflictDiagnosticDetails,
   type SourceHistoryDiagnostic,
   type SourceHistoryDiagnosticCode,
   type TransportSourceChangeKind,

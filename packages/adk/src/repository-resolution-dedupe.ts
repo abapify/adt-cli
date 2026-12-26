@@ -65,6 +65,75 @@ export type TransportObjectResolution = {
   sourceTransport: string;
 };
 
+/** A direct row for the same canonical owner, independent of owner family. */
+function isDirectCanonicalRepositoryRow(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+): boolean {
+  const repositoryType = repository.type.trim().toUpperCase();
+  return (
+    repository.pgmid.trim().toUpperCase() === 'R3TR' &&
+    original.pgmid.trim().toUpperCase() === 'R3TR' &&
+    original.type.trim().toUpperCase().split('/')[0] ===
+      repositoryType.split('/')[0] &&
+    original.name.trim().toUpperCase() === repository.name.trim().toUpperCase()
+  );
+}
+
+function subtypeConflictRepresentative(
+  existing: TransportObjectResolution,
+  candidate: TransportObjectResolution,
+): TransportObjectResolution {
+  const existingDirect = isDirectCanonicalRepositoryRow(
+    existing.original,
+    existing.repository,
+  );
+  const candidateDirect = isDirectCanonicalRepositoryRow(
+    candidate.original,
+    candidate.repository,
+  );
+  if (existingDirect !== candidateDirect) {
+    return existingDirect ? existing : candidate;
+  }
+  const existingType = existing.repository.type.trim().toUpperCase();
+  const candidateType = candidate.repository.type.trim().toUpperCase();
+  return compareText([existingType, candidateType]) <= 0 ? existing : candidate;
+}
+
+/** Collapse contradictory PROG subtype evidence into one fail-closed row. */
+function conflictingProgSubtypeResolution(
+  existing: TransportObjectResolution,
+  candidate: TransportObjectResolution,
+): TransportObjectResolution {
+  const existingType = existing.repository.type.trim().toUpperCase();
+  const candidateType = candidate.repository.type.trim().toUpperCase();
+  const subtypes: readonly [string, string] =
+    compareText([existingType, candidateType]) <= 0
+      ? [existingType, candidateType]
+      : [candidateType, existingType];
+  const mainType = existingType.split('/')[0] ?? existingType;
+  const representative = subtypeConflictRepresentative(existing, candidate);
+  const pgmid = representative.repository.pgmid.trim().toUpperCase();
+  const name = representative.repository.name.trim().toUpperCase();
+  const object = `${pgmid}/${mainType}/${name}`;
+  return {
+    ...representative,
+    repository: {
+      pgmid: representative.repository.pgmid,
+      type: mainType,
+      name: representative.repository.name,
+      isDeleted:
+        existing.repository.isDeleted || candidate.repository.isDeleted,
+      resolutionDiagnostic: {
+        code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+        message:
+          'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+        details: { object, subtypes },
+      },
+    },
+  };
+}
+
 /**
  * Collapse two same-family resolutions that share one dedup key. The
  * explicit subtype (PROG/I, PROG/P for programs; TABL/DT, TABL/DS for
@@ -72,13 +141,12 @@ export type TransportObjectResolution = {
  * same name; deletion evidence from either side is preserved on the winning
  * reference, and the losing bare reference is reconciled to the winning
  * subtype so the inventory-resolutions audit list reports the same resolved
- * object identity for both rows. Two bare or two explicit-subtype
- * references keep the first match unchanged: two bare rows are plain
- * duplicates, and two different explicit subtypes of one name cannot
- * describe two real objects (programs and includes share the R3TR PROG
- * namespace, and a table's technical-settings and structure rows share the
- * R3TR TABL namespace), so the contradiction keeps the first row
- * deterministically. Returns the resolution to store, or undefined to keep
+ * object identity for both rows. Two bare references keep the first match:
+ * they are plain duplicates. Conflicting explicit PROG subtypes cannot
+ * describe two real objects because programs and includes share the R3TR PROG
+ * namespace, so they collapse to a typed fail-closed diagnostic instead of a
+ * first-row winner. The pre-existing TABL same-specificity behavior is kept
+ * scoped and unchanged. Returns the resolution to store, or undefined to keep
  * the stored one.
  */
 function collapseSubtypeFamilyResolutions(
@@ -89,6 +157,20 @@ function collapseSubtypeFamilyResolutions(
   const existingType = existing.repository.type.trim().toUpperCase();
   const candidateHasSubtype = candidateType.includes('/');
   const existingHasSubtype = existingType.includes('/');
+  if (
+    existing.repository.resolutionDiagnostic?.code ===
+    'REPOSITORY_OBJECT_SUBTYPE_CONFLICT'
+  ) {
+    return existing;
+  }
+  if (
+    candidateHasSubtype &&
+    existingHasSubtype &&
+    candidateType !== existingType &&
+    candidateType.split('/')[0] === 'PROG'
+  ) {
+    return conflictingProgSubtypeResolution(existing, candidate);
+  }
   if (candidateHasSubtype === existingHasSubtype) {
     // Same specificity: keep the first match, but deletion evidence stays
     // sticky — a deleted REPS leaf maps to the whole-program deletion of
