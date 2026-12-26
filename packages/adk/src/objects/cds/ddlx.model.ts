@@ -11,6 +11,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 interface DdlxMetadata {
   ddlxSource?: {
@@ -27,13 +31,22 @@ export class AdkDdlExtension implements AdkLoadedMetadataProvider {
   readonly name: string;
   protected readonly ctx: AdkContext;
   private metadata?: DdlxMetadata;
+
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
+    }
+    const preloaded = preloadedAdtMetadataEnvelope(nameOrData, ['ddlxSource'], {
+      acceptedTypes: ['DDLX/EX'],
+    });
+    this.name = asText(
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
+    if (preloaded) {
+      this.metadata = { ddlxSource: preloaded.document };
+    }
   }
   get objectUri() {
     return `/sap/bc/adt/ddic/ddlx/sources/${encodeURIComponent(this.name.toLowerCase())}`;

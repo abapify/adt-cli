@@ -5,6 +5,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 /**
  * Structural type for the ADT source contract used by CDS source objects.
@@ -88,11 +92,23 @@ export abstract class AdkCdsSourceObject implements AdkLoadedMetadataProvider {
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
+    }
+    const preloaded = preloadedAdtMetadataEnvelope(
+      nameOrData,
+      [this.getMetadataKey()],
+      { acceptedTypes: this.getAcceptedMetadataTypes() },
+    );
+    this.name = asText(
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
+    if (preloaded) {
+      this.metadata = {
+        [preloaded.envelopeKey]: preloaded.document,
+      } as AdkCdsSourceMetadataEnvelope;
+    }
   }
 
   get objectUri(): string {
@@ -100,6 +116,11 @@ export abstract class AdkCdsSourceObject implements AdkLoadedMetadataProvider {
   }
 
   protected abstract getMetadataKey(): keyof AdkCdsSourceMetadataEnvelope;
+
+  /** Evidence-backed exact ADT types accepted as preloaded metadata. */
+  protected getAcceptedMetadataTypes(): readonly string[] {
+    return [];
+  }
 
   private get metadataInner(): AdkCdsSourceMetadataInner | undefined {
     return this.metadata?.[this.getMetadataKey()];

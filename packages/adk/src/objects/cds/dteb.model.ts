@@ -9,6 +9,9 @@ export class AdkEntityBuffer extends AdkCdsSourceObject {
   protected getMetadataKey(): 'dtebSource' {
     return 'dtebSource';
   }
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['DTEB/DF'];
+  }
   protected get contract(): AdkCdsSourceContract {
     return this.ctx.client.adt.ddic.dteb.sources as AdkCdsSourceContract;
   }

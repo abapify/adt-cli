@@ -46,16 +46,19 @@ export class AdkServiceDefinition extends AdkCrudSourceObject<SrvdMetadata> {
     return 'srvdSource';
   }
 
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['SRVD/SRV'];
+  }
+
   get sourceOrigin(): string | undefined {
-    return this.metadata?.srvdSource?.sourceOrigin;
+    return (this.metadataProjection() as { sourceOrigin?: string } | undefined)
+      ?.sourceOrigin;
   }
 
   get sourceType(): string | undefined {
-    return (
-      this.metadata?.srvdSource?.srvdSourceType ??
-      (this.metadata?.srvdSource as { sourceType?: string } | undefined)
-        ?.sourceType
-    );
+    const projection = this.metadataProjection() as
+      { srvdSourceType?: string; sourceType?: string } | undefined;
+    return projection?.srvdSourceType ?? projection?.sourceType;
   }
 
   // ─── Static Factory Methods ─────────────────────────────────────────────────

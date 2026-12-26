@@ -13,6 +13,7 @@ import { AdkDynamicCache } from '../src/objects/cds/dtdc.model';
 import { AdkTuningIndex } from '../src/objects/cds/dtix.model';
 import { AdkStaticCache } from '../src/objects/cds/dtsc.model';
 import { AdkExternalSchema } from '../src/objects/cds/desd.model';
+import { isAdkLoadedMetadataProvider } from '../src/base/loaded-metadata';
 
 function sourceContract(
   source: unknown = 'define view entity Z_AFF as select from I_Any',
@@ -69,6 +70,72 @@ describe('CDS/RAP source object loaders', () => {
       objectType,
     );
     expect(object).not.toBeInstanceOf(AdkGenericObject);
+  });
+
+  it.each([
+    ['BDEF', 'blueSource', 'BDEF/BDO'],
+    ['DCLS', 'dclSource', 'DCLS/DL'],
+    ['SRVD', 'srvdSource', 'SRVD/SRV'],
+    ['DDLX', 'ddlxSource', 'DDLX/EX'],
+    ['DSFD', 'blueSource', 'DSFD/SCF'],
+    ['DSFI', 'blueSource', 'DSFI/DF'],
+    ['DTEB', 'dtebSource', 'DTEB/DF'],
+  ] as const)(
+    'hydrates %s only from its validated ADT envelope, never a flat projection',
+    (objectType, envelopeKey, adtType) => {
+      const factory = createAdkFactory(createCtx().ctx);
+      const inner = {
+        name: 'Z_AFF_OBJECT',
+        type: adtType,
+        description: 'Validated metadata',
+        packageRef: { name: 'ZPACKAGE' },
+      };
+
+      const preloaded = factory.getWithData(
+        { [envelopeKey]: inner },
+        objectType,
+      );
+      if (!isAdkLoadedMetadataProvider(preloaded)) {
+        throw new Error(`${objectType} did not produce a metadata provider`);
+      }
+      expect(preloaded.metadataSnapshot()).toEqual(inner);
+
+      const blankOuterName = factory.getWithData(
+        { name: '  ', [envelopeKey]: inner },
+        objectType,
+      ) as { name: string };
+      expect(blankOuterName.name).toBe('Z_AFF_OBJECT');
+
+      const flat = factory.getWithData(
+        {
+          name: 'Z_AFF_OBJECT',
+          type: adtType,
+          description: 'Partial projection',
+          packageRef: { name: 'ZPACKAGE' },
+        },
+        objectType,
+      );
+      if (!isAdkLoadedMetadataProvider(flat)) {
+        throw new Error(`${objectType} did not produce a metadata provider`);
+      }
+      expect(flat.metadataSnapshot()).toBeUndefined();
+    },
+  );
+
+  it('rejects an ADT envelope whose type belongs to a different lightweight family', () => {
+    const factory = createAdkFactory(createCtx().ctx);
+    expect(() =>
+      factory.getWithData(
+        {
+          blueSource: {
+            name: 'Z_AFF_OBJECT',
+            type: 'DSFD/SCF',
+            description: 'Wrong family evidence',
+          },
+        },
+        'BDEF',
+      ),
+    ).toThrow("mismatched preloaded ADT metadata type 'DSFD/SCF'");
   });
 
   it.each([
@@ -252,6 +319,7 @@ describe('CDS/RAP source object loaders', () => {
   describe('DDLS metadata envelope hydration', () => {
     type DdlInner = {
       name?: string;
+      type?: string;
       description?: string;
       masterLanguage?: string;
       abapLanguageVersion?: string;
@@ -273,6 +341,7 @@ describe('CDS/RAP source object loaders', () => {
 
     const inner: DdlInner = {
       name: 'Z_DEMO_DDL',
+      type: 'DDLS/DF',
       description: 'Sanitized fixture',
       masterLanguage: 'EN',
       abapLanguageVersion: 'standard',
@@ -322,17 +391,21 @@ describe('CDS/RAP source object loaders', () => {
 
         const withTopLevelName = hydrate(path, {
           ...envelope,
-          name: 'Z_TOP_NAME',
+          name: 'Z_DEMO_DDL',
         });
-        expect(withTopLevelName.name).toBe('Z_TOP_NAME');
+        expect(withTopLevelName.name).toBe('Z_DEMO_DDL');
         expectEnvelopeRecognized(withTopLevelName);
       },
     );
 
-    it('hydrates a flat projection whose string source field is not an envelope', () => {
+    it('keeps flat abapGit/AFF projections out of typed loaded metadata', () => {
       const flat = {
         name: 'Z_DEMO_DDL',
         description: 'Flat projection',
+        originalLanguage: 'EN',
+        abapLanguageVersion: 'standard',
+        sourceOrigin: 'abapDevelopmentTools',
+        sourceType: 'viewEntity',
         source: 'define view entity Z_DEMO_DDL as select from I_Any',
       };
 
@@ -342,11 +415,41 @@ describe('CDS/RAP source object loaders', () => {
       ];
       for (const object of hydrated) {
         expect(object.name).toBe('Z_DEMO_DDL');
+        // Flat projections remain available to the deserialization-facing
+        // metadata getters, but they are not validated loaded ADT metadata.
         expect(object.description).toBe('Flat projection');
-        expect(object.sourceOrigin).toBeUndefined();
-        expect(object.sourceType).toBeUndefined();
-        expect(object.metadataSnapshot()).toBe(flat);
+        expect(object.originalLanguage).toBe('EN');
+        expect(object.abapLanguageVersion).toBe('standard');
+        expect(object.sourceOrigin).toBe('abapDevelopmentTools');
+        expect(object.sourceType).toBe('viewEntity');
+        expect(object.metadataSnapshot()).toBeUndefined();
+        expect(() => object.dataSync).toThrow('not loaded');
       }
     });
+
+    it.each(['getWithData', 'constructor'] as const)(
+      'rejects contradictory or incomplete envelope evidence via %s',
+      (path) => {
+        expect(() =>
+          hydrate(path, {
+            name: 'Z_TOP_NAME',
+            ddlSource: inner,
+          }),
+        ).toThrow('mismatched preloaded ADT metadata object names');
+
+        expect(() =>
+          hydrate(path, {
+            ddlSource: { ...inner, type: undefined },
+          }),
+        ).toThrow('missing required adtcore name/type evidence');
+
+        expect(() =>
+          hydrate(path, {
+            ddlSource: inner,
+            source: inner,
+          }),
+        ).toThrow('ambiguous preloaded ADT metadata envelopes');
+      },
+    );
   });
 });

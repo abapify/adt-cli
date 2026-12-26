@@ -24,6 +24,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../../base/loaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../../base/preloaded-metadata';
 
 /** Empty ADT string evidence is absence: optional getters return undefined. */
 function optionalText(value: string): string | undefined {
@@ -38,21 +42,27 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
   readonly name: string;
   protected readonly ctx: AdkContext;
   private metadata?: Record<string, unknown>;
+  /** Flat deserialization input, deliberately outside the loaded-metadata contract. */
+  private deserializationProjection?: Record<string, unknown>;
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
+    }
+    const preloaded = preloadedAdtMetadataEnvelope(
+      nameOrData,
+      ['serviceBinding'],
+      { acceptedTypes: ['SRVB/SVB'] },
+    );
+    this.name = asText(
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
-    if (typeof nameOrData !== 'string') {
-      // Factory hydration supplies a flat metadata projection; store it in
-      // the same envelope shape load() uses so both construction paths are
-      // visible to metadataSnapshot() and format serializers.
-      this.metadata = nameOrData.serviceBinding
-        ? nameOrData
-        : { serviceBinding: nameOrData };
+    if (preloaded) {
+      this.metadata = { serviceBinding: preloaded.document };
+    } else {
+      this.deserializationProjection = nameOrData;
     }
   }
 
@@ -61,31 +71,39 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
       Record<string, unknown> | undefined;
   }
 
+  /** Loaded metadata first; otherwise the non-loaded flat deserialization projection. */
+  private get metadataProjection(): Record<string, unknown> | undefined {
+    return this.metadataInner ?? this.deserializationProjection;
+  }
+
   get objectUri(): string {
     return `/sap/bc/adt/businessservices/bindings/${encodeURIComponent(this.name.toLowerCase())}`;
   }
 
   /** Description from hydrated/loaded metadata, falling back to the object name. */
   get description(): string {
-    return asText(this.metadataInner?.description ?? '') || this.name;
+    return asText(this.metadataProjection?.description ?? '') || this.name;
   }
 
   get originalLanguage(): string | undefined {
     return optionalText(
       asText(
-        this.metadataInner?.masterLanguage ??
-          this.metadataInner?.language ??
+        this.metadataProjection?.masterLanguage ??
+          this.metadataProjection?.originalLanguage ??
+          this.metadataProjection?.language ??
           '',
       ),
     );
   }
 
   get abapLanguageVersion(): string | undefined {
-    return optionalText(asText(this.metadataInner?.abapLanguageVersion ?? ''));
+    return optionalText(
+      asText(this.metadataProjection?.abapLanguageVersion ?? ''),
+    );
   }
 
   private get binding(): Record<string, unknown> | undefined {
-    const binding = this.metadataInner?.binding;
+    const binding = this.metadataProjection?.binding;
     return binding && typeof binding === 'object'
       ? (binding as Record<string, unknown>)
       : undefined;
@@ -93,21 +111,23 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
 
   get bindingType(): string | undefined {
     return optionalText(
-      asText(this.metadataInner?.bindingType ?? this.binding?.type ?? ''),
+      asText(this.metadataProjection?.bindingType ?? this.binding?.type ?? ''),
     );
   }
 
   get bindingTypeCategory(): string | undefined {
     return optionalText(
       asText(
-        this.metadataInner?.bindingTypeCategory ?? this.binding?.category ?? '',
+        this.metadataProjection?.bindingTypeCategory ??
+          this.binding?.category ??
+          '',
       ),
     );
   }
 
   get services(): unknown[] | undefined {
-    return Array.isArray(this.metadataInner?.services)
-      ? (this.metadataInner.services as unknown[])
+    return Array.isArray(this.metadataProjection?.services)
+      ? (this.metadataProjection.services as unknown[])
       : undefined;
   }
 
@@ -117,10 +137,10 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
    * the manifest's `identity.packageName`.
    */
   get package(): string | undefined {
-    const packageRef = this.metadataInner?.packageRef as
+    const packageRef = this.metadataProjection?.packageRef as
       Record<string, unknown> | undefined;
     const name = asText(
-      packageRef?.name ?? this.metadataInner?.packageName ?? '',
+      packageRef?.name ?? this.metadataProjection?.packageName ?? '',
     ).trim();
     return name === '' ? undefined : name;
   }

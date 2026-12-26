@@ -41,6 +41,10 @@ export class AdkDclSource extends AdkCrudSourceObject<DclMetadata> {
     return 'dclSource';
   }
 
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['DCLS/DL'];
+  }
+
   // ─── Static Factory Methods ─────────────────────────────────────────────────
 
   static async get(name: string, ctx?: AdkContext): Promise<AdkDclSource> {

@@ -78,7 +78,7 @@ describe('AdkServiceBinding', () => {
   });
 
   describe('factory hydration', () => {
-    it('hydrates flat metadata projections into the serviceBinding envelope', () => {
+    it('keeps flat metadata projections available without marking them loaded', () => {
       const { ctx } = createCtx();
       const obj = new AdkServiceBinding(ctx, {
         name: 'ZUI_MOCK_SRVB',
@@ -94,7 +94,8 @@ describe('AdkServiceBinding', () => {
       expect(obj.bindingType).toBe('ODATA V4');
       expect(obj.bindingTypeCategory).toBe('ui');
       expect(obj.services).toEqual([{ name: 'SRVD_HOME', versions: [] }]);
-      expect(obj.dataSync).toMatchObject({ bindingType: 'ODATA V4' });
+      expect(obj.metadataSnapshot()).toBeUndefined();
+      expect(() => obj.dataSync).toThrow('not loaded');
     });
 
     it('exposes nested ADT binding fields and abapLanguageVersion', () => {
@@ -102,6 +103,7 @@ describe('AdkServiceBinding', () => {
       const obj = new AdkServiceBinding(ctx, {
         serviceBinding: {
           name: 'ZUI_MOCK_SRVB',
+          type: 'SRVB/SVB',
           masterLanguage: 'EN',
           abapLanguageVersion: 'cloudDevelopment',
           binding: { type: 'ODATA V4', category: 'webApi' },

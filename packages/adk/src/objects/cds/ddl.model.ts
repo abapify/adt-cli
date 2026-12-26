@@ -66,15 +66,19 @@ export class AdkDdlSource extends AdkCrudSourceObject<DdlMetadata> {
     return ['ddlSource', 'source'];
   }
 
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['DDLS/DF'];
+  }
+
   get sourceOrigin(): string | undefined {
-    const inner = this.metadata?.[this.resolvedMetadataKey()] as
+    const projection = this.metadataProjection() as
       { source_origin?: string; sourceOrigin?: string } | undefined;
-    return inner?.source_origin ?? inner?.sourceOrigin;
+    return projection?.source_origin ?? projection?.sourceOrigin;
   }
   get sourceType(): string | undefined {
-    const inner = this.metadata?.[this.resolvedMetadataKey()] as
+    const projection = this.metadataProjection() as
       { source_type?: string; sourceType?: string } | undefined;
-    return inner?.source_type ?? inner?.sourceType;
+    return projection?.source_type ?? projection?.sourceType;
   }
 
   // ─── Static Factory Methods ─────────────────────────────────────────────────

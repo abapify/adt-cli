@@ -10,6 +10,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 export class AdkScalarFunctionImplementation implements AdkLoadedMetadataProvider {
   static readonly kind = ScalarFunctionImplementation;
@@ -21,11 +25,19 @@ export class AdkScalarFunctionImplementation implements AdkLoadedMetadataProvide
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
+    }
+    const preloaded = preloadedAdtMetadataEnvelope(nameOrData, ['blueSource'], {
+      acceptedTypes: ['DSFI/DF'],
+    });
+    this.name = asText(
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
+    if (preloaded) {
+      this.metadata = { blueSource: preloaded.document };
+    }
   }
 
   get objectUri(): string {
