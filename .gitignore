@@ -190,3 +190,8 @@ gascity/AGENTS.md
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# OSS guard local patterns — organization-specific identifiers live here on
+# contributor machines only; they must never be committed to the public repo
+# (see scripts/oss-github-guard.sh).
+/.oss-guard-local.patterns

@@ -1,0 +1,46 @@
+name: OSS Guard
+
+# Mechanical scrub scan blocking internal/non-public context (real SAP system
+# ids, transport numbers outside the neutral DEV/DEVK convention, internal
+# hostnames, corporate identifiers) from entering the repository. See
+# .agents/rules/development/public-identifiers.md for the identifier policy.
+#
+# This is a separate workflow — not a job in ci.yml — deliberately ungated by
+# the docs-only change detector: docs and fixtures are exactly where
+# identifier leaks happen, so the scan must run on every PR and push to main
+# regardless of which file types changed. Evidence is reported as file:line
+# only; matched text is never printed (CI logs of a public repository are
+# public).
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+# No path filters: any tracked file can carry an identifier leak.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scrub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan tracked tree for internal identifiers
+        env:
+          OSS_GUARD_ALLOW_MISSING_PATTERNS: '1'
+        run: scripts/oss-github-guard.sh
+      - name: Scan added PR lines for internal identifiers
+        if: github.event_name == 'pull_request'
+        env:
+          OSS_GUARD_ALLOW_MISSING_PATTERNS: '1'
+        run: scripts/oss-github-guard.sh --diff "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
