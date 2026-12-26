@@ -48,6 +48,10 @@ export class AdkBehaviorDefinition extends AdkCrudSourceObject<BdefMetadata> {
     return 'blueSource';
   }
 
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['BDEF/BDO'];
+  }
+
   // ─── Static Factory Methods ─────────────────────────────────────────────────
 
   /**

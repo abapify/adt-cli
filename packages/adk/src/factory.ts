@@ -140,12 +140,16 @@ export interface AdkFactory {
   /**
    * Get object with initial data (for deserialization)
    *
-   * Creates object pre-populated with data - no load() needed.
-   * Used when deserializing from files rather than loading from SAP.
+   * Creates an object constructor-preloaded with data. Schema-driven
+   * `AdkObject` types retain their historic behavior and treat the record as
+   * constructor data. Lightweight hybrid CDS/RAP/ENHO models are stricter:
+   * only a validated ADT metadata envelope populates typed loaded metadata
+   * (`metadataSnapshot()`/`dataSync`); flat abapGit/AFF projections remain
+   * deserialization input and never masquerade as loaded ADT state.
    *
    * @example
-   * const cls = factory.getWithData({ name: 'ZCL_TEST', description: 'Test' }, 'CLAS');
-   * // cls.isLoaded is true, no need to call load()
+   * const cls = factory.getWithData({ name: 'ZCL_TEST', type: 'CLAS/OC', description: 'Test' }, 'CLAS');
+   * // cls.isLoaded is true for schema-driven CLAS, no need to call load()
    */
   getWithData(data: Record<string, unknown>, adtType: string): AnyAdkObject;
 

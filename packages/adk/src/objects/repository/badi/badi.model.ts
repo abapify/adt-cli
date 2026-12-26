@@ -14,6 +14,7 @@ import { toText } from '../../../base/fetch-utils';
 import { asText } from '../../../base/text';
 import { Badi } from '../../../base/kinds';
 import { registerObjectType } from '../../../base/registry';
+import { preloadedAdtMetadataEnvelope } from '../../../base/preloaded-metadata';
 
 /** Stable repository metadata for an ENHO/XHH BAdI implementation container. */
 export interface BadiEnhancementImplementationData {
@@ -121,11 +122,31 @@ export class AdkBadi {
 
   constructor(ctx: AdkContext, nameOrData: string | Record<string, unknown>) {
     this.ctx = ctx;
-    this.name = (
-      typeof nameOrData === 'string'
-        ? nameOrData
-        : asText(nameOrData.name ?? '')
+    if (typeof nameOrData === 'string') {
+      this.name = nameOrData.toUpperCase();
+      return;
+    }
+
+    // Only the ADT `enhancementImplementation` envelope is validated loaded
+    // metadata. Flat abapGit enhancement data remains deserialization input:
+    // it may establish the object identity, but it must not populate the
+    // typed loaded state because its fields only partially overlap the ADT
+    // metadata document.
+    const preloaded = preloadedAdtMetadataEnvelope(nameOrData, [
+      'enhancementImplementation',
+    ]);
+    this.name = asText(
+      nameOrData.name ?? preloaded?.document['name'] ?? '',
     ).toUpperCase();
+    if (!preloaded) return;
+
+    const data = toEnhancementImplementationData(
+      preloaded.document as EnhancementImplementationPayload,
+      this.name,
+    );
+    this._data = data;
+    this._description = data.description;
+    this._package = data.packageRef.name;
   }
 
   /**

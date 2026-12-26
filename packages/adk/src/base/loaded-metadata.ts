@@ -12,6 +12,12 @@
  * Consumers such as transport source-manifest discovery rely on this single
  * accessor instead of reaching into per-family private state or guessing
  * envelope keys.
+ *
+ * Constructor/factory preloading is deliberately narrower than arbitrary
+ * deserialization input: lightweight hybrid models may populate this contract
+ * only from validated family ADT metadata envelopes. Flat abapGit/AFF
+ * projections can be useful deserialization evidence, but they are not loaded
+ * ADT metadata and must not become a snapshot.
  */
 export interface AdkLoadedMetadataProvider {
   /**

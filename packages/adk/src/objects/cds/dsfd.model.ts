@@ -9,6 +9,9 @@ export class AdkScalarFunctionDefinition extends AdkCdsSourceObject {
   protected getMetadataKey(): 'blueSource' {
     return 'blueSource';
   }
+  protected override getAcceptedMetadataTypes(): readonly string[] {
+    return ['DSFD/SCF'];
+  }
   protected get contract(): AdkCdsSourceContract {
     return this.ctx.client.adt.ddic.dsfd.sources as AdkCdsSourceContract;
   }

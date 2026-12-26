@@ -9,6 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AdkBadi } from '../src/objects/repository/badi/badi.model';
 import type { AdkContext } from '../src/base/context';
+import { createAdkFactory } from '../src/factory';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -94,6 +95,98 @@ describe('AdkBadi (ENHO/XHH)', () => {
       expect(AdkBadi.kind).toBe('Badi');
       const { ctx } = createCtx();
       expect(new AdkBadi(ctx, 'X').kind).toBe('Badi');
+    });
+  });
+
+  describe('factory preloaded-data contract', () => {
+    const inner = {
+      name: 'ZE_MY_BADI',
+      type: 'ENHO/XHH',
+      description: 'Validated BAdI metadata',
+      packageRef: { name: 'ZTEST' },
+      link: {
+        href: '/sap/bc/adt/enhancements/enhoxhh/ze_my_badi/versions',
+        rel: 'http://www.sap.com/adt/relations/versions',
+      },
+    };
+
+    it.each(['getWithData', 'constructor'] as const)(
+      'hydrates only a validated enhancementImplementation envelope via %s',
+      (path) => {
+        const { ctx } = createCtx();
+        const data = { enhancementImplementation: inner };
+        const obj =
+          path === 'getWithData'
+            ? (createAdkFactory(ctx).getWithData(data, 'ENHO') as AdkBadi)
+            : new AdkBadi(ctx, data);
+
+        expect(obj.name).toBe('ZE_MY_BADI');
+        expect(obj.metadataSnapshot()).toMatchObject({
+          name: 'ZE_MY_BADI',
+          type: 'ENHO/XHH',
+          description: 'Validated BAdI metadata',
+          packageRef: { name: 'ZTEST' },
+        });
+        expect(obj.metadataSnapshot()?.['links']).toEqual([inner.link]);
+        expect(obj.dataSync.type).toBe('ENHO/XHH');
+        expect(obj.description).toBe('Validated BAdI metadata');
+        expect(obj.package).toBe('ZTEST');
+      },
+    );
+
+    it('ignores partial abapGit data as typed loaded state', () => {
+      const { ctx } = createCtx();
+      const partial = {
+        name: 'ZE_MY_BADI',
+        description: 'abapGit enhancement metadata',
+        tool: 'BADI_IMPL',
+        spotName: 'ZE_SPOT',
+        badiName: 'ZE_BADI',
+        implClass: 'ZCL_IMPL',
+      };
+
+      const obj = createAdkFactory(ctx).getWithData(partial, 'ENHO') as AdkBadi;
+
+      expect(obj.name).toBe('ZE_MY_BADI');
+      expect(obj.metadataSnapshot()).toBeUndefined();
+      expect(() => obj.dataSync).toThrow('not loaded');
+      // Partial deserialization input does not become authoritative metadata.
+      expect(obj.type).toBeUndefined();
+      expect(obj.package).toBe('');
+    });
+
+    it('fails closed for an enhancementImplementation envelope missing package evidence', () => {
+      const { ctx } = createCtx();
+
+      expect(() =>
+        createAdkFactory(ctx).getWithData(
+          {
+            enhancementImplementation: {
+              name: 'ZE_MY_BADI',
+              type: 'ENHO/XHH',
+              description: 'Missing package',
+            },
+          },
+          'ENHO',
+        ),
+      ).toThrow('incomplete or mismatched ENHO/XHH metadata');
+    });
+
+    it('rejects a non-XHH enhancement subtype instead of preloading it', () => {
+      const { ctx } = createCtx();
+
+      expect(() =>
+        createAdkFactory(ctx).getWithData(
+          {
+            enhancementImplementation: {
+              name: 'ZE_MY_BADI',
+              type: 'ENHO/XB',
+              packageRef: { name: 'ZTEST' },
+            },
+          },
+          'ENHO',
+        ),
+      ).toThrow("unsupported subtype 'ENHO/XB'");
     });
   });
 

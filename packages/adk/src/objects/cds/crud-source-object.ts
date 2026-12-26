@@ -10,6 +10,7 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
+import { preloadedAdtMetadataEnvelope } from '../../base/preloaded-metadata';
 
 /**
  * A plain-object metadata envelope candidate: non-null, non-array object.
@@ -36,6 +37,12 @@ export abstract class AdkCrudSourceObject<
   readonly name: string;
   protected readonly ctx: AdkContext;
   protected metadata?: TMetadata;
+  /**
+   * Flat abapGit/AFF constructor input. This is deserialization evidence for
+   * the metadata-facing getters only; it is never typed loaded ADT metadata
+   * and therefore never participates in `metadataSnapshot()`/`dataSync`.
+   */
+  private deserializationProjection?: Record<string, unknown>;
 
   protected abstract readonly objectType: string;
   protected abstract readonly endpoint: string;
@@ -46,20 +53,25 @@ export abstract class AdkCrudSourceObject<
       this.name = nameOrData.toUpperCase();
       return;
     }
-    // Factory hydration (`getWithData`) passes either the ADT envelope
-    // returned by load() (one of this family's accepted metadata keys) or
-    // a flat metadata projection. Store flat projections under the family's
-    // primary envelope key so the public metadata getters and format
-    // serializers observe the same representation in both flows.
-    const envelopeKey = this.matchedEnvelopeKey(nameOrData);
-    const inner =
-      envelopeKey === undefined
-        ? undefined
-        : (nameOrData[envelopeKey] as Record<string, unknown>);
-    this.name = asText(nameOrData.name ?? inner?.name ?? '').toUpperCase();
-    this.metadata = (
-      inner !== undefined ? nameOrData : { [this.getMetadataKey()]: nameOrData }
-    ) as TMetadata;
+    // Factory hydration (`getWithData`) treats only a validated family ADT
+    // envelope as loaded metadata. Flat abapGit/AFF projections keep their
+    // deserialization-facing getter behavior but remain outside the typed
+    // loaded-metadata contract.
+    const preloaded = preloadedAdtMetadataEnvelope(
+      nameOrData,
+      this.getAcceptedMetadataKeys(),
+      { acceptedTypes: this.getAcceptedMetadataTypes() },
+    );
+    this.name = asText(
+      nameOrData.name ?? preloaded?.document['name'] ?? '',
+    ).toUpperCase();
+    if (preloaded) {
+      this.metadata = {
+        [preloaded.envelopeKey]: preloaded.document,
+      } as TMetadata;
+    } else {
+      this.deserializationProjection = nameOrData;
+    }
   }
 
   get objectUri(): string {
@@ -83,6 +95,15 @@ export abstract class AdkCrudSourceObject<
   }
 
   /**
+   * Evidence-backed exact ADT types accepted as preloaded metadata for this
+   * family. Like {@link getAcceptedMetadataKeys}, constructor-time overrides
+   * must return static evidence and must not read instance fields.
+   */
+  protected getAcceptedMetadataTypes(): readonly string[] {
+    return [];
+  }
+
+  /**
    * The envelope key of the currently loaded metadata document: the first
    * accepted key whose stored value is a plain object, else the family's
    * primary key. Families accepting several SAP root spellings resolve
@@ -95,20 +116,19 @@ export abstract class AdkCrudSourceObject<
     return this.getMetadataKey();
   }
 
-  /** First accepted metadata key whose value in `candidate` is a plain object. */
-  private matchedEnvelopeKey(
-    candidate: Record<string, unknown>,
-  ): (keyof TMetadata & string) | undefined {
-    for (const key of this.getAcceptedMetadataKeys()) {
-      if (isEnvelopeObject(candidate[key])) return key;
-    }
-    return undefined;
-  }
-
-  /** The resolved inner metadata document, or undefined before load. */
+  /** The resolved inner loaded metadata document, or undefined before load. */
   private metadataInner(): Record<string, unknown> | undefined {
     return this.metadata?.[this.resolvedMetadataKey()] as
       Record<string, unknown> | undefined;
+  }
+
+  /**
+   * Best available metadata projection for deserialization-facing getters:
+   * validated loaded ADT metadata first, flat constructor input second. This
+   * projection is intentionally not used by `metadataSnapshot()`/`dataSync`.
+   */
+  protected metadataProjection(): Record<string, unknown> | undefined {
+    return this.metadataInner() ?? this.deserializationProjection;
   }
 
   /**
@@ -139,25 +159,27 @@ export abstract class AdkCrudSourceObject<
 
   get description(): string {
     return (
-      (this.metadataInner() as { description?: string } | undefined)
+      (this.metadataProjection() as { description?: string } | undefined)
         ?.description ?? this.name
     );
   }
 
   get originalLanguage(): string | undefined {
-    return (this.metadataInner() as { masterLanguage?: string })
-      ?.masterLanguage;
+    const projection = this.metadataProjection() as
+      { masterLanguage?: string; originalLanguage?: string } | undefined;
+    return projection?.masterLanguage ?? projection?.originalLanguage;
   }
 
   get abapLanguageVersion(): string | undefined {
     return (
-      this.metadataInner() as { abapLanguageVersion?: string } | undefined
+      this.metadataProjection() as { abapLanguageVersion?: string } | undefined
     )?.abapLanguageVersion;
   }
 
   get package(): string | undefined {
     return (
-      this.metadataInner() as { packageRef?: { name?: string } } | undefined
+      this.metadataProjection() as
+        { packageRef?: { name?: string } } | undefined
     )?.packageRef?.name;
   }
 
