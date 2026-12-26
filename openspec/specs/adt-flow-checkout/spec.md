@@ -7,14 +7,14 @@ ownership and source components outside the transport scope.
 
 ## Requirements
 
-### Requirement: Conflicting explicit subtype evidence fails closed
+### Requirement: Conflicting explicit PROG subtype evidence fails closed
 
-Conflicting explicit ADT subtype evidence for one canonical repository object
-SHALL fail closed. Neither row SHALL win by encounter order, no source version
-SHALL be selected, and partial or index-only modes SHALL NOT convert the
-contradiction into an ordinary omission. The public diagnostic SHALL use the
-stable `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` code with structured object and
-subtype detail.
+Conflicting explicit ADT subtype evidence for one canonical PROG repository
+object SHALL fail closed. Neither row SHALL win by encounter order, no source
+version SHALL be selected, and partial or index-only modes SHALL NOT convert
+the contradiction into an ordinary omission. The public diagnostic SHALL use
+the stable `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` code with structured object
+and subtype detail.
 
 #### Scenario: Conflict evidence is not filtered out by package scope
 
