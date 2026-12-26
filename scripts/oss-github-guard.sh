@@ -345,7 +345,6 @@ scan_tree() {
   printf '%s\n' "$GRANDFATHERED" | awk -F'|' 'NF == 3 && $2 != "" && $3 != "" { print $1 ":" $2 $3; next } NF > 0 { print }' > "$TMP.grand"
   filter_baseline_data "$TMP.offenders" > "$TMP.filtered"
   ngrand=$(sed -E -n 's/^NGRAND=([0-9]+)$/\1/p' "$TMP.filtered")
-  nself=$(sed -E -n 's/^NSELF=([0-9]+)$/\1/p' "$TMP.filtered")
   grep -vE '^N(GRAND|SELF)=' "$TMP.filtered" > "$TMP.ev"
   if [ -s "$TMP.ev" ]; then
     echo "OSS-GUARD: non-neutral sid/transport-like tokens detected in the tracked tree" >&2
