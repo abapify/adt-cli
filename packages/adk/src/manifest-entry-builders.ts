@@ -9,7 +9,7 @@ export function unavailableEntry(
   object: TransportSourceManifestObject,
   component: TransportSourceManifestComponent,
   sourceTransport: string,
-  changeKind: 'unsupported' | 'failed',
+  changeKind: 'unsupported' | 'failed' | 'ambiguous',
   diagnostic: TransportSourceDiagnostic,
 ): TransportSourceManifestEntry {
   return {

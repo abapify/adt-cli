@@ -31,6 +31,7 @@ import {
 } from '../src/transport-source-manifest';
 import {
   buildTransportSourceManifest as publicBuildTransportSourceManifest,
+  isRepositoryObjectSubtypeConflictDiagnostic,
   listObjectSourceVersions as publicListObjectSourceVersions,
   METADATA_SNAPSHOT_OBJECT_TYPES,
   selectTransportSourceVersions as publicSelectTransportSourceVersions,
@@ -1984,6 +1985,93 @@ describe('buildTransportSourceManifest', () => {
     // is never folded under the main program as a sub-component.
     expect(manifest.entries).toHaveLength(2);
   });
+
+  it.each([true, false])(
+    'fails closed on conflicting PROG/P and PROG/I evidence regardless of row order (main first: %s)',
+    async (mainFirst) => {
+      const mainProgram = transportObject({
+        name: 'ZDEMO_INCL_01',
+        type: 'PROG',
+        pgmid: 'R3TR',
+        wbtype: 'PROG/P',
+        objectUri: '/sap/bc/adt/programs/programs/zdemo_incl_01',
+        metadata: rootSourceMetadata(),
+      });
+      const includeLeaf = transportObject({
+        name: 'ZDEMO_INCL_01',
+        type: 'REPS',
+        pgmid: 'LIMU',
+        wbtype: 'PROG/I',
+        objectUri: '/sap/bc/adt/programs/includes/zdemo_incl_01',
+        includeReferenceUri: false,
+        factoryName: 'PROG/I/ZDEMO_INCL_01',
+        metadata: rootSourceMetadata(),
+      });
+      const rows = mainFirst
+        ? [mainProgram, includeLeaf]
+        : [includeLeaf, mainProgram];
+      mockResolution(
+        rows,
+        rows.map(() => 'DEVK900101'),
+      );
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        {},
+        ctx,
+      );
+
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: {
+          pgmid: 'R3TR',
+          type: 'PROG',
+          name: 'ZDEMO_INCL_01',
+        },
+        component: { id: 'object' },
+        changeKind: 'ambiguous',
+        exact: false,
+      });
+      const diagnostic = manifest.entries[0]?.diagnostic;
+      if (!isRepositoryObjectSubtypeConflictDiagnostic(diagnostic)) {
+        throw new Error(
+          'Expected a public repository subtype-conflict diagnostic.',
+        );
+      }
+      expect(diagnostic).toMatchObject({
+        code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+      });
+      expect(diagnostic.details).toEqual({
+        object: 'R3TR/PROG/ZDEMO_INCL_01',
+        subtypes: ['PROG/I', 'PROG/P'],
+      });
+      expect(manifest.inventoryResolutions).toEqual([
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'LIMU', type: 'REPS', name: 'ZDEMO_INCL_01' },
+          sourceTransport: 'DEVK900101',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/I',
+            name: 'ZDEMO_INCL_01',
+          },
+        },
+        {
+          outcome: 'resolved',
+          object: { pgmid: 'R3TR', type: 'PROG', name: 'ZDEMO_INCL_01' },
+          sourceTransport: 'DEVK900101',
+          repositoryObject: {
+            pgmid: 'R3TR',
+            type: 'PROG/P',
+            name: 'ZDEMO_INCL_01',
+          },
+        },
+      ]);
+      expect(listVersions).not.toHaveBeenCalled();
+    },
+  );
 
   it('resolves a function-group embedded REPS include to FUGR/I under its group', async () => {
     const object = transportObject({

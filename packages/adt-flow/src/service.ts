@@ -5,7 +5,10 @@ import {
 } from './cts-deletions';
 import { mkdir, open, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { METADATA_SNAPSHOT_OBJECT_TYPES } from '@abapify/adk';
+import {
+  isRepositoryObjectSubtypeConflictDiagnostic,
+  METADATA_SNAPSHOT_OBJECT_TYPES,
+} from '@abapify/adk';
 import type {
   TransportSourceManifest,
   TransportSourceManifestEntry,
@@ -387,10 +390,46 @@ function materializedObject(entry: TransportSourceManifestEntry) {
   return entry.repositoryObject ?? entry.object;
 }
 
+function manifestSubtypeConflictError(
+  object: string,
+  leftSubtype: string,
+  rightSubtype: string,
+): AdtFlowError {
+  const subtypes: readonly [string, string] =
+    compareStrings(leftSubtype, rightSubtype) <= 0
+      ? [leftSubtype, rightSubtype]
+      : [rightSubtype, leftSubtype];
+  return new AdtFlowError(
+    'invalid_input',
+    'Manifest entries disagree on the ADT subtype for one object.',
+    {
+      diagnostic: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+      object,
+      subtypes,
+    },
+  );
+}
+
+function assertNoSubtypeConflictDiagnostics(
+  entries: readonly TransportSourceManifestEntry[],
+): void {
+  for (const entry of entries) {
+    if (!isRepositoryObjectSubtypeConflictDiagnostic(entry.diagnostic)) {
+      continue;
+    }
+    const { object, subtypes } = entry.diagnostic.details;
+    throw manifestSubtypeConflictError(object, subtypes[0], subtypes[1]);
+  }
+}
+
 function selectedVersion(
   entry: TransportSourceManifestEntry,
   mode: 'base' | 'head',
 ): SourceVersionRef | undefined {
+  if (isRepositoryObjectSubtypeConflictDiagnostic(entry.diagnostic)) {
+    const { object, subtypes } = entry.diagnostic.details;
+    throw manifestSubtypeConflictError(object, subtypes[0], subtypes[1]);
+  }
   if (!entry.exact && (!isDerivedEntry(entry) || isTextPoolEntry(entry))) {
     throw new AdtFlowError(
       'manifest_inexact',
@@ -463,15 +502,10 @@ function groupByCanonicalIdentity(
       group.identity.adtType &&
       identity.adtType !== group.identity.adtType
     ) {
-      throw new AdtFlowError(
-        'invalid_input',
-        'Manifest entries disagree on the ADT subtype for one object.',
-        {
-          object: identity.canonical,
-          subtypes: [group.identity.adtType, identity.adtType].sort(
-            compareStrings,
-          ),
-        },
+      throw manifestSubtypeConflictError(
+        identity.canonical,
+        group.identity.adtType,
+        identity.adtType,
       );
     }
     if (identity.adtType && !group.identity.adtType) {
@@ -2765,6 +2799,10 @@ async function buildManifestAndGroups(
   const scopedEntries = manifest.entries.filter((entry) =>
     packageMatches(entry.object.packageName, ctx.config.include?.packages),
   );
+  // A subtype contradiction is stronger than an incomplete boundary: even
+  // partial/index callers must not turn it into an omission that downstream
+  // consumers could mistake for a merely unsupported or unavailable object.
+  assertNoSubtypeConflictDiagnostics(scopedEntries);
   const metadataLimiter = new Limiter(
     ctx.config.concurrency?.metadata ?? DEFAULT_METADATA_CONCURRENCY,
   );

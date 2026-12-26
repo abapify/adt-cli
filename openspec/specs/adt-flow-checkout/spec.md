@@ -7,6 +7,34 @@ ownership and source components outside the transport scope.
 
 ## Requirements
 
+### Requirement: Conflicting explicit subtype evidence fails closed
+
+Conflicting explicit ADT subtype evidence for one canonical repository object
+SHALL fail closed. Neither row SHALL win by encounter order, no source version
+SHALL be selected, and partial or index-only modes SHALL NOT convert the
+contradiction into an ordinary omission. The public diagnostic SHALL use the
+stable `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` code with structured object and
+subtype detail.
+
+#### Scenario: PROG/P and PROG/I evidence conflicts in either row order
+
+- **GIVEN** transport evidence resolves the same canonical `R3TR/PROG/<NAME>`
+  object once as `PROG/P` and once as `PROG/I`
+- **WHEN** the rows are supplied in either order
+- **THEN** the manifest does not select the first row as the object identity
+- **THEN** the diagnostic details contain object `R3TR/PROG/<NAME>` and
+  subtypes `['PROG/I', 'PROG/P']`
+- **THEN** checkout fails before object metadata loading, source reads,
+  source writes, or descriptor writes
+
+#### Scenario: Compatible program subtype evidence still deduplicates
+
+- **GIVEN** one bare `PROG` row and one explicit `PROG/I` row resolve to the
+  same canonical object, or two rows carry the identical explicit subtype
+- **WHEN** checkout groups the entries
+- **THEN** they remain one deterministic object group
+- **THEN** the explicit subtype is preserved for object metadata loading
+
 ### Requirement: Selected class updates preserve unselected baseline components
 
 Flow checkout SHALL retain existing class source components that the transport

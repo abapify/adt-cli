@@ -37,6 +37,51 @@ export class AdtFlowError extends Error {
   }
 }
 
+/**
+ * Structured detail for the transport-manifest diagnostic raised when two
+ * explicit ADT subtypes claim the same canonical repository object. The
+ * subtype pair is lexicographically sorted so it is independent of manifest
+ * row order.
+ */
+export interface FlowManifestSubtypeConflictDetails {
+  readonly diagnostic: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT';
+  /** Canonical main-type object identity, for example `R3TR/PROG/ZREPORT`. */
+  readonly object: string;
+  /** The two conflicting explicit ADT subtypes in deterministic order. */
+  readonly subtypes: readonly [string, string];
+}
+
+/** Narrow public error contract for contradictory explicit subtype evidence. */
+export type FlowManifestSubtypeConflictError = AdtFlowError & {
+  readonly code: 'invalid_input';
+  readonly details: FlowManifestSubtypeConflictDetails;
+};
+
+/** Identify the public subtype-conflict diagnostic without trusting `message`. */
+export function isFlowManifestSubtypeConflictError(
+  error: unknown,
+): error is FlowManifestSubtypeConflictError {
+  if (
+    !(error instanceof AdtFlowError) ||
+    error.code !== 'invalid_input' ||
+    !error.details
+  ) {
+    return false;
+  }
+  const details = error.details;
+  const subtypes = details['subtypes'];
+  return (
+    details['diagnostic'] === 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT' &&
+    typeof details['object'] === 'string' &&
+    details['object'].length > 0 &&
+    Array.isArray(subtypes) &&
+    subtypes.length === 2 &&
+    typeof subtypes[0] === 'string' &&
+    typeof subtypes[1] === 'string' &&
+    subtypes[0] < subtypes[1]
+  );
+}
+
 export interface FlowObjectIdentity extends TransportSourceManifestObject {
   canonical: string;
   /**

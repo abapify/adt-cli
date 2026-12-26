@@ -59,12 +59,15 @@ export {
 } from './schemas';
 export {
   AdtFlowError,
+  isFlowManifestSubtypeConflictError,
   type FlowCheckoutDependencies,
   type FlowCheckoutInput,
   type FlowIndexInput,
   type FlowCheckoutMode,
   type FlowCheckoutResult,
   type FlowErrorCode,
+  type FlowManifestSubtypeConflictDetails,
+  type FlowManifestSubtypeConflictError,
   type FlowObjectIdentity,
   type FlowObjectModel,
   type FlowSkippedObject,
