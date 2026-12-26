@@ -6,34 +6,61 @@ import {
   transactionAffV1Schema,
   transactionsDiscoveryContract,
 } from '../../src/adt/transactions';
+import {
+  ContractScenario,
+  checkContractOperation,
+  type ContractOperation,
+} from './base';
+
+class TransactionsDiscoveryScenario extends ContractScenario {
+  readonly name = 'Transactions Discovery';
+
+  readonly operations: ContractOperation[] = [
+    {
+      name: 'uses one discovery-mediated object segment and evidenced blue accept types',
+      contract: () =>
+        transactionsDiscoveryContract.get({
+          collectionUri: '/sap/bc/adt/discovered/transactions/',
+          name: 'ZTRAN_TEST',
+        }),
+      method: 'GET',
+      path: '/sap/bc/adt/discovered/transactions/ztran_test',
+      headers: {
+        Accept:
+          'application/vnd.sap.adt.blues.v2+xml, application/vnd.sap.adt.blues.v1+xml',
+      },
+      response: {
+        status: 200,
+        schema: blueSource,
+      },
+    },
+    {
+      name: 'reads source/main as typed AFF JSON',
+      contract: () =>
+        transactionsDiscoveryContract.getSource({
+          collectionUri: '/sap/bc/adt/discovered/transactions',
+          name: 'ZTRAN_TEST',
+        }),
+      method: 'GET',
+      path: '/sap/bc/adt/discovered/transactions/ztran_test/source/main',
+      headers: { Accept: 'application/json' },
+      response: {
+        status: 200,
+        schema: transactionAffV1Schema,
+        fixture: fixtures.transactions.officialAffExample,
+      },
+    },
+  ];
+}
 
 describe('transaction discovery contract', () => {
-  it('uses one discovery-mediated object segment and evidenced blue accept types', () => {
-    const descriptor = transactionsDiscoveryContract.get({
-      collectionUri: '/sap/bc/adt/discovered/transactions/',
-      name: 'ZTRAN_TEST',
-    });
-    expect(descriptor.method).toBe('GET');
-    expect(descriptor.path).toBe(
-      '/sap/bc/adt/discovered/transactions/ztran_test',
-    );
-    expect(descriptor.headers?.['Accept']).toBe(
-      'application/vnd.sap.adt.blues.v2+xml, application/vnd.sap.adt.blues.v1+xml',
-    );
-    expect(descriptor.responses?.[200]).toBe(blueSource);
-  });
-
-  it('reads source/main as typed AFF JSON', () => {
-    const descriptor = transactionsDiscoveryContract.getSource({
-      collectionUri: '/sap/bc/adt/discovered/transactions',
-      name: 'ZTRAN_TEST',
-    });
-    expect(descriptor.method).toBe('GET');
-    expect(descriptor.path).toBe(
-      '/sap/bc/adt/discovered/transactions/ztran_test/source/main',
-    );
-    expect(descriptor.headers?.['Accept']).toBe('application/json');
-    expect(descriptor.responses?.[200]).toBe(transactionAffV1Schema);
+  describe('Transactions Discovery', () => {
+    const scenario = new TransactionsDiscoveryScenario();
+    for (const op of scenario.operations) {
+      it(op.name, async () => {
+        await checkContractOperation(op);
+      });
+    }
   });
 
   it('validates AFF JSON at runtime and preserves unknown extensions', () => {
