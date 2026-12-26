@@ -66,6 +66,52 @@ describe('CLI + MCP parity (write facade)', () => {
     });
   });
 
+  it('parity: lintBeforeWrite blocks parser-error source on both CLI and MCP', async () => {
+    // Regression coverage for the pre-fix defect: the lint gate used
+    // `<objectName>.abap`, which abaplint artifact resolution never parses,
+    // so the blocking parser_error diagnostic could not fire. Both surfaces
+    // must now reject the write before any PUT.
+    const brokenSource =
+      'CLASS zcl_write_facade DEFINITION.\nENDCLASS.\n@@@garbage###\n';
+    const dir = mkdtempSync(join(tmpdir(), 'adt-cli-lint-gate-'));
+    const file = join(dir, 'zcl_write_facade.clas.abap');
+    writeFileSync(file, brokenSource, 'utf8');
+
+    const putsBefore = harness.mock.requests.filter(
+      (r) => r.method === 'PUT' && r.url.includes('/source/main'),
+    ).length;
+
+    const cli = await runCliCommand(harness, [
+      'source',
+      'put',
+      'ZCL_WRITE_FACADE',
+      file,
+      '--type',
+      'CLAS',
+      '--lint-before-write',
+    ]);
+    expect(cli.exitCode, cli.stdout).not.toBe(0);
+    expect(cli.stderr).toMatch(/Lint blocked write/);
+    expect(cli.stderr).toMatch(/parser_error/);
+
+    const mcp = await callMcpTool(harness, 'sap_write', {
+      action: 'update_source',
+      objectName: 'ZCL_WRITE_FACADE',
+      objectType: 'CLAS',
+      lintBeforeWrite: true,
+      sourceCode: brokenSource,
+    });
+    expect(mcp.isError).toBe(true);
+    expect(JSON.stringify(mcp.json ?? mcp.raw ?? '')).toMatch(
+      /blocked_by_lint/,
+    );
+
+    const putsAfter = harness.mock.requests.filter(
+      (r) => r.method === 'PUT' && r.url.includes('/source/main'),
+    ).length;
+    expect(putsAfter).toBe(putsBefore);
+  });
+
   it('parity: sap_write edit_method covers the CLI source put --method path', async () => {
     const replacementBody = "WRITE: / 'write facade method'.";
     const dir = mkdtempSync(join(tmpdir(), 'adt-cli-write-facade-method-'));

@@ -4,6 +4,7 @@ import {
   detectMethodBoundary,
   extractDependencies,
   lintAndFix,
+  lintArtifactFilename,
   lintSource,
   listRules,
   stripToPublicApi,
@@ -13,6 +14,69 @@ describe('adt-lint', () => {
   it('lintSource reports diagnostics', () => {
     const diagnostics = lintSource('report zfoo.');
     expect(diagnostics.some((d) => d.key === 'keyword_case')).toBe(true);
+  });
+
+  it('lintArtifactFilename maps object types to abaplint artifact names', () => {
+    expect(
+      lintArtifactFilename({ objectName: 'ZCL_X', objectType: 'CLAS' }),
+    ).toBe('zcl_x.clas.abap');
+    expect(
+      lintArtifactFilename({ objectName: 'ZIF_X', objectType: 'INTF' }),
+    ).toBe('zif_x.intf.abap');
+    expect(
+      lintArtifactFilename({ objectName: 'ZREP', objectType: 'PROG' }),
+    ).toBe('zrep.prog.abap');
+    // Unknown types fall back to a program artifact so parser gates still fire.
+    expect(
+      lintArtifactFilename({ objectName: 'ZTAB', objectType: 'TABL' }),
+    ).toBe('ztab.prog.abap');
+    // Namespaces are encoded the way abaplint expects in artifact filenames.
+    expect(
+      lintArtifactFilename({ objectName: '/FOO/BAR', objectType: 'CLAS' }),
+    ).toBe('#foo#bar.clas.abap');
+  });
+
+  it('lintArtifactFilename infers the type from the resolved object URI', () => {
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZCL_X',
+        objectUri: '/sap/bc/adt/oo/classes/zcl_x',
+      }),
+    ).toBe('zcl_x.clas.abap');
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZIF_X',
+        objectUri: '/sap/bc/adt/oo/interfaces/zif_x',
+      }),
+    ).toBe('zif_x.intf.abap');
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZREP',
+        objectUri: '/sap/bc/adt/programs/programs/zrep',
+      }),
+    ).toBe('zrep.prog.abap');
+  });
+
+  it('lintSource fires parser_error for artifact filenames but not bare <name>.abap', () => {
+    const broken = 'CLASS zcl_x DEFINITION.\nENDCLASS.\n@@@garbage###\n';
+    const blocking = (filename: string) =>
+      lintSource(broken, { filename }).filter((d) =>
+        ['parser_error', 'cloud_types', 'strict_sql'].includes(d.key),
+      );
+    // Pre-fix behavior evidence: a bare <objectName>.abap input is not parsed
+    // as an object artifact, so no blocking diagnostic can fire.
+    expect(blocking('zcl_x.abap')).toHaveLength(0);
+    // The mapped artifact filename parses the source and exposes parser errors.
+    expect(
+      blocking(
+        lintArtifactFilename({ objectName: 'ZCL_X', objectType: 'CLAS' }),
+      ).some((d) => d.key === 'parser_error'),
+    ).toBe(true);
+    expect(
+      blocking(
+        lintArtifactFilename({ objectName: 'ZREP', objectType: 'PROG' }),
+      ).some((d) => d.key === 'parser_error'),
+    ).toBe(true);
   });
 
   it('lintAndFix applies auto-fixes', () => {

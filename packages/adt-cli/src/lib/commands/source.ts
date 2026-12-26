@@ -27,6 +27,7 @@ import { createLockService, resolveLockCorrelation } from '@abapify/adt-locks';
 import { getObjectUri } from '@abapify/adk';
 import {
   detectMethodBoundary,
+  lintArtifactFilename,
   lintSource,
   normalizeMethodBody,
 } from '@abapify/adt-lint';
@@ -446,9 +447,11 @@ function lintGate(
   sourceToWrite: string,
   objectName: string,
   lintPreset: 'btp' | 'onpremise' | undefined,
+  objectType?: string,
+  objectUri?: string,
 ): void {
   const diagnostics = lintSource(sourceToWrite, {
-    filename: `${objectName.toLowerCase()}.abap`,
+    filename: lintArtifactFilename({ objectName, objectType, objectUri }),
     systemType: lintPreset,
   });
   const blocking = diagnostics.filter((d) =>
@@ -598,7 +601,13 @@ const putSourceCommand = new Command('put')
         }
 
         if (options.lintBeforeWrite) {
-          lintGate(sourceToWrite, objectName, options.lintPreset);
+          lintGate(
+            sourceToWrite,
+            objectName,
+            options.lintPreset,
+            options.type,
+            uri,
+          );
         }
 
         const lockService = createLockService(client);
