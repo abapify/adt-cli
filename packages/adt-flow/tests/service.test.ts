@@ -4007,6 +4007,90 @@ describe('transport checkout of ADT subtypes (PROG/I includes)', () => {
     expect(await readdir(join(workspace, '.adt'))).toEqual([]);
   });
 
+  it('fails closed before package filtering when conflict evidence has no package', async () => {
+    const packageFilteredConfig = {
+      ...includeConfig,
+      include: {
+        ...includeConfig.include,
+        packages: ['ZOTHER'],
+      },
+    };
+
+    for (const mode of [
+      'checkout',
+      'partial',
+      'indexOnInexact',
+      'index',
+    ] as const) {
+      const workspace = await root();
+      const ports = includeDependencies(() => {
+        const template = multiEntryIncludeManifest(
+          ['PROG'],
+          undefined,
+          undefined,
+        );
+        const entry = template.entries[0]!;
+        return {
+          ...template,
+          entries: [
+            {
+              ...entry,
+              object: {
+                pgmid: entry.object.pgmid,
+                type: entry.object.type,
+                name: entry.object.name,
+              },
+              changeKind: 'ambiguous' as const,
+              exact: false,
+              diagnostic: {
+                code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT' as const,
+                message:
+                  'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+                details: {
+                  object: 'R3TR/PROG/ZDEMO_INCL_01',
+                  subtypes: ['PROG/I', 'PROG/P'] as const,
+                },
+              },
+            },
+          ],
+        };
+      });
+      const flow = createAdtFlowService(ports);
+
+      const input = {
+        root: workspace,
+        transports: ['DEVK900101'],
+        config: packageFilteredConfig,
+      };
+      const failure = await (
+        mode === 'index'
+          ? flow.index(input)
+          : flow.checkout({
+              ...input,
+              partial: mode === 'partial',
+              indexOnInexact: mode === 'indexOnInexact',
+            })
+      ).catch((error: unknown) => error);
+
+      if (!isFlowManifestSubtypeConflictError(failure)) {
+        throw new Error(
+          `Expected a public manifest subtype-conflict error in ${mode} mode.`,
+        );
+      }
+      expect(failure.details).toEqual({
+        diagnostic: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+        object: 'R3TR/PROG/ZDEMO_INCL_01',
+        subtypes: ['PROG/I', 'PROG/P'],
+      });
+      expect(ports.loadObject).not.toHaveBeenCalled();
+      expect(ports.readSource).not.toHaveBeenCalled();
+      expect(
+        (await readdir(workspace)).filter((entry) => entry !== '.adt'),
+      ).toEqual([]);
+      expect(await readdir(join(workspace, '.adt'))).toEqual([]);
+    }
+  });
+
   it('rejects conflicting explicit subtypes regardless of entry order', async () => {
     for (const types of [
       ['PROG/P', 'PROG/I'] as const,

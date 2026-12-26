@@ -16,6 +16,15 @@ contradiction into an ordinary omission. The public diagnostic SHALL use the
 stable `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` code with structured object and
 subtype detail.
 
+#### Scenario: Conflict evidence is not filtered out by package scope
+
+- **GIVEN** a manifest-carried subtype-conflict row has no package because
+  package metadata discovery has not run
+- **WHEN** package-scope configuration selects only unrelated packages
+- **THEN** checkout or indexing still fails closed with the public conflict
+  diagnostic before object metadata loading, source reads, source writes, or
+  descriptor writes
+
 #### Scenario: PROG/P and PROG/I evidence conflicts in either row order
 
 - **GIVEN** transport evidence resolves the same canonical `R3TR/PROG/<NAME>`

@@ -2796,13 +2796,16 @@ async function buildManifestAndGroups(
     ctx.requested,
     buildManifestRequestOptions(ctx.config),
   );
+  // A subtype contradiction is stronger than an incomplete boundary or a
+  // package-scope filter. Conflict evidence is produced before package
+  // metadata is known, so filtering first could silently discard the only
+  // row that proves the input is contradictory. Even partial/index callers
+  // must not turn it into an omission that downstream consumers could
+  // mistake for a merely unsupported or unavailable object.
+  assertNoSubtypeConflictDiagnostics(manifest.entries);
   const scopedEntries = manifest.entries.filter((entry) =>
     packageMatches(entry.object.packageName, ctx.config.include?.packages),
   );
-  // A subtype contradiction is stronger than an incomplete boundary: even
-  // partial/index callers must not turn it into an omission that downstream
-  // consumers could mistake for a merely unsupported or unavailable object.
-  assertNoSubtypeConflictDiagnostics(scopedEntries);
   const metadataLimiter = new Limiter(
     ctx.config.concurrency?.metadata ?? DEFAULT_METADATA_CONCURRENCY,
   );
