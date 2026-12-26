@@ -11,7 +11,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
-import { preloadedAdtMetadataEnvelope } from '../../base/preloaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 interface DdlxMetadata {
   ddlxSource?: {
@@ -39,7 +42,7 @@ export class AdkDdlExtension implements AdkLoadedMetadataProvider {
       acceptedTypes: ['DDLX/EX'],
     });
     this.name = asText(
-      nameOrData.name ?? preloaded?.document['name'] ?? '',
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
     if (preloaded) {
       this.metadata = { ddlxSource: preloaded.document };

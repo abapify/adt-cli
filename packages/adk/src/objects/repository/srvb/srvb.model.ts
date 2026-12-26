@@ -24,7 +24,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../../base/loaded-metadata';
-import { preloadedAdtMetadataEnvelope } from '../../../base/preloaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../../base/preloaded-metadata';
 
 /** Empty ADT string evidence is absence: optional getters return undefined. */
 function optionalText(value: string): string | undefined {
@@ -54,7 +57,7 @@ export class AdkServiceBinding implements AdkLoadedMetadataProvider {
       { acceptedTypes: ['SRVB/SVB'] },
     );
     this.name = asText(
-      nameOrData.name ?? preloaded?.document['name'] ?? '',
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
     if (preloaded) {
       this.metadata = { serviceBinding: preloaded.document };

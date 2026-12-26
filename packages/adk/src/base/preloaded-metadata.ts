@@ -20,6 +20,16 @@ function presentText(value: unknown): string | undefined {
     : undefined;
 }
 
+/** Constructor identity derivation: blank outer names are absent, not authoritative. */
+export function preloadedObjectName(
+  candidate: Record<string, unknown>,
+  document: Record<string, unknown> | undefined,
+): string {
+  return (
+    presentText(candidate['name']) ?? presentText(document?.['name']) ?? ''
+  );
+}
+
 /**
  * Extract the single validated ADT metadata envelope from constructor/factory
  * input, or return `undefined` when the input is a flat deserialization

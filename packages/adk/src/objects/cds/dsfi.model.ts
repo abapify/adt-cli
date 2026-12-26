@@ -10,7 +10,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
-import { preloadedAdtMetadataEnvelope } from '../../base/preloaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 export class AdkScalarFunctionImplementation implements AdkLoadedMetadataProvider {
   static readonly kind = ScalarFunctionImplementation;
@@ -30,7 +33,7 @@ export class AdkScalarFunctionImplementation implements AdkLoadedMetadataProvide
       acceptedTypes: ['DSFI/DF'],
     });
     this.name = asText(
-      nameOrData.name ?? preloaded?.document['name'] ?? '',
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
     if (preloaded) {
       this.metadata = { blueSource: preloaded.document };

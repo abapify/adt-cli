@@ -134,6 +134,17 @@ describe('AdkBadi (ENHO/XHH)', () => {
       },
     );
 
+    it('derives the object name from a validated envelope when the outer name is blank', () => {
+      const { ctx } = createCtx();
+      const obj = createAdkFactory(ctx).getWithData(
+        { name: '  ', enhancementImplementation: inner },
+        'ENHO',
+      ) as AdkBadi;
+
+      expect(obj.name).toBe('ZE_MY_BADI');
+      expect(obj.dataSync.type).toBe('ENHO/XHH');
+    });
+
     it('ignores partial abapGit data as typed loaded state', () => {
       const { ctx } = createCtx();
       const partial = {

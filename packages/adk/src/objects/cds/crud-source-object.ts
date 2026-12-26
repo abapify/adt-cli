@@ -10,7 +10,10 @@ import {
   asLoadedMetadataDocument,
   type AdkLoadedMetadataProvider,
 } from '../../base/loaded-metadata';
-import { preloadedAdtMetadataEnvelope } from '../../base/preloaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../base/preloaded-metadata';
 
 /**
  * A plain-object metadata envelope candidate: non-null, non-array object.
@@ -63,7 +66,7 @@ export abstract class AdkCrudSourceObject<
       { acceptedTypes: this.getAcceptedMetadataTypes() },
     );
     this.name = asText(
-      nameOrData.name ?? preloaded?.document['name'] ?? '',
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
     if (preloaded) {
       this.metadata = {

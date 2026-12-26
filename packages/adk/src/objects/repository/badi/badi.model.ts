@@ -14,7 +14,10 @@ import { toText } from '../../../base/fetch-utils';
 import { asText } from '../../../base/text';
 import { Badi } from '../../../base/kinds';
 import { registerObjectType } from '../../../base/registry';
-import { preloadedAdtMetadataEnvelope } from '../../../base/preloaded-metadata';
+import {
+  preloadedAdtMetadataEnvelope,
+  preloadedObjectName,
+} from '../../../base/preloaded-metadata';
 
 /** Stable repository metadata for an ENHO/XHH BAdI implementation container. */
 export interface BadiEnhancementImplementationData {
@@ -136,7 +139,7 @@ export class AdkBadi {
       'enhancementImplementation',
     ]);
     this.name = asText(
-      nameOrData.name ?? preloaded?.document['name'] ?? '',
+      preloadedObjectName(nameOrData, preloaded?.document),
     ).toUpperCase();
     if (!preloaded) return;
 

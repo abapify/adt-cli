@@ -100,6 +100,12 @@ describe('CDS/RAP source object loaders', () => {
       }
       expect(preloaded.metadataSnapshot()).toEqual(inner);
 
+      const blankOuterName = factory.getWithData(
+        { name: '  ', [envelopeKey]: inner },
+        objectType,
+      ) as { name: string };
+      expect(blankOuterName.name).toBe('Z_AFF_OBJECT');
+
       const flat = factory.getWithData(
         {
           name: 'Z_AFF_OBJECT',
