@@ -26,6 +26,18 @@ describe('adt-lint', () => {
     expect(
       lintArtifactFilename({ objectName: 'ZREP', objectType: 'PROG' }),
     ).toBe('zrep.prog.abap');
+    expect(
+      lintArtifactFilename({ objectName: 'ZI_X', objectType: 'DDLS' }),
+    ).toBe('zi_x.ddls.asddls');
+    expect(
+      lintArtifactFilename({ objectName: 'ZI_X', objectType: 'DCLS' }),
+    ).toBe('zi_x.dcls.asdcls');
+    expect(
+      lintArtifactFilename({ objectName: 'ZBP_X', objectType: 'BDEF' }),
+    ).toBe('zbp_x.bdef.asbdef');
+    expect(
+      lintArtifactFilename({ objectName: 'ZUI_X', objectType: 'SRVD' }),
+    ).toBe('zui_x.srvd.asrvd');
     // Unknown types fall back to a program artifact so parser gates still fire.
     expect(
       lintArtifactFilename({ objectName: 'ZTAB', objectType: 'TABL' }),
@@ -55,6 +67,64 @@ describe('adt-lint', () => {
         objectUri: '/sap/bc/adt/programs/programs/zrep',
       }),
     ).toBe('zrep.prog.abap');
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZI_X',
+        objectUri: '/sap/bc/adt/ddic/ddl/sources/zi_x',
+      }),
+    ).toBe('zi_x.ddls.asddls');
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZBP_X',
+        objectUri: '/sap/bc/adt/bo/behaviordefinitions/zbp_x',
+      }),
+    ).toBe('zbp_x.bdef.asbdef');
+    expect(
+      lintArtifactFilename({
+        objectName: 'ZUI_X',
+        objectUri: '/sap/bc/adt/ddic/srvd/sources/zui_x',
+      }),
+    ).toBe('zui_x.srvd.asrvd');
+  });
+
+  it('maps non-ABAP source types without false parser_error rejection', () => {
+    const blockingKeys = ['parser_error', 'cloud_types', 'strict_sql'];
+    const cases = [
+      {
+        objectType: 'DDLS',
+        objectName: 'ZI_X',
+        source: 'define view entity ZI_X as select from zdemo { key1 }',
+      },
+      {
+        objectType: 'DCLS',
+        objectName: 'ZI_X',
+        source: 'define role ZI_X { grant select on ZI_X; }',
+      },
+      {
+        objectType: 'BDEF',
+        objectName: 'ZBP_X',
+        source:
+          'managed implementation in class zbp_x unique;\n' +
+          'strict ( 2 );\n\n' +
+          'define behavior for ZI_X alias X\n' +
+          '{\n  create;\n  update;\n  delete;\n}',
+      },
+      {
+        objectType: 'SRVD',
+        objectName: 'ZUI_X',
+        source: 'define service ZUI_X { expose ZI_X; }',
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const diagnostics = lintSource(testCase.source, {
+        filename: lintArtifactFilename(testCase),
+      });
+      expect(
+        diagnostics.filter((d) => blockingKeys.includes(d.key)),
+        `${testCase.objectType} valid source must not be blocked as an ABAP program`,
+      ).toHaveLength(0);
+    }
   });
 
   it('lintSource fires parser_error for artifact filenames but not bare <name>.abap', () => {

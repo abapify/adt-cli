@@ -19,6 +19,11 @@ function inferTypeFromUri(objectUri: string): string | undefined {
   if (uri.includes('/oo/classes/')) return 'CLAS';
   if (uri.includes('/oo/interfaces/')) return 'INTF';
   if (uri.includes('/programs/')) return 'PROG';
+  if (uri.includes('/ddic/ddl/sources/')) return 'DDLS';
+  if (uri.includes('/ddic/dcl/sources/')) return 'DCLS';
+  if (uri.includes('/acm/dcl/sources/')) return 'DCLS';
+  if (uri.includes('/bo/behaviordefinitions/')) return 'BDEF';
+  if (uri.includes('/ddic/srvd/sources/')) return 'SRVD';
   return undefined;
 }
 
@@ -30,9 +35,10 @@ function artifactBasename(objectName: string | undefined): string {
 /**
  * Resolve the lint artifact filename for an object. Explicit `objectType`
  * wins; otherwise the type is inferred conservatively from the resolved ADT
- * object URI. Unknown or unsupported types fall back to a program artifact,
- * which still parses the full source as ABAP — the fallback never weakens
- * parser-based gates.
+ * object URI. CDS-family and behavior artifacts use their own abaplint source
+ * artifact suffixes instead of being mis-parsed as ABAP programs. Unknown or
+ * unsupported types fall back to a program artifact, which still parses the
+ * full source as ABAP — the fallback never weakens parser-based gates.
  */
 export function lintArtifactFilename(input: LintArtifactInput): string {
   const name = artifactBasename(input.objectName);
@@ -49,6 +55,14 @@ export function lintArtifactFilename(input: LintArtifactInput): string {
       return `${name}.clas.abap`;
     case 'INTF':
       return `${name}.intf.abap`;
+    case 'DDLS':
+      return `${name}.ddls.asddls`;
+    case 'DCLS':
+      return `${name}.dcls.asdcls`;
+    case 'BDEF':
+      return `${name}.bdef.asbdef`;
+    case 'SRVD':
+      return `${name}.srvd.asrvd`;
     default:
       return `${name}.prog.abap`;
   }

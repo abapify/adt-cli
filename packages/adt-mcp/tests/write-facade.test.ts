@@ -746,6 +746,13 @@ describe('sap_write canonical facade integration', () => {
       await mockAdt.reset();
       const objectName =
         objectType === 'BDEF' ? 'ZBDEF_COMPOSITE' : 'ZSRVD_COMPOSITE';
+      const sourceCode =
+        objectType === 'BDEF'
+          ? 'managed implementation in class zbp_mock_bdef unique;\n' +
+            'strict ( 2 );\n\n' +
+            'define behavior for ZI_MOCK_ROOT alias Root\n' +
+            '{\n  create;\n  update;\n  delete;\n}'
+          : 'define service ZSRVD_COMPOSITE { expose ZI_MOCK_ROOT; }';
       const result = await callTool('sap_write', {
         ...connArgs(),
         action: 'create_object_with_source',
@@ -753,7 +760,8 @@ describe('sap_write canonical facade integration', () => {
         objectType,
         description: `${objectType} composite`,
         packageName: '$TMP',
-        sourceCode: `${objectType} initial source`,
+        lintBeforeWrite: true,
+        sourceCode,
       });
       assert.equal(result.raw.isError, undefined, resultText(result));
       const parsed = result.json as {
