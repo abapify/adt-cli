@@ -816,6 +816,9 @@ describe('note impact URI resolution', () => {
     await rejectsUri('/sap/bc/adt/functions/groups/');
     // Empty group segment hiding a class path.
     await rejectsUri('/sap/bc/adt/functions/groups//oo/classes/x');
+    // Bare collection paths name no leaf object.
+    await rejectsUri('/sap/bc/adt/functions/groups/zdemo_fugr/fmodules');
+    await rejectsUri('/sap/bc/adt/functions/groups/zdemo_fugr/includes');
   });
 
   it('accepts group-root and include sub-shapes of the function-group area', async () => {

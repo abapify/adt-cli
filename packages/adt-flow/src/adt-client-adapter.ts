@@ -145,8 +145,9 @@ function expectedSearchMainType(type: string): string {
  * carries a URI that does not own the function and must not be accepted. A
  * prefix-only check would admit malformed shapes (no group name, an empty
  * group segment hiding another area), so the group segment must be non-empty,
- * every segment must be non-empty, and a leaf sub-area must be one of the
- * known `fmodules`/`includes` areas.
+ * every segment must be non-empty, and a leaf path must name the known
+ * `fmodules`/`includes` sub-area plus its object — a bare collection path
+ * (`/groups/g/fmodules`) names no function and must not win a hit.
  */
 const FUNC_AREA_URI_PREFIX = '/sap/bc/adt/functions/groups/';
 
@@ -157,15 +158,13 @@ const FUNC_AREA_SUBAREAS = new Set(['fmodules', 'includes']);
 function isFunctionGroupAreaUri(uri: string): boolean {
   if (!uri.startsWith(FUNC_AREA_URI_PREFIX)) return false;
   const segments = uri.slice(FUNC_AREA_URI_PREFIX.length).split('/');
-  // The first segment is the group name; any deeper segments are the leaf
-  // sub-area and its name(s).
+  // The first segment is the group name; a deeper path is the leaf sub-area
+  // plus its non-empty object name.
   if (!segments[0]) return false;
   if (segments.some((segment) => !segment)) return false;
+  if (segments.length < 3) return segments.length === 1;
   const subArea = segments[1];
-  return (
-    segments.length < 2 ||
-    (subArea !== undefined && FUNC_AREA_SUBAREAS.has(subArea))
-  );
+  return subArea !== undefined && FUNC_AREA_SUBAREAS.has(subArea);
 }
 
 /**
