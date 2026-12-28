@@ -1,3 +1,13 @@
+## 0.4.218 (2026-12-28)
+
+### 🩹 Fixes
+
+- **adk:** honor each authDefaultValue fieldName over the enclosing authField in USOBT rows ([#611](https://github.com/abapify/adt-cli/pull/611))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.217 (2026-12-28)
 
 ### 🩹 Fixes
