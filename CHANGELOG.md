@@ -1,3 +1,13 @@
+## 0.4.216 (2026-12-28)
+
+### 🩹 Fixes
+
+- **adk:** bare TABL rows reach TABL/DS subtype discovery under an exact selector ([#609](https://github.com/abapify/adt-cli/pull/609))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.215 (2026-12-26)
 
 ### 🩹 Fixes
