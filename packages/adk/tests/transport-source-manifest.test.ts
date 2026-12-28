@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { AdkContext } from '../src/base/context';
@@ -8577,6 +8578,33 @@ describe('buildTransportSourceManifest', () => {
     // The failure happens during object resolution, before any source
     // history is consulted.
     expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  it('delegates the LIMU MESS branch through an awaited resolveMessReference call', () => {
+    // Structural regression guard (review PRRT_kwDOM80YYc7CG4tL / adt-g6gu).
+    // The await here is behaviorally unobservable from the public surface:
+    // inside an async function, `return promise` and `return await promise`
+    // unwrap identically for callers, and every MESS rejection crosses the
+    // catch-rewrap in loadObjectModel/verifyMessOwner, which strips async
+    // stack frames in both shapes. A runtime mutation check therefore
+    // cannot fail (verified: reverting the await keeps the behavioral
+    // attribution test above green), so the reviewed hygiene property is
+    // pinned structurally instead: the delegation must be awaited inside
+    // the resolver, so the rejection is attributed to
+    // resolveLimuReference's await point (and any future try/catch/finally
+    // around the delegation observes the rejection).
+    const source = readFileSync(
+      new URL('../src/transport-source-manifest.ts', import.meta.url),
+      'utf8',
+    );
+    const resolverStart = source.indexOf(
+      'async function resolveLimuReference(',
+    );
+    const resolverEnd = source.indexOf('function explicitR3trSubtype(');
+    expect(resolverStart).toBeGreaterThan(-1);
+    expect(resolverEnd).toBeGreaterThan(resolverStart);
+    const resolverBody = source.slice(resolverStart, resolverEnd);
+    expect(resolverBody).toContain('return await resolveMessReference(');
   });
 
   it('fails closed when the loaded MSAG metadata names a different class', async () => {
