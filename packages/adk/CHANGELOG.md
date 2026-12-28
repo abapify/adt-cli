@@ -1,3 +1,13 @@
+## 0.4.217 (2026-12-28)
+
+### 🩹 Fixes
+
+- **adk:** await the MESS delegation in resolveLimuReference for rejection attribution ([#610](https://github.com/abapify/adt-cli/pull/610))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.216 (2026-12-28)
 
 ### 🩹 Fixes
