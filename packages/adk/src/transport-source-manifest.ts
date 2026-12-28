@@ -3513,6 +3513,49 @@ function manifestSelectorMatches(
   );
 }
 
+/**
+ * A bare main-type row whose repository resolution carried no subtype
+ * evidence may still be the generic fallback subtype (a bare TABL may really
+ * be a DDIC structure, a bare PROG an ABAP include): the 404/400 discovery
+ * fallback can prove it. When the selector requests exactly that subtype,
+ * the row is deferred to subtype discovery instead of being dropped by the
+ * pre-discovery type filter; the resolved type is verified before entries
+ * are emitted (see buildObjectEntries). Only the fallback-provable subtype
+ * defers — a bare TABL can never be proven to be `TABL/DT`, so that exact
+ * selector keeps dropping bare rows without discovery.
+ */
+function manifestSelectorDefersSubtypeDiscovery(
+  original: TransportObjectReference,
+  repository: RepositoryObjectReference,
+  selector: TransportObjectSelector | undefined,
+): boolean {
+  if (!selector) return false;
+  const originalType = original.type.trim().toUpperCase();
+  const repositoryType = repository.type.trim().toUpperCase();
+  if (originalType.includes('/') || repositoryType !== originalType) {
+    return false;
+  }
+  const subtype = fallbackSubtypeFor(originalType);
+  if (
+    subtype === undefined ||
+    !selectorValues(selector.type).includes(subtype)
+  ) {
+    return false;
+  }
+  // Only the exact type dimension is relaxed: the other selector dimensions
+  // must already match for the deferral to apply.
+  return (
+    selectorDimensionMatches(
+      [original.objFunc.trim().toUpperCase()],
+      selector.objFunc,
+    ) &&
+    selectorDimensionMatches(
+      [original.pgmid.trim().toUpperCase(), repository.pgmid],
+      selector.pgmid,
+    )
+  );
+}
+
 function inventoryEntry(
   reference: TransportObjectReference,
   sourceTransport: string,
@@ -3600,6 +3643,8 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   ctx: AdkContext,
   fugrSiblingBounds?: DerivedScopeBoundary,
   versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
+  selector?: TransportObjectSelector,
+  deferredSubtypeDiscovery = false,
 ): Promise<TransportSourceManifestEntry[]> {
   const baseIdentity: TransportSourceManifestObject = {
     pgmid: original.pgmid,
@@ -3632,6 +3677,10 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   };
   let discovery: ObjectSourceDiscovery;
   if (repository.resolutionDiagnostic) {
+    // A deferred exact-subtype row that cannot even resolve locally has no
+    // subtype to prove: it stays excluded like every other row the exact
+    // type dimension drops before discovery.
+    if (deferredSubtypeDiscovery) return [];
     return [
       unavailableEntry(
         baseIdentity,
@@ -3705,6 +3754,11 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
       ));
   } catch (error) {
     if (!(error instanceof ObjectSourceHistoryError)) throw error;
+    // The deferred subtype could not be proven: both the generic and the
+    // subtype endpoint failed (or the object is gone). Without a resolved
+    // type no entry may be emitted — the selector never asked for the bare
+    // main type. The inventory-resolutions audit list still reports the row.
+    if (deferredSubtypeDiscovery) return [];
     const failureIdentity: TransportSourceManifestObject = {
       ...baseIdentity,
       ...(error.object.packageName
@@ -3771,6 +3825,20 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     fallbackSubtypeFor(repository.type) === discovery.object.type
   ) {
     repository.type = discovery.object.type;
+  }
+
+  // A deferred exact-subtype selection must prove itself: compare the
+  // resolved discovery type with the exact requested type before emitting
+  // entries. A table that succeeded on the generic endpoint stays excluded
+  // by the exact structure selector.
+  if (
+    deferredSubtypeDiscovery &&
+    !selectorDimensionMatches(
+      [discovery.object.type.trim().toUpperCase()],
+      selector?.type,
+    )
+  ) {
+    return [];
   }
 
   const identity: TransportSourceManifestObject = {
@@ -4026,6 +4094,8 @@ async function buildEntriesForRepositoryObject(
   context: AdkContext,
   fugrSiblingBounds?: DerivedScopeBoundary,
   versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
+  selector?: TransportObjectSelector,
+  deferredSubtypeDiscovery = false,
 ): Promise<TransportSourceManifestEntry[]> {
   if (mainObjectType(repository.type) === 'ENHO') {
     return buildEnhoObjectEntries(
@@ -4043,6 +4113,8 @@ async function buildEntriesForRepositoryObject(
     context,
     fugrSiblingBounds,
     versionsMemo,
+    selector,
+    deferredSubtypeDiscovery,
   );
 }
 
@@ -4257,8 +4329,30 @@ export async function buildTransportSourceManifest(
         resolved.sourceTransportMap.get(original.key) ?? requested[0] ?? '',
     }),
   );
-  const selectedResolutions = resolutions.filter(({ original, repository }) =>
-    manifestSelectorMatches(original, repository, options.selector),
+  // The selector normally drops non-matching rows before discovery. A bare
+  // main-type row may still be the fallback subtype the selector asks for
+  // (bare TABL → TABL/DS, bare PROG → PROG/I), so such rows are deferred to
+  // discovery instead of dropped; buildObjectEntries then verifies the
+  // resolved type before emitting entries. Deferred rows are tracked by CTS
+  // key so the flag survives repository dedupe, which may reconcile or
+  // subtype-collapse a deferred row with its siblings.
+  const deferredSubtypeSelections = new Set(
+    resolutions
+      .filter(
+        ({ original, repository }) =>
+          !manifestSelectorMatches(original, repository, options.selector) &&
+          manifestSelectorDefersSubtypeDiscovery(
+            original,
+            repository,
+            options.selector,
+          ),
+      )
+      .map(({ original }) => original.key),
+  );
+  const selectedResolutions = resolutions.filter(
+    ({ original, repository }) =>
+      deferredSubtypeSelections.has(original.key) ||
+      manifestSelectorMatches(original, repository, options.selector),
   );
   const objects = dedupeRepositoryResolutions(selectedResolutions);
 
@@ -4292,6 +4386,8 @@ export async function buildTransportSourceManifest(
           ? fugrSiblingBounds.get(repository.name.trim().toUpperCase())
           : undefined,
         versionsMemo,
+        options.selector,
+        deferredSubtypeSelections.has(original.key),
       ),
   );
 
