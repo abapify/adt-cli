@@ -697,12 +697,12 @@ describe('note impact URI resolution', () => {
           {
             name: 'Z_OTHER_FUNCTION',
             type: 'FUGR/FF',
-            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_other_function',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_other_function',
           },
           {
             name: 'z_demo_function',
             type: 'FUGR/FF',
-            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
           },
           {
             name: 'Z_DEMO_FUNCTION',
@@ -721,7 +721,7 @@ describe('note impact URI resolution', () => {
         name: 'Z_DEMO_FUNCTION',
       }),
     ).resolves.toBe(
-      '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+      '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
     );
     expect(quickSearch).toHaveBeenCalledWith({
       query: 'Z_DEMO_FUNCTION',
@@ -751,7 +751,7 @@ describe('note impact URI resolution', () => {
           {
             name: 'Z_DEMO_FUNCTION',
             type: 'FUGR/FF',
-            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
           },
         ],
       },
@@ -765,7 +765,7 @@ describe('note impact URI resolution', () => {
         name: 'Z_DEMO_FUNCTION',
       }),
     ).resolves.toBe(
-      '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+      '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
     );
   });
 
@@ -790,6 +790,32 @@ describe('note impact URI resolution', () => {
         name: 'Z_DEMO_FUNCTION',
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it('rejects malformed function-group-area URIs', async () => {
+    const rejectsUri = async (uri: string) => {
+      const dependencies = impactDependencies({
+        quickSearch: async () => ({
+          objectReferences: {
+            objectReference: [
+              { name: 'Z_DEMO_FUNCTION', type: 'FUGR/FF', uri },
+            ],
+          },
+        }),
+      });
+      await expect(
+        dependencies.resolveNoteObjectUri?.({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'Z_DEMO_FUNCTION',
+        }),
+      ).resolves.toBeUndefined();
+    };
+
+    // Missing group name after groups/.
+    await rejectsUri('/sap/bc/adt/functions/groups/');
+    // Empty group segment hiding a class path.
+    await rejectsUri('/sap/bc/adt/functions/groups//oo/classes/x');
   });
 
   it('accepts group-root and include sub-shapes of the function-group area', async () => {

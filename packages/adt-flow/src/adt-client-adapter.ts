@@ -139,16 +139,33 @@ function expectedSearchMainType(type: string): string {
 }
 
 /**
- * FUNC resolution must land in the function-group area: group roots, `fugr`
- * leaves and `includes` leaves all live under this subtree. A same-named hit
- * surfaced from any other ADT area (programs, classes, ...) carries a URI
- * that does not own the function and must not be accepted.
+ * FUNC resolution must land in the function-group area: group roots,
+ * `fmodules` leaves and `includes` leaves all live under this subtree. A
+ * same-named hit surfaced from any other ADT area (programs, classes, ...)
+ * carries a URI that does not own the function and must not be accepted. A
+ * prefix-only check would admit malformed shapes (no group name, an empty
+ * group segment hiding another area), so the group segment must be non-empty,
+ * every segment must be non-empty, and a leaf sub-area must be one of the
+ * known `fmodules`/`includes` areas.
  */
 const FUNC_AREA_URI_PREFIX = '/sap/bc/adt/functions/groups/';
 
+/** Leaf sub-areas that can own a FUNC-family object inside the group area. */
+const FUNC_AREA_SUBAREAS = new Set(['fmodules', 'includes']);
+
 /** Whether a safe search URI points into the /functions/groups/ subtree. */
 function isFunctionGroupAreaUri(uri: string): boolean {
-  return uri.toLowerCase().startsWith(FUNC_AREA_URI_PREFIX);
+  if (!uri.startsWith(FUNC_AREA_URI_PREFIX)) return false;
+  const segments = uri.slice(FUNC_AREA_URI_PREFIX.length).split('/');
+  // The first segment is the group name; any deeper segments are the leaf
+  // sub-area and its name(s).
+  if (!segments[0]) return false;
+  if (segments.some((segment) => !segment)) return false;
+  const subArea = segments[1];
+  return (
+    segments.length < 2 ||
+    (subArea !== undefined && FUNC_AREA_SUBAREAS.has(subArea))
+  );
 }
 
 /**
