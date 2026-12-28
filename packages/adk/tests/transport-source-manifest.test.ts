@@ -3606,6 +3606,395 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
+  it('defers a bare TABL row to discovery and emits it under an exact TABL/DS selector', async () => {
+    const object = transportObject({
+      name: 'Z_DEFERRED_STRUCT',
+      type: 'TABL',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/ddic/tables/z_deferred_struct',
+    });
+    // The bare TABL model (tables endpoint) rejects recoverably while the
+    // TABL/DS retry loads the structure model: the CTS row omitted the
+    // workbench subtype, so only discovery can prove the structure.
+    const tableLoad = vi.fn().mockRejectedValue({ status: 404 });
+    const structureLoad = vi.fn().mockResolvedValue(undefined);
+    factoryObjects.set('TABL/Z_DEFERRED_STRUCT', {
+      objectUri: '/sap/bc/adt/ddic/tables/z_deferred_struct',
+      metadataSnapshot: () => ({}),
+      load: tableLoad,
+    });
+    factoryObjects.set('TABL/DS/Z_DEFERRED_STRUCT', {
+      objectUri: '/sap/bc/adt/ddic/structures/z_deferred_struct',
+      metadataSnapshot: () => rootSourceMetadata(),
+      load: structureLoad,
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['TABL/DS'] } },
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEFERRED_STRUCT', 'TABL');
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEFERRED_STRUCT', 'TABL/DS');
+    expect(tableLoad).toHaveBeenCalledTimes(1);
+    expect(structureLoad).toHaveBeenCalledTimes(1);
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_DEFERRED_STRUCT' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'TABL/DS',
+        name: 'Z_DEFERRED_STRUCT',
+        packageName: 'ZPACKAGE',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: { type: 'TABL/DS' },
+    });
+  });
+
+  it('excludes a generic-endpoint TABL table from an exact TABL/DS selector', async () => {
+    const object = transportObject({
+      name: 'Z_PLAIN_TABLE',
+      type: 'TABL',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/ddic/tables/z_plain_table',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['TABL/DS'] } },
+      ctx,
+    );
+
+    // The bare row was deferred to discovery, the generic load succeeded,
+    // and the resolved type is still the bare table: the exact structure
+    // selector excludes it instead of emitting a mistyped entry.
+    expect(factoryGet).toHaveBeenCalledTimes(1);
+    expect(factoryGet).toHaveBeenCalledWith('Z_PLAIN_TABLE', 'TABL');
+    expect(factoryGet).not.toHaveBeenCalledWith('Z_PLAIN_TABLE', 'TABL/DS');
+    expect(manifest.entries).toEqual([]);
+    // Inventory completeness is selector-independent: the row stays
+    // reported as resolved on the bare table owner.
+    expect(manifest.inventoryResolutions).toEqual([
+      {
+        outcome: 'resolved',
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_PLAIN_TABLE' },
+        sourceTransport: 'DEVK900101',
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL',
+          name: 'Z_PLAIN_TABLE',
+        },
+      },
+    ]);
+  });
+
+  it('excludes a deferred bare TABL row whose discovery fails under an exact TABL/DS selector', async () => {
+    const object = transportObject({
+      name: 'Z_STRUCT_GONE',
+      type: 'TABL',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/ddic/tables/z_struct_gone',
+    });
+    const tableLoad = vi.fn().mockRejectedValue({ status: 404 });
+    const structureLoad = vi.fn().mockRejectedValue({ status: 404 });
+    factoryObjects.set('TABL/Z_STRUCT_GONE', {
+      objectUri: '/sap/bc/adt/ddic/tables/z_struct_gone',
+      metadataSnapshot: () => ({}),
+      load: tableLoad,
+    });
+    factoryObjects.set('TABL/DS/Z_STRUCT_GONE', {
+      objectUri: '/sap/bc/adt/ddic/structures/z_struct_gone',
+      metadataSnapshot: () => ({}),
+      load: structureLoad,
+    });
+    mockResolution([object], ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['TABL/DS'] } },
+      ctx,
+    );
+
+    // Neither endpoint could prove the subtype, so no resolved type exists
+    // and the exact selector emits no entry — not even an untyped failure
+    // entry that would violate the TABL/DS contract.
+    expect(tableLoad).toHaveBeenCalledTimes(1);
+    expect(structureLoad).toHaveBeenCalledTimes(1);
+    expect(manifest.entries).toEqual([]);
+    expect(manifest.inventoryResolutions).toHaveLength(1);
+    expect(manifest.inventoryResolutions?.[0]).toMatchObject({
+      outcome: 'resolved',
+      repositoryObject: { type: 'TABL' },
+    });
+  });
+
+  it('drops an explicit TABL/DT row under an exact TABL/DS selector without discovery', async () => {
+    const object = transportObject({
+      name: 'Z_KNOWN_TABLE',
+      type: 'TABL',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/z_known_table',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn());
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['TABL/DS'] } },
+      ctx,
+    );
+
+    // A bare TABL can never be proven to be TABL/DT, so only the
+    // fallback-provable TABL/DS subtype defers: the explicitly typed table
+    // row is dropped before discovery without any endpoint load.
+    expect(factoryGet).not.toHaveBeenCalled();
+    expect(manifest.entries).toEqual([]);
+  });
+
+  it('defers a bare PROG row to discovery and emits it under an exact PROG/I selector', async () => {
+    const object = transportObject({
+      name: 'Z_DEFERRED_INCLUDE',
+      type: 'PROG',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/programs/programs/z_deferred_include',
+    });
+    const programLoad = vi.fn().mockRejectedValue({ status: 400 });
+    const includeLoad = vi.fn().mockResolvedValue(undefined);
+    factoryObjects.set('PROG/Z_DEFERRED_INCLUDE', {
+      objectUri: '/sap/bc/adt/programs/programs/z_deferred_include',
+      metadataSnapshot: () => ({}),
+      load: programLoad,
+    });
+    factoryObjects.set('PROG/I/Z_DEFERRED_INCLUDE', {
+      objectUri: '/sap/bc/adt/programs/includes/z_deferred_include',
+      metadataSnapshot: () => rootSourceMetadata(),
+      load: includeLoad,
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['PROG/I'] } },
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEFERRED_INCLUDE', 'PROG');
+    expect(factoryGet).toHaveBeenCalledWith('Z_DEFERRED_INCLUDE', 'PROG/I');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'PROG', name: 'Z_DEFERRED_INCLUDE' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/I',
+        name: 'Z_DEFERRED_INCLUDE',
+        packageName: 'ZPACKAGE',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
+  it('excludes a generic-endpoint PROG main program from an exact PROG/I selector', async () => {
+    const object = transportObject({
+      name: 'Z_PLAIN_PROGRAM',
+      type: 'PROG',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/programs/programs/z_plain_program',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([object], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['PROG/I'] } },
+      ctx,
+    );
+
+    expect(factoryGet).toHaveBeenCalledTimes(1);
+    expect(factoryGet).toHaveBeenCalledWith('Z_PLAIN_PROGRAM', 'PROG');
+    expect(factoryGet).not.toHaveBeenCalledWith('Z_PLAIN_PROGRAM', 'PROG/I');
+    expect(manifest.entries).toEqual([]);
+  });
+
+  it('emits the explicit TABL/DS sibling row when a bare TABL row is also deferred', async () => {
+    const bareRow = transportObject({
+      name: 'Z_BOTH_EVIDENCE',
+      type: 'TABL',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/ddic/tables/z_both_evidence',
+    });
+    const explicitRow = transportObject({
+      name: 'Z_BOTH_EVIDENCE',
+      type: 'TABL/DS',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/z_both_evidence',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([bareRow, explicitRow], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['TABL/DS'] } },
+      ctx,
+    );
+
+    // Distinct CTS types keep the two rows on separate object keys (the
+    // transport collector dedupes identical pgmid/type/name keys), so the
+    // deferral flags stay independent: only the bare row is deferred. The
+    // explicit subtype row wins the repository collapse, so the deferred
+    // bare row never gates the entry: the structure model loads directly
+    // and exactly one entry is emitted.
+    expect(factoryGet).toHaveBeenCalledWith('Z_BOTH_EVIDENCE', 'TABL/DS');
+    expect(factoryGet).not.toHaveBeenCalledWith('Z_BOTH_EVIDENCE', 'TABL');
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL/DS', name: 'Z_BOTH_EVIDENCE' },
+      changeKind: 'added',
+      exact: true,
+    });
+    // The CTS row already names the subtype, so the entry identity matches
+    // the repository owner and no separate repositoryObject is emitted.
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
+  });
+
+  it.each([
+    ['bare row first', true],
+    ['TABD row first', false],
+  ])(
+    'keeps an ordinary selector match collapsed under a deferred bare TABL owner (%s)',
+    async (_label, bareFirst) => {
+      const bareRow = transportObject({
+        name: 'Z_OWNER_EVIDENCE',
+        type: 'TABL',
+        wbtype: undefined,
+        objectUri: '/sap/bc/adt/ddic/tables/z_owner_evidence',
+        metadata: rootSourceMetadata(),
+      });
+      const tabdRow = transportObject({
+        name: 'Z_OWNER_EVIDENCE',
+        type: 'TABD',
+        pgmid: 'LIMU',
+        wbtype: 'TABL/DT',
+        objectUri: '/sap/bc/adt/ddic/tables/z_owner_evidence',
+        metadata: rootSourceMetadata(),
+      });
+      const rows = bareFirst ? [bareRow, tabdRow] : [tabdRow, bareRow];
+      mockResolution(rows, ['DEVK900101']);
+      const head = version('00001', 0, ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        { selector: { type: ['TABL/DS', 'TABD'] } },
+        ctx,
+      );
+
+      // The LIMU/TABD row ordinarily matches the 'TABD' selector dimension
+      // and collapses under the direct-owner bare TABL row, which the
+      // exact 'TABL/DS' dimension merely deferred: the ordinary evidence
+      // must bypass the deferred winner's subtype-proof gate, or the
+      // reconciled TABL/DT owner would silently lose its entry.
+      expect(factoryGet).toHaveBeenCalledWith('Z_OWNER_EVIDENCE', 'TABL/DT');
+      expect(factoryGet).not.toHaveBeenCalledWith('Z_OWNER_EVIDENCE', 'TABL');
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_OWNER_EVIDENCE' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL/DT',
+          name: 'Z_OWNER_EVIDENCE',
+        },
+        changeKind: 'added',
+        exact: true,
+      });
+    },
+  );
+
+  it('keeps a deferred main program gated when a same-name PROG/PX text pool ordinarily matches', async () => {
+    const programRow = transportObject({
+      name: 'ZTEXTPOOL_PROG',
+      type: 'PROG',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/programs/programs/ztextpool_prog',
+      metadata: rootSourceMetadata(),
+    });
+    const textPoolRow = transportObject({
+      name: 'ZTEXTPOOL_PROG',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_prog',
+      // Registered under the text pool's own discovery type: PROG/PX does
+      // not share the program's dedupe namespace, so the two rows stay
+      // separate repository owners with separate models.
+      factoryName: 'PROG/PX/ZTEXTPOOL_PROG',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            type: 'REPT',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([programRow, textPoolRow], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['PROG/I', 'REPT'] } },
+      ctx,
+    );
+
+    // The text pool ordinarily matches the 'REPT' dimension, but PROG/PX
+    // does not share the bare program's dedupe namespace: its ordinary
+    // match must NOT clear the deferred program's subtype-proof gate, so
+    // the generic-endpoint main program (resolved type 'PROG') stays
+    // excluded and only the text pool entry is emitted.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'LIMU', type: 'REPT', name: 'ZTEXTPOOL_PROG' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name: 'ZTEXTPOOL_PROG',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
   it('discovers a DDLX source through its sibling-self relative links without doubling', async () => {
     const object = transportObject({
       name: 'Z_AFF_DDLX',
