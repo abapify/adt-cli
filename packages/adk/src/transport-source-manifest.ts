@@ -3363,7 +3363,11 @@ async function resolveLimuReference(
 ): Promise<RepositoryObjectReference | undefined> {
   if (pgmid !== 'LIMU') return undefined;
   if (rawType === 'MESS') {
-    return resolveMessReference(reference, context, messOwnerMemo);
+    // Await the delegation: a bare `return promise` here would let a
+    // rejection pass through unattributed — the resolver's await frame must
+    // appear in the rejection stack for callers to see where ownership
+    // resolution failed.
+    return await resolveMessReference(reference, context, messOwnerMemo);
   }
   const wbtype = reference.wbtype?.trim().toUpperCase();
   // CLAS/OC, CLAS/OSU and CLAS/OM describe CTS leaves, not separate

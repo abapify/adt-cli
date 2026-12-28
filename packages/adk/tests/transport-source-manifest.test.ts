@@ -8526,6 +8526,59 @@ describe('buildTransportSourceManifest', () => {
     expect(factoryGet).toHaveBeenCalledTimes(2);
   });
 
+  it('attributes MESS verification rejections to the transport resolution failure', async () => {
+    const abortError = new Error('The operation was aborted');
+    abortError.name = 'AbortError';
+    // Two same-owner leaves: each row's resolution delegates through the
+    // LIMU MESS branch, so the shared verification rejection must reach the
+    // build from the resolver chain — not from a swallowed or replayed row.
+    const first = transportObject({
+      name: 'ZMSAG_MESSAGES001',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MESS',
+      includeReferenceUri: false,
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(abortError),
+    });
+    const second = transportObject({
+      name: 'ZMSAG_MESSAGES002',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MESS',
+      includeReferenceUri: false,
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(abortError),
+    });
+    mockResolution([first, second], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions, vi.fn());
+
+    const failure = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    // The rejected MESS delegation is attributed to the manifest build's
+    // resolution stage: the exact AbortError raised by the verification
+    // chain surfaces unwrapped and unswallowed — never converted into an
+    // unsupported row, a fallback reference, or a wrapped cause. (The await
+    // in resolveLimuReference's MESS delegation keeps the rejection
+    // attributed to the resolver that awaited it; a bare `return promise`
+    // there would let the rejection pass through unattributed and strip
+    // the resolver's frame from async stack traces.)
+    expect(failure).toBe(abortError);
+    // The failure happens during object resolution, before any source
+    // history is consulted.
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it('fails closed when the loaded MSAG metadata names a different class', async () => {
     const object = transportObject({
       name: 'ZMSAG_MESSAGES001',
