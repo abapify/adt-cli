@@ -1,4 +1,4 @@
-#!/usr/bin/env sh
+#!/usr/bin/env bash
 # oss-preflight.sh — scan the EXACT text about to be posted publicly (issue
 # bodies, issue comments, PR descriptions, review replies) for internal /
 # non-public context before it leaves the machine. Thin wrapper around
@@ -20,10 +20,17 @@
 # and review reply — see the Enforcement section of
 # .agents/rules/development/public-identifiers.md.
 #
-# Note: unlike the repository tree scan, the preflight runs with
-# OSS_GUARD_ALLOW_MISSING_PATTERNS=1 so it also works on machines without
-# the untracked org-pattern file; the sid/transport rule and generic
-# patterns still apply (the guard prints a warning when it downgrades).
+# REQUIREMENT: the untracked local pattern file .oss-guard-local.patterns
+# must exist — create it first (see the guard header for its format; real
+# hostnames, ticket keys, and system ids live only there). Unlike the
+# repository tree scan there is NO missing-patterns downgrade: without
+# local patterns the guard refuses a generic-only scan and this wrapper
+# fails closed (exit 2) — a public-post approval must never rest on
+# generic patterns alone.
+#
+# The wrapper and the guard both run under Bash explicitly: the guard's
+# scan pipelines depend on `set -o pipefail`, which minimal `sh` shells
+# (older dash, busybox ash) do not provide.
 
 set -u
 
@@ -49,7 +56,7 @@ printf '%s' "$1" > "$TMP" || {
   exit 2
 }
 
-OSS_GUARD_ALLOW_MISSING_PATTERNS=1 sh "$GUARD" --file "$TMP"
+bash "$GUARD" --file "$TMP"
 status=$?
 
 case "$status" in

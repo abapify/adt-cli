@@ -15,7 +15,11 @@ npm_config_registry=https://registry.npmjs.org bun install --frozen-lockfile
 # 2. Build the dependency chain first (nx builds `^build` deps per project)
 bunx nx run-many -t build
 
-# 3. Test the packages you touched — short project names, deps built first
+# 3. Test the packages you touched — the Vitest plugin infers the `test`
+#    target for packages with a vitest config (verified for `adk` and
+#    `adt-services`; deps built first). `adt-fixtures` is a data-only
+#    package with no test target, so listing it is harmless but runs
+#    nothing.
 bunx nx run-many -t test -p adk adt-services adt-fixtures
 ```
 
@@ -29,7 +33,9 @@ bunx vitest run tests/authorization-default-load.test.ts
 Note: `nx run-many -t test -p <pkgs>` already builds each target's
 dependencies (`dependsOn: ["^build"]`), so step 2 is only needed when you
 want the whole chain built once up front, or when a test target needs
-artifacts from packages it does not declare.
+artifacts from packages it does not declare. A stale Nx cache can replay
+an old failure after the environment changed — re-run with
+`--skip-nx-cache` before debugging the code.
 
 ## Gotchas hit in practice
 
@@ -52,5 +58,10 @@ artifacts from packages it does not declare.
    (Vitest/tsdown); packages do not need explicit `test`/`build` scripts.
 4. **Lockfile discipline.** `--frozen-lockfile` fails if `bun.lock` and
    `package.json` disagree. Add or upgrade dependencies in the main
-   checkout first (non-frozen install, commit the lockfile), then re-create
-   or re-install in the worktree.
+   checkout first — as one coordinated change: update the constraint in
+   `package.json` (exact pins count too: e.g. `"nx": "24.0.2"` must be
+   edited when that exact version is unavailable — an unchanged
+   constraint can never satisfy a different lockfile version), regenerate
+   `bun.lock`, and commit both files together; then re-create or
+   re-install in the worktree with `--frozen-lockfile`. Never widen
+   `package.json` ranges ad hoc and never hand-edit the lockfile.

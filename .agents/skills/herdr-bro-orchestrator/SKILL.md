@@ -22,7 +22,10 @@ run here: the concurrency budget and the post-PR watch.
 A PR is a handoff, not completion. After opening a PR:
 
 1. **Attach a watch before reporting anything** — either
-   `gh pr checks --watch` (blocks until checks finish) or an event watcher
+   `gh pr checks <PR> --watch` (blocks until checks finish; pass the PR
+   number or URL explicitly — a bare `gh pr checks` selects the current
+   branch's PR and can watch the wrong PR or fail when the orchestrator
+   runs from a different worktree than the worker) or an event watcher
    (`gh event listen --resource <pr-url> --event <review/state events>`),
    or the wake-capable `bro review act wait <PR>` path.
 2. **Re-verify the exit gate after CI completes** — mergeability, review
