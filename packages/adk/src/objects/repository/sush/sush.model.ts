@@ -194,12 +194,18 @@ function toDefaultValueRow(
   authField: SushAuthFieldWire,
   value: SushDefaultValueWire,
 ): AuthorizationDefaultValueRow {
+  // Each default-value row is named by its own sush:fieldName evidence; the
+  // enclosing authField fieldName is only the fallback when a value carries
+  // none (blank or absent), never an override.
+  const field = isPresent(value.fieldName)
+    ? value.fieldName
+    : authField.fieldName;
   return {
     ...identity,
     ...(isPresent(authObject.objectName)
       ? { object: authObject.objectName }
       : {}),
-    ...(isPresent(authField.fieldName) ? { field: authField.fieldName } : {}),
+    ...(isPresent(field) ? { field } : {}),
     ...(isPresent(value.low) ? { low: value.low } : {}),
     ...(isPresent(value.high) ? { high: value.high } : {}),
   };

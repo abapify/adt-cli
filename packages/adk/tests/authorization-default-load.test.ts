@@ -168,6 +168,72 @@ describe('authorization default load', () => {
     expect(result.dataSync).not.toHaveProperty('serviceType');
   });
 
+  it('honors each authDefaultValue fieldName over the enclosing authField name', async () => {
+    // SAP's sush schema names every default value with its own
+    // sush:fieldName; a row whose value names a different field than the
+    // enclosing authField must carry the value's field, because USOBT field
+    // identity follows the value evidence, not the enclosing grouping.
+    const differingXml = authorizationDefaultXml.replace(
+      '<sush:authDefaultValues/>',
+      '<sush:authDefaultValues><sush:authDefaultValue><sush:fieldName>ACTVT</sush:fieldName><sush:low>70</sush:low><sush:high></sush:high></sush:authDefaultValue></sush:authDefaultValues>',
+    );
+    const get = vi.fn(async () => readResult(differingXml));
+    const object = new AdkAuthorizationDefault(
+      usingService(get),
+      paddedAuthDefaultName,
+    );
+
+    const result = await object.load();
+
+    expect(result.dataSync.usobt).toEqual([
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        field: 'ACTVT',
+        low: '01',
+      },
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        field: 'ACTVT',
+        low: '02',
+      },
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        // Hosted by the DEMOFLD authField, but the value's own fieldName
+        // evidence wins over the enclosing authField name.
+        field: 'ACTVT',
+        low: '70',
+      },
+    ]);
+  });
+
+  it('falls back to the enclosing authField fieldName when a default value carries none', async () => {
+    const fallbackXml = authorizationDefaultXml.replace(
+      '<sush:authDefaultValues/>',
+      '<sush:authDefaultValues><sush:authDefaultValue><sush:fieldName></sush:fieldName><sush:low>70</sush:low><sush:high></sush:high></sush:authDefaultValue></sush:authDefaultValues>',
+    );
+    const get = vi.fn(async () => readResult(fallbackXml));
+    const object = new AdkAuthorizationDefault(
+      usingService(get),
+      paddedAuthDefaultName,
+    );
+
+    const result = await object.load();
+
+    expect(result.dataSync.usobt?.[2]).toEqual({
+      name: 'ZFM_DEMO_AUTH',
+      type: 'RF',
+      object: 'S_DEMO_A',
+      field: 'DEMOFLD',
+      low: '70',
+    });
+  });
+
   it('loads a namespaced classic key with evidenced USOB service identity', async () => {
     // Namespaced service names keep the 30+2 CTS key shape: the
     // `/DEMO/...` name is padded to 30 with internal spaces before RF.
