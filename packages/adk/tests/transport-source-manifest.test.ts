@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { AdkContext } from '../src/base/context';
@@ -8524,6 +8526,153 @@ describe('buildTransportSourceManifest', () => {
       changeKind: 'metadata-snapshot',
     });
     expect(factoryGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('attributes MESS verification rejections to the transport resolution failure', async () => {
+    const abortError = new Error('The operation was aborted');
+    abortError.name = 'AbortError';
+    // Two same-owner leaves: each row's resolution delegates through the
+    // LIMU MESS branch, so the shared verification rejection must reach the
+    // build from the resolver chain — not from a swallowed or replayed row.
+    const first = transportObject({
+      name: 'ZMSAG_MESSAGES001',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MESS',
+      includeReferenceUri: false,
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(abortError),
+    });
+    const second = transportObject({
+      name: 'ZMSAG_MESSAGES002',
+      type: 'MESS',
+      pgmid: 'LIMU',
+      wbtype: 'MESS',
+      includeReferenceUri: false,
+      factoryName: 'ZMSAG_MESSAGES',
+      metadata: { packageRef: { name: 'ZPACKAGE' } },
+      load: vi.fn().mockRejectedValue(abortError),
+    });
+    mockResolution([first, second], ['DEVK900002', 'DEVK900002']);
+    const listVersions = vi.fn();
+    const { ctx } = contextWithVersions(listVersions, vi.fn());
+
+    const failure = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    // The rejected MESS delegation is attributed to the manifest build's
+    // resolution stage: the exact AbortError raised by the verification
+    // chain surfaces unwrapped and unswallowed — never converted into an
+    // unsupported row, a fallback reference, or a wrapped cause. (The await
+    // in resolveLimuReference's MESS delegation keeps the rejection
+    // attributed to the resolver that awaited it; a bare `return promise`
+    // there would let the rejection pass through unattributed and strip
+    // the resolver's frame from async stack traces.)
+    expect(failure).toBe(abortError);
+    // The failure happens during object resolution, before any source
+    // history is consulted.
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Classify the LIMU MESS delegation return inside resolveLimuReference by
+   * parsing the source with the TypeScript AST: 'await' when the MESS branch
+   * returns `await resolveMessReference(...)`, 'bare' when it returns the
+   * promise directly, 'absent' when no such return exists. Only executable
+   * return statements are inspected, so comments and whitespace cannot
+   * satisfy or break the guard.
+   */
+  function messDelegationReturnKind(
+    source: string,
+  ): 'await' | 'bare' | 'absent' {
+    const parsed = ts.createSourceFile(
+      'transport-source-manifest.ts',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    let kind: 'await' | 'bare' | 'absent' = 'absent';
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isFunctionDeclaration(node) &&
+        node.name?.getText() === 'resolveLimuReference' &&
+        node.body
+      ) {
+        node.body.forEachChild((statement) => {
+          if (
+            ts.isIfStatement(statement) &&
+            statement.expression.getText().replace(/\s+/g, '') ===
+              "rawType==='MESS'"
+          ) {
+            const thenStatement = statement.thenStatement;
+            const returnStatement = ts.isBlock(thenStatement)
+              ? thenStatement.statements.find(ts.isReturnStatement)
+              : ts.isReturnStatement(thenStatement)
+                ? thenStatement
+                : undefined;
+            if (returnStatement?.expression) {
+              kind = ts.isAwaitExpression(returnStatement.expression)
+                ? 'await'
+                : 'bare';
+            }
+          }
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parsed);
+    return kind;
+  }
+
+  it('delegates the LIMU MESS branch through an awaited resolveMessReference call', () => {
+    // Structural regression guard (review PRRT_kwDOM80YYc7CG4tL / adt-g6gu).
+    // The await here is behaviorally unobservable from the public surface:
+    // inside an async function, `return promise` and `return await promise`
+    // unwrap identically for callers, and every MESS rejection crosses the
+    // catch-rewrap in loadObjectModel/verifyMessOwner, which strips async
+    // stack frames in both shapes. A runtime mutation check therefore
+    // cannot fail (verified: reverting the await keeps the behavioral
+    // attribution test above green), so the reviewed hygiene property is
+    // pinned structurally instead: the delegation must be awaited inside
+    // the resolver, so the rejection is attributed to
+    // resolveLimuReference's await point (and any future try/catch/finally
+    // around the delegation observes the rejection).
+    const source = readFileSync(
+      new URL('../src/transport-source-manifest.ts', import.meta.url),
+      'utf8',
+    );
+    expect(messDelegationReturnKind(source)).toBe('await');
+  });
+
+  it('rejects a bare MESS delegation even when awaited delegation text appears in a comment', () => {
+    // Negative fixture for the structural guard above (round-1 review
+    // finding): the guard inspects the executable return statement through
+    // the AST, so a comment mentioning the awaited delegation cannot
+    // satisfy it, and a bare delegation is reported as such.
+    const synthetic = `
+async function resolveLimuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+  context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
+): Promise<RepositoryObjectReference | undefined> {
+  if (pgmid !== 'LIMU') return undefined;
+  if (rawType === 'MESS') {
+    // return await resolveMessReference(reference, context, messOwnerMemo);
+    return resolveMessReference(reference, context, messOwnerMemo);
+  }
+  return undefined;
+}
+`;
+    expect(messDelegationReturnKind(synthetic)).toBe('bare');
   });
 
   it('fails closed when the loaded MSAG metadata names a different class', async () => {
