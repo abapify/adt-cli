@@ -21,7 +21,7 @@ objects to run tests for.
 | `-p, --package <package>`     | Run tests on package.                                   |
 | `-o, --object <uri>`          | Run tests on specific ADT object URI.                   |
 | `-c, --class <name>`          | Run tests on ABAP class (e.g. `ZCL_MY_CLASS`).          |
-| `-t, --transport <transport>` | Run tests on transport request (e.g. `NPLK900042`).     |
+| `-t, --transport <transport>` | Run tests on transport request (e.g. `DEVK900042`).     |
 | `-f, --from-file <file>`      | Run tests on objects listed in file (one URI per line). |
 | `--format <format>`           | Output format: `console`, `json`, `junit`, `sonar`.     |
 | `--output <file>`             | Path to write the test report to (otherwise stdout).    |

@@ -90658,9 +90658,9 @@
           "type": "PAGE_BUILDER_PERS.Chip"
         },
         "id": "X-SAP-UI2-PAGE:X-SAP-UI2-CATALOGPAGE:SAP_TC_UI5_REPO_UIAD:UI5R_32D86AC3679A40421132EB86FBF7AEE2FFE14B10_AL",
-        "title": "ShoppingCart App GE291225",
+        "title": "ShoppingCart App DEVK291225",
         "description": "",
-        "configuration": "{\"tileConfiguration\":\"{\\\"display_icon_url\\\":\\\"\\\",\\\"display_info_text\\\":\\\"\\\",\\\"display_title_text\\\":\\\"ShoppingCart App GE291225\\\",\\\"display_subtitle_text\\\":\\\"\\\",\\\"navigation_use_semantic_object\\\":true,\\\"navigation_target_url\\\":\\\"#ZGE291225-d\\\",\\\"navigation_semantic_object\\\":\\\"ZGE291225\\\",\\\"navigation_semantic_action\\\":\\\"d\\\",\\\"navigation_semantic_parameters\\\":\\\"\\\",\\\"display_search_keywords\\\":\\\"\\\",\\\"display_number_unit\\\":\\\"\\\",\\\"service_url\\\":\\\"\\\",\\\"service_refresh_interval\\\":0}\"}",
+        "configuration": "{\"tileConfiguration\":\"{\\\"display_icon_url\\\":\\\"\\\",\\\"display_info_text\\\":\\\"\\\",\\\"display_title_text\\\":\\\"ShoppingCart App DEVK291225\\\",\\\"display_subtitle_text\\\":\\\"\\\",\\\"navigation_use_semantic_object\\\":true,\\\"navigation_target_url\\\":\\\"#DEVK291225-d\\\",\\\"navigation_semantic_object\\\":\\\"DEVK291225\\\",\\\"navigation_semantic_action\\\":\\\"d\\\",\\\"navigation_semantic_parameters\\\":\\\"\\\",\\\"display_search_keywords\\\":\\\"\\\",\\\"display_number_unit\\\":\\\"\\\",\\\"service_url\\\":\\\"\\\",\\\"service_refresh_interval\\\":0}\"}",
         "url": "/sap/bc/ui5_ui5/ui2/ushell/chips/applauncher.chip.xml",
         "baseChipId": "X-SAP-UI2-CHIP:/UI2/STATIC_APPLAUNCHER",
         "catalogId": "X-SAP-UI2-CATALOGPAGE:SAP_TC_UI5_REPO_UIAD",
@@ -90695,9 +90695,9 @@
           "type": "PAGE_BUILDER_PERS.Chip"
         },
         "id": "X-SAP-UI2-PAGE:X-SAP-UI2-CATALOGPAGE:SAP_TC_UI5_REPO_UIAD:UI5R_32D86AC3679A40421132EB86FBF7AEE2FFE14B10_TM",
-        "title": "ShoppingCart App GE291225",
+        "title": "ShoppingCart App DEVK291225",
         "description": "",
-        "configuration": "{\"tileConfiguration\":\"{\\\"semantic_object\\\":\\\"ZGE291225\\\",\\\"semantic_action\\\":\\\"d\\\",\\\"navigation_provider\\\":\\\"SAPUI5\\\",\\\"navigation_provider_role\\\":\\\"\\\",\\\"navigation_provider_instance\\\":\\\"\\\",\\\"target_application_alias\\\":\\\"\\\",\\\"target_application_id\\\":\\\"\\\",\\\"display_info_text\\\":\\\"\\\",\\\"display_title_text\\\":\\\"ShoppingCart App GE291225\\\",\\\"mapping_signature\\\":\\\"\\\",\\\"signature\\\":{\\\"additional_parameters\\\":\\\"allowed\\\",\\\"parameters\\\":{}},\\\"url\\\":\\\"\\\",\\\"url_template\\\":{\\\"id\\\":\\\"\\\",\\\"parameters\\\":{}},\\\"ui5_component\\\":\\\"ge291225\\\",\\\"form_factors\\\":{\\\"app_default\\\":false,\\\"manual\\\":{\\\"desktop\\\":true,\\\"tablet\\\":true,\\\"phone\\\":true}},\\\"transaction\\\":{\\\"code\\\":\\\"\\\"},\\\"web_dynpro\\\":{\\\"application\\\":\\\"\\\",\\\"configuration\\\":\\\"\\\",\\\"compatibility_needs_epcm\\\":\\\"\\\"},\\\"wcf\\\":{\\\"application_id\\\":\\\"\\\"},\\\"target_system_alias\\\":\\\"\\\",\\\"communication_target\\\":\\\"\\\"}\"}",
+        "configuration": "{\"tileConfiguration\":\"{\\\"semantic_object\\\":\\\"DEVK291225\\\",\\\"semantic_action\\\":\\\"d\\\",\\\"navigation_provider\\\":\\\"SAPUI5\\\",\\\"navigation_provider_role\\\":\\\"\\\",\\\"navigation_provider_instance\\\":\\\"\\\",\\\"target_application_alias\\\":\\\"\\\",\\\"target_application_id\\\":\\\"\\\",\\\"display_info_text\\\":\\\"\\\",\\\"display_title_text\\\":\\\"ShoppingCart App DEVK291225\\\",\\\"mapping_signature\\\":\\\"\\\",\\\"signature\\\":{\\\"additional_parameters\\\":\\\"allowed\\\",\\\"parameters\\\":{}},\\\"url\\\":\\\"\\\",\\\"url_template\\\":{\\\"id\\\":\\\"\\\",\\\"parameters\\\":{}},\\\"ui5_component\\\":\\\"ge291225\\\",\\\"form_factors\\\":{\\\"app_default\\\":false,\\\"manual\\\":{\\\"desktop\\\":true,\\\"tablet\\\":true,\\\"phone\\\":true}},\\\"transaction\\\":{\\\"code\\\":\\\"\\\"},\\\"web_dynpro\\\":{\\\"application\\\":\\\"\\\",\\\"configuration\\\":\\\"\\\",\\\"compatibility_needs_epcm\\\":\\\"\\\"},\\\"wcf\\\":{\\\"application_id\\\":\\\"\\\"},\\\"target_system_alias\\\":\\\"\\\",\\\"communication_target\\\":\\\"\\\"}\"}",
         "url": "/sap/bc/ui5_ui5/ui2/ushell/chips/action.chip.xml",
         "baseChipId": "X-SAP-UI2-CHIP:/UI2/ACTION",
         "catalogId": "X-SAP-UI2-CATALOGPAGE:SAP_TC_UI5_REPO_UIAD",

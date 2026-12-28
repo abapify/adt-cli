@@ -48,6 +48,20 @@ is the only reliable control — deletion does not un-leak.
   `DEVK958193`-style examples already used in the test suite. If an existing
   fixture uses a non-`DEVK` sid, replace it in the same change instead of
   copying it forward.
+- **Agents (preflight):** run `scripts/oss-preflight.sh "text"` on the exact
+  final text before EVERY public post — issue bodies and comments, PR
+  descriptions, review replies. Exit 0 = safe to post; exit 1 = forbidden
+  content; exit 2 = the scan itself failed, which also means do not post.
+
+## Public issue reports
+
+When filing or commenting on public issues about identifier leaks, describe
+the **class** of the finding — counts, locations, and the _shape_ of the
+pattern (e.g. "a transport-style token", "a real-system hostname") — never
+the actual leaked identifiers themselves. They are already public in git
+history; quoting them again in a new issue adds no value and spreads them
+to one more surface. The same discipline applies to reproduction snippets:
+synthesize a `DEVK`-convention example instead.
 
 ## Quick self-check before committing
 
