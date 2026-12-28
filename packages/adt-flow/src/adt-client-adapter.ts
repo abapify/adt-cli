@@ -139,6 +139,19 @@ function expectedSearchMainType(type: string): string {
 }
 
 /**
+ * FUNC resolution must land in the function-group area: group roots, `fugr`
+ * leaves and `includes` leaves all live under this subtree. A same-named hit
+ * surfaced from any other ADT area (programs, classes, ...) carries a URI
+ * that does not own the function and must not be accepted.
+ */
+const FUNC_AREA_URI_PREFIX = '/sap/bc/adt/functions/groups/';
+
+/** Whether a safe search URI points into the /functions/groups/ subtree. */
+function isFunctionGroupAreaUri(uri: string): boolean {
+  return uri.toLowerCase().startsWith(FUNC_AREA_URI_PREFIX);
+}
+
+/**
  * Lowercase percent-encoded slashes to match SAP ADT's canonical URI
  * encoding. `encodeURIComponent` emits uppercase `%2F`, while SAP canonical
  * URIs use lowercase `%2f`, e.g.
@@ -524,7 +537,11 @@ export function createAdtFlowDependencies(
       return resolveClassSubobjectUri(name);
     }
     if (type === 'FUNC') {
-      return quickSearchExactUri(name, expectedSearchMainType(type));
+      return quickSearchExactUri(
+        name,
+        expectedSearchMainType(type),
+        isFunctionGroupAreaUri,
+      );
     }
     if (isProgramSourceLeaf(pgmid, type)) {
       // A source leaf's owner cannot be derived from the leaf name alone:
@@ -583,11 +600,14 @@ export function createAdtFlowDependencies(
    * Resolve the canonical URI for one object name through quickSearch. When
    * `expectedMainType` is given, only references whose type matches that
    * main type are accepted, so a same-named object of another type can never
-   * hijack the resolution.
+   * hijack the resolution. When `isAcceptedUri` is given, a reference whose
+   * safe URI fails the predicate is skipped the same way, so the remaining
+   * results stay candidates.
    */
   async function quickSearchExactUri(
     query: string,
     expectedMainType?: string,
+    isAcceptedUri: (uri: string) => boolean = () => true,
   ): Promise<string | undefined> {
     let searchResult: unknown;
     try {
@@ -616,11 +636,15 @@ export function createAdtFlowDependencies(
       }
       const uri = reference.uri?.trim();
       if (!uri) continue;
+      let safeUri: string;
       try {
-        return assertAdtUri(uri);
+        safeUri = assertAdtUri(uri);
       } catch {
         // Unsafe search URI — keep looking at the remaining results.
+        continue;
       }
+      if (!isAcceptedUri(safeUri)) continue;
+      return safeUri;
     }
     return undefined;
   }
