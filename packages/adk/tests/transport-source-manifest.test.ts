@@ -3931,6 +3931,70 @@ describe('buildTransportSourceManifest', () => {
     },
   );
 
+  it('keeps a deferred main program gated when a same-name PROG/PX text pool ordinarily matches', async () => {
+    const programRow = transportObject({
+      name: 'ZTEXTPOOL_PROG',
+      type: 'PROG',
+      wbtype: undefined,
+      objectUri: '/sap/bc/adt/programs/programs/ztextpool_prog',
+      metadata: rootSourceMetadata(),
+    });
+    const textPoolRow = transportObject({
+      name: 'ZTEXTPOOL_PROG',
+      type: 'REPT',
+      pgmid: 'LIMU',
+      wbtype: 'PROG/PX',
+      objectUri: '/sap/bc/adt/textelements/programs/ztextpool_prog',
+      // Registered under the text pool's own discovery type: PROG/PX does
+      // not share the program's dedupe namespace, so the two rows stay
+      // separate repository owners with separate models.
+      factoryName: 'PROG/PX/ZTEXTPOOL_PROG',
+      metadata: {
+        packageRef: { name: 'ZPACKAGE' },
+        subobject: [
+          {
+            name: 'symbols',
+            type: 'REPT',
+            link: [
+              {
+                rel: 'http://www.sap.com/adt/relations/source',
+                href: 'source/symbols',
+                type: 'application/vnd.sap.adt.textelements.symbols.v1',
+              },
+              { rel: VERSIONS_RELATION, href: 'source/symbols/versions' },
+            ],
+          },
+        ],
+      },
+    });
+    mockResolution([programRow, textPoolRow], ['DEVK900101']);
+    const head = version('00001', 0, ['DEVK900101']);
+    const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      { selector: { type: ['PROG/I', 'REPT'] } },
+      ctx,
+    );
+
+    // The text pool ordinarily matches the 'REPT' dimension, but PROG/PX
+    // does not share the bare program's dedupe namespace: its ordinary
+    // match must NOT clear the deferred program's subtype-proof gate, so
+    // the generic-endpoint main program (resolved type 'PROG') stays
+    // excluded and only the text pool entry is emitted.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'LIMU', type: 'REPT', name: 'ZTEXTPOOL_PROG' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'PROG/PX',
+        name: 'ZTEXTPOOL_PROG',
+      },
+      changeKind: 'added',
+      exact: true,
+    });
+  });
+
   it('discovers a DDLX source through its sibling-self relative links without doubling', async () => {
     const object = transportObject({
       name: 'Z_AFF_DDLX',

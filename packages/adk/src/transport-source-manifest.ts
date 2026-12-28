@@ -3558,15 +3558,29 @@ function manifestSelectorDefersSubtypeDiscovery(
 
 /**
  * Repository-owner identity used to carry ordinary selector evidence
- * through dedupe: rows collapsing into one repository owner share pgmid,
- * main type, and name, so an ordinary selector match on any collapsed row
- * proves the owner without subtype discovery. The main type keeps the key
- * stable across dedupe's subtype reconciliation (bare ↔ explicit).
+ * through dedupe: an ordinary selector match clears a deferred winner's
+ * subtype-proof flag only when both rows collapse into the SAME dedupe
+ * bucket. The grouping mirrors `dedupeRepositoryResolutions`: PROG and
+ * TABL source subtypes share one repository namespace and collapse to the
+ * main type, while other same-main-type resources (e.g. `PROG/PX` text
+ * pools) and all other families keep their full type; function-group
+ * children never collapse. The main type keeps collapsed keys stable
+ * across dedupe's bare ↔ explicit subtype reconciliation.
  */
+const PROG_DEDUPE_SOURCE_TYPES = new Set(['PROG', 'PROG/P', 'PROG/I']);
+const TABL_DEDUPE_SOURCE_TYPES = new Set(['TABL', 'TABL/DT', 'TABL/DS']);
+
 function repositoryOwnerKey(repository: RepositoryObjectReference): string {
+  const repositoryType = repository.type.trim().toUpperCase();
+  const collapseToMainType =
+    repository.functionGroupName === undefined &&
+    (PROG_DEDUPE_SOURCE_TYPES.has(repositoryType) ||
+      TABL_DEDUPE_SOURCE_TYPES.has(repositoryType));
   return [
     repository.pgmid.trim().toUpperCase(),
-    repository.type.trim().toUpperCase().split('/')[0] ?? '',
+    collapseToMainType
+      ? (repositoryType.split('/')[0] ?? repositoryType)
+      : repositoryType,
     repository.name.trim().toUpperCase(),
   ].join('|');
 }
