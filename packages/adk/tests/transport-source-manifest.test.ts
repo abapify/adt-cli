@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SourceVersionRef } from '@abapify/adt-client';
 import type { AdkContext } from '../src/base/context';
@@ -8580,6 +8581,56 @@ describe('buildTransportSourceManifest', () => {
     expect(listVersions).not.toHaveBeenCalled();
   });
 
+  /**
+   * Classify the LIMU MESS delegation return inside resolveLimuReference by
+   * parsing the source with the TypeScript AST: 'await' when the MESS branch
+   * returns `await resolveMessReference(...)`, 'bare' when it returns the
+   * promise directly, 'absent' when no such return exists. Only executable
+   * return statements are inspected, so comments and whitespace cannot
+   * satisfy or break the guard.
+   */
+  function messDelegationReturnKind(
+    source: string,
+  ): 'await' | 'bare' | 'absent' {
+    const parsed = ts.createSourceFile(
+      'transport-source-manifest.ts',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    let kind: 'await' | 'bare' | 'absent' = 'absent';
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isFunctionDeclaration(node) &&
+        node.name?.getText() === 'resolveLimuReference' &&
+        node.body
+      ) {
+        node.body.forEachChild((statement) => {
+          if (
+            ts.isIfStatement(statement) &&
+            statement.expression.getText().replace(/\s+/g, '') ===
+              "rawType==='MESS'"
+          ) {
+            const thenStatement = statement.thenStatement;
+            const returnStatement = ts.isBlock(thenStatement)
+              ? thenStatement.statements.find(ts.isReturnStatement)
+              : ts.isReturnStatement(thenStatement)
+                ? thenStatement
+                : undefined;
+            if (returnStatement?.expression) {
+              kind = ts.isAwaitExpression(returnStatement.expression)
+                ? 'await'
+                : 'bare';
+            }
+          }
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parsed);
+    return kind;
+  }
+
   it('delegates the LIMU MESS branch through an awaited resolveMessReference call', () => {
     // Structural regression guard (review PRRT_kwDOM80YYc7CG4tL / adt-g6gu).
     // The await here is behaviorally unobservable from the public surface:
@@ -8597,14 +8648,31 @@ describe('buildTransportSourceManifest', () => {
       new URL('../src/transport-source-manifest.ts', import.meta.url),
       'utf8',
     );
-    const resolverStart = source.indexOf(
-      'async function resolveLimuReference(',
-    );
-    const resolverEnd = source.indexOf('function explicitR3trSubtype(');
-    expect(resolverStart).toBeGreaterThan(-1);
-    expect(resolverEnd).toBeGreaterThan(resolverStart);
-    const resolverBody = source.slice(resolverStart, resolverEnd);
-    expect(resolverBody).toContain('return await resolveMessReference(');
+    expect(messDelegationReturnKind(source)).toBe('await');
+  });
+
+  it('rejects a bare MESS delegation even when awaited delegation text appears in a comment', () => {
+    // Negative fixture for the structural guard above (round-1 review
+    // finding): the guard inspects the executable return statement through
+    // the AST, so a comment mentioning the awaited delegation cannot
+    // satisfy it, and a bare delegation is reported as such.
+    const synthetic = `
+async function resolveLimuReference(
+  reference: TransportObjectReference,
+  pgmid: string,
+  rawType: string,
+  context: AdkContext,
+  messOwnerMemo: MessOwnerVerificationMemo,
+): Promise<RepositoryObjectReference | undefined> {
+  if (pgmid !== 'LIMU') return undefined;
+  if (rawType === 'MESS') {
+    // return await resolveMessReference(reference, context, messOwnerMemo);
+    return resolveMessReference(reference, context, messOwnerMemo);
+  }
+  return undefined;
+}
+`;
+    expect(messDelegationReturnKind(synthetic)).toBe('bare');
   });
 
   it('fails closed when the loaded MSAG metadata names a different class', async () => {
