@@ -23,7 +23,7 @@ adt aunit [options]
 | `-p, --package <package>`     | Run tests on package                                                                   |           |
 | `-o, --object <uri>`          | Run tests on specific object (e.g., /sap/bc/adt/oo/classes/zcl_my_class)               |           |
 | `-c, --class <name>`          | Run tests on ABAP class (e.g., ZCL_MY_CLASS)                                           |           |
-| `-t, --transport <transport>` | Run tests on transport request (e.g., NPLK900042)                                      |           |
+| `-t, --transport <transport>` | Run tests on transport request (e.g., DEVK900042)                                      |           |
 | `-f, --from-file <file>`      | Run tests on objects listed in file (one URI per line)                                 |           |
 | `--format <format>`           | Output format: console, json, junit, sonar                                             | `console` |
 | `--output <file>`             | Output file (required for junit/sonar format, e.g., aunit-report.xml)                  |           |

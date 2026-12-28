@@ -58,22 +58,14 @@ SID_NEUTRAL_PREFIXES='DEV TRL MOC FIX OTH TST TR XX'
 
 # Ratchet baseline: path:token pairs for pre-existing non-neutral tokens that
 # predate this guard. Kept inside this script because the baseline ships with
-# the scan. Cleanup follow-ups should REMOVE entries as the tokens are
-# neutralized to the DEVK convention.
+# the scan. Currently EMPTY: the original grandfathered tokens have been
+# neutralized to the DEVK convention and their entries removed (the tokens
+# now parse as neutral), so the ratchet stays armed for any NEW token.
 # Entries are stored as path|PREFIX|digits pipe-triples: a contiguous
 # sid-shaped token in this list would trip the ratchet-on-write scan on the
 # very commit that adds this script (added lines must be clean). The tree
 # scan reassembles path:token from the triples before grandfather-matching.
-GRANDFATHERED='
-.agents/skills/adt-export/SKILL.md|NPLK|900042
-packages/adt-aunit/src/commands/aunit.ts|NPLK|900042
-packages/adt-fixtures/src/fixtures/flp/real-tile-list.json|GE|291225
-packages/adt-fixtures/src/fixtures/flp/real-tile-list.json|ZGE|291225
-packages/adt-services/src/write-safety/policy.test.ts|NPLK|900001
-packages/adt-services/src/write-safety/policy.test.ts|NPLK|900002
-website/docs/cli/aunit.md|NPLK|900042
-website/docs/cli/reference/aunit.md|NPLK|900042
-'
+GRANDFATHERED=''
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/oss-guard.XXXXXX") || exit 2
 trap 'rm -f "$TMP" "$TMP.hits" "$TMP.grep" "$TMP.pairs" "$TMP.offenders" "$TMP.sid" "$TMP.stream" "$TMP.toks" "$TMP.grand" "$TMP.ev" "$TMP.filtered" "$TMP.x" "$TMP.sidtoks" "$TMP.sidchk"' EXIT

@@ -650,7 +650,7 @@ export const aunitCommand: CliCommandPlugin = {
     },
     {
       flags: '-t, --transport <transport>',
-      description: 'Run tests on transport request (e.g., NPLK900042)',
+      description: 'Run tests on transport request (e.g., DEVK900042)',
     },
     {
       flags: '-f, --from-file <file>',

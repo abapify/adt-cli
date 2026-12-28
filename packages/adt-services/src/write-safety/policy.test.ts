@@ -165,7 +165,7 @@ describe('write-safety policy evaluator', () => {
 
   it('gates transport mutation independently', () => {
     const denied = evaluateWriteSafetyPolicy(
-      invocation('cts_update_transport', { transportRequest: 'NPLK900001' }),
+      invocation('cts_update_transport', { transportRequest: 'DEVK900001' }),
       writesEnabled,
     );
     expect(denied.reasonCode).toBe(
@@ -173,7 +173,7 @@ describe('write-safety policy evaluator', () => {
     );
 
     const allowed = evaluateWriteSafetyPolicy(
-      invocation('cts_update_transport', { transportRequest: 'NPLK900001' }),
+      invocation('cts_update_transport', { transportRequest: 'DEVK900001' }),
       { ...writesEnabled, allowTransportMutation: true },
     );
     expect(allowed.decision).toBe('allow');
@@ -268,7 +268,7 @@ describe('write-safety policy evaluator', () => {
     ],
     [
       invocation('cts_update_transport'),
-      { denyTransports: ['NPLK900001'], allowTransportMutation: true },
+      { denyTransports: ['DEVK900001'], allowTransportMutation: true },
       'WRITE_SAFETY_TRANSPORT_REQUIRED',
     ],
   ] as const)(
@@ -371,23 +371,23 @@ describe('write-safety policy evaluator', () => {
 
   it('enforces exact case-normalized transport restrictions', () => {
     const operation = invocation('cts_update_transport', {
-      transportRequest: 'nplk900001',
+      transportRequest: 'devk900001',
     });
     const policy: WriteSafetyPolicy = {
       ...writesEnabled,
       allowTransportMutation: true,
-      allowTransports: ['NPLK900001'],
+      allowTransports: ['DEVK900001'],
     };
     expect(evaluateWriteSafetyPolicy(operation, policy).decision).toBe('allow');
 
     const denied = evaluateWriteSafetyPolicy(operation, {
       ...policy,
-      denyTransports: ['nplk900001'],
+      denyTransports: ['devk900001'],
     });
     expect(denied.reasonCode).toBe('WRITE_SAFETY_TRANSPORT_DENIED');
 
     const outside = evaluateWriteSafetyPolicy(
-      invocation('cts_update_transport', { transportRequest: 'NPLK900002' }),
+      invocation('cts_update_transport', { transportRequest: 'DEVK900002' }),
       policy,
     );
     expect(outside.reasonCode).toBe('WRITE_SAFETY_TRANSPORT_NOT_ALLOWED');
@@ -399,7 +399,7 @@ describe('write-safety policy evaluator', () => {
       {
         ...writesEnabled,
         allowTransportMutation: true,
-        allowTransports: ['NPLK900001'],
+        allowTransports: ['DEVK900001'],
       },
     );
     expect(decision.reasonCode).toBe('WRITE_SAFETY_TRANSPORT_REQUIRED');
@@ -409,12 +409,12 @@ describe('write-safety policy evaluator', () => {
     const policy: WriteSafetyPolicy = {
       ...writesEnabled,
       allowTransportMutation: true,
-      allowTransports: ['NPLK900001'],
+      allowTransports: ['DEVK900001'],
     };
 
     const releaseAll = evaluateWriteSafetyPolicy(
       invocation('cts_release_transport', {
-        transportRequest: 'NPLK900001',
+        transportRequest: 'DEVK900001',
         input: { releaseAll: true },
       }),
       policy,
@@ -423,7 +423,7 @@ describe('write-safety policy evaluator', () => {
 
     const recursiveReassign = evaluateWriteSafetyPolicy(
       invocation('cts_reassign_transport', {
-        transportRequest: 'NPLK900001',
+        transportRequest: 'DEVK900001',
         input: { recursive: true },
       }),
       policy,
@@ -434,7 +434,7 @@ describe('write-safety policy evaluator', () => {
 
     const nonRecursive = evaluateWriteSafetyPolicy(
       invocation('cts_reassign_transport', {
-        transportRequest: 'NPLK900001',
+        transportRequest: 'DEVK900001',
         input: { recursive: false },
       }),
       policy,

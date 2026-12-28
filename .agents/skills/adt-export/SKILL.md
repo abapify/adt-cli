@@ -68,7 +68,7 @@ Phases:
 
 ```bash
 # Deploy everything in current dir
-adt export -p ZPACKAGE -t NPLK900042
+adt export -p ZPACKAGE -t DEVK900042
 
 # Deploy specific files
 adt export zage_tabl.tabl.xml zcl_myclass.clas.xml -p ZPACKAGE
@@ -80,7 +80,7 @@ adt export --types DOMA,DTEL -p ZPACKAGE
 adt export --dry-run -p ZPACKAGE
 
 # Deploy without activation
-adt export --no-activate -p ZPACKAGE -t NPLK900042
+adt export --no-activate -p ZPACKAGE -t DEVK900042
 
 # Force-unlock before deploy
 adt export --unlock -p ZPACKAGE
@@ -190,7 +190,7 @@ Exit `0` = all files match (roundtrip fidelity proven), exit `1` = mismatches fo
 
 ```bash
 # Roundtrip test all files
-adt roundtrip -p ZPACKAGE -t NPLK900042
+adt roundtrip -p ZPACKAGE -t DEVK900042
 
 # Roundtrip specific files, keep temp for inspection
 adt roundtrip zage_tabl.tabl.xml -p ZPACKAGE --keep-tmp
