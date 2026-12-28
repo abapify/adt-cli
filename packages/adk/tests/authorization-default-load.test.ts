@@ -225,13 +225,29 @@ describe('authorization default load', () => {
 
     const result = await object.load();
 
-    expect(result.dataSync.usobt?.[2]).toEqual({
-      name: 'ZFM_DEMO_AUTH',
-      type: 'RF',
-      object: 'S_DEMO_A',
-      field: 'DEMOFLD',
-      low: '70',
-    });
+    expect(result.dataSync.usobt).toEqual([
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        field: 'ACTVT',
+        low: '01',
+      },
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        field: 'ACTVT',
+        low: '02',
+      },
+      {
+        name: 'ZFM_DEMO_AUTH',
+        type: 'RF',
+        object: 'S_DEMO_A',
+        field: 'DEMOFLD',
+        low: '70',
+      },
+    ]);
   });
 
   it('loads a namespaced classic key with evidenced USOB service identity', async () => {
