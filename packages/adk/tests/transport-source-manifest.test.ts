@@ -3844,7 +3844,7 @@ describe('buildTransportSourceManifest', () => {
     });
     const explicitRow = transportObject({
       name: 'Z_BOTH_EVIDENCE',
-      type: 'TABL',
+      type: 'TABL/DS',
       wbtype: 'TABL/DS',
       objectUri: '/sap/bc/adt/ddic/structures/z_both_evidence',
       metadata: rootSourceMetadata(),
@@ -3859,22 +3859,23 @@ describe('buildTransportSourceManifest', () => {
       ctx,
     );
 
-    // The explicit subtype row wins the repository collapse, so the
-    // deferred bare row never gates the entry: the structure model loads
-    // directly and exactly one entry is emitted.
+    // Distinct CTS types keep the two rows on separate object keys (the
+    // transport collector dedupes identical pgmid/type/name keys), so the
+    // deferral flags stay independent: only the bare row is deferred. The
+    // explicit subtype row wins the repository collapse, so the deferred
+    // bare row never gates the entry: the structure model loads directly
+    // and exactly one entry is emitted.
     expect(factoryGet).toHaveBeenCalledWith('Z_BOTH_EVIDENCE', 'TABL/DS');
     expect(factoryGet).not.toHaveBeenCalledWith('Z_BOTH_EVIDENCE', 'TABL');
     expect(manifest.entries).toHaveLength(1);
     expect(manifest.entries[0]).toMatchObject({
-      object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_BOTH_EVIDENCE' },
-      repositoryObject: {
-        pgmid: 'R3TR',
-        type: 'TABL/DS',
-        name: 'Z_BOTH_EVIDENCE',
-      },
+      object: { pgmid: 'R3TR', type: 'TABL/DS', name: 'Z_BOTH_EVIDENCE' },
       changeKind: 'added',
       exact: true,
     });
+    // The CTS row already names the subtype, so the entry identity matches
+    // the repository owner and no separate repositoryObject is emitted.
+    expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
   });
 
   it('discovers a DDLX source through its sibling-self relative links without doubling', async () => {
