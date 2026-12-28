@@ -1,3 +1,13 @@
+## 0.4.219 (2026-12-28)
+
+### 🩹 Fixes
+
+- **adt-flow:** validate group and sub-area segments in FUNC quick-search URIs ([#612](https://github.com/abapify/adt-cli/pull/612))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.218 (2026-12-28)
 
 This was a version bump only for adt-flow to align it with other projects, there were no code changes.
