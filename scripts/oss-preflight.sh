@@ -56,6 +56,12 @@ printf '%s' "$1" > "$TMP" || {
   exit 2
 }
 
+# Force the strict scan for public posts: the caller's environment must
+# never downgrade the guard to generic-only patterns — without the local
+# patterns file the preflight fails closed (a public-post approval must
+# never rest on generic patterns alone).
+export OSS_GUARD_ALLOW_MISSING_PATTERNS=0
+
 bash "$GUARD" --file "$TMP"
 status=$?
 
