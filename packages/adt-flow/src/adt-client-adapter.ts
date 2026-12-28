@@ -139,6 +139,35 @@ function expectedSearchMainType(type: string): string {
 }
 
 /**
+ * FUNC resolution must land in the function-group area: group roots,
+ * `fmodules` leaves and `includes` leaves all live under this subtree. A
+ * same-named hit surfaced from any other ADT area (programs, classes, ...)
+ * carries a URI that does not own the function and must not be accepted. A
+ * prefix-only check would admit malformed shapes (no group name, an empty
+ * group segment hiding another area), so the group segment must be non-empty,
+ * every segment must be non-empty, and a leaf path must name the known
+ * `fmodules`/`includes` sub-area plus its object — a bare collection path
+ * (`/groups/g/fmodules`) names no function and must not win a hit.
+ */
+const FUNC_AREA_URI_PREFIX = '/sap/bc/adt/functions/groups/';
+
+/** Leaf sub-areas that can own a FUNC-family object inside the group area. */
+const FUNC_AREA_SUBAREAS = new Set(['fmodules', 'includes']);
+
+/** Whether a safe search URI points into the /functions/groups/ subtree. */
+function isFunctionGroupAreaUri(uri: string): boolean {
+  if (!uri.startsWith(FUNC_AREA_URI_PREFIX)) return false;
+  const segments = uri.slice(FUNC_AREA_URI_PREFIX.length).split('/');
+  // The first segment is the group name; a deeper path is the leaf sub-area
+  // plus its non-empty object name.
+  if (!segments[0]) return false;
+  if (segments.some((segment) => !segment)) return false;
+  if (segments.length < 3) return segments.length === 1;
+  const subArea = segments[1];
+  return subArea !== undefined && FUNC_AREA_SUBAREAS.has(subArea);
+}
+
+/**
  * Lowercase percent-encoded slashes to match SAP ADT's canonical URI
  * encoding. `encodeURIComponent` emits uppercase `%2F`, while SAP canonical
  * URIs use lowercase `%2f`, e.g.
@@ -524,7 +553,11 @@ export function createAdtFlowDependencies(
       return resolveClassSubobjectUri(name);
     }
     if (type === 'FUNC') {
-      return quickSearchExactUri(name, expectedSearchMainType(type));
+      return quickSearchExactUri(
+        name,
+        expectedSearchMainType(type),
+        isFunctionGroupAreaUri,
+      );
     }
     if (isProgramSourceLeaf(pgmid, type)) {
       // A source leaf's owner cannot be derived from the leaf name alone:
@@ -583,11 +616,14 @@ export function createAdtFlowDependencies(
    * Resolve the canonical URI for one object name through quickSearch. When
    * `expectedMainType` is given, only references whose type matches that
    * main type are accepted, so a same-named object of another type can never
-   * hijack the resolution.
+   * hijack the resolution. When `isAcceptedUri` is given, a reference whose
+   * safe URI fails the predicate is skipped the same way, so the remaining
+   * results stay candidates.
    */
   async function quickSearchExactUri(
     query: string,
     expectedMainType?: string,
+    isAcceptedUri: (uri: string) => boolean = () => true,
   ): Promise<string | undefined> {
     let searchResult: unknown;
     try {
@@ -616,11 +652,15 @@ export function createAdtFlowDependencies(
       }
       const uri = reference.uri?.trim();
       if (!uri) continue;
+      let safeUri: string;
       try {
-        return assertAdtUri(uri);
+        safeUri = assertAdtUri(uri);
       } catch {
         // Unsafe search URI — keep looking at the remaining results.
+        continue;
       }
+      if (!isAcceptedUri(safeUri)) continue;
+      return safeUri;
     }
     return undefined;
   }

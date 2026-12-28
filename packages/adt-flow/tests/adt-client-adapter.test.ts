@@ -697,12 +697,12 @@ describe('note impact URI resolution', () => {
           {
             name: 'Z_OTHER_FUNCTION',
             type: 'FUGR/FF',
-            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_other_function',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_other_function',
           },
           {
             name: 'z_demo_function',
             type: 'FUGR/FF',
-            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
           },
           {
             name: 'Z_DEMO_FUNCTION',
@@ -721,7 +721,7 @@ describe('note impact URI resolution', () => {
         name: 'Z_DEMO_FUNCTION',
       }),
     ).resolves.toBe(
-      '/sap/bc/adt/functions/groups/zdemo_fugr/fugr/z_demo_function',
+      '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
     );
     expect(quickSearch).toHaveBeenCalledWith({
       query: 'Z_DEMO_FUNCTION',
@@ -735,6 +735,136 @@ describe('note impact URI resolution', () => {
         name: 'Z_MISSING_FUNCTION',
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it('accepts only function-group-area URIs for FUNC quick-search hits', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'FUGR/FF',
+            // A same-named FUGR-typed hit from another ADT area does not own
+            // the function and must be skipped for the area URI below.
+            uri: '/sap/bc/adt/oo/classes/z_demo_function',
+          },
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'FUGR/FF',
+            uri: '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).resolves.toBe(
+      '/sap/bc/adt/functions/groups/zdemo_fugr/fmodules/z_demo_function',
+    );
+  });
+
+  it('rejects FUGR-typed hits whose only URIs live outside /functions/groups/', async () => {
+    const quickSearch = vi.fn(async () => ({
+      objectReferences: {
+        objectReference: [
+          {
+            name: 'Z_DEMO_FUNCTION',
+            type: 'FUGR/FF',
+            uri: '/sap/bc/adt/programs/programs/z_demo_function',
+          },
+        ],
+      },
+    }));
+    const dependencies = impactDependencies({ quickSearch });
+
+    await expect(
+      dependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'Z_DEMO_FUNCTION',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects malformed function-group-area URIs', async () => {
+    const rejectsUri = async (uri: string) => {
+      const dependencies = impactDependencies({
+        quickSearch: async () => ({
+          objectReferences: {
+            objectReference: [
+              { name: 'Z_DEMO_FUNCTION', type: 'FUGR/FF', uri },
+            ],
+          },
+        }),
+      });
+      await expect(
+        dependencies.resolveNoteObjectUri?.({
+          pgmid: 'LIMU',
+          type: 'FUNC',
+          name: 'Z_DEMO_FUNCTION',
+        }),
+      ).resolves.toBeUndefined();
+    };
+
+    // Missing group name after groups/.
+    await rejectsUri('/sap/bc/adt/functions/groups/');
+    // Empty group segment hiding a class path.
+    await rejectsUri('/sap/bc/adt/functions/groups//oo/classes/x');
+    // Bare collection paths name no leaf object.
+    await rejectsUri('/sap/bc/adt/functions/groups/zdemo_fugr/fmodules');
+    await rejectsUri('/sap/bc/adt/functions/groups/zdemo_fugr/includes');
+  });
+
+  it('accepts group-root and include sub-shapes of the function-group area', async () => {
+    const groupDependencies = impactDependencies({
+      quickSearch: async () => ({
+        objectReferences: {
+          objectReference: [
+            {
+              name: 'ZDEMO_FUGR',
+              type: 'FUGR',
+              uri: '/sap/bc/adt/functions/groups/zdemo_fugr',
+            },
+          ],
+        },
+      }),
+    });
+    await expect(
+      groupDependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'ZDEMO_FUGR',
+      }),
+    ).resolves.toBe('/sap/bc/adt/functions/groups/zdemo_fugr');
+
+    const includeDependencies = impactDependencies({
+      quickSearch: async () => ({
+        objectReferences: {
+          objectReference: [
+            {
+              name: 'ZDEMO_INCLUDE',
+              type: 'FUGR/FF',
+              uri: '/sap/bc/adt/functions/groups/zdemo_fugr/includes/zdemo_include',
+            },
+          ],
+        },
+      }),
+    });
+    await expect(
+      includeDependencies.resolveNoteObjectUri?.({
+        pgmid: 'LIMU',
+        type: 'FUNC',
+        name: 'ZDEMO_INCLUDE',
+      }),
+    ).resolves.toBe(
+      '/sap/bc/adt/functions/groups/zdemo_fugr/includes/zdemo_include',
+    );
   });
 
   it('resolves includes via the PROG registry and falls back to search for unregistered types', async () => {
