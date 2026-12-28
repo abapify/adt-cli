@@ -3556,6 +3556,21 @@ function manifestSelectorDefersSubtypeDiscovery(
   );
 }
 
+/**
+ * Repository-owner identity used to carry ordinary selector evidence
+ * through dedupe: rows collapsing into one repository owner share pgmid,
+ * main type, and name, so an ordinary selector match on any collapsed row
+ * proves the owner without subtype discovery. The main type keeps the key
+ * stable across dedupe's subtype reconciliation (bare ↔ explicit).
+ */
+function repositoryOwnerKey(repository: RepositoryObjectReference): string {
+  return [
+    repository.pgmid.trim().toUpperCase(),
+    repository.type.trim().toUpperCase().split('/')[0] ?? '',
+    repository.name.trim().toUpperCase(),
+  ].join('|');
+}
+
 function inventoryEntry(
   reference: TransportObjectReference,
   sourceTransport: string,
@@ -4356,6 +4371,23 @@ export async function buildTransportSourceManifest(
   );
   const objects = dedupeRepositoryResolutions(selectedResolutions);
 
+  // An ordinary selector match that collapsed into the same repository
+  // owner is independent selector evidence: it must bypass the subtype
+  // proof of a deferred winner. Dedupe's direct-owner precedence can make
+  // a deferred bare row win over an ordinarily matched leaf (e.g. a
+  // LIMU/TABD row matching a 'TABD' selector dimension collapsed under a
+  // bare R3TR/TABL owner deferred for the exact 'TABL/DS' dimension); the
+  // reconciled winner must then emit like any other selected object, while
+  // a deferred owner without collapsed ordinary evidence keeps requiring
+  // subtype proof.
+  const ordinarySelectorMatchKeys = new Set(
+    resolutions
+      .filter(({ original, repository }) =>
+        manifestSelectorMatches(original, repository, options.selector),
+      )
+      .map(({ repository }) => repositoryOwnerKey(repository)),
+  );
+
   // One memoized version-feed cache per manifest build: the co-imported
   // FUGR/FF sibling collector and the per-object manifest builder must not
   // fetch the same feed twice over HTTP.
@@ -4387,7 +4419,8 @@ export async function buildTransportSourceManifest(
           : undefined,
         versionsMemo,
         options.selector,
-        deferredSubtypeSelections.has(original.key),
+        deferredSubtypeSelections.has(original.key) &&
+          !ordinarySelectorMatchKeys.has(repositoryOwnerKey(repository)),
       ),
   );
 

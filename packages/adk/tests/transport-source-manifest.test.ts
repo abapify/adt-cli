@@ -3878,6 +3878,59 @@ describe('buildTransportSourceManifest', () => {
     expect(manifest.entries[0]).not.toHaveProperty('repositoryObject');
   });
 
+  it.each([
+    ['bare row first', true],
+    ['TABD row first', false],
+  ])(
+    'keeps an ordinary selector match collapsed under a deferred bare TABL owner (%s)',
+    async (_label, bareFirst) => {
+      const bareRow = transportObject({
+        name: 'Z_OWNER_EVIDENCE',
+        type: 'TABL',
+        wbtype: undefined,
+        objectUri: '/sap/bc/adt/ddic/tables/z_owner_evidence',
+        metadata: rootSourceMetadata(),
+      });
+      const tabdRow = transportObject({
+        name: 'Z_OWNER_EVIDENCE',
+        type: 'TABD',
+        pgmid: 'LIMU',
+        wbtype: 'TABL/DT',
+        objectUri: '/sap/bc/adt/ddic/tables/z_owner_evidence',
+        metadata: rootSourceMetadata(),
+      });
+      const rows = bareFirst ? [bareRow, tabdRow] : [tabdRow, bareRow];
+      mockResolution(rows, ['DEVK900101']);
+      const head = version('00001', 0, ['DEVK900101']);
+      const { ctx } = contextWithVersions(vi.fn().mockResolvedValue([head]));
+
+      const manifest = await buildTransportSourceManifest(
+        ['DEVK900101'],
+        { selector: { type: ['TABL/DS', 'TABD'] } },
+        ctx,
+      );
+
+      // The LIMU/TABD row ordinarily matches the 'TABD' selector dimension
+      // and collapses under the direct-owner bare TABL row, which the
+      // exact 'TABL/DS' dimension merely deferred: the ordinary evidence
+      // must bypass the deferred winner's subtype-proof gate, or the
+      // reconciled TABL/DT owner would silently lose its entry.
+      expect(factoryGet).toHaveBeenCalledWith('Z_OWNER_EVIDENCE', 'TABL/DT');
+      expect(factoryGet).not.toHaveBeenCalledWith('Z_OWNER_EVIDENCE', 'TABL');
+      expect(manifest.entries).toHaveLength(1);
+      expect(manifest.entries[0]).toMatchObject({
+        object: { pgmid: 'R3TR', type: 'TABL', name: 'Z_OWNER_EVIDENCE' },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'TABL/DT',
+          name: 'Z_OWNER_EVIDENCE',
+        },
+        changeKind: 'added',
+        exact: true,
+      });
+    },
+  );
+
   it('discovers a DDLX source through its sibling-self relative links without doubling', async () => {
     const object = transportObject({
       name: 'Z_AFF_DDLX',
