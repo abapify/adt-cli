@@ -12,7 +12,7 @@
       }
     },
     "test": {
-      "command": "node --import tsx --test tests/**/*.test.ts tests/**/*.test.tsx",
+      "command": "cd tests 2>/dev/null || exit 1; find . \\( -name '*.test.ts' -o -name '*.test.tsx' \\) -type f -print0 | sort -z | xargs -0 -r node --import tsx --test",
       "options": {
         "cwd": "{projectRoot}"
       },
