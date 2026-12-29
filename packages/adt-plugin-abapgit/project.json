@@ -11,7 +11,7 @@
       "outputs": ["{projectRoot}/src/schemas/generated"]
     },
     "test": {
-      "command": "node --import tsx --test tests/**/*.test.ts",
+      "command": "find tests -name '*.test.ts' -print0 | sort -z | xargs -0 node --import tsx --test",
       "options": {
         "cwd": "{projectRoot}"
       },
