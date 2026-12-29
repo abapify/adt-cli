@@ -7365,6 +7365,64 @@ describe('buildTransportSourceManifest', () => {
     });
   });
 
+  it('keeps an agreeing TABT adoption authoritative when a contradicting TABD leaf follows it', async () => {
+    // An agreeing merge consumes the URI evidence into the adopted subtype
+    // (TABL/DT); a later contradicting TABL/DS leaf then lands in the
+    // pre-existing explicit-vs-explicit TABL same-specificity rule, which
+    // deliberately keeps the first resolved subtype instead of retyping it.
+    // The direct row stays authoritative with its deletion evidence.
+    const direct = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const technicalSettings = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABT',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const structureLeaf = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABD',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution(
+      [direct, technicalSettings, structureLeaf],
+      ['DEVK900101'],
+      ['DEVK900101'],
+    );
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL/DT', name: 'ZTAB_ITEMS' },
+      changeKind: 'deleted',
+      exact: true,
+    });
+  });
+
   it('keeps two conflicting TABL subtypes deterministic instead of overwriting one with the other', async () => {
     const table = transportObject({
       name: 'ZTAB_ITEMS',
