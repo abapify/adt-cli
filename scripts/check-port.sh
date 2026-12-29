@@ -19,14 +19,28 @@
 #      identifier tokens are pulled from its patch (added lines outrank
 #      removed lines).
 #   3. Counterpart candidates: git log <upstream-ref> -S '<token>' --
-#      <key-file> (pickaxe on a stable symbol from the diff).
+#      <key-file> (pickaxe on a stable symbol from the diff). The first
+#      candidate whose subject matches (see 4) anchors the report.
 #   4. Subject match by normalized PREFIX, never exact equality of the full
 #      subject: any trailing "(#NNN)" PR-number suffix is stripped from both
 #      sides first, because squash subjects carry it ("Add feature (#123)")
 #      and grep -qxF-style exact matching fails on it.
-#   5. Content proof: git diff <commit> <counterpart> -- <touched files>;
-#      an EMPTY diff == fully merged. Candidates are iterated in order and
-#      the first empty content-diff wins.
+#   5. Content proof by CONTAINMENT, not whole-file equality: for every
+#      touched file, the commit's changed lines (added AND removed, from
+#      git diff <commit>^ <commit> -- <file>, normalized: +/- prefix
+#      stripped, trailing whitespace trimmed, empty lines dropped) must be
+#      contained — with multiplicity — in the corresponding line multiset of
+#      the cumulative upstream diff
+#      git diff <merge-base(upstream,branch)> <upstream> -- <file>.
+#      Whole-file equality only proves anything when the commit is the last
+#      change to its files; containment survives both a squash that folds
+#      several branch commits into one file and unrelated upstream edits
+#      made to the same files before the squash.
+#
+# Proxy limits, documented honestly: this is a line-level proxy, not a
+# semantic proof — a changed line that was later reworded or reverted
+# upstream counts as missing, and files whose diffs carry no text lines
+# (binary content) are not content-verified by this check.
 #
 # Output:
 #   One line per commit: "<sha> <subject> -> MERGED as <sha>" or
@@ -36,10 +50,18 @@
 # Notes:
 #   - No dependencies beyond git and POSIX text tools; no jq, no shellcheck.
 #   - Runs under Bash explicitly: it relies on set -o pipefail, process
-#     substitution, [[ ]], and mapfile, which minimal sh shells do not
-#     provide.
+#     substitution, [[ ]], mapfile, and associative arrays, which minimal
+#     sh shells do not provide.
+#   - Every git invocation in the proof path checks its exit code explicitly
+#     and maps real failures to exit 2: the proof functions run inside `if`
+#     conditions, where the ERR trap never fires.
 
 set -Eeuo pipefail
+
+# Deterministic, byte-oriented text tools: awk/grep/sort run in the C locale
+# so binary or non-UTF-8 diff content cannot trip "Invalid multibyte data"
+# warnings or locale-dependent collation.
+export LC_ALL=C
 
 readonly PROG=${0##*/}
 readonly MAX_TOKENS=12
@@ -91,8 +113,8 @@ normalize_subject() {
 }
 
 # Prefix match (either direction) after normalization; equality is just the
-# degenerate prefix. The tree-diff below stays the real arbiter, so a loose
-# prefix here can only ever cost a candidate, never a false MERGED.
+# degenerate prefix. The containment proof below stays the real arbiter, so
+# a loose prefix here can only ever cost a candidate, never a false MERGED.
 subject_matches() {
   local branch=$1 cand=$2
   [[ -n $branch && -n $cand ]] || return 1
@@ -110,13 +132,14 @@ is_generic_token() {
 }
 
 # Raw diff lines on stdin -> signature-token candidates on stdout, ranked by
-# occurrence count, then length, then alphabetical order. Empty output when
-# there are no matches; the grep is neutralized so an empty side (e.g. a
-# pure-deletion commit) cannot abort the surrounding pipeline.
+# occurrence count, then token length (both descending), then alphabetical
+# order as the final tiebreak. Empty output when there are no matches; the
+# grep is neutralized so an empty side (e.g. a pure-deletion commit) cannot
+# abort the surrounding pipeline.
 rank_tokens() {
   { grep -oE '[A-Za-z_][A-Za-z0-9_]{5,}' || true; } \
     | awk '{ c[$0]++ } END { for (t in c) printf "%06d %06d %s\n", c[t], length(t), t }' \
-    | sort -r \
+    | sort -k1,1r -k2,2r -k3,3 \
     | awk '{ print $3 }'
 }
 
@@ -150,13 +173,86 @@ extract_tokens() {
   fi
 }
 
+# Patch on stdin, one diff side ('+' or '-') -> normalized changed lines on
+# stdout. Normalization (the containment proxy): strip the +/- prefix, trim
+# trailing whitespace, drop empty lines. Per-file "+++ "/"--- " headers are
+# skipped; all other non-diff lines do not start with +/-.
+side_lines() {
+  local sign=$1
+  awk -v s="$sign" '
+    BEGIN { hdr = s s s " " }
+    index($0, hdr) == 1 { next }
+    substr($0, 1, 1) == s {
+      line = substr($0, 2)
+      sub(/[ \t\r]*$/, "", line)
+      if (line != "") print line
+    }
+  '
+}
+
+# multiset_subset <candidate-lines> <container-lines>
+# True iff every line of <candidate-lines> (counted with multiplicity) is
+# present in <container-lines>. Both arguments are newline-separated lists
+# of already-normalized lines; empty arguments are trivially contained.
+multiset_subset() {
+  local -A need=()
+  local line remaining=0 k
+  while IFS= read -r line; do
+    if [[ -n $line ]]; then
+      need[$line]=$(( ${need[$line]:-0} + 1 ))
+    fi
+  done <<<"$1"
+  while IFS= read -r line; do
+    if [[ -n $line ]] && [[ -n ${need[$line]:-} ]] && (( need[$line] > 0 )); then
+      need[$line]=$(( need[$line] - 1 ))
+    fi
+  done <<<"$2"
+  for k in ${!need[@]+"${!need[@]}"}; do
+    if (( need[$k] > 0 )); then remaining=1; break; fi
+  done
+  (( remaining == 0 ))
+}
+
+# Containment proof: every file the commit touched must have its changed
+# lines (added AND removed, order-insensitive, multiset semantics) present
+# in the cumulative upstream diff since the merge base. Containment — not
+# whole-file equality — is what survives a squash that folds several branch
+# commits onto one file and unrelated upstream edits to the same files.
+# Without a merge base (unrelated histories) nothing can be proven.
+# Every git call checks its exit code explicitly: this runs inside an `if`
+# condition, where the ERR trap never fires — map real failures to exit 2.
+content_contained() { # <commit> <merge-base> <upstream> <touched-file>...
+  local sha=$1 base=$2 upstream=$3
+  if [[ -z $base ]]; then
+    return 1
+  fi
+  shift 3
+  local file patch c_add c_rem u_add u_rem
+  for file in "$@"; do
+    patch=$(gitc diff-tree -p --no-commit-id --unified=0 --no-renames --root "$sha" -- "$file") \
+      || die 2 "commit diff failed for $sha -- $file"
+    c_add=$(side_lines '+' <<<"$patch")
+    c_rem=$(side_lines '-' <<<"$patch")
+    patch=$(gitc diff --no-color --unified=0 "$base" "$upstream" -- "$file") \
+      || die 2 "upstream diff failed for $base..$upstream -- $file"
+    u_add=$(side_lines '+' <<<"$patch")
+    u_rem=$(side_lines '-' <<<"$patch")
+    if ! multiset_subset "$c_add" "$u_add" || ! multiset_subset "$c_rem" "$u_rem"; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 FOUND_SHA=''
 FOUND_SHORT=''
 
 # On success (content ported) set FOUND_SHA/FOUND_SHORT and return 0.
-# Return 1 when the commit is unverifiable or no counterpart proves the port.
+# Return 1 when the commit is unverifiable or its content is not contained
+# in the upstream state. Runs inside an `if` condition, so every git call
+# maps real failures to exit 2 explicitly — the ERR trap never fires here.
 find_counterpart() {
-  local sha=$1 upstream=$2
+  local sha=$1 base=$2 upstream=$3
   local subject branch_norm
   subject=$(gitc log -1 --format=%s "$sha") || die 2 "cannot read subject of $sha"
   branch_norm=$(normalize_subject "$subject")
@@ -164,8 +260,13 @@ find_counterpart() {
   local numstat
   numstat=$(gitc diff-tree --no-commit-id --numstat -r --no-renames --root "$sha") \
     || die 2 "diff-tree --numstat failed for $sha"
+  local names
+  names=$(gitc diff-tree --no-commit-id --name-only -r --no-renames --root "$sha") \
+    || die 2 "diff-tree failed for $sha"
   local -a files=()
-  mapfile -t files < <(gitc diff-tree --no-commit-id --name-only -r --no-renames --root "$sha")
+  if [[ -n $names ]]; then
+    mapfile -t files <<<"$names"
+  fi
   if (( ${#files[@]} == 0 )); then
     return 1                    # empty commit: nothing to verify
   fi
@@ -190,18 +291,25 @@ find_counterpart() {
     return 1                    # no signature token: unverifiable
   fi
 
-  local tok csha csubj cand_norm
+  # First subject-matched pickaxe candidate anchors the report; the
+  # containment proof is candidate-independent, so it runs once.
+  local tok csha csubj cand_norm candidates
   for tok in ${tokens[@]+"${tokens[@]}"}; do
+    candidates=$(gitc log "$upstream" --format='%H%x09%s' -S "$tok" -- "$keyfile") \
+      || die 2 "pickaxe failed for token $tok in $keyfile"
     while IFS=$'\t' read -r csha csubj; do
       if [[ -z ${csha:-} ]]; then continue; fi
       cand_norm=$(normalize_subject "$csubj")
-      if ! subject_matches "$branch_norm" "$cand_norm"; then continue; fi
-      if gitc diff --quiet "$sha" "$csha" -- "${files[@]}"; then
+      if subject_matches "$branch_norm" "$cand_norm"; then
         FOUND_SHA=$csha
-        FOUND_SHORT=$(gitc rev-parse --short "$csha")
-        return 0
+        FOUND_SHORT=$(gitc rev-parse --short "$csha") \
+          || die 2 "rev-parse failed for $csha"
+        if content_contained "$sha" "$base" "$upstream" "${files[@]}"; then
+          return 0
+        fi
+        return 1
       fi
-    done < <(gitc log "$upstream" --format='%H%x09%s' -S "$tok" -- "$keyfile")
+    done <<<"$candidates"
   done
   return 1
 }
@@ -235,6 +343,20 @@ EOF
     mapfile -t shas <<<"$list"
   fi
 
+  # Merge base for the cumulative upstream diff; explicit rc mapping: 1 =
+  # no common ancestor (nothing can be proven contained -> all MISSING),
+  # anything worse is a git failure -> exit 2.
+  local merge_base='' mb_rc=0
+  if (( ${#shas[@]} > 0 )); then
+    merge_base=$(gitc merge-base "$upstream" "$target") || mb_rc=$?
+    if (( mb_rc > 1 )); then
+      die 2 "merge-base failed for $upstream and $target (exit $mb_rc)"
+    fi
+    if (( mb_rc == 1 )); then
+      merge_base=''
+    fi
+  fi
+
   local total=0 merged=0 sha short subject verdict
   for sha in ${shas[@]+"${shas[@]}"}; do
     total=$(( total + 1 ))
@@ -243,7 +365,7 @@ EOF
     FOUND_SHA=''
     FOUND_SHORT=''
     verdict=MISSING
-    if find_counterpart "$sha" "$upstream"; then
+    if find_counterpart "$sha" "$merge_base" "$upstream"; then
       merged=$(( merged + 1 ))
       verdict="MERGED as ${FOUND_SHORT}"
     fi
