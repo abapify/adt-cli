@@ -20,6 +20,7 @@ import { isoToSapLang, sapLangToIso } from '../lang';
 import { buildDD02V, buildDD03P } from '../cds-to-abapgit';
 import type { TypeResolver, ResolvedType } from '../cds-to-abapgit';
 import { formatAbapGitXml } from '../xml-format';
+import { decodeXmlCharReference } from '../xml-char-reference';
 
 const XML_NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
@@ -29,49 +30,12 @@ const XML_NAMED_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-/** XML 1.0 `Char` production as the allowed inclusive code point ranges. */
-const XML_CHAR_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x9, 0xa],
-  [0xd, 0xd],
-  [0x20, 0xd7ff],
-  [0xe000, 0xfffd],
-  [0x10000, 0x10ffff],
-];
-
-/**
- * True when the code point is an XML 1.0 `Char` worth decoding. Forbidden
- * code points (control characters other than tab/LF/CR, surrogates,
- * noncharacters such as U+FFFE/U+FFFF) stay undecoded so the raw reference
- * survives verbatim and re-serializes as valid escaped text.
- */
-function isXmlCharCode(code: number): boolean {
-  return (
-    Number.isInteger(code) &&
-    XML_CHAR_RANGES.some(([min, max]) => code >= min && code <= max)
-  );
-}
-
-/**
- * Decoded text of a numeric reference, `undefined` when the code point is not
- * an XML `Char`: zero, surrogate code points and anything above `0x10ffff`
- * stay undecoded so the raw reference survives verbatim instead of letting
- * `String.fromCodePoint` throw. Mirrors the tpool.ts decoder semantics.
- */
-function decodedReference(decimal?: string, hex?: string): string | undefined {
-  const code =
-    decimal !== undefined
-      ? Number.parseInt(decimal, 10)
-      : Number.parseInt(hex ?? '', 16);
-  if (!isXmlCharCode(code)) return undefined;
-  return String.fromCodePoint(code);
-}
-
 function decodeXmlEntities(text: string): string {
   return text.replace(
     /&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/g,
     (match, decimal, hex, name) =>
       decimal !== undefined || hex !== undefined
-        ? (decodedReference(decimal, hex) ?? match)
+        ? (decodeXmlCharReference({ decimal, hex }) ?? match)
         : (XML_NAMED_ENTITIES[name] ?? match),
   );
 }
