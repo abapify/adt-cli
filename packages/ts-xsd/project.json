@@ -7,14 +7,14 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "npx tsx --test tests/**/*.test.ts",
+        "command": "find tests -name '*.test.ts' -print0 | sort -z | xargs -0 npx tsx --test",
         "cwd": "{projectRoot}"
       }
     },
     "test:coverage": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "npx tsx --test --experimental-test-coverage --test-coverage-exclude='**/types.ts' --test-coverage-exclude='tests/**' tests/**/*.test.ts",
+        "command": "find tests -name '*.test.ts' -print0 | sort -z | xargs -0 npx tsx --test --experimental-test-coverage --test-coverage-exclude='**/types.ts' --test-coverage-exclude='tests/**'",
         "cwd": "{projectRoot}"
       }
     },
