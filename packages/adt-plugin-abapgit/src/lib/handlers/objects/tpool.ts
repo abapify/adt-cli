@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { FormatMaterializationError } from '@abapify/adt-plugin';
 import { clas, prog } from '../../../schemas/generated';
+import { decodeXmlCharReference } from '../xml-char-reference';
 
 /** One legacy abapGit TPOOL entry (`zif_abapgit_lang_definitions=>ty_tpool`). */
 export interface ProgTpoolItem {
@@ -408,42 +409,6 @@ const NAMED_XML_ENTITIES: Record<string, string> = {
 const XML_ENTITY_PATTERN =
   /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g;
 
-/** XML 1.0 `Char` production as the allowed inclusive code point ranges. */
-const XML_CHAR_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x9, 0xa],
-  [0xd, 0xd],
-  [0x20, 0xd7ff],
-  [0xe000, 0xfffd],
-  [0x10000, 0x10ffff],
-];
-
-/**
- * True when the code point is an XML 1.0 `Char` worth decoding. Forbidden
- * code points (control characters other than tab/LF/CR, surrogates,
- * noncharacters such as U+FFFE/U+FFFF) stay undecoded so the raw reference
- * survives verbatim and re-serializes as valid escaped text.
- */
-function isXmlCharCode(code: number): boolean {
-  return (
-    Number.isInteger(code) &&
-    XML_CHAR_RANGES.some(([min, max]) => code >= min && code <= max)
-  );
-}
-
-/**
- * Decoded text of a numeric reference, `undefined` when the code point is
- * not an XML `Char`: zero, surrogate code points and anything above
- * `0x10ffff` stay undecoded so the raw reference survives verbatim.
- */
-function decodedReference(
-  hex: string | undefined,
-  dec: string | undefined,
-): string | undefined {
-  const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
-  if (!isXmlCharCode(code)) return undefined;
-  return String.fromCodePoint(code);
-}
-
 /**
  * Decode the XML entities the serializer escapes in one single pass, so
  * decoded output is never decoded again (`&#x26;#65;` stays `&#65;`, not
@@ -456,7 +421,7 @@ function decodeXmlEntities(text: string): string {
     (match: string, hex: string, dec: string, named: string) =>
       named !== undefined
         ? (NAMED_XML_ENTITIES[named] ?? match)
-        : (decodedReference(hex, dec) ?? match),
+        : (decodeXmlCharReference({ hex, decimal: dec }) ?? match),
   );
 }
 
