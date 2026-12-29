@@ -28,6 +28,7 @@ import {
 } from './objects/repository/fugr';
 import { resolveClassComponentOwnerName } from './objects/cts/transport-object-owner';
 import { parseDmeeObjectName } from './objects/repository/dmee';
+import { ddicUriSubtype } from './ddic-uri-subtype';
 import {
   resolveTransportObjects,
   type ResolvedTransportObjects,
@@ -222,6 +223,27 @@ export interface TransportSourceManifestEntry extends TransportSourceVersionSele
   sourceTransport: string;
 }
 
+/**
+ * A discovered source component proven absent at the requested scope
+ * boundary. Deliberately distinct from a missing manifest entry, which only
+ * means "not selected": absence evidence lets historical checkouts drop
+ * files and saved selections a later transport created instead of carrying
+ * them forward as unselected companions.
+ */
+export interface TransportSourceManifestAbsentComponent {
+  object: TransportSourceManifestObject;
+  /**
+   * The repository owner when it differs from the CTS row — a class that
+   * arrived as a method-level LIMU row reports absence on that raw row and
+   * carries its R3TR CLAS owner here, mirroring manifest entries.
+   */
+  repositoryObject?: TransportSourceManifestObject;
+  component: TransportSourceManifestComponent;
+  sourceTransport: string;
+  /** Why absence is proven at the scope boundary. */
+  reason: 'created-after-scope';
+}
+
 export interface TransportObjectInventoryEntry {
   pgmid: string;
   type: string;
@@ -265,6 +287,13 @@ export interface TransportSourceManifest {
    */
   inventoryResolutions?: TransportInventoryResolution[];
   entries: TransportSourceManifestEntry[];
+  /**
+   * Components proven absent at the requested scope boundary. Omitted when
+   * empty. Unlike a missing entry (which conflates "not selected" with "no
+   * evidence"), each row proves the component did not exist at the boundary,
+   * so callers may drop stale files and saved selections for it.
+   */
+  absentComponents?: TransportSourceManifestAbsentComponent[];
 }
 
 export interface BuildTransportSourceManifestOptions {
@@ -1417,6 +1446,18 @@ interface DeferredComponentSelection {
 }
 
 /**
+ * Per-component manifest outcome for one deferred component. `selected`
+ * emits a manifest entry; `absent` records proven absence at the requested
+ * scope boundary; `unselected` keeps the silent omission for feeds that
+ * prove nothing either way (a missing entry stays "not selected", never
+ * "proven absent").
+ */
+type ComponentSelectionResolution =
+  | { kind: 'selected'; selection: TransportSourceVersionSelection }
+  | { kind: 'absent'; reason: 'created-after-scope' }
+  | { kind: 'unselected' };
+
+/**
  * Class-companion includes whose every immutable version was first created
  * strictly after the sibling in-scope head bound did not exist during the
  * requested scope: omitting them is exact. `main` never qualifies — a
@@ -1436,17 +1477,18 @@ function companionIncludeCreatedAfterScope(
 }
 
 /**
- * Resolve the manifest selection for one deferred component. Sibling
+ * Resolve the manifest outcome for one deferred component. Sibling
  * components that proved in-scope boundaries (`derived`) bound a retry for
- * scope-missing components of the same repository object. Returns undefined
- * for an untouched empty companion include of a class, and for a class
- * companion include whose every version postdates the sibling in-scope head:
+ * scope-missing components of the same repository object. An untouched
+ * empty companion include of a class resolves to `unselected` (silent
+ * omission, no evidence either way), and a class companion include whose
+ * every version postdates the sibling in-scope head resolves to `absent`:
  * the optional include did not exist during the requested scope and carries
- * no historical source, so it is omitted instead of reported as a bogus
- * scope-missing omission. The `main` component and non-class objects keep
- * the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING` omission so the
- * flow unavailable-main companion guard stays intact, and non-empty feeds
- * that violate the derived bounds stay explicit omissions.
+ * no historical source, so it is reported as proven absence instead of a
+ * bogus scope-missing omission. The `main` component and non-class objects
+ * keep the fail-closed `SOURCE_HISTORY_SCOPE_VERSION_MISSING` omission so
+ * the flow unavailable-main companion guard stays intact, and non-empty
+ * feeds that violate the derived bounds stay explicit omissions.
  */
 function resolveComponentSelection(
   candidate: DeferredComponentSelection,
@@ -1454,7 +1496,7 @@ function resolveComponentSelection(
   scopeTransportNumbers: readonly string[],
   isDeleted: boolean,
   derived: DerivedScopeBoundary | undefined,
-): TransportSourceVersionSelection | undefined {
+): ComponentSelectionResolution {
   if (
     derived === undefined ||
     repositoryType === 'PROG/PX' ||
@@ -1462,17 +1504,19 @@ function resolveComponentSelection(
     candidate.selection.diagnostic?.code !==
       'SOURCE_HISTORY_SCOPE_VERSION_MISSING'
   ) {
-    return candidate.selection;
+    return { kind: 'selected', selection: candidate.selection };
   }
   // An empty feed with proven in-scope sibling boundaries is evidence the
-  // optional companion include was never edited — not a scope gap. `main`
-  // stays an explicit omission so a headless class can never materialize.
+  // optional companion include was never edited — not a scope gap, and not
+  // proof of absence either: an unversioned companion may still exist. It
+  // stays a silent "not selected" omission. `main` keeps an explicit
+  // omission so a headless class can never materialize.
   if (
     repositoryType === 'CLAS' &&
     candidate.publicComponent.id !== 'main' &&
     candidate.versions.length === 0
   ) {
-    return undefined;
+    return { kind: 'unselected' };
   }
   if (
     repositoryType === 'CLAS' &&
@@ -1483,14 +1527,21 @@ function resolveComponentSelection(
       derived.newestInScopeMs,
     )
   ) {
-    return undefined;
+    // Every immutable version was first created strictly after the sibling
+    // in-scope head bound: the component did not exist during the requested
+    // scope. This is proven absence, reported as evidence instead of a
+    // silent omission so historical checkouts can drop stale companions.
+    return { kind: 'absent', reason: 'created-after-scope' };
   }
-  return selectTransportSourceVersions(
-    candidate.versions,
-    scopeTransportNumbers,
-    isDeleted,
-    derived,
-  );
+  return {
+    kind: 'selected',
+    selection: selectTransportSourceVersions(
+      candidate.versions,
+      scopeTransportNumbers,
+      isDeleted,
+      derived,
+    ),
+  };
 }
 
 /**
@@ -3194,11 +3245,6 @@ const DDIC_LIMU_URI_PREFIXES = new Map<string, readonly string[]>([
 
 /** The TABL subtype implied by a DDIC URI collection: tables → `TABL/DT`,
  * structures → `TABL/DS`; the technical-settings collection implies none. */
-function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
-  if (uriPath.startsWith('/sap/bc/adt/ddic/tables/')) return 'TABL/DT';
-  if (uriPath.startsWith('/sap/bc/adt/ddic/structures/')) return 'TABL/DS';
-  return undefined;
-}
 
 /** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
  * closed instead of guessing. */
@@ -3678,6 +3724,9 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
   selector?: TransportObjectSelector,
   deferredSubtypeDiscovery = false,
+  /** Collector for components proven absent at the scope boundary; the
+   * builder appends evidence rows instead of silently dropping them. */
+  absentComponents: TransportSourceManifestAbsentComponent[] = [],
 ): Promise<TransportSourceManifestEntry[]> {
   const baseIdentity: TransportSourceManifestObject = {
     pgmid: original.pgmid,
@@ -4017,7 +4066,7 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
   const objectDerived = siblingScopeBoundsFromVersions(inScopeVersions);
   const repositoryType = repository.type.trim().toUpperCase();
   for (const candidate of deferred) {
-    const selection = resolveComponentSelection(
+    const resolution = resolveComponentSelection(
       candidate,
       repositoryType,
       scopeTransportNumbers,
@@ -4030,14 +4079,43 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
           ? fugrSiblingBounds
           : undefined),
     );
-    if (selection === undefined) continue;
+    if (resolution.kind === 'unselected') continue;
+    if (resolution.kind === 'absent') {
+      // Mirror the entries: the raw CTS row stays on `object` and the
+      // repository owner rides `repositoryObject` when it differs, so a
+      // class arriving as a method-level LIMU row carries its owner with
+      // the proven-absence evidence.
+      const hasRepositoryOwner =
+        repository.pgmid !== identity.pgmid ||
+        repository.type !== identity.type ||
+        repository.name !== identity.name;
+      absentComponents.push({
+        object: identity,
+        ...(hasRepositoryOwner
+          ? {
+              repositoryObject: {
+                pgmid: repository.pgmid,
+                type: repository.functionGroupName ? 'FUGR' : repository.type,
+                name: repository.name,
+                ...(discovery.object.packageName
+                  ? { packageName: discovery.object.packageName }
+                  : {}),
+              },
+            }
+          : {}),
+        component: candidate.publicComponent,
+        sourceTransport,
+        reason: resolution.reason,
+      });
+      continue;
+    }
     entries.push(
       withRepositoryOwner(
         {
           object: identity,
           component: candidate.publicComponent,
           sourceTransport,
-          ...selection,
+          ...resolution.selection,
         },
         discovery.object.packageName,
       ),
@@ -4129,6 +4207,9 @@ async function buildEntriesForRepositoryObject(
   versionsMemo?: Map<string, Promise<SourceVersionRef[]>>,
   selector?: TransportObjectSelector,
   deferredSubtypeDiscovery = false,
+  /** Collector for components proven absent at the scope boundary; the
+   * builder appends evidence rows instead of silently dropping them. */
+  absentComponents: TransportSourceManifestAbsentComponent[] = [],
 ): Promise<TransportSourceManifestEntry[]> {
   if (mainObjectType(repository.type) === 'ENHO') {
     return buildEnhoObjectEntries(
@@ -4148,6 +4229,7 @@ async function buildEntriesForRepositoryObject(
     versionsMemo,
     selector,
     deferredSubtypeDiscovery,
+    absentComponents,
   );
 }
 
@@ -4411,6 +4493,10 @@ export async function buildTransportSourceManifest(
   // fetch the same feed twice over HTTP.
   const versionsMemo = new Map<string, Promise<SourceVersionRef[]>>();
 
+  // Components proven absent at the requested scope boundary, collected
+  // across every selected repository object and reported on the manifest.
+  const absentComponents: TransportSourceManifestAbsentComponent[] = [];
+
   // Co-imported FUGR/FF function modules prove the in-scope version bounds
   // an R3TR FUGR group's main feed derives from (CTS edits the modules, not
   // the group main program). Groups without co-imported exact siblings stay
@@ -4439,6 +4525,7 @@ export async function buildTransportSourceManifest(
         options.selector,
         deferredSubtypeSelections.has(original.key) &&
           !ordinarySelectorMatchKeys.has(repositoryOwnerKey(repository)),
+        absentComponents,
       ),
   );
 
@@ -4492,5 +4579,19 @@ export async function buildTransportSourceManifest(
         compareText([left.object.name, right.object.name]),
     ),
     entries: perObjectEntries.flat(),
+    // Deterministic absence order: the collector is filled by concurrent
+    // object builders, so the report sorts like the inventory audit list.
+    ...(absentComponents.length > 0
+      ? {
+          absentComponents: absentComponents.sort(
+            (left, right) =>
+              compareText([left.sourceTransport, right.sourceTransport]) ||
+              compareText([left.object.pgmid, right.object.pgmid]) ||
+              compareText([left.object.type, right.object.type]) ||
+              compareText([left.object.name, right.object.name]) ||
+              compareText([left.component.id, right.component.id]),
+          ),
+        }
+      : {}),
   };
 }

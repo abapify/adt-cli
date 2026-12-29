@@ -49,6 +49,14 @@ async function fixture(name = 'ZCL_DEMO') {
   let selected = [...components];
   let deleted: string[] = [];
   let added: string[] = [];
+  /** Components the mock manifest proves absent at the scope boundary. */
+  let absent: string[] = [];
+  /**
+   * Report entries and absence on a method-level LIMU row (with the R3TR
+   * CLAS owner as repositoryObject on entries) instead of the direct row —
+   * a class can arrive in the transport as method-level entries only.
+   */
+  let limuRows = false;
   let mode: 'base' | 'head' = 'head';
   let packagePath = ['ZROOT'];
   let transport = 'DEVK900101';
@@ -79,6 +87,14 @@ async function fixture(name = 'ZCL_DEMO') {
       name,
       packageName: packagePath.at(-1)!,
     };
+    // SAP method-level CTS row: the class name padded to 30 chars plus the
+    // method name; the repository owner is the R3TR CLAS identity.
+    const limuRow = {
+      pgmid: 'LIMU',
+      type: 'METH',
+      name: `${name.padEnd(30)}GET_ITEMS`,
+      packageName: packagePath.at(-1)!,
+    };
     const inventory = [
       {
         pgmid: 'R3TR',
@@ -100,8 +116,22 @@ async function fixture(name = 'ZCL_DEMO') {
           sourceTransport: transport,
         },
       ],
+      ...(absent.length > 0
+        ? {
+            absentComponents: absent.map((component) => ({
+              // The LIMU shape carries no repositoryObject: flow must
+              // resolve the owner through the raw CTS row a group entry
+              // carries.
+              object: limuRows ? limuRow : identity,
+              component: { id: component },
+              sourceTransport: transport,
+              reason: 'created-after-scope' as const,
+            })),
+          }
+        : {}),
       entries: selected.map((component) => ({
-        object: identity,
+        object: limuRows ? limuRow : identity,
+        ...(limuRows ? { repositoryObject: identity } : {}),
         component: { id: component },
         sourceTransport: transport,
         changeKind: deleted.includes(component)
@@ -205,6 +235,12 @@ async function fixture(name = 'ZCL_DEMO') {
     checkout,
     oldSources,
     main,
+    setAbsent: (components: string[]) => {
+      absent = components;
+    },
+    setLimuRows: (value: boolean) => {
+      limuRows = value;
+    },
   };
 }
 
@@ -336,6 +372,81 @@ describe('class component preservation in an existing repository', () => {
       f.oldSources['definitions'],
     );
   });
+
+  it.each([false, true])(
+    'drops a companion proven absent at the scope boundary instead of preserving it (indexed=%s)',
+    async (indexed) => {
+      // The later transport created and indexed the implementations include;
+      // checking out the earlier scope proves the include did not exist at
+      // that boundary, so its stale file and saved selection must go.
+      const f = await fixture();
+      await f.seed(indexed);
+      f.setAbsent(['implementations']);
+      const result = await f.checkout(['main']);
+      await expect(readFile(f.file('implementations'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      expect(result.removed).toContain('src/zcl_demo.clas.locals_imp.abap');
+      // Unselected companions without absence proof keep their preservation.
+      for (const component of ['definitions', 'macros', 'testclasses'])
+        expect(await readFile(f.file(component), 'utf8')).toBe(
+          f.oldSources[component],
+        );
+      const descriptor = JSON.parse(
+        await readFile(
+          join(
+            f.root,
+            result.descriptors.find((path) => path.endsWith('.clas.adt.json'))!,
+          ),
+          'utf8',
+        ),
+      );
+      expect(
+        descriptor.selections.some(
+          (selection: { component: string }) =>
+            selection.component === 'implementations',
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([false, true])(
+    'carries proven absence for a class arriving through method-level LIMU rows (indexed=%s)',
+    async (indexed) => {
+      // A class can enter a transport as method-level LIMU entries only: the
+      // manifest then reports absence on the raw LIMU/METH row while groups
+      // key on the R3TR CLAS owner. The evidence must attach the same way —
+      // the stale companion file and its saved selection still go.
+      const f = await fixture();
+      await f.seed(indexed);
+      f.setLimuRows(true);
+      f.setAbsent(['implementations']);
+      const result = await f.checkout(['main']);
+      await expect(readFile(f.file('implementations'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      expect(result.removed).toContain('src/zcl_demo.clas.locals_imp.abap');
+      for (const component of ['definitions', 'macros', 'testclasses'])
+        expect(await readFile(f.file(component), 'utf8')).toBe(
+          f.oldSources[component],
+        );
+      const descriptor = JSON.parse(
+        await readFile(
+          join(
+            f.root,
+            result.descriptors.find((path) => path.endsWith('.clas.adt.json'))!,
+          ),
+          'utf8',
+        ),
+      );
+      expect(
+        descriptor.selections.some(
+          (selection: { component: string }) =>
+            selection.component === 'implementations',
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('rejects an indexed symlink before copying its target into a relocated class', async () => {
     const f = await fixture();

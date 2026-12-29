@@ -16,6 +16,8 @@ import {
 
 type KtdDocumentLike = {
   name: string;
+  /** ADK-loaded payload carrier; `unwrapData` reads the KTD fields from it. */
+  dataSync?: unknown;
   description?: string;
   masterLanguage?: string;
   responsible?: string;

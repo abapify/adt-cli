@@ -11,6 +11,7 @@ import {
 } from '@abapify/adk';
 import type {
   TransportSourceManifest,
+  TransportSourceManifestAbsentComponent,
   TransportSourceManifestEntry,
   TransportSourceManifestObject,
 } from '@abapify/adk';
@@ -476,7 +477,17 @@ function selectedVersion(
 interface IdentityGroup {
   identity: FlowObjectIdentity;
   entries: TransportSourceManifestEntry[];
+  /**
+   * Components proven absent at the requested scope boundary for this
+   * object: they must never be preserved from a previous checkout, because
+   * the proof says the component did not exist there (a later transport
+   * created it). Distinct from merely unselected components.
+   */
+  absentComponents: ReadonlySet<string>;
 }
+
+/** Shared empty absence set: most objects prove no component absent. */
+const NO_ABSENT_COMPONENTS: ReadonlySet<string> = new Set();
 
 function groupByCanonicalIdentity(
   entries: readonly TransportSourceManifestEntry[],
@@ -488,7 +499,11 @@ function groupByCanonicalIdentity(
       materializedObject(entry),
       config,
     );
-    const group = grouped.get(identity.canonical) ?? { identity, entries: [] };
+    const group = grouped.get(identity.canonical) ?? {
+      identity,
+      entries: [],
+      absentComponents: NO_ABSENT_COMPONENTS,
+    };
     group.entries.push(entry);
     // Preserve the more specific ADT subtype when any entry in the group
     // carries one (e.g. 'PROG/I' wins over undefined) so loadObject routes
@@ -970,10 +985,7 @@ async function reuseIndexedGroup(
 
 interface ProcessGroupContext {
   root: string;
-  group: {
-    identity: FlowObjectIdentity;
-    entries: TransportSourceManifestEntry[];
-  };
+  group: IdentityGroup;
   mode: 'base' | 'head';
   /** Partial checkouts record deterministic format omissions instead of failing. */
   partial: boolean;
@@ -1265,6 +1277,10 @@ async function buildResultFromMaterializedFiles(
     selectedComponents: new Set(
       group.entries.map((entry) => entry.component.id),
     ),
+    // Proven-absent components must not ride the preservation path: the
+    // manifest proved they did not exist at this boundary, so their stale
+    // files and saved selections are dropped instead of carried forward.
+    absentComponents: group.absentComponents,
     existingPaths: pending.ownedPaths,
     files: [...materializedFiles],
     previous: pending.previous,
@@ -2508,6 +2524,97 @@ function prepareGroups(
   return groups;
 }
 
+/**
+ * Resolve the group canonical one absence row belongs to. Prefer the
+ * repository owner when the manifest reports one (`repositoryObject`, the
+ * method-level LIMU shape); otherwise resolve through the raw CTS row a
+ * group entry carries. Returns undefined when no group owns the row.
+ */
+function absentRowGroupCanonical(
+  absent: TransportSourceManifestAbsentComponent,
+  config: FlowConfig,
+  groupCanicals: ReadonlySet<string>,
+  groupByRawRow: ReadonlyMap<string, string>,
+): string | undefined {
+  const owner = absent.repositoryObject ?? absent.object;
+  const ownerCanonical = foldLegacyAbapGitIdentity(owner, config).canonical;
+  if (groupCanicals.has(ownerCanonical)) return ownerCanonical;
+  return groupByRawRow.get(ownerCanonical);
+}
+
+/** Raw CTS row -> owning group: method-level rows group under their
+ * repository owner, so the raw row alone never matches a group identity. */
+function rawRowGroupIndex(
+  groups: ReturnType<typeof groupEntries>,
+  config: FlowConfig,
+): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      index.set(
+        foldLegacyAbapGitIdentity(entry.object, config).canonical,
+        group.identity.canonical,
+      );
+    }
+  }
+  return index;
+}
+
+/** Group the absence rows by the canonical identity that owns them. */
+function absenceByGroup(
+  absentComponents: readonly TransportSourceManifestAbsentComponent[],
+  config: FlowConfig,
+  groupCanicals: ReadonlySet<string>,
+  groupByRawRow: ReadonlyMap<string, string>,
+): Map<string, Set<string>> {
+  const byObject = new Map<string, Set<string>>();
+  for (const absent of absentComponents) {
+    const canonical = absentRowGroupCanonical(
+      absent,
+      config,
+      groupCanicals,
+      groupByRawRow,
+    );
+    if (canonical === undefined) continue;
+    const components = byObject.get(canonical) ?? new Set<string>();
+    components.add(absent.component.id);
+    byObject.set(canonical, components);
+  }
+  return byObject;
+}
+
+/**
+ * Attach proven component-absence evidence to the group that owns it. The
+ * manifest reports absence per CTS row; groups key on the folded canonical
+ * identity of the repository owner. A class can arrive as a method-level
+ * LIMU row: its absence evidence names the raw row on `object` and the
+ * R3TR CLAS owner on `repositoryObject` (mirroring entries), so resolve the
+ * owner first; rows without a repository owner resolve through the raw CTS
+ * row a group entry carries.
+ */
+function attachProvenAbsentComponents(
+  groups: ReturnType<typeof groupEntries>,
+  absentComponents:
+    readonly TransportSourceManifestAbsentComponent[] | undefined,
+  config: FlowConfig,
+): void {
+  if (!absentComponents?.length) return;
+  const groupCanicals = new Set(
+    groups.map((group) => group.identity.canonical),
+  );
+  const groupByRawRow = rawRowGroupIndex(groups, config);
+  const byObject = absenceByGroup(
+    absentComponents,
+    config,
+    groupCanicals,
+    groupByRawRow,
+  );
+  for (const group of groups) {
+    const components = byObject.get(group.identity.canonical);
+    if (components) group.absentComponents = components;
+  }
+}
+
 function inexactEntries(
   entries: readonly TransportSourceManifestEntry[],
   partial: boolean,
@@ -2843,6 +2950,7 @@ async function buildManifestAndGroups(
     ctx.dependencies.format,
   );
   const groups = prepareGroups(guarded.entries, ctx.mode, ctx.config);
+  attachProvenAbsentComponents(groups, manifest.absentComponents, ctx.config);
 
   return {
     manifest,

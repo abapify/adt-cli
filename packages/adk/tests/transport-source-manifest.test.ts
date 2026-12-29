@@ -7196,7 +7196,7 @@ describe('buildTransportSourceManifest', () => {
     }
   });
 
-  it('keeps a deleted bare R3TR TABL row authoritative while adopting the LIMU TABD TABL/DS subtype in both orders', async () => {
+  it('fails closed when a direct TABL row URI contradicts a same-name TABD TABL/DS leaf in both orders', async () => {
     const direct = transportObject({
       name: 'ZTAB_ITEMS',
       type: 'TABL',
@@ -7214,17 +7214,14 @@ describe('buildTransportSourceManifest', () => {
       factoryName: 'ZTAB_ITEMS',
       metadata: rootSourceMetadata(),
     });
-    const head = version('00002', 0, ['DEVK900101']);
-    const base = version('00001', 1, ['DEVK800001']);
 
     for (const rows of [
       [direct, leaf],
       [leaf, direct],
     ]) {
       mockResolution([...rows], ['DEVK900101'], ['DEVK900101']);
-      const { ctx } = contextWithVersions(
-        vi.fn().mockResolvedValue([head, base]),
-      );
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
 
       const manifest = await buildTransportSourceManifest(
         ['DEVK900101'],
@@ -7232,27 +7229,198 @@ describe('buildTransportSourceManifest', () => {
         ctx,
       );
 
-      expect(
-        manifest.inventoryResolutions?.map((resolution) =>
-          resolution.outcome === 'resolved'
-            ? resolution.repositoryObject.type
-            : resolution.object.type,
-        ),
-      ).toEqual(['TABL/DS', 'TABL/DS']);
+      // The direct row's URI names the table model while the leaf names the
+      // structure model: the contradiction is reported fail-closed instead
+      // of silently retyping the direct row to TABL/DS. Discovery never
+      // asks for the wrong model because it never runs at all.
       expect(manifest.entries).toHaveLength(1);
-      // The direct row stays authoritative — including its deletion
-      // evidence — while adopting the leaf's explicit TABL/DS subtype.
       expect(manifest.entries[0]).toMatchObject({
         object: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
-        repositoryObject: {
-          pgmid: 'R3TR',
-          type: 'TABL/DS',
-          name: 'ZTAB_ITEMS',
-        },
-        changeKind: 'deleted',
-        exact: true,
+        component: { id: 'object' },
+        changeKind: 'ambiguous',
+        exact: false,
       });
+      const diagnostic = manifest.entries[0]?.diagnostic;
+      if (!isRepositoryObjectSubtypeConflictDiagnostic(diagnostic)) {
+        throw new Error(
+          'Expected a public repository subtype-conflict diagnostic.',
+        );
+      }
+      expect(diagnostic.details).toEqual({
+        object: 'R3TR/TABL/ZTAB_ITEMS',
+        subtypes: ['TABL/DS', 'TABL/DT'],
+      });
+      // Deletion evidence stays attached to the direct row through the
+      // conflict representative.
+      expect(manifest.entries[0]?.changeKind).toBe('ambiguous');
+      // The audit list keeps each row's own resolved type — the two
+      // contradicting subtypes stay visible for triage, in encounter order.
+      expect(
+        manifest.inventoryResolutions
+          ?.map((resolution) =>
+            resolution.outcome === 'resolved'
+              ? resolution.repositoryObject.type
+              : resolution.object.type,
+          )
+          .sort(),
+      ).toEqual(['TABL', 'TABL/DS']);
+      // No discovery, no version feed fetch: the contradiction resolves
+      // before any endpoint is asked for a model.
+      expect(listVersions).not.toHaveBeenCalled();
     }
+  });
+
+  it('keeps subtype adoption when the direct TABL row carries no URI subtype evidence', async () => {
+    const direct = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      deleted: true,
+      includeReferenceUri: false,
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const leaf = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABD',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([direct, leaf], ['DEVK900101'], ['DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // Without URI evidence on the direct row there is no contradiction: the
+    // leaf's explicit subtype is adopted as before, deletion evidence stays
+    // on the direct row, and the audit list reports one resolved identity.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'TABL/DS',
+        name: 'ZTAB_ITEMS',
+      },
+      changeKind: 'deleted',
+      exact: true,
+    });
+    expect(
+      manifest.inventoryResolutions?.map((resolution) =>
+        resolution.outcome === 'resolved'
+          ? resolution.repositoryObject.type
+          : resolution.object.type,
+      ),
+    ).toEqual(['TABL/DS', 'TABL/DS']);
+  });
+
+  it('keeps subtype adoption when the direct TABL row URI agrees with the leaf subtype', async () => {
+    const direct = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const leaf = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABD',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution([direct, leaf], ['DEVK900101'], ['DEVK900101']);
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    // URI and leaf agree on the structure model: the explicit subtype is
+    // adopted without a conflict, deletion evidence stays on the direct row.
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL/DS', name: 'ZTAB_ITEMS' },
+      changeKind: 'deleted',
+      exact: true,
+    });
+  });
+
+  it('keeps an agreeing TABT adoption authoritative when a contradicting TABD leaf follows it', async () => {
+    // An agreeing merge consumes the URI evidence into the adopted subtype
+    // (TABL/DT); a later contradicting TABL/DS leaf then lands in the
+    // pre-existing explicit-vs-explicit TABL same-specificity rule, which
+    // deliberately keeps the first resolved subtype instead of retyping it.
+    // The direct row stays authoritative with its deletion evidence.
+    const direct = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABL',
+      deleted: true,
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const technicalSettings = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABT',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DT',
+      objectUri: '/sap/bc/adt/ddic/tables/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    const structureLeaf = transportObject({
+      name: 'ZTAB_ITEMS',
+      type: 'TABD',
+      pgmid: 'LIMU',
+      wbtype: 'TABL/DS',
+      objectUri: '/sap/bc/adt/ddic/structures/ztab_items',
+      factoryName: 'ZTAB_ITEMS',
+      metadata: rootSourceMetadata(),
+    });
+    mockResolution(
+      [direct, technicalSettings, structureLeaf],
+      ['DEVK900101'],
+      ['DEVK900101'],
+    );
+    const head = version('00002', 0, ['DEVK900101']);
+    const base = version('00001', 1, ['DEVK800001']);
+    const { ctx } = contextWithVersions(
+      vi.fn().mockResolvedValue([head, base]),
+    );
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900101'],
+      {},
+      ctx,
+    );
+
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.entries[0]).toMatchObject({
+      object: { pgmid: 'R3TR', type: 'TABL', name: 'ZTAB_ITEMS' },
+      repositoryObject: { pgmid: 'R3TR', type: 'TABL/DT', name: 'ZTAB_ITEMS' },
+      changeKind: 'deleted',
+      exact: true,
+    });
   });
 
   it('keeps two conflicting TABL subtypes deterministic instead of overwriting one with the other', async () => {
@@ -9770,7 +9938,7 @@ async function resolveLimuReference(
     });
   });
 
-  it('omits an optional class companion include whose every version postdates the scope', async () => {
+  it('reports proven absence for a class companion include whose every version postdates the scope', async () => {
     const classObject = transportObject({
       name: 'ZCL_LATE_COMPANION',
       type: 'CLAS',
@@ -9813,12 +9981,174 @@ async function resolveLimuReference(
     expect(
       manifest.entries.find(({ component }) => component.id === 'main'),
     ).toMatchObject({ changeKind: 'modified', exact: true });
+    // The companion is not silently dropped: proven absence is reported as
+    // evidence so historical checkouts can drop its stale file and saved
+    // selection instead of preserving it as an unselected companion.
     expect(
       manifest.entries.find(
         ({ component }) => component.id === 'implementations',
       ),
     ).toBeUndefined();
     expect(manifest.entries).toHaveLength(1);
+    expect(manifest.absentComponents).toEqual([
+      {
+        object: {
+          pgmid: 'R3TR',
+          type: 'CLAS',
+          name: 'ZCL_LATE_COMPANION',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'implementations',
+          sourceUri:
+            '/sap/bc/adt/oo/classes/zcl_late_companion/includes/implementations',
+          versionsUri:
+            '/sap/bc/adt/oo/classes/zcl_late_companion/includes/implementations/versions',
+        },
+        sourceTransport: 'DEVK900002',
+        reason: 'created-after-scope',
+      },
+    ]);
+  });
+
+  it('carries proven absence for a class arriving through a method-level LIMU row', async () => {
+    const methodRow = transportObject({
+      name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+      type: 'METH',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_method',
+      factoryName: 'ZCL_LATE_METHOD',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([methodRow], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('implementations')
+        ? [
+            // The implementations include was first created in a later
+            // transport: it did not exist during the requested scope.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({
+      object: {
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+      },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: 'ZCL_LATE_METHOD',
+      },
+      changeKind: 'modified',
+      exact: true,
+    });
+    // The absence evidence names the raw method-level row and carries the
+    // R3TR CLAS owner, mirroring the entry shape, so flow can attach it to
+    // the owner group.
+    expect(manifest.absentComponents).toEqual([
+      {
+        object: {
+          pgmid: 'LIMU',
+          type: 'METH',
+          name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+          packageName: 'ZPACKAGE',
+        },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'CLAS',
+          name: 'ZCL_LATE_METHOD',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'implementations',
+          sourceUri:
+            '/sap/bc/adt/oo/classes/zcl_late_method/includes/implementations',
+          versionsUri:
+            '/sap/bc/adt/oo/classes/zcl_late_method/includes/implementations/versions',
+        },
+        sourceTransport: 'DEVK900002',
+        reason: 'created-after-scope',
+      },
+    ]);
+  });
+
+  it('keeps an untouched empty companion include unselected without absence evidence', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_NEVER_EDITED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_never_edited',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      // An empty feed proves the include was never edited — it cannot prove
+      // the include did not exist at the scope boundary, so it stays a
+      // plain "not selected" omission without absence evidence.
+      uri.includes('implementations')
+        ? []
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'modified', exact: true });
+    expect(
+      manifest.entries.find(
+        ({ component }) => component.id === 'implementations',
+      ),
+    ).toBeUndefined();
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.absentComponents).toBeUndefined();
   });
 
   it('derives a companion include created at version 00001 inside the scope onto the pre-scope sibling head', async () => {

@@ -313,6 +313,7 @@ export {
   type TransportSourceManifest,
   type TransportInventoryResolution,
   type TransportObjectInventoryEntry,
+  type TransportSourceManifestAbsentComponent,
   type TransportSourceManifestComponent,
   type TransportSourceManifestEntry,
   type TransportSourceManifestObject,

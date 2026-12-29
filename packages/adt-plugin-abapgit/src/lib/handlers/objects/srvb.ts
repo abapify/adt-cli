@@ -38,6 +38,33 @@ interface SerializeContext {
   toAbapGitXml(object: unknown): string;
 }
 
+/**
+ * Structural input the SRVB handler accepts: an ADK-loaded payload carrier
+ * (`dataSync`, unwrapped by `unwrapData`) or the flat wire object itself.
+ * Evidence fields stay `unknown` — every consumed value is validated at
+ * runtime and unmappable evidence fails closed, so the handler never trusts
+ * the wire shape (coding guidelines: no undocumented `any`).
+ */
+export interface SrvbHandlerInput {
+  name: string;
+  /** ADK-loaded payload carrier; `unwrapData` reads the fields from it. */
+  dataSync?: unknown;
+  description?: unknown;
+  originalLanguage?: unknown;
+  masterLanguage?: unknown;
+  language?: unknown;
+  abapLanguageVersion?: unknown;
+  bindingType?: unknown;
+  bindingVersion?: unknown;
+  bindingTypeCategory?: unknown;
+  binding?: {
+    type?: unknown;
+    version?: unknown;
+    category?: unknown;
+  };
+  services?: unknown;
+}
+
 /** srvb-v1.json bindingTypeCategory enum values. */
 type AffBindingTypeCategory = 'ui' | 'webApi';
 
@@ -93,18 +120,19 @@ const AFF_SERVICE_DEFINITION_MAX_LENGTH = 30;
 const AFF_SERVICE_BUILD_VERSION_MAX_LENGTH = 10;
 const SERVICE_BUILD_VERSION_PATTERN = /^[0-9]+$/;
 
-// SRVB is not derived from AdkObject — we cast to the minimal handler shape
-// via the string form of createHandler.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const serviceBindingHandler = createHandler<any, typeof srvb>('SRVB', {
+// SRVB is not derived from AdkObject: the handler declares the structural
+// wire shape it consumes instead of casting through `any`.
+export const serviceBindingHandler = createHandler<
+  SrvbHandlerInput,
+  typeof srvb
+>('SRVB', {
   schema: srvb,
   version: 'v1.0.0',
   serializer: 'LCL_OBJECT_SRVB',
   serializer_version: 'v1.0.0',
 
   toAbapGit: (raw) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const obj = unwrapData<any>(raw);
+    const obj = unwrapData<SrvbHandlerInput>(raw);
     return {
       SKEY: {
         TYPE: 'SRVB',
@@ -190,13 +218,8 @@ function bindingFieldValue(value: unknown): string | undefined {
  * BINDING values are evidenced from the loaded binding document only.
  * Never fabricate OData V4 defaults: an OData V2 / WebAPI / INA / SQL
  * binding must not serialize as `odataV4`/`4`/`odata_v4_ui`.
- *
- * TODO(adt-ubun): replace `any` with a structural binding-evidence type once
- * the SRVB wire contract exposes typed binding metadata (coding guidelines:
- * no undocumented `any`).
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function evidencedBindingValues(obj: any): Record<string, string> {
+function evidencedBindingValues(obj: SrvbHandlerInput): Record<string, string> {
   const type = bindingFieldValue(obj?.binding?.type ?? obj?.bindingType);
   const version = bindingFieldValue(
     obj?.binding?.version ?? obj?.bindingVersion,
@@ -233,8 +256,7 @@ function rejectExplicitSources(
 }
 
 function xmlSerialize(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  object: any,
+  object: SrvbHandlerInput,
   ctx: SerializeContext,
 ): Promise<SerializedFile[]> {
   const objectName = ctx.getObjectName(object);
@@ -245,14 +267,12 @@ function xmlSerialize(
 }
 
 function affSerialize(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  object: any,
+  object: SrvbHandlerInput,
   ctx: SerializeContext,
 ): Promise<SerializedFile[]> {
   // AFF filenames encode namespaced names as `(ns)name` — never the
   // legacy `#ns#` escaping that ctx.getObjectName applies.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const unwrapped = unwrapData<any>(object);
+  const unwrapped = unwrapData<SrvbHandlerInput>(object);
   const aff = affBindingEvidence(unwrapped);
   const jsonContent = buildAffJson(
     aff.description,
@@ -273,8 +293,7 @@ function affSerialize(
 }
 
 /** Collect and validate every srvb-v1.json-required AFF field, fail closed. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function affBindingEvidence(unwrapped: any): AffBindingEvidence {
+function affBindingEvidence(unwrapped: SrvbHandlerInput): AffBindingEvidence {
   return {
     description: affDescription(unwrapped),
     originalLanguage: affOriginalLanguage(unwrapped),
@@ -285,8 +304,7 @@ function affBindingEvidence(unwrapped: any): AffBindingEvidence {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function affDescription(unwrapped: any): string {
+function affDescription(unwrapped: SrvbHandlerInput): string {
   const description = String(unwrapped?.description ?? unwrapped?.name ?? '');
   if (description.length > AFF_DESCRIPTION_MAX_LENGTH) {
     return unsupportedMaterialization(
@@ -296,8 +314,7 @@ function affDescription(unwrapped: any): string {
   return description;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function affOriginalLanguage(unwrapped: any): string {
+function affOriginalLanguage(unwrapped: SrvbHandlerInput): string {
   const candidates = [
     unwrapped?.originalLanguage,
     unwrapped?.masterLanguage,
@@ -317,8 +334,9 @@ function affOriginalLanguage(unwrapped: any): string {
   return normalized;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function affAbapLanguageVersion(unwrapped: any): string | undefined {
+function affAbapLanguageVersion(
+  unwrapped: SrvbHandlerInput,
+): string | undefined {
   const raw = unwrapped?.abapLanguageVersion;
   if (raw === undefined || raw === null || String(raw).trim() === '') {
     return undefined;
@@ -338,8 +356,7 @@ function isAffAbapLanguageVersion(
   return value !== undefined && AFF_ABAP_LANGUAGE_VERSIONS.has(value);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function requireBindingType(unwrapped: any): string {
+function requireBindingType(unwrapped: SrvbHandlerInput): string {
   const value = bindingFieldValue(
     unwrapped?.binding?.type ?? unwrapped?.bindingType,
   );
@@ -356,8 +373,9 @@ function requireBindingType(unwrapped: any): string {
   return value;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function requireBindingTypeCategory(unwrapped: any): AffBindingTypeCategory {
+function requireBindingTypeCategory(
+  unwrapped: SrvbHandlerInput,
+): AffBindingTypeCategory {
   const category = normalizeBindingTypeCategory(
     unwrapped?.binding?.category ?? unwrapped?.bindingTypeCategory,
   );
