@@ -17,6 +17,15 @@ interface PreservationInput {
   identity: FlowObjectIdentity;
   format: FormatPlugin;
   selectedComponents: ReadonlySet<string>;
+  /**
+   * Components the manifest proved absent at the requested scope boundary
+   * (e.g. an include a later transport created). A missing manifest entry
+   * only means "not selected" and is preserved; proven absence is exact, so
+   * these components are never carried forward — the stale file is dropped
+   * from the desired set (reconciliation removes it) and its saved
+   * selection is not retained.
+   */
+  absentComponents?: ReadonlySet<string>;
   existingPaths: readonly string[];
   files: readonly MaterializedFormatFile[];
   previous?: ObjectDescriptor;
@@ -106,6 +115,8 @@ function unselectedTextPoolComponent(input: PreservationInput, path: string) {
  * Unselected owned source component for one existing file. Legacy folded
  * PROG owners behave like classes: only the `.prog.abap` main source is a
  * separate file, while text-pool categories ride inside `<name>.prog.xml`.
+ * Components proven absent at the scope boundary are never preserved —
+ * see `PreservationInput.absentComponents`.
  */
 function unselectedComponent(input: PreservationInput, path: string) {
   const type = identityType(input);
@@ -113,7 +124,9 @@ function unselectedComponent(input: PreservationInput, path: string) {
   if (isLegacyProgTextPoolOwner(input)) {
     return unselectedProgComponent(input, path);
   }
-  return unselectedClassComponent(input, path);
+  const component = unselectedClassComponent(input, path);
+  if (component === undefined) return undefined;
+  return input.absentComponents?.has(component) ? undefined : component;
 }
 
 function unselectedProgComponent(input: PreservationInput, path: string) {

@@ -11,6 +11,7 @@ import {
 } from '@abapify/adk';
 import type {
   TransportSourceManifest,
+  TransportSourceManifestAbsentComponent,
   TransportSourceManifestEntry,
   TransportSourceManifestObject,
 } from '@abapify/adk';
@@ -476,7 +477,17 @@ function selectedVersion(
 interface IdentityGroup {
   identity: FlowObjectIdentity;
   entries: TransportSourceManifestEntry[];
+  /**
+   * Components proven absent at the requested scope boundary for this
+   * object: they must never be preserved from a previous checkout, because
+   * the proof says the component did not exist there (a later transport
+   * created it). Distinct from merely unselected components.
+   */
+  absentComponents: ReadonlySet<string>;
 }
+
+/** Shared empty absence set: most objects prove no component absent. */
+const NO_ABSENT_COMPONENTS: ReadonlySet<string> = new Set();
 
 function groupByCanonicalIdentity(
   entries: readonly TransportSourceManifestEntry[],
@@ -488,7 +499,11 @@ function groupByCanonicalIdentity(
       materializedObject(entry),
       config,
     );
-    const group = grouped.get(identity.canonical) ?? { identity, entries: [] };
+    const group = grouped.get(identity.canonical) ?? {
+      identity,
+      entries: [],
+      absentComponents: NO_ABSENT_COMPONENTS,
+    };
     group.entries.push(entry);
     // Preserve the more specific ADT subtype when any entry in the group
     // carries one (e.g. 'PROG/I' wins over undefined) so loadObject routes
@@ -1265,6 +1280,10 @@ async function buildResultFromMaterializedFiles(
     selectedComponents: new Set(
       group.entries.map((entry) => entry.component.id),
     ),
+    // Proven-absent components must not ride the preservation path: the
+    // manifest proved they did not exist at this boundary, so their stale
+    // files and saved selections are dropped instead of carried forward.
+    absentComponents: group.absentComponents,
     existingPaths: pending.ownedPaths,
     files: [...materializedFiles],
     previous: pending.previous,
@@ -2508,6 +2527,34 @@ function prepareGroups(
   return groups;
 }
 
+/**
+ * Attach proven component-absence evidence to the group that owns it. The
+ * manifest reports absence per CTS row; groups key on the folded canonical
+ * identity, so the rows fold the same way entries do.
+ */
+function attachProvenAbsentComponents(
+  groups: ReturnType<typeof groupEntries>,
+  absentComponents:
+    readonly TransportSourceManifestAbsentComponent[] | undefined,
+  config: FlowConfig,
+): void {
+  if (!absentComponents?.length) return;
+  const byObject = new Map<string, Set<string>>();
+  for (const absent of absentComponents) {
+    const canonical = foldLegacyAbapGitIdentity(
+      absent.object,
+      config,
+    ).canonical;
+    const components = byObject.get(canonical) ?? new Set<string>();
+    components.add(absent.component.id);
+    byObject.set(canonical, components);
+  }
+  for (const group of groups) {
+    const components = byObject.get(group.identity.canonical);
+    if (components) group.absentComponents = components;
+  }
+}
+
 function inexactEntries(
   entries: readonly TransportSourceManifestEntry[],
   partial: boolean,
@@ -2843,6 +2890,7 @@ async function buildManifestAndGroups(
     ctx.dependencies.format,
   );
   const groups = prepareGroups(guarded.entries, ctx.mode, ctx.config);
+  attachProvenAbsentComponents(groups, manifest.absentComponents, ctx.config);
 
   return {
     manifest,

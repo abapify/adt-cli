@@ -49,6 +49,8 @@ async function fixture(name = 'ZCL_DEMO') {
   let selected = [...components];
   let deleted: string[] = [];
   let added: string[] = [];
+  /** Components the mock manifest proves absent at the scope boundary. */
+  let absent: string[] = [];
   let mode: 'base' | 'head' = 'head';
   let packagePath = ['ZROOT'];
   let transport = 'DEVK900101';
@@ -100,6 +102,16 @@ async function fixture(name = 'ZCL_DEMO') {
           sourceTransport: transport,
         },
       ],
+      ...(absent.length > 0
+        ? {
+            absentComponents: absent.map((component) => ({
+              object: identity,
+              component: { id: component },
+              sourceTransport: transport,
+              reason: 'created-after-scope' as const,
+            })),
+          }
+        : {}),
       entries: selected.map((component) => ({
         object: identity,
         component: { id: component },
@@ -205,6 +217,9 @@ async function fixture(name = 'ZCL_DEMO') {
     checkout,
     oldSources,
     main,
+    setAbsent: (components: string[]) => {
+      absent = components;
+    },
   };
 }
 
@@ -336,6 +351,43 @@ describe('class component preservation in an existing repository', () => {
       f.oldSources['definitions'],
     );
   });
+
+  it.each([false, true])(
+    'drops a companion proven absent at the scope boundary instead of preserving it (indexed=%s)',
+    async (indexed) => {
+      // The later transport created and indexed the implementations include;
+      // checking out the earlier scope proves the include did not exist at
+      // that boundary, so its stale file and saved selection must go.
+      const f = await fixture();
+      await f.seed(indexed);
+      f.setAbsent(['implementations']);
+      const result = await f.checkout(['main']);
+      await expect(readFile(f.file('implementations'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      expect(result.removed).toContain('src/zcl_demo.clas.locals_imp.abap');
+      // Unselected companions without absence proof keep their preservation.
+      for (const component of ['definitions', 'macros', 'testclasses'])
+        expect(await readFile(f.file(component), 'utf8')).toBe(
+          f.oldSources[component],
+        );
+      const descriptor = JSON.parse(
+        await readFile(
+          join(
+            f.root,
+            result.descriptors.find((path) => path.endsWith('.clas.adt.json'))!,
+          ),
+          'utf8',
+        ),
+      );
+      expect(
+        descriptor.selections.some(
+          (selection: { component: string }) =>
+            selection.component === 'implementations',
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('rejects an indexed symlink before copying its target into a relocated class', async () => {
     const f = await fixture();

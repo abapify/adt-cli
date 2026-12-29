@@ -7214,17 +7214,14 @@ describe('buildTransportSourceManifest', () => {
       factoryName: 'ZTAB_ITEMS',
       metadata: rootSourceMetadata(),
     });
-    const head = version('00002', 0, ['DEVK900101']);
-    const base = version('00001', 1, ['DEVK800001']);
 
     for (const rows of [
       [direct, leaf],
       [leaf, direct],
     ]) {
       mockResolution([...rows], ['DEVK900101'], ['DEVK900101']);
-      const { ctx } = contextWithVersions(
-        vi.fn().mockResolvedValue([head, base]),
-      );
+      const listVersions = vi.fn();
+      const { ctx } = contextWithVersions(listVersions);
 
       const manifest = await buildTransportSourceManifest(
         ['DEVK900101'],
@@ -9770,7 +9767,7 @@ async function resolveLimuReference(
     });
   });
 
-  it('omits an optional class companion include whose every version postdates the scope', async () => {
+  it('reports proven absence for a class companion include whose every version postdates the scope', async () => {
     const classObject = transportObject({
       name: 'ZCL_LATE_COMPANION',
       type: 'CLAS',
@@ -9813,12 +9810,85 @@ async function resolveLimuReference(
     expect(
       manifest.entries.find(({ component }) => component.id === 'main'),
     ).toMatchObject({ changeKind: 'modified', exact: true });
+    // The companion is not silently dropped: proven absence is reported as
+    // evidence so historical checkouts can drop its stale file and saved
+    // selection instead of preserving it as an unselected companion.
     expect(
       manifest.entries.find(
         ({ component }) => component.id === 'implementations',
       ),
     ).toBeUndefined();
     expect(manifest.entries).toHaveLength(1);
+    expect(manifest.absentComponents).toEqual([
+      {
+        object: {
+          pgmid: 'R3TR',
+          type: 'CLAS',
+          name: 'ZCL_LATE_COMPANION',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'implementations',
+          sourceUri:
+            '/sap/bc/adt/oo/classes/zcl_late_companion/includes/implementations',
+          versionsUri:
+            '/sap/bc/adt/oo/classes/zcl_late_companion/includes/implementations/versions',
+        },
+        sourceTransport: 'DEVK900002',
+        reason: 'created-after-scope',
+      },
+    ]);
+  });
+
+  it('keeps an untouched empty companion include unselected without absence evidence', async () => {
+    const classObject = transportObject({
+      name: 'ZCL_NEVER_EDITED',
+      type: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_never_edited',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([classObject], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      // An empty feed proves the include was never edited — it cannot prove
+      // the include did not exist at the scope boundary, so it stays a
+      // plain "not selected" omission without absence evidence.
+      uri.includes('implementations')
+        ? []
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({ changeKind: 'modified', exact: true });
+    expect(
+      manifest.entries.find(
+        ({ component }) => component.id === 'implementations',
+      ),
+    ).toBeUndefined();
+    expect(manifest.entries).toHaveLength(1);
+    expect(manifest.absentComponents).toBeUndefined();
   });
 
   it('derives a companion include created at version 00001 inside the scope onto the pre-scope sibling head', async () => {
