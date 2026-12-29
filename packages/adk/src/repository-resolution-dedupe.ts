@@ -2,6 +2,8 @@ import type {
   RepositoryObjectReference,
   TransportObjectReference,
 } from './transport-source-manifest';
+import { ddicUriSubtype } from './ddic-uri-subtype';
+import { assertAdtUri } from '@abapify/adt-client';
 import { compareText } from './text-compare';
 
 /**
@@ -245,6 +247,95 @@ function reconcileDirectWinnerSubtype(
   return winner;
 }
 
+/**
+ * The TABL subtype a row's own explicit DDIC URI proves: `/ddic/tables/`
+ * proves a table (`TABL/DT`), `/ddic/structures/` proves a structure
+ * (`TABL/DS`). Only a row whose repository type is still bare can carry
+ * undecided URI evidence — a resolved explicit subtype already decided the
+ * model, and a LIMU leaf's URI is folded into its repository type during
+ * resolution, so in practice this fires for direct `R3TR TABL` rows. Unsafe
+ * or non-DDIC URIs prove nothing.
+ */
+function bareRowUriSubtype(
+  resolution: TransportObjectResolution,
+): 'TABL/DT' | 'TABL/DS' | undefined {
+  if (resolution.repository.type.trim().toUpperCase() !== 'TABL') {
+    return undefined;
+  }
+  const uri = resolution.original.uri?.trim();
+  if (!uri) return undefined;
+  try {
+    return ddicUriSubtype(assertAdtUri(uri).replace(/[?#].*$/, ''));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Collapse a direct bare-TABL row whose URI subtype evidence contradicts a
+ * same-name leaf's explicit subtype into one fail-closed row. The direct
+ * row stays authoritative — its provenance and deletion evidence survive —
+ * and the unresolved contradiction is reported with the
+ * `REPOSITORY_OBJECT_SUBTYPE_CONFLICT` diagnostic instead of silently
+ * retyping the direct row to the leaf's model.
+ */
+function conflictingTablUriSubtypeResolution(
+  bare: TransportObjectResolution,
+  explicit: TransportObjectResolution,
+  uriSubtype: 'TABL/DT' | 'TABL/DS',
+): TransportObjectResolution {
+  const explicitType = explicit.repository.type.trim().toUpperCase();
+  const subtypes: readonly [string, string] =
+    compareText([uriSubtype, explicitType]) <= 0
+      ? [uriSubtype, explicitType]
+      : [explicitType, uriSubtype];
+  const representative = isDirectCanonicalRepositoryRow(
+    bare.original,
+    bare.repository,
+  )
+    ? bare
+    : explicit;
+  const pgmid = representative.repository.pgmid.trim().toUpperCase();
+  const name = representative.repository.name.trim().toUpperCase();
+  const mainType = 'TABL';
+  const object = `${pgmid}/${mainType}/${name}`;
+  return {
+    ...representative,
+    repository: {
+      pgmid: representative.repository.pgmid,
+      type: mainType,
+      name: representative.repository.name,
+      isDeleted: bare.repository.isDeleted || explicit.repository.isDeleted,
+      resolutionDiagnostic: {
+        code: 'REPOSITORY_OBJECT_SUBTYPE_CONFLICT',
+        message:
+          'Transport evidence resolves one repository object to conflicting explicit subtypes.',
+        details: { object, subtypes },
+      },
+    },
+  };
+}
+
+/**
+ * Subtype merge guard for a bare row merging with an explicit-subtype row
+ * of the same repository owner: when the bare row's explicit DDIC URI
+ * proves a different TABL subtype than the leaf names, the evidence is
+ * contradictory and must fail closed instead of adopting the leaf subtype.
+ * Returns the conflict resolution, or undefined when the merge may proceed.
+ */
+function tablUriSubtypeConflictOrNull(
+  bare: TransportObjectResolution,
+  explicit: TransportObjectResolution,
+): TransportObjectResolution | undefined {
+  const uriSubtype = bareRowUriSubtype(bare);
+  if (uriSubtype === undefined) return undefined;
+  const explicitType = explicit.repository.type.trim().toUpperCase();
+  if (!explicitType.includes('/')) return undefined;
+  return uriSubtype === explicitType
+    ? undefined
+    : conflictingTablUriSubtypeResolution(bare, explicit, uriSubtype);
+}
+
 function storeCollapsedResolution(
   objectsByRepositoryKey: Map<string, TransportObjectResolution>,
   key: string,
@@ -254,16 +345,18 @@ function storeCollapsedResolution(
   if (existing) {
     const precedence = directOwnerPrecedence(existing, resolution);
     if (precedence === 'candidate') {
+      const conflict = tablUriSubtypeConflictOrNull(resolution, existing);
       objectsByRepositoryKey.set(
         key,
-        reconcileDirectWinnerSubtype(resolution, existing),
+        conflict ?? reconcileDirectWinnerSubtype(resolution, existing),
       );
       return;
     }
     if (precedence === 'existing') {
+      const conflict = tablUriSubtypeConflictOrNull(existing, resolution);
       objectsByRepositoryKey.set(
         key,
-        reconcileDirectWinnerSubtype(existing, resolution),
+        conflict ?? reconcileDirectWinnerSubtype(existing, resolution),
       );
       return;
     }

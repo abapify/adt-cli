@@ -28,6 +28,7 @@ import {
 } from './objects/repository/fugr';
 import { resolveClassComponentOwnerName } from './objects/cts/transport-object-owner';
 import { parseDmeeObjectName } from './objects/repository/dmee';
+import { ddicUriSubtype } from './ddic-uri-subtype';
 import {
   resolveTransportObjects,
   type ResolvedTransportObjects,
@@ -3238,11 +3239,6 @@ const DDIC_LIMU_URI_PREFIXES = new Map<string, readonly string[]>([
 
 /** The TABL subtype implied by a DDIC URI collection: tables → `TABL/DT`,
  * structures → `TABL/DS`; the technical-settings collection implies none. */
-function ddicUriSubtype(uriPath: string): 'TABL/DT' | 'TABL/DS' | undefined {
-  if (uriPath.startsWith('/sap/bc/adt/ddic/tables/')) return 'TABL/DT';
-  if (uriPath.startsWith('/sap/bc/adt/ddic/structures/')) return 'TABL/DS';
-  return undefined;
-}
 
 /** Workbench subtypes a LIMU DDIC row may carry. Contradictory values fail
  * closed instead of guessing. */
