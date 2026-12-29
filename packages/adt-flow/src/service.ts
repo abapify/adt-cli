@@ -2525,6 +2525,24 @@ function prepareGroups(
 }
 
 /**
+ * Resolve the group canonical one absence row belongs to. Prefer the
+ * repository owner when the manifest reports one (`repositoryObject`, the
+ * method-level LIMU shape); otherwise resolve through the raw CTS row a
+ * group entry carries. Returns undefined when no group owns the row.
+ */
+function absentRowGroupCanonical(
+  absent: TransportSourceManifestAbsentComponent,
+  config: FlowConfig,
+  groupCanicals: ReadonlySet<string>,
+  groupByRawRow: ReadonlyMap<string, string>,
+): string | undefined {
+  const owner = absent.repositoryObject ?? absent.object;
+  const ownerCanonical = foldLegacyAbapGitIdentity(owner, config).canonical;
+  if (groupCanicals.has(ownerCanonical)) return ownerCanonical;
+  return groupByRawRow.get(ownerCanonical);
+}
+
+/**
  * Attach proven component-absence evidence to the group that owns it. The
  * manifest reports absence per CTS row; groups key on the folded canonical
  * identity of the repository owner. A class can arrive as a method-level
@@ -2540,8 +2558,8 @@ function attachProvenAbsentComponents(
   config: FlowConfig,
 ): void {
   if (!absentComponents?.length) return;
-  const groupByCanonical = new Map(
-    groups.map((group) => [group.identity.canonical, group]),
+  const groupCanicals = new Set(
+    groups.map((group) => group.identity.canonical),
   );
   // Raw CTS row -> owning group: method-level rows group under their
   // repository owner, so the raw row alone never matches a group identity.
@@ -2556,14 +2574,12 @@ function attachProvenAbsentComponents(
   }
   const byObject = new Map<string, Set<string>>();
   for (const absent of absentComponents) {
-    const owner = absent.repositoryObject ?? absent.object;
-    const ownerCanonical = foldLegacyAbapGitIdentity(owner, config).canonical;
-    const canonical = groupByCanonical.has(ownerCanonical)
-      ? ownerCanonical
-      : (groupByRawRow.get(ownerCanonical) ??
-        groupByRawRow.get(
-          foldLegacyAbapGitIdentity(absent.object, config).canonical,
-        ));
+    const canonical = absentRowGroupCanonical(
+      absent,
+      config,
+      groupCanicals,
+      groupByRawRow,
+    );
     if (canonical === undefined) continue;
     const components = byObject.get(canonical) ?? new Set<string>();
     components.add(absent.component.id);
