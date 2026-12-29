@@ -9953,6 +9953,95 @@ async function resolveLimuReference(
     ]);
   });
 
+  it('carries proven absence for a class arriving through a method-level LIMU row', async () => {
+    const methodRow = transportObject({
+      name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+      type: 'METH',
+      pgmid: 'LIMU',
+      wbtype: 'CLAS',
+      objectUri: '/sap/bc/adt/oo/classes/zcl_late_method',
+      factoryName: 'ZCL_LATE_METHOD',
+      metadata: {
+        ...rootSourceMetadata(),
+        include: [
+          {
+            includeType: 'implementations',
+            sourceUri: 'includes/implementations',
+            link: {
+              rel: VERSIONS_RELATION,
+              href: 'includes/implementations/versions',
+            },
+          },
+        ],
+      },
+    });
+    mockResolution([methodRow], ['DEVK900002']);
+    const listVersions = vi.fn(async (uri: string) =>
+      uri.includes('implementations')
+        ? [
+            // The implementations include was first created in a later
+            // transport: it did not exist during the requested scope.
+            version('00060', 0, ['DEVK800003'], '2026-04-01T10:00:00Z'),
+          ]
+        : [
+            version('00050', 0, ['DEVK900002'], '2026-03-01T10:00:00Z'),
+            version('00048', 1, ['DEVK800001'], '2026-01-01T10:00:00Z'),
+          ],
+    );
+    const { ctx } = contextWithVersions(listVersions);
+
+    const manifest = await buildTransportSourceManifest(
+      ['DEVK900001'],
+      {},
+      ctx,
+    );
+
+    expect(
+      manifest.entries.find(({ component }) => component.id === 'main'),
+    ).toMatchObject({
+      object: {
+        pgmid: 'LIMU',
+        type: 'METH',
+        name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+      },
+      repositoryObject: {
+        pgmid: 'R3TR',
+        type: 'CLAS',
+        name: 'ZCL_LATE_METHOD',
+      },
+      changeKind: 'modified',
+      exact: true,
+    });
+    // The absence evidence names the raw method-level row and carries the
+    // R3TR CLAS owner, mirroring the entry shape, so flow can attach it to
+    // the owner group.
+    expect(manifest.absentComponents).toEqual([
+      {
+        object: {
+          pgmid: 'LIMU',
+          type: 'METH',
+          name: `${'ZCL_LATE_METHOD'.padEnd(30)}APPLY_CHANGE`,
+          packageName: 'ZPACKAGE',
+        },
+        repositoryObject: {
+          pgmid: 'R3TR',
+          type: 'CLAS',
+          name: 'ZCL_LATE_METHOD',
+          packageName: 'ZPACKAGE',
+        },
+        component: {
+          id: 'implementations',
+          sourceUri:
+            '/sap/bc/adt/oo/classes/zcl_late_method/includes/implementations',
+          versionsUri:
+            '/sap/bc/adt/oo/classes/zcl_late_method/includes/implementations/versions',
+        },
+        sourceTransport: 'DEVK900002',
+        reason: 'created-after-scope',
+      },
+    ]);
+  });
+
   it('keeps an untouched empty companion include unselected without absence evidence', async () => {
     const classObject = transportObject({
       name: 'ZCL_NEVER_EDITED',

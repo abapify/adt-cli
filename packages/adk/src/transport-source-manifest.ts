@@ -232,6 +232,12 @@ export interface TransportSourceManifestEntry extends TransportSourceVersionSele
  */
 export interface TransportSourceManifestAbsentComponent {
   object: TransportSourceManifestObject;
+  /**
+   * The repository owner when it differs from the CTS row — a class that
+   * arrived as a method-level LIMU row reports absence on that raw row and
+   * carries its R3TR CLAS owner here, mirroring manifest entries.
+   */
+  repositoryObject?: TransportSourceManifestObject;
   component: TransportSourceManifestComponent;
   sourceTransport: string;
   /** Why absence is proven at the scope boundary. */
@@ -4075,8 +4081,28 @@ async function buildObjectEntries( // NOSONAR - SAP object manifest construction
     );
     if (resolution.kind === 'unselected') continue;
     if (resolution.kind === 'absent') {
+      // Mirror the entries: the raw CTS row stays on `object` and the
+      // repository owner rides `repositoryObject` when it differs, so a
+      // class arriving as a method-level LIMU row carries its owner with
+      // the proven-absence evidence.
+      const hasRepositoryOwner =
+        repository.pgmid !== identity.pgmid ||
+        repository.type !== identity.type ||
+        repository.name !== identity.name;
       absentComponents.push({
         object: identity,
+        ...(hasRepositoryOwner
+          ? {
+              repositoryObject: {
+                pgmid: repository.pgmid,
+                type: repository.functionGroupName ? 'FUGR' : repository.type,
+                name: repository.name,
+                ...(discovery.object.packageName
+                  ? { packageName: discovery.object.packageName }
+                  : {}),
+              },
+            }
+          : {}),
         component: candidate.publicComponent,
         sourceTransport,
         reason: resolution.reason,

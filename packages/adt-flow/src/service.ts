@@ -985,10 +985,7 @@ async function reuseIndexedGroup(
 
 interface ProcessGroupContext {
   root: string;
-  group: {
-    identity: FlowObjectIdentity;
-    entries: TransportSourceManifestEntry[];
-  };
+  group: IdentityGroup;
   mode: 'base' | 'head';
   /** Partial checkouts record deterministic format omissions instead of failing. */
   partial: boolean;
@@ -2530,7 +2527,11 @@ function prepareGroups(
 /**
  * Attach proven component-absence evidence to the group that owns it. The
  * manifest reports absence per CTS row; groups key on the folded canonical
- * identity, so the rows fold the same way entries do.
+ * identity of the repository owner. A class can arrive as a method-level
+ * LIMU row: its absence evidence names the raw row on `object` and the
+ * R3TR CLAS owner on `repositoryObject` (mirroring entries), so resolve the
+ * owner first; rows without a repository owner resolve through the raw CTS
+ * row a group entry carries.
  */
 function attachProvenAbsentComponents(
   groups: ReturnType<typeof groupEntries>,
@@ -2539,12 +2540,31 @@ function attachProvenAbsentComponents(
   config: FlowConfig,
 ): void {
   if (!absentComponents?.length) return;
+  const groupByCanonical = new Map(
+    groups.map((group) => [group.identity.canonical, group]),
+  );
+  // Raw CTS row -> owning group: method-level rows group under their
+  // repository owner, so the raw row alone never matches a group identity.
+  const groupByRawRow = new Map<string, string>();
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      groupByRawRow.set(
+        foldLegacyAbapGitIdentity(entry.object, config).canonical,
+        group.identity.canonical,
+      );
+    }
+  }
   const byObject = new Map<string, Set<string>>();
   for (const absent of absentComponents) {
-    const canonical = foldLegacyAbapGitIdentity(
-      absent.object,
-      config,
-    ).canonical;
+    const owner = absent.repositoryObject ?? absent.object;
+    const ownerCanonical = foldLegacyAbapGitIdentity(owner, config).canonical;
+    const canonical = groupByCanonical.has(ownerCanonical)
+      ? ownerCanonical
+      : (groupByRawRow.get(ownerCanonical) ??
+        groupByRawRow.get(
+          foldLegacyAbapGitIdentity(absent.object, config).canonical,
+        ));
+    if (canonical === undefined) continue;
     const components = byObject.get(canonical) ?? new Set<string>();
     components.add(absent.component.id);
     byObject.set(canonical, components);
