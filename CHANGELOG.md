@@ -1,3 +1,17 @@
+## 0.4.221 (2026-12-29)
+
+### 🚀 Features
+
+- **scripts:** add squash-merge port content verifier ([#615](https://github.com/abapify/adt-cli/pull/615))
+
+### 🩹 Fixes
+
+- **adt-plugin-abapgit:** run all tests/*.test.ts files at any depth ([#617](https://github.com/abapify/adt-cli/pull/617))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.220 (2026-12-29)
 
 ### 🩹 Fixes
