@@ -8,10 +8,6 @@
  *    ABAP language version evidenced from the loaded ADK model
  *  - REF_OBJECT carries the reference object URI and description
  *  - /NS/ namespaced names use the legacy `#ns#` filename escaping
- *
- * TODO(adt-ubun): the fixtures below use `as any` because the ADK wire types
- * are generated and partially unknown; replace them with typed fixtures
- * (coding guidelines: no undocumented `any`).
  */
 
 import { describe, it } from 'node:test';
@@ -20,9 +16,27 @@ import { getHandler } from '../../src/lib/handlers/base.ts';
 // Importing the object index triggers auto-registration of all handlers.
 import '../../src/lib/handlers/objects/index.ts';
 
+/** ADK-loaded KTD wire fields the fixtures exercise (all runtime-validated). */
+interface KtdDocumentFixture {
+  name: string;
+  description?: string;
+  masterLanguage?: string;
+  responsible?: string;
+  abapLanguageVersion?: string;
+  refObjectUri?: string;
+  refObject?: { uri?: string; description?: string };
+  refObjectDescription?: string;
+}
+
+/** Handler input shape: object name plus the ADK-loaded data snapshot. */
+interface SktdHandlerFixture {
+  name: string;
+  dataSync: KtdDocumentFixture;
+}
+
 function ktdData(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Partial<KtdDocumentFixture> = {},
+): KtdDocumentFixture {
   return {
     name: 'ZKT_DEMO_DOC',
     description: 'Demo knowledge transfer document',
@@ -39,6 +53,13 @@ function ktdData(
   };
 }
 
+function sktdFixture(
+  name: string,
+  data: KtdDocumentFixture,
+): SktdHandlerFixture {
+  return { name, dataSync: data };
+}
+
 describe('SKTD abapGit handler', () => {
   it('is registered for type "SKTD"', () => {
     const handler = getHandler('SKTD');
@@ -51,10 +72,9 @@ describe('SKTD abapGit handler', () => {
     const handler = getHandler('SKTD');
     assert.ok(handler);
 
-    const files = await handler!.serialize({
-      name: 'ZKT_DEMO_DOC',
-      dataSync: ktdData(),
-    } as any);
+    const files = await handler!.serialize(
+      sktdFixture('ZKT_DEMO_DOC', ktdData()),
+    );
     const paths = files.map((file) => file.path);
 
     assert.deepStrictEqual(paths, ['zkt_demo_doc.sktd.xml']);
@@ -77,10 +97,12 @@ describe('SKTD abapGit handler', () => {
     const handler = getHandler('SKTD');
     assert.ok(handler);
 
-    const files = await handler!.serialize({
-      name: 'ZKT_DEMO_DOC',
-      dataSync: ktdData({ abapLanguageVersion: 'cloudDevelopment' }),
-    } as any);
+    const files = await handler!.serialize(
+      sktdFixture(
+        'ZKT_DEMO_DOC',
+        ktdData({ abapLanguageVersion: 'cloudDevelopment' }),
+      ),
+    );
     const xml = files[0]?.content;
 
     assert.ok(
@@ -92,13 +114,15 @@ describe('SKTD abapGit handler', () => {
     const handler = getHandler('SKTD');
     assert.ok(handler);
 
-    const files = await handler!.serialize({
-      name: 'ZKT_DEMO_DOC',
-      dataSync: ktdData({
-        refObjectUri: undefined,
-        refObjectDescription: undefined,
-      }),
-    } as any);
+    const files = await handler!.serialize(
+      sktdFixture(
+        'ZKT_DEMO_DOC',
+        ktdData({
+          refObjectUri: undefined,
+          refObjectDescription: undefined,
+        }),
+      ),
+    );
     const xml = files[0]?.content;
 
     assert.ok(
@@ -111,12 +135,14 @@ describe('SKTD abapGit handler', () => {
     const handler = getHandler('SKTD');
     assert.ok(handler);
 
-    const files = await handler!.serialize({
-      name: 'ZKT_DEMO_DOC',
-      dataSync: ktdData({
-        refObject: { uri: '/sap/bc/adt/oo/classes/zcl_demo_subject' },
-      }),
-    } as any);
+    const files = await handler!.serialize(
+      sktdFixture(
+        'ZKT_DEMO_DOC',
+        ktdData({
+          refObject: { uri: '/sap/bc/adt/oo/classes/zcl_demo_subject' },
+        }),
+      ),
+    );
     const xml = files[0]?.content;
 
     assert.ok(
@@ -133,10 +159,9 @@ describe('SKTD abapGit handler', () => {
     const handler = getHandler('SKTD');
     assert.ok(handler);
 
-    const files = await handler!.serialize({
-      name: '/NS/ZKT_DEMO',
-      dataSync: ktdData({ name: '/NS/ZKT_DEMO' }),
-    } as any);
+    const files = await handler!.serialize(
+      sktdFixture('/NS/ZKT_DEMO', ktdData({ name: '/NS/ZKT_DEMO' })),
+    );
 
     assert.deepStrictEqual(
       files.map((file) => file.path),
@@ -164,7 +189,7 @@ describe('SKTD abapGit handler', () => {
           DESCRIPTION: 'Demo subject class',
         },
       },
-    } as any);
+    });
 
     assert.strictEqual(data.masterLanguage, 'EN');
     assert.strictEqual(data.responsible, 'TESTUSER');

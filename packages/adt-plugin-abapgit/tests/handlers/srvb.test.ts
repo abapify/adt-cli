@@ -16,12 +16,23 @@ import assert from 'node:assert';
 import { getHandler } from '../../src/lib/handlers/base.ts';
 // Importing the object index triggers auto-registration of all handlers.
 import '../../src/lib/handlers/objects/index.ts';
+import type { SrvbHandlerInput } from '../../src/lib/handlers/objects/srvb.ts';
+
+/** The AFF serialize call options shared by the failure tables below. */
+const AFF_OPTIONS = { format: 'aff' } as const;
+
+/** Wrap a services-shaped failure row into a complete typed serialize input. */
+function affServicesFailureInput(services: unknown): SrvbHandlerInput {
+  return {
+    name: 'ZUI_DEMO_BINDING',
+    bindingType: 'odataV4',
+    bindingTypeCategory: 'ui',
+    services,
+  };
+}
 
 /** Negative AFF binding-evidence rows: srvb-v1.json required fields fail closed. */
-const AFF_BINDING_FAILURES: readonly (readonly [
-  string,
-  Record<string, unknown>,
-])[] = [
+const AFF_BINDING_FAILURES: readonly (readonly [string, SrvbHandlerInput])[] = [
   [
     'missing binding type',
     { name: 'ZUI_DEMO_BINDING', bindingTypeCategory: 'ui' },
@@ -163,7 +174,7 @@ describe('SRVB abapGit handler', () => {
 
     const mockSrvb = { name: 'ZUI_MOCK_SRVB' };
 
-    const files = await handler!.serialize(mockSrvb as any);
+    const files = await handler!.serialize(mockSrvb);
     const paths = files.map((f) => f.path);
 
     assert.deepStrictEqual(paths, ['zui_mock_srvb.srvb.xml']);
@@ -181,7 +192,7 @@ describe('SRVB abapGit handler', () => {
 
     const data = handler!.fromAbapGit!({
       SKEY: { TYPE: 'SRVB', NAME: 'zui_round' },
-    } as any);
+    });
 
     assert.strictEqual(data.name, 'ZUI_ROUND');
   });
@@ -193,7 +204,7 @@ describe('SRVB abapGit handler', () => {
     const files = await handler!.serialize({
       name: 'ZUI_DEMO_BINDING',
       binding: { type: 'odataV2', version: '2', category: 'web_api' },
-    } as any);
+    });
     const xml = files[0]?.content;
 
     assert.ok(xml?.includes('<TYPE>odataV2</TYPE>'));
@@ -207,7 +218,7 @@ describe('SRVB abapGit handler', () => {
     const handler = getHandler('SRVB');
     assert.ok(handler);
 
-    const files = await handler!.serialize({ name: 'ZUI_DEMO_BINDING' } as any);
+    const files = await handler!.serialize({ name: 'ZUI_DEMO_BINDING' });
     const xml = files[0]?.content;
 
     assert.ok(xml?.includes('BINDING'));
@@ -222,10 +233,10 @@ describe('SRVB abapGit handler', () => {
     const data = handler!.fromAbapGit!({
       SKEY: { TYPE: 'SRVB', NAME: 'ZUI_DEMO_BINDING' },
       BINDING: { TYPE: 'odataV2', VERSION: '2', CATEGORY: 'web_api' },
-    } as any);
+    });
 
     assert.strictEqual(data.bindingType, 'odataV2');
-    assert.strictEqual((data as any).bindingVersion, '2');
+    assert.strictEqual(data.bindingVersion, '2');
     assert.strictEqual(data.bindingTypeCategory, 'web_api');
   });
 
@@ -250,7 +261,7 @@ describe('SRVB abapGit handler', () => {
           ],
         },
       ],
-    } as any);
+    });
 
     assert.strictEqual(data.description, 'Demo binding');
     assert.strictEqual(data.originalLanguage, 'en');
@@ -279,7 +290,7 @@ describe('SRVB abapGit handler', () => {
         bindingTypeCategory: 'webApi',
         services: [],
       },
-    } as any);
+    });
 
     assert.strictEqual(data.bindingType, 'odataV2');
     assert.strictEqual(data.bindingTypeCategory, 'webApi');
@@ -306,8 +317,8 @@ describe('SRVB abapGit handler', () => {
             ],
           },
         ],
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     assert.deepEqual(
@@ -354,8 +365,8 @@ describe('SRVB abapGit handler', () => {
             ],
           },
         ],
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     const json = JSON.parse(files[0]!.content);
@@ -388,8 +399,8 @@ describe('SRVB abapGit handler', () => {
         bindingType: 'odataV2',
         bindingTypeCategory: 'odata_v2_web_api',
         services: [],
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     const json = JSON.parse(files[0]!.content);
@@ -410,8 +421,8 @@ describe('SRVB abapGit handler', () => {
         bindingType: 'odataV4',
         bindingTypeCategory: 'ui',
         services: [],
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     assert.deepEqual(
@@ -429,7 +440,7 @@ describe('SRVB abapGit handler', () => {
     const files = await handler!.serialize({
       name: '/NS/ZUI_DEMO_BINDING',
       binding: { type: 'odataV4', version: '4', category: 'odata_v4_ui' },
-    } as any);
+    });
 
     assert.deepEqual(
       files.map((file) => file.path),
@@ -462,8 +473,8 @@ describe('SRVB abapGit handler', () => {
             },
           ],
         },
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     assert.deepEqual(
@@ -497,8 +508,8 @@ describe('SRVB abapGit handler', () => {
         masterLanguage: 'E',
         binding: { type: ' odataV2 ', version: ' 2 ', category: ' web_api ' },
         services: [],
-      } as any,
-      { format: 'aff' } as any,
+      },
+      { format: 'aff' },
     );
 
     const json = JSON.parse(files[0]!.content);
@@ -518,11 +529,11 @@ describe('SRVB abapGit handler', () => {
       bindingType: 'odataV2',
       bindingTypeCategory: 'webApi',
       services: [],
-    } as any);
+    });
 
     const files = await handler!.serialize(
-      { ...data, name: 'ZKT_DEMO_WEBAPI' } as any,
-      { format: 'aff' } as any,
+      { ...data, name: 'ZKT_DEMO_WEBAPI' },
+      { format: 'aff' },
     );
 
     const json = JSON.parse(files[0]!.content);
@@ -537,7 +548,7 @@ describe('SRVB abapGit handler', () => {
       assert.ok(handler);
 
       await assert.rejects(
-        handler!.serialize(object as any, { format: 'aff' } as any),
+        handler!.serialize(object, AFF_OPTIONS),
         (error: unknown) =>
           error instanceof Error &&
           'code' in error &&
@@ -552,15 +563,7 @@ describe('SRVB abapGit handler', () => {
       assert.ok(handler);
 
       await assert.rejects(
-        handler!.serialize(
-          {
-            name: 'ZUI_DEMO_BINDING',
-            bindingType: 'odataV4',
-            bindingTypeCategory: 'ui',
-            services,
-          } as any,
-          { format: 'aff' } as any,
-        ),
+        handler!.serialize(affServicesFailureInput(services), AFF_OPTIONS),
         (error: unknown) =>
           error instanceof Error &&
           'code' in error &&
@@ -592,12 +595,24 @@ describe('SRVB abapGit handler', () => {
  * Minimal structural validation of a parsed AFF document against the official
  * `srvb-v1.json` schema (required keys, additionalProperties: false, enums,
  * const, array items). Zero network — reads the abap-file-formats submodule.
- *
- * TODO(adt-ubun): the fixtures and these validator helpers use `any` because
- * the schema JSON is third-party submodule content and the AFF options are
- * structurally partial; type them with structural interfaces (coding
- * guidelines: no undocumented `any`).
  */
+
+/** Structural subset of JSON Schema the AFF validator consumes. The
+ * third-party submodule schema only needs these keywords here; unknown
+ * keywords are ignored like any structural validator would. */
+interface JsonSchemaNode {
+  type?: string;
+  const?: unknown;
+  enum?: unknown[];
+  required?: readonly string[];
+  additionalProperties?: boolean;
+  properties?: Record<string, JsonSchemaNode>;
+  items?: JsonSchemaNode;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+}
+
 function validateAgainstSrvbV1(value: unknown): string[] {
   const schemaPath = fileURLToPath(
     new URL(
@@ -605,10 +620,7 @@ function validateAgainstSrvbV1(value: unknown): string[] {
       import.meta.url,
     ),
   );
-  const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as Record<
-    string,
-    any
-  >;
+  const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as JsonSchemaNode;
   const errors: string[] = [];
   validateNode(value, schema, '$', errors);
   return errors;
@@ -616,7 +628,7 @@ function validateAgainstSrvbV1(value: unknown): string[] {
 
 function validateNode(
   value: unknown,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
@@ -637,7 +649,7 @@ function validateNode(
 /** Handle `const`/`enum` leaves; returns true when the node was handled. */
 function validateConstOrEnumNode(
   value: unknown,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): boolean {
@@ -654,7 +666,7 @@ function validateConstOrEnumNode(
 
 function validateObjectNode(
   value: unknown,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
@@ -673,7 +685,7 @@ function validateObjectNode(
 
 function checkRequiredProperties(
   record: Record<string, unknown>,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
@@ -684,7 +696,7 @@ function checkRequiredProperties(
 
 function checkAdditionalProperties(
   record: Record<string, unknown>,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
@@ -699,7 +711,7 @@ function checkAdditionalProperties(
 
 function validateArrayNode(
   value: unknown,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
@@ -725,7 +737,7 @@ const KNOWN_AFF_STRING_PATTERNS: Readonly<Record<string, RegExp>> = {
 
 function validateStringNode(
   value: unknown,
-  schema: any,
+  schema: JsonSchemaNode,
   path: string,
   errors: string[],
 ): void {
