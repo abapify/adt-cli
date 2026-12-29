@@ -2542,6 +2542,47 @@ function absentRowGroupCanonical(
   return groupByRawRow.get(ownerCanonical);
 }
 
+/** Raw CTS row -> owning group: method-level rows group under their
+ * repository owner, so the raw row alone never matches a group identity. */
+function rawRowGroupIndex(
+  groups: ReturnType<typeof groupEntries>,
+  config: FlowConfig,
+): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      index.set(
+        foldLegacyAbapGitIdentity(entry.object, config).canonical,
+        group.identity.canonical,
+      );
+    }
+  }
+  return index;
+}
+
+/** Group the absence rows by the canonical identity that owns them. */
+function absenceByGroup(
+  absentComponents: readonly TransportSourceManifestAbsentComponent[],
+  config: FlowConfig,
+  groupCanicals: ReadonlySet<string>,
+  groupByRawRow: ReadonlyMap<string, string>,
+): Map<string, Set<string>> {
+  const byObject = new Map<string, Set<string>>();
+  for (const absent of absentComponents) {
+    const canonical = absentRowGroupCanonical(
+      absent,
+      config,
+      groupCanicals,
+      groupByRawRow,
+    );
+    if (canonical === undefined) continue;
+    const components = byObject.get(canonical) ?? new Set<string>();
+    components.add(absent.component.id);
+    byObject.set(canonical, components);
+  }
+  return byObject;
+}
+
 /**
  * Attach proven component-absence evidence to the group that owns it. The
  * manifest reports absence per CTS row; groups key on the folded canonical
@@ -2561,30 +2602,13 @@ function attachProvenAbsentComponents(
   const groupCanicals = new Set(
     groups.map((group) => group.identity.canonical),
   );
-  // Raw CTS row -> owning group: method-level rows group under their
-  // repository owner, so the raw row alone never matches a group identity.
-  const groupByRawRow = new Map<string, string>();
-  for (const group of groups) {
-    for (const entry of group.entries) {
-      groupByRawRow.set(
-        foldLegacyAbapGitIdentity(entry.object, config).canonical,
-        group.identity.canonical,
-      );
-    }
-  }
-  const byObject = new Map<string, Set<string>>();
-  for (const absent of absentComponents) {
-    const canonical = absentRowGroupCanonical(
-      absent,
-      config,
-      groupCanicals,
-      groupByRawRow,
-    );
-    if (canonical === undefined) continue;
-    const components = byObject.get(canonical) ?? new Set<string>();
-    components.add(absent.component.id);
-    byObject.set(canonical, components);
-  }
+  const groupByRawRow = rawRowGroupIndex(groups, config);
+  const byObject = absenceByGroup(
+    absentComponents,
+    config,
+    groupCanicals,
+    groupByRawRow,
+  );
   for (const group of groups) {
     const components = byObject.get(group.identity.canonical);
     if (components) group.absentComponents = components;
