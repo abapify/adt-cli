@@ -13,10 +13,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { getHandler } from '../../src/lib/handlers/base.ts';
+import { getHandler, type ObjectHandler } from '../../src/lib/handlers/base.ts';
 // Importing the object index triggers auto-registration of all handlers.
 import '../../src/lib/handlers/objects/index.ts';
 import type { SrvbHandlerInput } from '../../src/lib/handlers/objects/srvb.ts';
+
+/**
+ * The handler registry erases the per-type input type to `HandlerObject`;
+ * the SRVB handler's real input is the structural SrvbHandlerInput, so
+ * restore it here instead of casting every fixture call site.
+ */
+function getSrvbHandler(): ObjectHandler<SrvbHandlerInput> {
+  const handler = getHandler('SRVB');
+  assert.ok(handler, 'Expected SRVB handler to be registered');
+  return handler as ObjectHandler<SrvbHandlerInput>;
+}
 
 /** The AFF serialize call options shared by the failure tables below. */
 const AFF_OPTIONS = { format: 'aff' } as const;
@@ -162,15 +173,14 @@ const AFF_SERVICES_FAILURES: readonly (readonly [string, unknown])[] = [
 
 describe('SRVB abapGit handler', () => {
   it('is registered for type "SRVB"', () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler, 'Expected SRVB handler to be registered');
     assert.strictEqual(handler!.type, 'SRVB');
     assert.strictEqual(handler!.fileExtension, 'srvb');
   });
 
   it('serialize produces a single .srvb.xml file (metadata-only)', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const mockSrvb = { name: 'ZUI_MOCK_SRVB' };
 
@@ -187,7 +197,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('fromAbapGit maps SKEY.NAME to ADK data', () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler?.fromAbapGit, 'Expected fromAbapGit to be defined');
 
     const data = handler!.fromAbapGit!({
@@ -198,8 +208,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('serializes evidenced binding type/version/category without fabricating OData V4', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize({
       name: 'ZUI_DEMO_BINDING',
@@ -215,8 +224,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('keeps BINDING evidence-free when the binding document carries none', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize({ name: 'ZUI_DEMO_BINDING' });
     const xml = files[0]?.content;
@@ -227,7 +235,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('preserves binding metadata through fromAbapGit', () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler?.fromAbapGit);
 
     const data = handler!.fromAbapGit!({
@@ -241,7 +249,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('round-trips AFF JSON through fromAffJson from top-level srvb-v1 fields', () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler?.fromAffJson);
 
     const data = handler!.fromAffJson!({
@@ -279,7 +287,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('accepts legacy nested binding JSON in fromAffJson for round-trip compatibility', () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler?.fromAffJson);
 
     const data = handler!.fromAffJson!({
@@ -298,8 +306,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('emits srvb-v1.json-conformant AFF JSON for a hydrated binding', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -342,8 +349,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('maps raw srvb:services wire entries into srvb-v1.json services', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -388,8 +394,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('maps the web API binding category onto the srvb-v1.json enum', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -410,8 +415,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('encodes (ns)name AFF filenames for /NS/ namespaced SRVB bindings', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -434,8 +438,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('escapes #ns# legacy XML filenames for /NS/ namespaced SRVB bindings', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize({
       name: '/NS/ZUI_DEMO_BINDING',
@@ -451,8 +454,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('serializes AFF from a { name, dataSync } snapshot shape', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -498,8 +500,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('trims whitespace-padded binding evidence and normalizes SAP language codes', async () => {
-    const handler = getHandler('SRVB');
-    assert.ok(handler);
+    const handler = getSrvbHandler();
 
     const files = await handler!.serialize(
       {
@@ -520,7 +521,7 @@ describe('SRVB abapGit handler', () => {
   });
 
   it('round-trips bindingTypeCategory webApi from fromAffJson into AFF output', async () => {
-    const handler = getHandler('SRVB');
+    const handler = getSrvbHandler();
     assert.ok(handler?.fromAffJson);
 
     const data = handler!.fromAffJson!({
@@ -544,7 +545,7 @@ describe('SRVB abapGit handler', () => {
 
   for (const [label, object] of AFF_BINDING_FAILURES) {
     it(`fails AFF closed on ${label}`, async () => {
-      const handler = getHandler('SRVB');
+      const handler = getSrvbHandler();
       assert.ok(handler);
 
       await assert.rejects(
@@ -559,7 +560,7 @@ describe('SRVB abapGit handler', () => {
 
   for (const [label, services] of AFF_SERVICES_FAILURES) {
     it(`fails AFF closed on ${label}`, async () => {
-      const handler = getHandler('SRVB');
+      const handler = getSrvbHandler();
       assert.ok(handler);
 
       await assert.rejects(
@@ -720,8 +721,9 @@ function validateArrayNode(
     return;
   }
   if (!schema.items) return;
+  const items = schema.items;
   value.forEach((item, index) =>
-    validateNode(item, schema.items, `${path}[${index}]`, errors),
+    validateNode(item, items, `${path}[${index}]`, errors),
   );
 }
 

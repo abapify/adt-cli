@@ -24,7 +24,12 @@ interface KtdDocumentFixture {
   responsible?: string;
   abapLanguageVersion?: string;
   refObjectUri?: string;
-  refObject?: { uri?: string; description?: string };
+  refObject?: {
+    uri?: string;
+    description?: string;
+    type?: string;
+    name?: string;
+  };
   refObjectDescription?: string;
 }
 

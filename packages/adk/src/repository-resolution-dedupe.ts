@@ -265,7 +265,10 @@ function bareRowUriSubtype(
   const uri = resolution.original.uri?.trim();
   if (!uri) return undefined;
   try {
-    return ddicUriSubtype(assertAdtUri(uri).replace(/[?#].*$/, ''));
+    // Split at the first delimiter instead of a suffix-stripping regex: a
+    // malformed query with line breaks makes the regex rescan its suffix
+    // (O(n^2) on adversarial transport metadata), while a split is linear.
+    return ddicUriSubtype(assertAdtUri(uri).split(/[?#]/, 1)[0] ?? '');
   } catch {
     return undefined;
   }
