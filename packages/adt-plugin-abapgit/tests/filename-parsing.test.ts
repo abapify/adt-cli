@@ -174,8 +174,11 @@ describe('parseAbapGitFilename', () => {
     const paddedSicfName = 'ZMY_ICF_SVC    005056AABBCCDDEEFF0011223';
 
     it('decodes %20 back to spaces for sush metadata filenames', () => {
+      // The input filename is the serializer's exact output for the padded
+      // classic key 'ZFM_DEMO_AUTH' + 17 padding spaces + 'RF' (30+2): see
+      // handlers/sush.test.ts, which asserts the same 17-escape filename.
       const result = parseAbapGitFilename(
-        'zfm_demo_auth%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rf.sush.xml',
+        'zfm_demo_auth%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rf.sush.xml',
       );
       assert.ok(result);
       assert.strictEqual(result.name, paddedSushName);
