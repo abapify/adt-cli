@@ -1,3 +1,13 @@
+## 0.4.222 (2026-12-29)
+
+### 🩹 Fixes
+
+- **tests:** run all tests/*.test.ts files at any depth in five packages ([#618](https://github.com/abapify/adt-cli/pull/618))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.221 (2026-12-29)
 
 This was a version bump only for adt-tui to align it with other projects, there were no code changes.
