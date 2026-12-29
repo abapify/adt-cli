@@ -1,3 +1,13 @@
+## 0.4.220 (2026-12-29)
+
+### 🩹 Fixes
+
+- **adk,adt-flow:** PR 573 deferred review findings — companion-absence evidence, typed fixtures, KTD contract, TABD conflict ([#614](https://github.com/abapify/adt-cli/pull/614))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.219 (2026-12-28)
 
 This was a version bump only for adt-contracts to align it with other projects, there were no code changes.
