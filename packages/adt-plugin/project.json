@@ -2,7 +2,7 @@
   "name": "adt-plugin",
   "targets": {
     "test": {
-      "command": "find tests -name '*.test.ts' -print0 | sort -z | xargs -0 node --import tsx --test",
+      "command": "cd tests 2>/dev/null || exit 1; find . -name '*.test.ts' -type f -print0 | sort -z | xargs -0 -r node --import tsx --test",
       "options": {
         "cwd": "{projectRoot}"
       },
