@@ -28,7 +28,7 @@ short text is **"Migration Cockpit: Staging"**. Independent public sources:
 
 - SAP's own object-type catalog shipped in the open-source
   [SAP/project-kernseife](https://github.com/SAP/project-kernseife) repository
-  (`btp/db/data/kernseife.db-ObjectTypes.csv`, 1756 object types): row
+  (`btp/db/data/kernseife.db-ObjectTypes.csv`, 1755 object types): row
   `MC02,Migration Cockpit: Staging,exotic`. The migration-cockpit family in the same
   catalog is `MC01` ("Migration Cockpit Project"), `MC02` ("Migration Cockpit: Staging"),
   and `MCDT` ("Migration Cockpit Project - Direct Transfer").
@@ -38,7 +38,7 @@ short text is **"Migration Cockpit: Staging"**. Independent public sources:
   ("Master table for MC02") —
   https://docsfortec.com/sap/S4/development-packages/CNV_MC_TPM/. This independently
   verifies the "CNV_MC_TPM master entry" phrasing the manifest diagnostic and the ADK
-  test already use for MC01/MC02 rows.
+  test already use for MC02 rows.
 - SAP's migration cockpit transport concept: the staging-tables transport functionality
   (as of S/4HANA 2021) adds projects, migration objects, and rules to a transport
   request in LTMOM; only definitions are transported — no values (no mapping values).
@@ -50,7 +50,10 @@ transfer) — beyond the short texts. The naming aligns with SAP's two documente
 approaches (staging tables vs direct connection), suggesting `MC02` carries the
 staging-approach project content while `MCDT` carries the direct-transfer one, but a
 real LTMOM transport-container export is needed to prove what an individual `MC02` row
-packs (the cluster table `CNV_MC_TPM_CLU` packs the logical transport object).
+packs (the cluster table `CNV_MC_TPM_CLU` packs the logical transport object). The same
+applies to `MC01`'s relation to the package: the in-repo ADK fixture labels MC01 a
+"CNV_MC_TPM header entry", but the public `CNV_MC_TPM` listing documents no MC01
+backing table, so that label is unverified from public sources.
 
 ## The upstream issue's "message-class" framing is a dashboard mislabel
 
@@ -60,7 +63,10 @@ into MSAG". **VERIFIED (disproven as a type-semantics claim):**
 - The message-class object type is `MSAG` ("Message Class" per the same kernseife
   catalog) with its own ADT surface (`/sap/bc/adt/messageclass`) and its own abapGit
   serializer (`LCL_OBJECT_MSAG`, `zcl_abapgit_object_msag`). No message-class surface
-  named `MC02` exists in the catalog, any consulted TADIR compilation, or ADT discovery.
+  named `MC02` exists in the catalog or ADT discovery, and the two public TADIR
+  compilations consulted for the DMC family
+  (https://sap-tips.fjourneau.net/2025/01/11/sap-technical-object-types/ and
+  https://juejin.cn/post/6955052246090383396) list no `MC02` row at all.
 - The kernseife catalog contains exactly ONE `MC02` row and it is migration cockpit.
 - The in-repo cached ADT discovery capture
   (`packages/adt-client/fixtures/sap/bc/adt/core/discovery.xml`) has zero `MC02`
@@ -156,8 +162,11 @@ together with `RULE`, `TROB`, `VRBL`, `CNTN`, `MC01`, `RCAL`, `COBJ`, `SREL`, `C
 `RULE`, `TROB`, `VRBL`, and `CNTN` members have their own evidence tables and verdicts
 ([r3tr-rule-dmc.md](r3tr-rule-dmc.md), [r3tr-trob-dmc.md](r3tr-trob-dmc.md),
 [r3tr-vrbl-dmc.md](r3tr-vrbl-dmc.md), [r3tr-cntn-dmc.md](r3tr-cntn-dmc.md)).
-`MC01`/`MC02` rows are the CNV_MC_TPM master entries (table `CNV_MC_TPM_MC02` "Master
-table for MC02", package `CNV_MC_TPM` "Transport Migration Cockpit", CA-LT).
+`MC02` rows are the CNV_MC_TPM master entries (table `CNV_MC_TPM_MC02` "Master table
+for MC02", package `CNV_MC_TPM` "Transport Migration Cockpit", CA-LT).
+**HYPOTHESIS (labeled):** `MC01`'s relation to the same package — the in-repo ADK
+fixture labels MC01 a "CNV_MC_TPM header entry", but the public package listing
+documents no MC01 backing table.
 
 ## Test markers
 

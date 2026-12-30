@@ -91,14 +91,15 @@ describe('R3TR MC02 abapGit boundary', () => {
 // a staging-approach project or the CNV_MC_TPM_MC02/CNV_MC_TPM_CLU table
 // layout are required before a handler can be written.
 //
-// Discriminating behavior (verified during the review-fix self-check):
-// temporarily registering a fake handler under the MC02 key, under the
-// 'MC02/SUB' fallback key, under the MC01 key, or replacing the MSAG key
-// makes the corresponding pins above fail loudly in the real test file; the
-// fakes were reverted before commit. The MSAG pins are non-vacuous by
-// construction: they compare the live MSAG handler's actual type field
-// (existence pinned by the supported-types assertion) against the literal
-// 'MSAG'.
+// Discriminating behavior (worker's pre-commit self-check, executed against
+// the live registry): temporarily registering a fake handler under the MC02
+// key, under the 'MC02/SUB' fallback key, or under the MC01 key makes the
+// corresponding pins above fail loudly; the fakes existed only in a scratch
+// process and were never committed. The MSAG pins pin the registry surface:
+// a handler's type field derives from its registration key, so these
+// assertions pin that MSAG stays registered under its own key while the
+// supported-types list rejects any MC02 registration (a fake under the MC02
+// key fails the list pin loudly).
 describe('MC02 abapGit serialization (unknowns)', () => {
   it.todo(
     'serializes a migration cockpit staging transport entry to an abapGit XML',
