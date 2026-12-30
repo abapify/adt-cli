@@ -98,6 +98,11 @@ Verified DMC-family types **not** yet covered there (follow-up bead `adt-c6k9`):
 `FVAC` (migration settings of a fixed value), `FVAL` (definition and standard variant of a
 fixed value), `CNPC` (migration settings of a control parameter).
 
+The `TROB` member of this family has its own evidence table and verdict — the
+"transport object entries" dashboard framing is a mislabel; the type is
+"DMC: Definition of a Translation Object" and is fail-closed like `RULE`. See
+[r3tr-trob-dmc.md](r3tr-trob-dmc.md) (upstream issue #503).
+
 ## Test markers
 
 - `packages/adt-plugin-abapgit/tests/handlers/rule-dmc-boundary.test.ts` — pins that no
