@@ -97,40 +97,16 @@ function walkContract(obj: unknown): RestEndpointDescriptor[] {
   return [];
 }
 
-/**
- * Convert a resolved path with sentinel markers into a regex pattern.
- *
- * Also extracts path parameter names from the original function's parameter list.
+/** Derive placeholder parameter names (p1, p2, …) from a sentinel-marked path.
  *
  * @example
- * // For path '/users/\x00/posts/\x00' with param names ['userId', 'postId']
- * // Returns: /\/users\/([^/]+)\/posts\/([^/]+)/
+ * // For path '/users/\x00/posts/\x00' → ['p1', 'p2']
  */
 function sentinelParamNames(markerPath: string): string[] {
   const sentinelCount = markerPath.split(PARAM_MARKER).length - 1;
 
   // Generate parameter names (p1, p2, ... if we don't know the real names)
   return Array.from({ length: sentinelCount }, (_, i) => `p${i + 1}`);
-}
-
-/** Escape every RegExp metacharacter in a literal path segment. */
-function escapeRegExpLiteral(segment: string): string {
-  return segment.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-}
-
-/** Fixed capture group substituted for each sentinel parameter marker. */
-const PATH_PARAM_CAPTURE = '([^/]+)';
-
-/** Replace sentinel markers with regex capture groups (literals escaped first). */
-function compilePathRegex(markerPath: string): RegExp {
-  // Split on the sentinel first so every literal segment is escaped before
-  // the fixed capture groups are interleaved.
-  const pattern = markerPath
-    .split(PARAM_MARKER)
-    .map(escapeRegExpLiteral)
-    .join(PATH_PARAM_CAPTURE);
-  // eslint-disable-next-line security/detect-non-literal-regexp -- Pattern is derived deterministically from developer-controlled contract paths: escapeRegExpLiteral escapes every literal segment and only the fixed PATH_PARAM_CAPTURE group is interleaved; no user input reaches the constructor.
-  return new RegExp(`^${pattern}$`); // NOSONAR - same deterministic construction: all dynamic text is escaped by escapeRegExpLiteral, the only other token is the fixed capture-group constant.
 }
 
 /** Replace sentinel markers with `${paramName}` template placeholders. */
@@ -146,7 +122,7 @@ function interpolatePathTemplate(
 }
 
 function buildPathInfo(resolvedPath: string): {
-  regex: RegExp;
+  matcher: PathMatcher;
   template: string;
   paramNames: string[];
 } {
@@ -155,14 +131,68 @@ function buildPathInfo(resolvedPath: string): {
   const paramNames = sentinelParamNames(markerPath);
 
   return {
-    regex: compilePathRegex(markerPath),
+    matcher: compilePathMatcher(markerPath),
     template: interpolatePathTemplate(markerPath, paramNames),
     paramNames,
   };
 }
 
-/** A route definition paired with its compiled matcher regex. */
-type CompiledRoute = RouteDefinition & { _regex: RegExp };
+/**
+ * A matcher for a compiled route path: returns the captured parameter values
+ * for an exact match, or null when the path does not match.
+ *
+ * Implemented as a plain scanner instead of a dynamically constructed RegExp:
+ * a route pattern is always a fixed sequence of literal segments interleaved
+ * with single-segment captures, so no non-literal RegExp constructor remains.
+ */
+type PathMatcher = (path: string) => string[] | null;
+
+function compilePathMatcher(markerPath: string): PathMatcher {
+  const literals = markerPath.split(PARAM_MARKER);
+  return (path: string) => matchSegments(path, literals, 0, 0, []);
+}
+
+/**
+ * Match `path` against literal segments interleaved with `[^/]+` captures.
+ *
+ * Greedy with full backtracking, exploring capture lengths longest-first —
+ * the same order the previously compiled `^L0([^/]+)L1…$` regex used, so the
+ * first match found and its captures are identical.
+ */
+function matchSegments(
+  path: string,
+  literals: string[],
+  index: number,
+  cursor: number,
+  captures: string[],
+): string[] | null {
+  if (!path.startsWith(literals[index], cursor)) {
+    return null;
+  }
+  const position = cursor + literals[index].length;
+  if (index === literals.length - 1) {
+    return position === path.length ? captures : null;
+  }
+  // `[^/]+` never crosses a slash, so its longest possible run ends at the
+  // next slash (or the end of the path).
+  const slash = path.indexOf('/', position);
+  const limit = slash === -1 ? path.length : slash;
+  for (let end = limit; end > position; end--) {
+    if (path.startsWith(literals[index + 1], end)) {
+      const result = matchSegments(path, literals, index + 1, end, [
+        ...captures,
+        path.slice(position, end),
+      ]);
+      if (result) {
+        return result;
+      }
+    }
+  }
+  return null;
+}
+
+/** A route definition paired with its compiled path matcher. */
+type CompiledRoute = RouteDefinition & { _match: PathMatcher };
 
 /** Return the schema if it is Serializable, otherwise undefined. */
 function pickSerializable(schema: unknown): Serializable | undefined {
@@ -188,7 +218,7 @@ function responseSchemasFrom(
 
 function routeFromEndpoint(descriptor: RestEndpointDescriptor): CompiledRoute {
   const resolvedPath = descriptor.path || '';
-  const { regex, template, paramNames } = buildPathInfo(resolvedPath);
+  const { matcher, template, paramNames } = buildPathInfo(resolvedPath);
 
   return {
     method: descriptor.method,
@@ -198,7 +228,7 @@ function routeFromEndpoint(descriptor: RestEndpointDescriptor): CompiledRoute {
     bodySchema: pickSerializable(descriptor.body),
     responseSchemas: responseSchemasFrom(descriptor.responses),
     requestHeaders: descriptor.headers as Record<string, string> | undefined,
-    _regex: regex,
+    _match: matcher,
   } as CompiledRoute;
 }
 
@@ -211,14 +241,14 @@ function relativeRequestPath(url: string, basePath: string): string {
   return pathname;
 }
 
-/** Build the params record from a regex match against a route. */
+/** Build the params record from a route match's captured parameter values. */
 function paramsFromMatch(
   route: RouteDefinition,
-  match: RegExpExecArray,
+  captures: string[],
 ): Record<string, string> {
   const params: Record<string, string> = {};
   for (let i = 0; i < route.pathParamNames.length; i++) {
-    params[route.pathParamNames[i]] = match[i + 1] || '';
+    params[route.pathParamNames[i]] = captures[i] || '';
   }
   return params;
 }
@@ -233,9 +263,9 @@ function matchRoute(
   const targetMethod = method.toUpperCase();
   for (const route of routes) {
     if (route.method !== targetMethod) continue;
-    const match = route._regex.exec(relativePath);
-    if (match) {
-      return { route, params: paramsFromMatch(route, match) };
+    const captures = route._match(relativePath);
+    if (captures) {
+      return { route, params: paramsFromMatch(route, captures) };
     }
   }
   return null;
