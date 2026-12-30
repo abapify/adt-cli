@@ -1,3 +1,13 @@
+## 0.4.223 (2026-12-30)
+
+### 🩹 Fixes
+
+- **adt-plugin-gcts:** gate test types with a real typecheck target ([#619](https://github.com/abapify/adt-cli/pull/619))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.222 (2026-12-29)
 
 ### 🩹 Fixes
