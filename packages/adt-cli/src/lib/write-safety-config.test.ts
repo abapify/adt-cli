@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CLI_WRITE_SAFETY_ENV,
   CliWriteSafetyConfigError,
@@ -11,6 +13,19 @@ import {
 } from './write-safety-config';
 
 const NO_ENV = {} as const;
+
+// Runs in a child process under plain Node (--import tsx for the TS loader):
+// dynamic import() there follows real Node URL semantics, which is what the
+// file:// fix changes. vitest would mask the raw-path failure.
+const CHILD_SCRIPT = [
+  "import { pathToFileURL } from 'node:url';",
+  'const loaded = await import(pathToFileURL(process.env.LOADER_PATH).href);',
+  'const policy = await loaded.loadCliWriteSafetyPolicy({',
+  '  cwd: process.env.CONFIG_CWD,',
+  '  env: {},',
+  '});',
+  'console.log(JSON.stringify({ allowWrites: policy?.allowWrites === true }));',
+].join('\n');
 
 describe('CLI write-safety configuration', () => {
   it('is disabled without file or environment configuration', () => {
@@ -192,24 +207,38 @@ describe('CLI write-safety configuration', () => {
     }
   });
 
-  it('imports the config file from a path with spaces and URL-special characters', async () => {
-    // A raw absolute path breaks dynamic import() on Windows (ERR_UNSUPPORTED_ESM_URL_SCHEME);
-    // the loader must convert it to a file:// URL, which also has to escape these characters.
+  it('imports the config file from a path with URL-special characters', () => {
+    // Under plain Node, dynamic import() of a raw absolute path containing
+    // '#' or '%20' fails (URL fragment/percent parsing), so adt.config.* was
+    // never loaded; converting the path to a file:// URL fixes it. The check
+    // runs in a child process because vitest resolves dynamic import()
+    // through its own transform, which masks the raw-path failure.
     const root = mkdtempSync(join(tmpdir(), 'adt-cli-write-safety-config-'));
     const cwd = join(root, 'my project #1 %20');
     try {
       mkdirSync(cwd);
       writeFileSync(
-        join(cwd, 'adt.config.ts'),
+        join(cwd, 'adt.config.mjs'),
         'export default { commands: [], writeSafety: { allowWrites: true } };\n',
       );
 
-      const policy = await loadCliWriteSafetyPolicy({ cwd, env: NO_ENV });
-      expect(policy?.allowWrites).toBe(true);
+      const loaderPath = fileURLToPath(
+        new URL('./write-safety-config.ts', import.meta.url),
+      );
+      const child = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '-e', CHILD_SCRIPT],
+        {
+          env: { ...process.env, LOADER_PATH: loaderPath, CONFIG_CWD: cwd },
+          encoding: 'utf8',
+        },
+      );
+      expect(child.status, child.stderr).toBe(0);
+      expect(JSON.parse(child.stdout.trim())).toEqual({ allowWrites: true });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('loads writeSafety through the CLI config file and applies env overrides', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'adt-cli-write-safety-config-'));
