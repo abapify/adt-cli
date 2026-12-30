@@ -43,13 +43,19 @@ describe('R3TR MC02 abapGit boundary', () => {
     // discriminating risk.
     //
     // Non-vacuous shape (CNTN review-fix pattern): the pin is the REGISTRY
-    // SURFACE, not a lookup of the unregistered key. The supported-types list
-    // must not contain MC02 while still containing MSAG, and the MSAG
-    // registration must keep its own type key — so an MC02 handler registered
-    // under (or replacing) the MSAG key fails loudly on either assertion. The
-    // earlier `notStrictEqual(getHandler('MC02')?.type, 'MSAG')` form would be
-    // vacuous: with the handler pinned undefined, the optional-chained lookup
-    // is always undefined and the comparison could never fail.
+    // SURFACE, not a lookup of the unregistered key. What these assertions
+    // actually pin: no handler may be registered under the MC02 key —
+    // including an MC02 registration that copies the MSAG message-class
+    // definition — and MSAG must stay registered under its own key. The
+    // supported-types list makes any MC02-keyed registration fail loudly.
+    // The earlier `notStrictEqual(getHandler('MC02')?.type, 'MSAG')` form
+    // would be vacuous: with the handler pinned undefined, the
+    // optional-chained lookup is always undefined and the comparison could
+    // never fail. Limitation, stated explicitly: replacing the MSAG
+    // registration under its own key CANNOT be detected by these
+    // registry-surface pins — a handler's type field derives from its
+    // registration key, so such a change is an edit to MSAG itself, not an
+    // MC02 alias; MSAG's own serializer suite guards that mapping.
     assert.strictEqual(isSupported('MC02'), false);
     const supported = getSupportedTypes();
     assert.ok(!supported.includes('MC02'));
