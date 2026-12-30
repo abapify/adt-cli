@@ -106,8 +106,14 @@ dtdc,dteb,srvd}/langu`
      (`/sap/bc/adt/aps/com/sod1/docuprogramobjtype/values`), serving value
      lists only — no documentation content
 
-   None of these addresses DOKU content for classic repository objects, and
-   there is no owner-independent DOCU/UENO collection (the merged
+   One listed route does serve DOKU content for a classic repository object
+   family: the message-class longtext route returns DOKU longtext for
+   message-class messages. What none of them provides is a route serving
+   UENO/UENOS subobject documentation rows for arbitrary objects — the LIMU
+   DOCU data issue #512 asks about. Every route is keyed to its own owner
+   family (message classes, data elements, CDS-family statements, behavior
+   definitions, KTD documents, ABAP keywords), and there is no
+   owner-independent DOCU/UENO collection (the merged
    `document-docu-transport-subobject-boundary` OpenSpec change verified the
    same for the official ADT plug-ins). No `longtextdoc` or docu contract
    exists anywhere in this repository's packages.
@@ -158,12 +164,13 @@ format and file I/O — and false for the SAP-side data source:
 **Data source — ABSENT, the actual boundary:**
 
 - Nothing on the SAP side can produce the content those files would carry:
-  no ADT contract fetches DOKU content (see the three-surface test), no ADK
-  model hydrates `data.docu` from a SAP read, and the transport-source
-  manifest fails a LIMU DOCU row closed before any object is built — the
-  companion writer is never fed SAP-side docu data. A `.docu.json` file
-  round-trips only documentation a Git tree already carries (Git → object →
-  Git); the SAP → Git direction has no source.
+  no contract in this repository fetches DOKU content — the message-class
+  longtext route included (see the three-surface test) — no ADK model
+  hydrates `data.docu` from a SAP read, and the transport-source manifest
+  fails a LIMU DOCU row closed before any object is built — the companion
+  writer is never fed SAP-side docu data. A `.docu.json` file round-trips
+  only documentation a Git tree already carries (Git → object → Git); the
+  SAP → Git direction has no source.
 
 So today a LIMU DOCU row has exactly one path: the fail-closed
 `DOCU_SUBOBJECT_UNSUPPORTED` diagnostic, with no metadata load and no
