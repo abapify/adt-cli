@@ -25,6 +25,23 @@
         "{workspaceRoot}/git_modules/abap-file-formats/file-formats/**"
       ]
     },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx tsc -p tsconfig.test.json --noEmit",
+        "cwd": "{projectRoot}"
+      },
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/tests/**/*",
+        "{projectRoot}/tsconfig.test.json",
+        "{projectRoot}/tsconfig.json",
+        "{workspaceRoot}/tsconfig.base.json",
+        { "dependentTasksOutputFiles": "**/*", "transitive": true }
+      ],
+      "dependsOn": ["^build"]
+    },
     "aff-coverage": {
       "command": "bunx tsc -p tsconfig.scripts.json --noEmit && bun scripts/aff-coverage.ts --fail-under=97",
       "dependsOn": ["^build"],

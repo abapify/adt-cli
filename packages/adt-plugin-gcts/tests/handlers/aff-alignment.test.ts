@@ -271,7 +271,10 @@ describe('DOMA handler — AFF doma-v1 alignment', () => {
         content: { typeInformation: { datatype: 'NUMC', length: 8 } },
       },
     } as any);
-    const recovered = domainHandler.fromAbapGit!(meta(files));
+    // any: fromAbapGit returns Record<string, unknown>; these assertions traverse loose JSON projections
+    const recovered: Record<string, any> = domainHandler.fromAbapGit!(
+      meta(files),
+    );
     assert.strictEqual(recovered.description, 'Roundtrip domain');
     assert.strictEqual(recovered.content.typeInformation.datatype, 'NUMC');
     assert.strictEqual(recovered.content.typeInformation.length, 8);
@@ -307,7 +310,8 @@ describe('DOMA handler — AFF doma-v1 alignment', () => {
   });
 
   it('maps caseSensitive false back to lowercase true', () => {
-    const recovered = domainHandler.fromAbapGit!({
+    // any: fromAbapGit returns Record<string, unknown>; these assertions traverse loose JSON projections
+    const recovered: Record<string, any> = domainHandler.fromAbapGit!({
       formatVersion: '1',
       header: { description: 'x', originalLanguage: 'en' },
       format: { dataType: 'CHAR', length: 3 },
