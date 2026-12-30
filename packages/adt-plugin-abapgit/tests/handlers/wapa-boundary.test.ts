@@ -5,68 +5,67 @@
  * inside an owning R3TR WAPA BSP application. Upstream abapGit
  * (zcl_abapgit_object_wapa) folds pages INTO the WAPA document: a WAPP part is
  * never serialized standalone. SAP ADT exposes no BSP application/page
- * workbench resource, so nothing in this repo can produce WAPA/WAPP data and
- * the transport-source manifest keeps both rows fail-closed
+ * workbench resource, so nothing can produce WAPA/WAPP data and the
+ * transport-source manifest keeps both rows fail-closed
  * (BSP_OBJECT_UNSUPPORTED / WAPP_BSP_SUBOBJECT_UNSUPPORTED, PR #530).
  *
  * Verified evidence and the full verdict live in
  * packages/adk/docs/cts-boundaries/r3tr-wapa-limu-wapp.md.
  *
- * These tests pin the plugin side of the boundary: the registered WAPA handler
- * is the data-orphaned generic OBJSL wildcard, and no LIMU WAPP alias may
- * appear in the plugin registry (LIMU folds belong to the ADK owner rule, not
- * to handler lookup).
+ * These tests pin the plugin side of the boundary: NO handler may be
+ * registered for WAPA or for the LIMU WAPP key. The former data-orphaned
+ * generic OBJSL wildcard registration was removed — a registered handler
+ * without a data source is a foot-gun for the Git-file flows, which discover
+ * metadata files by supported-type extension and would feed any registered
+ * handler. Every assertion below is a strict, non-optional comparison so an
+ * unexpected registration fails loudly instead of silently satisfying a
+ * capability check.
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getHandler, isSupported } from '../../src/lib/handlers/registry.ts';
+import {
+  getHandler,
+  getSupportedTypes,
+  isSupported,
+} from '../../src/lib/handlers/registry.ts';
 
 describe('R3TR WAPA abapGit boundary', () => {
-  it('registers only the data-orphaned generic OBJSL wildcard handler', () => {
-    const handler = getHandler('WAPA');
-    assert.ok(handler, 'the generic WAPA handler stays registered');
-    assert.strictEqual(handler?.type, 'WAPA');
-    assert.strictEqual(handler?.fileExtension, 'wapa');
+  it('has no registered handler for WAPA', () => {
+    // Registration boundary — the real pin. The R3TR WAPA application has no
+    // evidenced SAP-side data source, so no handler may exist until a modeled
+    // one does (same discipline as the TROB/RULE boundaries). Strict equality
+    // without optional chaining: registering ANY handler under this key —
+    // including the former data-orphaned wildcard — must fail this test.
+    assert.strictEqual(getHandler('WAPA'), undefined);
   });
 
-  it('maps wildcard table rows with an empty name — no O2* page model', () => {
-    // Upstream zcl_abapgit_object_wapa maps typed O2* structures
-    // (ATTRIBUTES/NAVGRAPH/PAGES plus per-page raw content files). The in-repo
-    // handler is the generic OBJSL passthrough: whatever tables record it
-    // receives is spread into the XML values and the name comes back empty —
-    // nothing models BSP pages, so no caller can produce a valid WAPA
-    // document.
-    const handler = getHandler('WAPA');
-    const values = { ATTRIBUTES: { APPLNAME: 'Z_UI5_APP' } };
-    assert.deepStrictEqual(handler?.fromAbapGit?.(values as never), {
-      name: '',
-      tables: values,
-    });
-  });
-
-  it('serializes no source components', () => {
-    // A modeled WAPA serializer emits raw page-content files next to the XML
-    // (upstream mo_files->add_raw). The wildcard handler defines neither
-    // getSource nor getSources nor setSources, so it cannot carry page
-    // content at all.
-    const handler = getHandler('WAPA');
-    assert.strictEqual(handler?.setSources, undefined);
-  });
-
-  it('has no LIMU WAPP alias in the plugin registry', () => {
-    // LIMU folds are transport-manifest owner resolution (the shared ADK
-    // owner rule), not handler lookup. A WAPP alias here would silently route
-    // BSP page parts through the wildcard application handler.
+  it('has no registered handler for the LIMU WAPP key', () => {
+    // The same pin for the BSP page-part key: LIMU folds are transport
+    // -manifest owner resolution (the shared ADK owner rule), never handler
+    // lookup, so a WAPP alias here would silently route BSP page parts
+    // through whatever application handler exists.
     assert.strictEqual(getHandler('WAPP'), undefined);
-    assert.strictEqual(isSupported('WAPP'), false);
   });
 
-  it('falls back from a WAPA subtype only to the wildcard main type', () => {
+  it('exposes no import/export surface for either key', () => {
+    // Capability absence, pinned separately from registration: with no
+    // handler, no source-provider hook (getSource/getSources/setSources) or
+    // serialize output can exist. The import and export flows both consult
+    // the registry surface below, so neither can be fed WAPA/WAPP data
+    // through this plugin.
+    assert.strictEqual(isSupported('WAPA'), false);
+    assert.strictEqual(isSupported('WAPP'), false);
+    const supported = getSupportedTypes();
+    assert.ok(!supported.includes('WAPA'));
+    assert.ok(!supported.includes('WAPP'));
+  });
+
+  it('reports the registry without any WAPA-ish main-type fallback', () => {
     // getHandler falls back from 'TABL/DS' to 'TABL'; a hypothetical WAPA
-    // subtype lookup ('WAPA/PAGE') must not resolve to a modeled page
-    // handler — only the wildcard exists.
-    assert.strictEqual(getHandler('WAPA/PAGE'), getHandler('WAPA'));
+    // subtype lookup ('WAPA/PAGE') must not resolve to any handler — the
+    // main-type fallback must not resurrect a WAPA registration.
+    assert.strictEqual(getHandler('WAPA/PAGE'), undefined);
   });
 });
 
@@ -77,6 +76,10 @@ describe('R3TR WAPA abapGit boundary', () => {
 // table and the upstream zcl_abapgit_object_wapa semantics (ATTRIBUTES /
 // NAVGRAPH / PAGES document plus per-page raw content files, WAPP parts keyed
 // by applname + pagekey).
+//
+// Discriminating behavior (verified during the review-fix self-check):
+// temporarily registering a fake handler under either key makes the
+// registration pins above fail loudly; the fake was reverted before commit.
 describe('WAPA abapGit serialization (unknowns)', () => {
   it.todo('serializes BSP application attributes and navigation graph');
   it.todo(

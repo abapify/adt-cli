@@ -13,9 +13,10 @@ https://github.com/abapify/adt-cli/issues/504 (bead `adt-algj`).
 today, and the issue's proposed "runtime alias + reuse a WAPA handler" would
 ship dead code.** Unlike the RULE/TROB boundaries, the abapGit format reference
 exists and its semantics are documented here — but the data-fetch surface does
-not: SAP ADT exposes no BSP application/page workbench resource, and the only
-in-repo WAPA surface is a data-orphaned generic OBJSL wildcard handler. The
-correct handling is the already-shipped fail-closed classification (shipped in
+not: SAP ADT exposes no BSP application/page workbench resource. The only prior
+in-repo WAPA surface was a data-orphaned generic OBJSL wildcard handler, whose
+registration this PR removes. The correct handling is the already-shipped
+fail-closed classification (shipped in
 https://github.com/abapify/adt-cli/pull/530), not an alias and not a handler.
 
 ## What WAPA/WAPP actually is — VERIFIED (upstream abapGit source)
@@ -91,17 +92,33 @@ If a real data surface ever appears, the WAPP fold belongs in the ADK owner
 rule as a `resolveWappOwnerName`-style resolver (owner = first 30 characters of
 the padded concatenated key), not in the plugin registry.
 
-## The existing WAPA handler is data-orphaned — VERIFIED
+## The removed data-orphaned WAPA handler — VERIFIED
 
-`packages/adt-plugin-abapgit/src/lib/handlers/objects/objsl.ts` registers
-`wapaHandler = createGenericObjslHandler('WAPA', wapa)` — a wildcard payload
-handler that spreads a `{ name, tables }` record onto the XML (modeled on
-upstream `zcl_abapgit_objects_generic`, which reads OBJSL runtime metadata
-INSIDE SAP). Nothing in the repo constructs that payload: there is no ADK WAPA
-model, no adt-contracts endpoint, and no caller. Upstream
-`zcl_abapgit_object_wapa` is not a generic OBJSL serializer anyway — it maps
-typed O2* structures — so "reuse the WAPA handler" would not produce
-abapGit-compatible WAPA files even with data in hand.
+`packages/adt-plugin-abapgit/src/lib/handlers/objects/objsl.ts` previously
+registered `wapaHandler = createGenericObjslHandler('WAPA', wapa)` — a wildcard
+payload handler that spread a `{ name, tables }` record onto the XML (modeled
+on upstream `zcl_abapgit_objects_generic`, which reads OBJSL runtime metadata
+INSIDE SAP). Upstream `zcl_abapgit_object_wapa` is not a generic OBJSL
+serializer anyway — it maps typed O2* structures — so that handler could not
+produce abapGit-compatible WAPA files even with data in hand, and this PR
+removes its registration: a registered-but-unfed handler is a foot-gun, and
+the TROB/RULE discipline is "no handler may exist until unknowns are resolved".
+
+Both sides of the Git-file path are now stated precisely:
+
+- **Git-file caller (Git → SAP direction, VERIFIED):** the abapGit deserializer
+  discovers metadata files by supported-type extension
+  (`packages/adt-plugin-abapgit/src/lib/deserializer.ts` globs `**/*.xml` and
+  matches against `getSupportedTypes()`) and WOULD hand a `.wapa.xml` file to a
+  registered WAPA handler's `fromAbapGit`, passing its payload to the generic
+  ADK factory, if one were registered. With the registration removed, a
+  `.wapa.xml` file fails closed as an unsupported type at discovery. File
+  discovery itself was never the boundary — it works for any supported type.
+- **SAP-side data source (ABSENT — the actual boundary):** no ADT resource can
+  produce WAPA application/page data (discovery capture above), so nothing on
+  the SAP side can feed a handler — neither the manifest's source-history path
+  nor an ADK CRUD load. The boundary is the missing SAP-side data source, not
+  file discovery.
 
 ## What evidence would change the verdict
 
@@ -118,9 +135,10 @@ abapGit-compatible WAPA files even with data in hand.
 ## Test markers
 
 - `packages/adt-plugin-abapgit/tests/handlers/wapa-boundary.test.ts` — pins
-  that the registered WAPA handler is the data-orphaned generic wildcard (no
-  O2* page model, no source surface), that no LIMU WAPP alias exists in the
-  plugin registry, and marks the unimplementable serialization unknowns.
+  that NO handler is registered for `WAPA` or the LIMU `WAPP` key (strict,
+  non-optional assertions that fail loudly on any registration), that the
+  registry exposes no import/export surface for either key, and marks the
+  unimplementable serialization unknowns.
 - `packages/adk/tests/transport-source-manifest.test.ts` — pins the fail-closed
   `BSP_OBJECT_UNSUPPORTED` / `WAPP_BSP_SUBOBJECT_UNSUPPORTED` diagnostics
   (existing).
