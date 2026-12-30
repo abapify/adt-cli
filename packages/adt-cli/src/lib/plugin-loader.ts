@@ -8,6 +8,7 @@
 import { Command } from 'commander';
 import { resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import type {
   CliCommandPlugin,
   CliContext,
@@ -26,7 +27,7 @@ async function importConfigModule(
   configPath: string,
 ): Promise<AdtCliConfig | null> {
   try {
-    const module = await import(configPath);
+    const module = await import(pathToFileURL(configPath).href);
     return module.default ?? module;
   } catch (err) {
     console.error(`Failed to load config from ${configPath}:`, err);

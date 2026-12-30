@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -189,6 +189,25 @@ describe('CLI write-safety configuration', () => {
       );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it('imports the config file from a path with spaces and URL-special characters', async () => {
+    // A raw absolute path breaks dynamic import() on Windows (ERR_UNSUPPORTED_ESM_URL_SCHEME);
+    // the loader must convert it to a file:// URL, which also has to escape these characters.
+    const root = mkdtempSync(join(tmpdir(), 'adt-cli-write-safety-config-'));
+    const cwd = join(root, 'my project #1 %20');
+    try {
+      mkdirSync(cwd);
+      writeFileSync(
+        join(cwd, 'adt.config.ts'),
+        'export default { commands: [], writeSafety: { allowWrites: true } };\n',
+      );
+
+      const policy = await loadCliWriteSafetyPolicy({ cwd, env: NO_ENV });
+      expect(policy?.allowWrites).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
