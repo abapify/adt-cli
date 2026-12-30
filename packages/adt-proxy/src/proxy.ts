@@ -73,12 +73,20 @@ type HeaderValue = string | string[] | undefined;
  * Minimal read side of an incoming client request (structural subset of
  * node:http IncomingMessage). Keeps the proxy decoupled from node's
  * concrete request type while naming the shape every handler relies on.
+ *
+ * `on` mirrors node:http's EventEmitter signature: node emits args that vary
+ * by event ('data' → Buffer chunk, 'error' → Error, 'end' → none), so the
+ * proxy types exactly the events readBody consumes instead of falling back
+ * to `any`; node's IncomingMessage still satisfies these overloads
+ * structurally.
  */
 interface ProxyRequest {
   method?: string;
   url?: string;
   headers: Record<string, HeaderValue>;
-  on(event: string, listener: (...args: any[]) => void): void;
+  on(event: 'data', listener: (chunk: Buffer) => void): void;
+  on(event: 'end', listener: () => void): void;
+  on(event: 'error', listener: (error: Error) => void): void;
 }
 
 /**

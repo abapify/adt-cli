@@ -84,7 +84,7 @@ function tryExtractEndpoint(
   return null;
 }
 
-function walkContract(obj: any): RestEndpointDescriptor[] {
+function walkContract(obj: unknown): RestEndpointDescriptor[] {
   if (typeof obj === 'function') {
     const descriptor = tryExtractEndpoint(obj as OperationFunction);
     return descriptor ? [descriptor] : [];
@@ -113,11 +113,24 @@ function sentinelParamNames(markerPath: string): string[] {
   return Array.from({ length: sentinelCount }, (_, i) => `p${i + 1}`);
 }
 
+/** Escape every RegExp metacharacter in a literal path segment. */
+function escapeRegExpLiteral(segment: string): string {
+  return segment.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/** Fixed capture group substituted for each sentinel parameter marker. */
+const PATH_PARAM_CAPTURE = '([^/]+)';
+
 /** Replace sentinel markers with regex capture groups (literals escaped first). */
 function compilePathRegex(markerPath: string): RegExp {
-  const escaped = markerPath.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-  const regexStr = escaped.split(PARAM_MARKER).join('([^/]+)');
-  return new RegExp(`^${regexStr}$`);
+  // Split on the sentinel first so every literal segment is escaped before
+  // the fixed capture groups are interleaved.
+  const pattern = markerPath
+    .split(PARAM_MARKER)
+    .map(escapeRegExpLiteral)
+    .join(PATH_PARAM_CAPTURE);
+  // eslint-disable-next-line security/detect-non-literal-regexp -- Pattern is derived deterministically from developer-controlled contract paths: escapeRegExpLiteral escapes every literal segment and only the fixed PATH_PARAM_CAPTURE group is interleaved; no user input reaches the constructor.
+  return new RegExp(`^${pattern}$`); // NOSONAR - same deterministic construction: all dynamic text is escaped by escapeRegExpLiteral, the only other token is the fixed capture-group constant.
 }
 
 /** Replace sentinel markers with `${paramName}` template placeholders. */
