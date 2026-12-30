@@ -63,8 +63,15 @@ describe('LIMU DOCU abapGit boundary', () => {
     // this plugin — an orphaned `.docu.xml` file in a Git tree is skipped
     // silently by the deserializer's supported-type guard.
     assert.strictEqual(isSupported('DOCU'), false);
+    // deepEqual on the filtered registry (not assert.ok(!includes)): on
+    // failure the message names the spurious types instead of printing a
+    // bare boolean mismatch.
     const supported = getSupportedTypes();
-    assert.ok(!supported.includes('DOCU'));
+    assert.deepEqual(
+      supported.filter((t) => t === 'DOCU' || t.startsWith('DOCU/')),
+      [],
+      'no DOCU-keyed handler may be registered',
+    );
   });
 });
 

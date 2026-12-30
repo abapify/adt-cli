@@ -117,9 +117,11 @@ dtdc,dteb,srvd}/langu`
    `docu-v1.json` (`AffDocuV1 = { formatVersion, lines }`, vendored as
    `packages/adt-plugin-gcts/src/schemas/generated/docu-v1.ts`) and real
    repositories carry documentation as `.docu.json` companion files next to
-   the parent object's metadata (e.g. `z_x.doma.docu.json`). The companion is
-   written from data the parent serializer already has; it presumes the same
-   missing read surface and provides none.
+   the parent object's metadata (e.g. `z_x.doma.docu.json`). The companion
+   file format and its file I/O exist and work (see the Git-file docu surface
+   below); what nothing provides is the content — no ADT surface produces
+   the DOKU payload, so a companion only round-trips documentation a Git
+   tree already carries.
 
 Folding a LIMU DOCU row into its owning object would not help either: the
 owner's ADT surface does not serve its DOKU documentation (PROG/CLAS/FUGR/
@@ -128,24 +130,40 @@ general inverse mapping from the composite key to every owner type, and a
 fold would only re-label one unsupported row as another unsupported row —
 the exact WAPA precedent (`r3tr-wapa-limu-wapp.md`).
 
-## The mapping-side-only docu surface that already exists — VERIFIED
+## The Git-file docu surface that already exists — VERIFIED
 
-The repository registers docu-family abapGit handlers **without any data
-feed**, which is why the "the docu path exists and supports some docu"
-premise of issue #512 is only true for Git-file mapping:
+The repository has real Git-file docu machinery, which is why the "the docu
+path exists and supports some docu" premise of issue #512 is true for file
+format and file I/O — and false for the SAP-side data source:
 
-- `packages/adt-plugin-abapgit/src/lib/handlers/objects/doct.ts` (DOCT, id
-  `TX`, LONGTEXTS structure), `docv.ts` (DOCV, `DOC` node), `dsys.ts` (DSYS,
-  id `HY`, LONGTEXTS), and a generic OBJSL wildcard `uenoHandler` in
-  `objsl.ts`.
-- No ADK object model exists for any of these types (`packages/adk/src` has
-  no Doct/Dsys/Docv/Ueno classes), no ADT contract fetches their content,
-  and the handlers are `createHandler(Type, ...)` mapping-only registrations
-  rather than ADK-backed handlers.
-- The gCTS/AFF plugin vendors the `docu-v1` schema and routes `.docu.json`
-  companion filenames for schema validation
-  (`packages/adt-plugin-gcts/src/lib/aff/schemas.ts`) — validation only, no
-  writer, no reader.
+**File format and file I/O — EXISTS, pinned by tests:**
+
+- The gCTS/AFF plugin vendors the `docu-v1` schema (`AffDocuV1`) and the
+  wave2 generic handlers emit `{name}.{type}.docu.json` companions from
+  `data.docu` (`genericGetExtraFiles` in
+  `packages/adt-plugin-gcts/src/lib/aff/generic.ts`, wired in
+  `packages/adt-plugin-gcts/src/lib/handlers/objects/wave2-generic.ts`);
+  `genericSetSources` plus the AFF deserializer parse a `.docu.json`
+  companion back into `data.docu`. This is pinned by
+  `packages/adt-plugin-gcts/tests/aff/source-companions.test.ts` (emit,
+  absence, upstream schema validation, `setSources` round-trip, and the
+  `z.nrob.docu.json` deserialize → serialize preservation test).
+- The abapGit plugin registers docu-family mapping handlers:
+  `doct.ts` (DOCT, id `TX`, LONGTEXTS structure), `docv.ts` (DOCV, `DOC`
+  node), `dsys.ts` (DSYS, id `HY`, LONGTEXTS), and a generic OBJSL wildcard
+  `uenoHandler` in `objsl.ts`. No ADK object model exists for any of these
+  types (`packages/adk/src` has no Doct/Dsys/Docv/Ueno classes); they are
+  `createHandler(Type, ...)` mapping-only registrations.
+
+**Data source — ABSENT, the actual boundary:**
+
+- Nothing on the SAP side can produce the content those files would carry:
+  no ADT contract fetches DOKU content (see the three-surface test), no ADK
+  model hydrates `data.docu` from a SAP read, and the transport-source
+  manifest fails a LIMU DOCU row closed before any object is built — the
+  companion writer is never fed SAP-side docu data. A `.docu.json` file
+  round-trips only documentation a Git tree already carries (Git → object →
+  Git); the SAP → Git direction has no source.
 
 So today a LIMU DOCU row has exactly one path: the fail-closed
 `DOCU_SUBOBJECT_UNSUPPORTED` diagnostic, with no metadata load and no
