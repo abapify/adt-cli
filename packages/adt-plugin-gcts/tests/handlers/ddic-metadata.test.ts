@@ -5,7 +5,7 @@ import { dataElementHandler } from '../../src/lib/handlers/objects/dtel.ts';
 import { domainHandler } from '../../src/lib/handlers/objects/doma.ts';
 
 const context: AdkContext = {
-  get client() {
+  get client(): never {
     throw new Error('Metadata serialization must not access SAP');
   },
 };
