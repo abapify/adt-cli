@@ -28,7 +28,11 @@
  */
 
 import type { OperationFunction } from '../../core/types';
-import type { RestEndpointDescriptor, Serializable } from '../types';
+import type {
+  RestEndpointDescriptor,
+  ResponseMap,
+  Serializable,
+} from '../types';
 import type { RouteDefinition, ServerRoutes } from './types';
 
 /** Sentinel value used to mark parameter positions in resolved paths */
@@ -59,20 +63,20 @@ function isSerializable(schema: unknown): schema is Serializable {
 }
 
 /**
- * Walk a contract tree and extract all endpoint definitions.
+ * Walk a contract tree and extract all endpoint descriptors.
  *
  * Calls each operation function with a sentinel value to get the resolved
  * path, then replaces the sentinel with regex capture groups for matching.
  */
 function tryExtractEndpoint(
   obj: OperationFunction,
-): { operation: OperationFunction; descriptor: RestEndpointDescriptor } | null {
+): RestEndpointDescriptor | null {
   try {
     const paramCount = obj.length || 1;
     const sentinelArgs = Array.from({ length: paramCount }, () => PARAM_MARKER);
     const descriptor = obj(...sentinelArgs);
     if (isEndpointDescriptor(descriptor)) {
-      return { operation: obj, descriptor };
+      return descriptor;
     }
   } catch {
     // Some functions may need different args - skip
@@ -80,24 +84,14 @@ function tryExtractEndpoint(
   return null;
 }
 
-function walkContract(
-  obj: any,
-  parentPath: string[],
-): Array<{ operation: OperationFunction; descriptor: RestEndpointDescriptor }> {
+function walkContract(obj: any): RestEndpointDescriptor[] {
   if (typeof obj === 'function') {
-    const result = tryExtractEndpoint(obj as OperationFunction);
-    return result ? [result] : [];
+    const descriptor = tryExtractEndpoint(obj as OperationFunction);
+    return descriptor ? [descriptor] : [];
   }
 
   if (typeof obj === 'object' && obj !== null) {
-    const endpoints: Array<{
-      operation: OperationFunction;
-      descriptor: RestEndpointDescriptor;
-    }> = [];
-    for (const [key, value] of Object.entries(obj)) {
-      endpoints.push(...walkContract(value, [...parentPath, key]));
-    }
-    return endpoints;
+    return Object.values(obj).flatMap((value) => walkContract(value));
   }
 
   return [];
@@ -112,6 +106,32 @@ function walkContract(
  * // For path '/users/\x00/posts/\x00' with param names ['userId', 'postId']
  * // Returns: /\/users\/([^/]+)\/posts\/([^/]+)/
  */
+function sentinelParamNames(markerPath: string): string[] {
+  const sentinelCount = markerPath.split(PARAM_MARKER).length - 1;
+
+  // Generate parameter names (p1, p2, ... if we don't know the real names)
+  return Array.from({ length: sentinelCount }, (_, i) => `p${i + 1}`);
+}
+
+/** Replace sentinel markers with regex capture groups (literals escaped first). */
+function compilePathRegex(markerPath: string): RegExp {
+  const escaped = markerPath.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const regexStr = escaped.split(PARAM_MARKER).join('([^/]+)');
+  return new RegExp(`^${regexStr}$`);
+}
+
+/** Replace sentinel markers with `${paramName}` template placeholders. */
+function interpolatePathTemplate(
+  markerPath: string,
+  paramNames: string[],
+): string {
+  let template = markerPath;
+  for (const name of paramNames) {
+    template = template.replace(PARAM_MARKER, `\${${name}}`);
+  }
+  return template;
+}
+
 function buildPathInfo(resolvedPath: string): {
   regex: RegExp;
   template: string;
@@ -119,66 +139,54 @@ function buildPathInfo(resolvedPath: string): {
 } {
   // Contract operations may percent-encode the sentinel as part of object-name encoding.
   const markerPath = resolvedPath.replaceAll('%00', PARAM_MARKER);
-  const sentinelCount = markerPath.split(PARAM_MARKER).length - 1;
-
-  // Generate parameter names (p1, p2, ... if we don't know the real names)
-  const paramNames = Array.from(
-    { length: sentinelCount },
-    (_, i) => `p${i + 1}`,
-  );
-
-  // Build regex by replacing sentinels with capture groups
-  const escaped = markerPath.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-  const regexStr = escaped.split(PARAM_MARKER).join('([^/]+)');
-
-  // Build template by replacing sentinels with ${paramName} syntax
-  let template = markerPath;
-  for (const name of paramNames) {
-    template = template.replace(PARAM_MARKER, `\${${name}}`);
-  }
+  const paramNames = sentinelParamNames(markerPath);
 
   return {
-    regex: new RegExp(`^${regexStr}$`),
-    template,
+    regex: compilePathRegex(markerPath),
+    template: interpolatePathTemplate(markerPath, paramNames),
     paramNames,
   };
 }
 
-type WalkedEndpoint = {
-  operation: OperationFunction;
-  descriptor: RestEndpointDescriptor;
-};
+/** A route definition paired with its compiled matcher regex. */
+type CompiledRoute = RouteDefinition & { _regex: RegExp };
 
-function routeFromEndpoint({
-  descriptor,
-}: WalkedEndpoint): RouteDefinition & { _regex: RegExp } {
-  const resolvedPath = descriptor.path || '';
-  const { regex, template, paramNames } = buildPathInfo(resolvedPath);
+/** Return the schema if it is Serializable, otherwise undefined. */
+function pickSerializable(schema: unknown): Serializable | undefined {
+  return isSerializable(schema) ? schema : undefined;
+}
 
-  const bodySchema =
-    descriptor.body && isSerializable(descriptor.body)
-      ? descriptor.body
-      : undefined;
-
-  const responseSchemas: Record<number, Serializable> = {};
-  if (descriptor.responses) {
-    for (const [status, schema] of Object.entries(descriptor.responses)) {
-      if (isSerializable(schema)) {
-        responseSchemas[Number(status)] = schema;
-      }
+/** Collect the serializable response schemas keyed by numeric status. */
+function responseSchemasFrom(
+  responses: ResponseMap | undefined,
+): Record<number, Serializable> {
+  const schemas: Record<number, Serializable> = {};
+  if (!responses) {
+    return schemas;
+  }
+  for (const [status, schema] of Object.entries(responses)) {
+    const picked = pickSerializable(schema);
+    if (picked) {
+      schemas[Number(status)] = picked;
     }
   }
+  return schemas;
+}
+
+function routeFromEndpoint(descriptor: RestEndpointDescriptor): CompiledRoute {
+  const resolvedPath = descriptor.path || '';
+  const { regex, template, paramNames } = buildPathInfo(resolvedPath);
 
   return {
     method: descriptor.method,
     path: resolvedPath,
     pathTemplate: template,
     pathParamNames: paramNames,
-    bodySchema,
-    responseSchemas,
+    bodySchema: pickSerializable(descriptor.body),
+    responseSchemas: responseSchemasFrom(descriptor.responses),
     requestHeaders: descriptor.headers as Record<string, string> | undefined,
     _regex: regex,
-  } as RouteDefinition & { _regex: RegExp };
+  } as CompiledRoute;
 }
 
 /** Strip the query string and any configured base path from a request URL. */
@@ -203,7 +211,7 @@ function paramsFromMatch(
 }
 
 function matchRoute(
-  routes: RouteDefinition[],
+  routes: CompiledRoute[],
   method: string,
   url: string,
   basePath: string,
@@ -212,9 +220,7 @@ function matchRoute(
   const targetMethod = method.toUpperCase();
   for (const route of routes) {
     if (route.method !== targetMethod) continue;
-    const match = (route as RouteDefinition & { _regex: RegExp })._regex.exec(
-      relativePath,
-    );
+    const match = route._regex.exec(relativePath);
     if (match) {
       return { route, params: paramsFromMatch(route, match) };
     }
@@ -248,9 +254,7 @@ function matchRoute(
 export function createServer<T extends Record<string, any>>(
   contract: T,
 ): ServerRoutes {
-  const routes: RouteDefinition[] = walkContract(contract, []).map(
-    routeFromEndpoint,
-  );
+  const routes: CompiledRoute[] = walkContract(contract).map(routeFromEndpoint);
 
   return {
     routes,
