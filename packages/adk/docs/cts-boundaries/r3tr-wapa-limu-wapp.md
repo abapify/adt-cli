@@ -111,14 +111,31 @@ Both sides of the Git-file path are now stated precisely:
   (`packages/adt-plugin-abapgit/src/lib/deserializer.ts` globs `**/*.xml` and
   matches against `getSupportedTypes()`) and WOULD hand a `.wapa.xml` file to a
   registered WAPA handler's `fromAbapGit`, passing its payload to the generic
-  ADK factory, if one were registered. With the registration removed, a
-  `.wapa.xml` file fails closed as an unsupported type at discovery. File
-  discovery itself was never the boundary — it works for any supported type.
+  ADK factory, if one were registered. With the registration removed,
+  `registerMetadataFile` returns early on the unsupported type
+  (`packages/adt-plugin-abapgit/src/lib/deserializer.ts`, the
+  `!supportedTypes.has(...)` guard): a `{name}.wapa.xml` file is SILENTLY
+  SKIPPED — no handler is invoked, no object is built, and no error is raised.
+  File discovery itself was never the boundary — it works for any supported
+  type.
 - **SAP-side data source (ABSENT — the actual boundary):** no ADT resource can
   produce WAPA application/page data (discovery capture above), so nothing on
   the SAP side can feed a handler — neither the manifest's source-history path
   nor an ADK CRUD load. The boundary is the missing SAP-side data source, not
   file discovery.
+
+Layer precision — the two layers behave differently by design:
+
+- **CTS/transport manifest layer FAILS CLOSED:** `BSP_OBJECT_UNSUPPORTED` /
+  `WAPP_BSP_SUBOBJECT_UNSUPPORTED` diagnostics
+  (`packages/adk/src/transport-source-manifest.ts`) type the CTS rows as
+  unsupported with recorded diagnostics.
+- **abapGit metadata-file registration layer SKIPS SILENTLY:** an orphaned
+  `.wapa.xml` file in a Git tree produces no error and no object — the
+  deserializer's `registerMetadataFile` just never registers it.
+
+Nothing in the current code raises on a `.wapa.xml` file; the fail-closed
+guard lives only in the transport manifest.
 
 ## What evidence would change the verdict
 
