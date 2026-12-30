@@ -12,8 +12,9 @@ for the `RULE` boundary in the same DMC family is
 
 **No serializer can be implemented for `R3TR TROB` from available evidence, and none
 should be guessed.** The object type has no ADT resource, no upstream abapGit serializer,
-and no ABAP File Format definition; SAP's "Deletable Objects" guide additionally lists it
-as **deleted as of SPAM/SAINT version 0083**. The correct handling is the already-shipped
+and no ABAP File Format definition; SAP's "Deletable Objects" guide additionally handles
+the type as **uninstalled during upgrade as of SPAM/SAINT version 0083**. The correct
+handling is the already-shipped
 fail-closed classification (`DMC_MIGRATION_OBJECT_UNSUPPORTED`, added in
 https://github.com/abapify/adt-cli/pull/530), not an alias, not a reclassification, and
 not a serializer.
@@ -31,8 +32,9 @@ framework, modeled in transaction LTMOM). The standard TADIR text is
   `R3TR TRUL | Transformation Rule`.
 - SAP Help "Deletable Objects" user guide (2026-10-05, PUBLIC):
   https://help.sap.com/doc/06701b66ca2c4367a33f40fd762d5294/LATEST/en-US/Deletable_Objects.pdf —
-  `R3TR TROB | DMC: Definition of a Translation Object | Deleted | 0083`; translation
-  projects `TRPR` (deleted 0087) and `TRPC` (deleted 0089) share the same retirement path.
+  `R3TR TROB | DMC: Definition of a Translation Object | Deleted | 0083` (the guide's
+  `Deleted` handling describes uninstallation: the object type is uninstalled/removed
+  during upgrade); translation projects `TRPR` (uninstalled 0087) and `TRPC` (uninstalled 0089) share the same uninstallation handling.
 
 ### The upstream issue's "transport object entries" framing is a dashboard mislabel
 
@@ -71,8 +73,8 @@ A serializer needs at least one of three surfaces. All three are absent:
    repository (0 code-search hits).
 
 Guessing the endpoint contract or the XML shape would ship a serializer that corrupts
-user objects — forbidden. SAP's own retirement signal (SPAM/SAINT 0083 "Deleted")
-makes a first-ever serializer actively harmful.
+user objects — forbidden. SAP's own uninstallation handling (the type is uninstalled
+during upgrade as of SPAM/SAINT 0083) makes a first-ever serializer actively harmful.
 
 ## What the transport pipeline already does with TROB rows — VERIFIED (in-repo)
 
@@ -88,10 +90,12 @@ makes a first-ever serializer actively harmful.
   `OBJECT_TYPE_UNSUPPORTED` fallback, so TROB rows carry the dedicated DMC diagnostic,
   never the generic one.
 - **Bookkeeping persistence**: every CTS row — TROB included — is kept in
-  `inventory` and `inventoryResolutions` (audit channel) and persisted verbatim in the
-  flow transport descriptor (`transportObjectInventoryEntrySchema`:
+  `inventory` and `inventoryResolutions` (audit channel) and persisted in the flow
+  transport descriptor as a **normalized projection** of the CTS rows, not a verbatim
+  copy: `inventoryEntry` trims and uppercases the identity fields (`pgmid`/`type`/
+  `name`/`objFunc`/`wbtype`) before writing `transportObjectInventoryEntrySchema`:
   `pgmid`/`type`/`name`/`wbtype`/`uri`/`objFunc`/`sourceTransport` in
-  `packages/adt-flow/src/schemas.ts`). The upstream issue's proposed disposition —
+  `packages/adt-flow/src/schemas.ts`. The upstream issue's proposed disposition —
   "emit the transport object list as flow transport-descriptor metadata rather than an
   object handler" — is therefore already the shipped behavior: the transport bookkeeping
   is persisted, and the DMC diagnostic keeps the unmaterialized rows visible and
@@ -123,7 +127,8 @@ makes a first-ever serializer actively harmful.
   layout), plus an agreed Git file format.
 - Adoption-artifact evidence that TROB rows carry no per-row omission diagnostic, which
   could justify revisiting the `non-source` classification with an explicit spec change.
-- SAP reversing the retirement (TROB is listed as Deleted as of SPAM/SAINT 0083).
+- SAP reversing the uninstallation handling (TROB is handled as uninstalled as of
+  SPAM/SAINT 0083).
 
 ## Test markers
 
