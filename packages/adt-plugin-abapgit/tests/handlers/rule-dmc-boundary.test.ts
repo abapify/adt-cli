@@ -41,13 +41,13 @@ describe('R3TR RULE abapGit boundary', () => {
 // The unknowns below are intentionally marked, not implemented: guessing the
 // contract or XML shape would corrupt user objects. See
 // packages/adk/docs/cts-boundaries/r3tr-rule-dmc.md for the evidence table.
-describe.skip(
-  'RULE abapGit serialization (unknowns)',
-  {
-    skip: 'Blocked on live evidence: no ADT resource serves DMC/LTMOM objects (expect an ADT discovery GET filtered for a DMC area to confirm absence) and no upstream abapGit serializer exists, so the .rule.xml file shape is unknown. An LTMOM transport-container export or DMC framework serialization classes are required before a handler can be written.',
-  },
-  () => {
-    it('serializes a DMC rule definition to an abapGit XML', () => {});
-    it('roundtrips a DMC rule definition through fromAbapGit', () => {});
-  },
-);
+//
+// Blocked on live evidence: no ADT resource serves DMC/LTMOM objects (an ADT
+// discovery GET filtered for a DMC area confirms absence) and no upstream
+// abapGit serializer exists, so the .rule.xml file shape is unknown. An LTMOM
+// transport-container export or DMC framework serialization classes are
+// required before a handler can be written.
+describe('RULE abapGit serialization (unknowns)', () => {
+  it.todo('serializes a DMC rule definition to an abapGit XML');
+  it.todo('roundtrips a DMC rule definition through fromAbapGit');
+});
