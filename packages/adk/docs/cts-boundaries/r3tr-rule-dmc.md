@@ -59,8 +59,12 @@ A serializer needs at least one of three surfaces. All three are absent:
 
 1. **ADT resource**: no `RULE` category term exists in the repo's cached ADT discovery
    capture, and no DMC/LTMOM area is exposed. LTMOM is a SAPGUI transaction, not an ADT
-   editor. (Corroborated by PR #530's boundary classification; not re-captured live during
-   this research — labeled high-confidence corroboration, not fresh capture.)
+   editor. **Fresh live capture (December 2026, read-only discovery GET on a configured
+   development system): zero occurrences of `DMC`, `LTMOM`, `migration`, `CNV_`, and no
+   `RULE` URI/category term in the full service document (302 KB), while the DDIC `drul`
+   Dependency Rule area appears as expected.** The absence of an ADT resource for
+   DMC/LTMOM objects is therefore verified by fresh capture, matching the PR #530
+   boundary classification.
 2. **abapGit serializer**: no `LCL_OBJECT_RULE` / DMC handler exists in abapGit, so there
    is no `.rule.xml` file format to be compatible with (confirmed by the upstream issue's
    GitHub research and by absence in public abapGit sources).
@@ -72,10 +76,10 @@ test markers produced here.
 
 ## What evidence would change the verdict
 
-- A live ADT discovery GET on a system with LTMOM content, filtered for a DMC area —
-  expected to confirm _absence_ of an ADT resource (would upgrade the no-resource claim
-  from corroboration to fresh capture).
-- Actual serialization semantics would additionally require SAP-side artifacts this
+- ~~A live ADT discovery GET on a system with LTMOM content, filtered for a DMC area~~
+  **Done (December 2026)**: confirmed absence of a DMC/`RULE` ADT resource on a live
+  development system (see above).
+- Actual serialization semantics still require SAP-side artifacts this
   ADT-only client cannot reach: an LTMOM transport-container export of a real rule, or the
   DMC framework's own serialization classes/table layout (`DMC*` tables), plus an agreed
   Git file format. Until then, `RULC`-style "migration settings" rows and the family map
