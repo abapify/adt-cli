@@ -164,7 +164,6 @@ export {
   sobjHandler,
   sppfHandler,
   uenoHandler,
-  wapaHandler,
   wdynHandler,
 } from './objsl';
 export {

@@ -29,7 +29,6 @@ import {
   sobj,
   sppf,
   ueno,
-  wapa,
   wdyn,
 } from '../../../schemas/generated';
 
@@ -79,8 +78,13 @@ export const sobjHandler = createGenericObjslHandler('SOBJ', sobj);
 export const sppfHandler = createGenericObjslHandler('SPPF', sppf);
 export const uenoHandler = createGenericObjslHandler('UENO', ueno);
 
-// WAPA (BSP application) and WDYN (Web Dynpro component) serialize
-// arbitrary SAP structures (O2*/WDY_* DDIC types not available at
-// compile time), so they use the same wildcard payload.
-export const wapaHandler = createGenericObjslHandler('WAPA', wapa);
+// WDYN (Web Dynpro component) serializes arbitrary SAP structures (WDY_*
+// DDIC types not available at compile time), so it uses the wildcard payload.
+//
+// WAPA deliberately has NO handler here: the former generic wildcard
+// registration was data-orphaned (no ADK model, no ADT resource can produce
+// BSP application/page data) and could not produce abapGit-compatible WAPA
+// files — see packages/adk/docs/cts-boundaries/r3tr-wapa-limu-wapp.md. The
+// boundary tests in tests/handlers/wapa-boundary.test.ts pin that no handler
+// is registered for WAPA or its LIMU WAPP page-part key.
 export const wdynHandler = createGenericObjslHandler('WDYN', wdyn);
