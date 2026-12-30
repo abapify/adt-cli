@@ -3001,6 +3001,14 @@ function resolveDocuReference(
  * resource or serialization for migration-object rules, translation objects,
  * variables, sender/recipient containers, or the CNV_MC_TPM master entry, so
  * they must never fall through to the generic object model.
+ *
+ * Verified semantics (see docs/cts-boundaries/r3tr-rule-dmc.md): R3TR RULE is
+ * "DMC: Definition and Implementation of a Rule" — an LTMOM migration-cockpit
+ * rule definition, transported as a definition only (no mapping values). It is
+ * NOT a DDIC object and NOT an alias of R3TR DRUL (DDIC Dependency Rule,
+ * discovery category druldrl), even though discovery searches for "rule" hit
+ * only the drul area; aliasing RULE rows to the DRUL handler would resolve DMC
+ * rows to the wrong object family.
  */
 const DMC_MIGRATION_OBJECT_TYPES = new Set([
   'RULE',
