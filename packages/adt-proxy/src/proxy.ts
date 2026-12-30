@@ -69,10 +69,37 @@ const FORWARDABLE_RESPONSE_HEADERS = [
 /** Value of a single forwarded/observed HTTP header. */
 type HeaderValue = string | string[] | undefined;
 
+/**
+ * Minimal read side of an incoming client request (structural subset of
+ * node:http IncomingMessage). Keeps the proxy decoupled from node's
+ * concrete request type while naming the shape every handler relies on.
+ */
+interface ProxyRequest {
+  method?: string;
+  url?: string;
+  headers: Record<string, HeaderValue>;
+  on(event: string, listener: (...args: any[]) => void): void;
+}
+
+/**
+ * Minimal write side of an outgoing client response (structural subset of
+ * node:http ServerResponse).
+ */
+interface ProxyResponse {
+  writeHead(status: number, headers: Record<string, string | string[]>): void;
+  end(body?: string): void;
+}
+
+/** Request line (method + URL) of an incoming client request. */
+interface RequestLine {
+  method: string;
+  url: string;
+}
+
 function forwardHeaders(
   source: Record<string, HeaderValue>,
   target: Record<string, string | string[]>,
-  keys: string[],
+  keys: readonly string[],
 ): void {
   for (const h of keys) {
     const value = source[h];
@@ -98,58 +125,70 @@ function addAuthHeaders(
   }
 }
 
-/** Whether a request body has everything needed for JSON→XML conversion. */
-function hasConvertibleRequestBody(
-  body: string,
-  bodySchema: RouteDefinition['bodySchema'] | undefined,
-  contentType: string | undefined,
-): boolean {
-  return Boolean(body && bodySchema && contentType);
-}
-
-function convertRequestBody(params: {
+/** Inputs that decide whether an incoming JSON request body is converted to XML. */
+interface RequestConversion {
   body: string;
   contentType: string | undefined;
   bodySchema?: RouteDefinition['bodySchema'];
-}): { body: string; converted: boolean } {
-  const { body, contentType, bodySchema } = params;
-  if (!hasConvertibleRequestBody(body, bodySchema, contentType)) {
-    return { body, converted: false };
-  }
-  const narrowedContentType = contentType as string;
-  const narrowedSchema = bodySchema as NonNullable<
-    RouteDefinition['bodySchema']
-  >;
-  if (!isJsonContentType(narrowedContentType)) {
-    return { body, converted: false };
-  }
-  return { body: jsonToXml(body, narrowedSchema), converted: true };
 }
 
-/** Whether a response body has everything needed for XML→JSON conversion. */
-function hasConvertibleResponseBody(
-  body: string,
-  contentType: string,
-  status: number,
-  responseSchemas: RouteDefinition['responseSchemas'],
-): boolean {
+function hasConvertibleRequestBody({
+  body,
+  bodySchema,
+  contentType,
+}: RequestConversion): boolean {
+  return Boolean(body && bodySchema && contentType);
+}
+
+function convertRequestBody(input: RequestConversion): {
+  body: string;
+  converted: boolean;
+} {
+  if (!hasConvertibleRequestBody(input)) {
+    return { body: input.body, converted: false };
+  }
+  const { body, contentType, bodySchema } = input;
+  // hasConvertibleRequestBody guarantees both are present at this point.
+  if (!isJsonContentType(contentType as string)) {
+    return { body, converted: false };
+  }
+  return {
+    body: jsonToXml(
+      body,
+      bodySchema as NonNullable<RouteDefinition['bodySchema']>,
+    ),
+    converted: true,
+  };
+}
+
+/** Inputs that decide whether an XML response body is converted to JSON. */
+interface ResponseConversion {
+  body: string;
+  contentType: string;
+  status: number;
+  responseSchemas: RouteDefinition['responseSchemas'];
+}
+
+function hasConvertibleResponseBody({
+  body,
+  contentType,
+  status,
+  responseSchemas,
+}: ResponseConversion): boolean {
   return Boolean(
     body && isXmlContentType(contentType) && responseSchemas[status],
   );
 }
 
-function convertResponseBody(params: {
+function convertResponseBody(input: ResponseConversion): {
   body: string;
-  contentType: string;
-  status: number;
-  responseSchemas: RouteDefinition['responseSchemas'];
-}): { body: string; converted: boolean } {
-  const { body, contentType, status, responseSchemas } = params;
-  if (!hasConvertibleResponseBody(body, contentType, status, responseSchemas)) {
-    return { body, converted: false };
+  converted: boolean;
+} {
+  if (!hasConvertibleResponseBody(input)) {
+    return { body: input.body, converted: false };
   }
-  const converted = xmlToJson(body, responseSchemas[status]);
-  const wasConverted = converted !== body;
+  const converted = xmlToJson(input.body, input.responseSchemas[input.status]);
+  const wasConverted = converted !== input.body;
   return { body: converted, converted: wasConverted };
 }
 
@@ -208,16 +247,7 @@ function getContentType(
   return Array.isArray(ct) ? ct[0] : ct;
 }
 
-function sendResponse(
-  res: {
-    writeHead: (
-      status: number,
-      headers: Record<string, string | string[]>,
-    ) => void;
-    end: (body?: string) => void;
-  },
-  result: ProxyResult,
-): void {
+function sendResponse(res: ProxyResponse, result: ProxyResult): void {
   const responseHeaders: Record<string, string | string[]> = {
     'x-proxy': 'adt-proxy',
   };
@@ -232,9 +262,7 @@ function sendResponse(
 }
 
 async function readBody(
-  req: {
-    on: (event: string, cb: (...args: any[]) => void) => void;
-  },
+  req: Pick<ProxyRequest, 'on'>,
   maxSize = 10 * 1024 * 1024,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -291,13 +319,13 @@ export function createAdtProxy(config: AdtProxyConfig) {
     return `${targetUrl}${relativePath}`;
   }
 
-  async function handleMatchedRoute(params: {
-    method: string;
-    url: string;
-    requestBody: string;
-    incomingHeaders: Record<string, HeaderValue>;
-    route: RouteDefinition;
-  }): Promise<ProxyResult> {
+  async function handleMatchedRoute(
+    params: RequestLine & {
+      requestBody: string;
+      incomingHeaders: Record<string, HeaderValue>;
+      route: RouteDefinition;
+    },
+  ): Promise<ProxyResult> {
     const { method, url, requestBody, incomingHeaders, route } = params;
     logger.info(`Matched route: ${route.method} ${route.pathTemplate}`);
 
@@ -344,11 +372,12 @@ export function createAdtProxy(config: AdtProxyConfig) {
   }
 
   async function handleForwardedRequest(
-    method: string,
-    url: string,
-    requestBody: string,
-    incomingHeaders: Record<string, HeaderValue>,
+    params: RequestLine & {
+      requestBody: string;
+      incomingHeaders: Record<string, HeaderValue>;
+    },
   ): Promise<ProxyResult> {
+    const { method, url, requestBody, incomingHeaders } = params;
     logger.debug(`No route match for ${method} ${url} - forwarding as-is`);
 
     const downstreamHeaders = buildDownstreamHeaders(incomingHeaders);
@@ -367,22 +396,12 @@ export function createAdtProxy(config: AdtProxyConfig) {
     };
   }
 
-  function sendNotFound(
-    res: {
-      writeHead: (
-        status: number,
-        headers: Record<string, string | string[]>,
-      ) => void;
-      end: (body?: string) => void;
-    },
-    method: string,
-    url: string,
-  ): void {
+  function sendNotFound(res: ProxyResponse, request: RequestLine): void {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
         error: 'Not Found',
-        message: `No contract route matched for ${method} ${url}`,
+        message: `No contract route matched for ${request.method} ${request.url}`,
         availableRoutes: contractRoutes.routes.map((r) => ({
           method: r.method,
           path: r.pathTemplate,
@@ -392,19 +411,8 @@ export function createAdtProxy(config: AdtProxyConfig) {
   }
 
   async function handleRequest(
-    req: {
-      method?: string;
-      url?: string;
-      headers: Record<string, HeaderValue>;
-      on: (event: string, cb: (chunk: any) => void) => void;
-    },
-    res: {
-      writeHead: (
-        status: number,
-        headers: Record<string, string | string[]>,
-      ) => void;
-      end: (body?: string) => void;
-    },
+    req: ProxyRequest,
+    res: ProxyResponse,
   ): Promise<void> {
     const method = req.method || 'GET';
     const url = req.url || '/';
@@ -446,17 +454,17 @@ export function createAdtProxy(config: AdtProxyConfig) {
     }
 
     if (forwardUnknown) {
-      const result = await handleForwardedRequest(
+      const result = await handleForwardedRequest({
         method,
         url,
         requestBody,
-        req.headers,
-      );
+        incomingHeaders: req.headers,
+      });
       sendResponse(res, result);
       return;
     }
 
-    sendNotFound(res, method, url);
+    sendNotFound(res, { method, url });
   }
 
   return {
