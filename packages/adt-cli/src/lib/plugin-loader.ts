@@ -202,7 +202,7 @@ async function loadCommandPlugin(
       ? resolve(cwd, modulePath)
       : modulePath;
 
-    const module = await import(resolvedPath);
+    const module = await import(pathToFileURL(resolvedPath).href);
     const plugin = module.default ?? module;
 
     if (!plugin?.name || !plugin?.description) {
