@@ -37,6 +37,7 @@
         "{projectRoot}/tests/**/*",
         "{projectRoot}/tsconfig.test.json",
         "{projectRoot}/tsconfig.json",
+        "{workspaceRoot}/tsconfig.base.json",
         { "dependentTasksOutputFiles": "**/*", "transitive": true }
       ],
       "dependsOn": ["^build"]
