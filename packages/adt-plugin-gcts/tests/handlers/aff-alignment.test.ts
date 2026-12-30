@@ -271,6 +271,7 @@ describe('DOMA handler — AFF doma-v1 alignment', () => {
         content: { typeInformation: { datatype: 'NUMC', length: 8 } },
       },
     } as any);
+    // any: fromAbapGit returns Record<string, unknown>; these assertions traverse loose JSON projections
     const recovered: Record<string, any> = domainHandler.fromAbapGit!(
       meta(files),
     );
@@ -309,6 +310,7 @@ describe('DOMA handler — AFF doma-v1 alignment', () => {
   });
 
   it('maps caseSensitive false back to lowercase true', () => {
+    // any: fromAbapGit returns Record<string, unknown>; these assertions traverse loose JSON projections
     const recovered: Record<string, any> = domainHandler.fromAbapGit!({
       formatVersion: '1',
       header: { description: 'x', originalLanguage: 'en' },
