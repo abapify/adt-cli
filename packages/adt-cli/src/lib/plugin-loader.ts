@@ -6,8 +6,9 @@
  */
 
 import { Command } from 'commander';
-import { resolve, dirname } from 'node:path';
+import { isAbsolute, resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import type {
   CliCommandPlugin,
   CliContext,
@@ -26,7 +27,7 @@ async function importConfigModule(
   configPath: string,
 ): Promise<AdtCliConfig | null> {
   try {
-    const module = await import(configPath);
+    const module = await import(pathToFileURL(configPath).href);
     return module.default ?? module;
   } catch (err) {
     console.error(`Failed to load config from ${configPath}:`, err);
@@ -201,7 +202,13 @@ async function loadCommandPlugin(
       ? resolve(cwd, modulePath)
       : modulePath;
 
-    const module = await import(resolvedPath);
+    // Absolute file paths must become file:// URLs for dynamic import() on
+    // Windows (ERR_UNSUPPORTED_ESM_URL_SCHEME); package specifiers and bare
+    // module names must stay as-is so Node resolves them from node_modules.
+    const importTarget = isAbsolute(resolvedPath)
+      ? pathToFileURL(resolvedPath).href
+      : resolvedPath;
+    const module = await import(importTarget);
     const plugin = module.default ?? module;
 
     if (!plugin?.name || !plugin?.description) {

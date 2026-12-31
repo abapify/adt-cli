@@ -17,6 +17,7 @@ import {
 import type { AdtCliConfig } from '@abapify/adt-plugin';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const CLI_WRITE_SAFETY_ENV = {
   readOnly: 'ADT_WRITE_SAFETY_READ_ONLY',
@@ -324,7 +325,7 @@ async function importStrictCliConfig(
   configPath: string,
 ): Promise<AdtCliConfig> {
   try {
-    const module = (await import(configPath)) as {
+    const module = (await import(pathToFileURL(configPath).href)) as {
       default?: unknown;
     } & Record<string, unknown>;
     return (module.default ?? module) as AdtCliConfig;
