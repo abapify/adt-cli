@@ -149,7 +149,7 @@ type PathMatcher = (path: string) => string[] | null;
 
 function compilePathMatcher(markerPath: string): PathMatcher {
   const literals = markerPath.split(PARAM_MARKER);
-  return (path: string) => matchSegments(path, literals, 0, 0, []);
+  return (path: string) => matchSegments(path, literals, 0, []);
 }
 
 /**
@@ -161,25 +161,27 @@ function compilePathMatcher(markerPath: string): PathMatcher {
  */
 function matchSegments(
   path: string,
-  literals: string[],
-  index: number,
+  literals: readonly string[],
   cursor: number,
   captures: string[],
 ): string[] | null {
-  if (!path.startsWith(literals[index], cursor)) {
+  const literal = literals[0];
+  if (!path.startsWith(literal, cursor)) {
     return null;
   }
-  const position = cursor + literals[index].length;
-  if (index === literals.length - 1) {
+  const position = cursor + literal.length;
+  const rest = literals.slice(1);
+  if (rest.length === 0) {
     return position === path.length ? captures : null;
   }
   // `[^/]+` never crosses a slash, so its longest possible run ends at the
   // next slash (or the end of the path).
   const slash = path.indexOf('/', position);
   const limit = slash === -1 ? path.length : slash;
+  const nextLiteral = rest[0];
   for (let end = limit; end > position; end--) {
-    if (path.startsWith(literals[index + 1], end)) {
-      const result = matchSegments(path, literals, index + 1, end, [
+    if (path.startsWith(nextLiteral, end)) {
+      const result = matchSegments(path, rest, end, [
         ...captures,
         path.slice(position, end),
       ]);
@@ -244,13 +246,11 @@ function relativeRequestPath(url: string, basePath: string): string {
 /** Build the params record from a route match's captured parameter values. */
 function paramsFromMatch(
   route: RouteDefinition,
-  captures: string[],
+  captures: readonly string[],
 ): Record<string, string> {
-  const params: Record<string, string> = {};
-  for (let i = 0; i < route.pathParamNames.length; i++) {
-    params[route.pathParamNames[i]] = captures[i] || '';
-  }
-  return params;
+  return Object.fromEntries(
+    route.pathParamNames.map((name, i) => [name, captures.at(i) ?? '']),
+  );
 }
 
 function matchRoute(
