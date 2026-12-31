@@ -66,6 +66,9 @@ const FORWARDABLE_RESPONSE_HEADERS = [
   'location',
 ];
 
+/** Default request body limit (10 MB), matching the pre-config default. */
+const DEFAULT_MAX_BODY_SIZE = 10 * 1024 * 1024;
+
 /** Value of a single forwarded/observed HTTP header. */
 type HeaderValue = string | string[] | undefined;
 
@@ -271,7 +274,7 @@ function sendResponse(res: ProxyResponse, result: ProxyResult): void {
 
 async function readBody(
   req: Pick<ProxyRequest, 'on'>,
-  maxSize = 10 * 1024 * 1024,
+  maxSize = DEFAULT_MAX_BODY_SIZE,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -297,8 +300,15 @@ export function createAdtProxy(config: AdtProxyConfig) {
     forwardUnknown = true,
     convertContent = true,
     defaultHeaders = {},
+    maxBodySize = DEFAULT_MAX_BODY_SIZE,
     logger = DEFAULT_LOGGER,
   } = config;
+
+  if (!Number.isFinite(maxBodySize) || maxBodySize <= 0) {
+    throw new Error(
+      `Invalid maxBodySize: ${maxBodySize} (must be a positive number of bytes)`,
+    );
+  }
 
   const contractRoutes = createServer(adtContract as AdtContract);
   let server: Server | undefined;
@@ -426,7 +436,7 @@ export function createAdtProxy(config: AdtProxyConfig) {
     const url = req.url || '/';
     logger.info(`${method} ${url}`);
 
-    const requestBody = await readBody(req);
+    const requestBody = await readBody(req, maxBodySize);
     const match = contractRoutes.match(method, url, basePath);
 
     if (match && convertContent) {
