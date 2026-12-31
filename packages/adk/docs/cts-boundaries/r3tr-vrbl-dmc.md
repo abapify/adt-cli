@@ -73,7 +73,7 @@ upstream `aab_var_obj_act` serializes `NAME`/`OBJECT`/`ACTMODE` — the in-repo 
 was not field-compatible with upstream abapGit AVAR files (**VERIFIED** from both
 sources). The handler had no external consumers, so the mapping was aligned with
 upstream (handler `avar.ts`, schema `xsd/types/avar.xsd`, ACTMODE passed through
-verbatim as the AAB activation-mode character); the cross-compatible format is pinned
+verbatim as the AAB_ID_MODE INT1 activation mode); the cross-compatible format is pinned
 by `packages/adt-plugin-abapgit/tests/handlers/avar-cross-compat.test.ts`.
 
 ### Report variants ride inside PROG in abapGit — VERIFIED

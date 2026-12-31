@@ -156,9 +156,11 @@ format and file I/O — and false for the SAP-side data source:
   `z.nrob.docu.json` deserialize → serialize preservation test).
 - The abapGit plugin registers docu-family mapping handlers:
   `doct.ts` (DOCT, id `TX`, LONGTEXTS structure), `docv.ts` (DOCV, `DOC`
-  node), `dsys.ts` (DSYS, id `HY`, LONGTEXTS), and a generic OBJSL wildcard
-  `uenoHandler` in `objsl.ts`. No ADK object model exists for any of these
-  types (`packages/adk/src` has no Doct/Dsys/Docv/Ueno classes); they are
+  node), and `dsys.ts` (DSYS, id `HY`, LONGTEXTS). A fourth registration —
+  the generic OBJSL wildcard `uenoHandler` in `objsl.ts` — existed when this
+  audit ran but was removed by bead `adt-t0gn` (see the follow-up note
+  below). No ADK object model exists for any of these types
+  (`packages/adk/src` has no Doct/Dsys/Docv/Ueno classes); they are
   `createHandler(Type, ...)` mapping-only registrations.
 
 **Data source — ABSENT, the actual boundary:**
@@ -216,8 +218,8 @@ fallback).
   non-optional assertions that fail loudly on any registration), that the
   registry exposes no import/export surface for it, and that the
   subtype-fallback lookup cannot resurrect a registration for the
-  UENO/UENOS docu-class subtypes. The data-orphaned `UENO` wildcard
-  registration is pinned separately by `ueno-boundary.test.ts` (removed,
-  see the follow-up note above).
+  UENO/UENOS docu-class subtypes. The removed data-orphaned `UENO` wildcard
+  registration is pinned separately (its absence, by
+  `ueno-boundary.test.ts` — see the follow-up note above).
 - `packages/adk/tests/transport-source-manifest.test.ts` — pins the
   fail-closed `DOCU_SUBOBJECT_UNSUPPORTED` diagnostics (existing).

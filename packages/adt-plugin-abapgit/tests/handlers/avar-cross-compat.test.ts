@@ -70,7 +70,8 @@ describe('AVAR handler (upstream abapGit cross-compat)', () => {
     // Upstream shape per zcl_abapgit_object_avar: read( 'DESCRIPTION' ),
     // read( 'IDS' ) into aab_var_obj_act_tab rows (NAME/OBJECT/ACTMODE),
     // replayed through cl_aab_variant->set_id. ACTMODE is the AAB
-    // activation-mode character — passed through, never interpreted here.
+    // activation mode (AAB_ID_MODE, INT1 numeric) — passed through as its
+    // text form, never interpreted here.
     const upstreamXml = `<?xml version="1.0" encoding="utf-8"?>
 <abapGit version="v1.0.0" serializer="LCL_OBJECT_AVAR" serializer_version="v1.0.0">
  <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
