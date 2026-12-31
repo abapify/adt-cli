@@ -1,3 +1,13 @@
+## 0.4.224 (2026-12-31)
+
+### 🩹 Fixes
+
+- **adt-cli:** import config files via file:// URL so they load on Windows ([#628](https://github.com/abapify/adt-cli/pull/628))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.223 (2026-12-30)
 
 ### 🩹 Fixes
