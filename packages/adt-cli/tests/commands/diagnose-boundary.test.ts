@@ -54,9 +54,16 @@ describe('adt diagnose outbound HTTP/WS diagnostics boundary', () => {
     expect(offending).toEqual([]);
   });
 
-  it('discovery capture exposes no ICM collection', () => {
-    const icmHrefs = discoveryHrefs().filter((href) => /icm/i.test(href));
-    expect(icmHrefs).toEqual([]);
+  it('discovery capture exposes no ICM or client-log collection', () => {
+    // Broadened beyond /icm/i per review: a client-log collection route (the
+    // review cited /sap/bc/adt/clientlog — note that no such route appears in
+    // public SAP ADT URI-prefix documentation or in this fixture; the pattern
+    // is a defensive catch) or any HTTP-log/WebSocket/handshake route must
+    // fail this pin too.
+    const offenders = discoveryHrefs().filter((href) =>
+      /icm|clientlog|http.?log|websocket|handshake/i.test(href),
+    );
+    expect(offenders).toEqual([]);
   });
 
   it('discovery capture still carries the ST05 trace state + directory surfaces', () => {

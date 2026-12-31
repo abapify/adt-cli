@@ -79,6 +79,10 @@ Details and sources per surface:
    whenever the payload is TLS-encrypted), set trace level 3 in **SMICM** (GUI:
    Goto > Trace > Level), reproduce, reset level, then display/save the trace file
    (Goto > Trace File > Display All) — the file is `dev_icm` in `DIR_HOME`.
+   **Record-and-restore discipline** (try/finally-shaped): capture the parameter's
+   previous value in RZ11 before enabling it, and restore that previous value in
+   the cleanup step — including when the reproduction attempt fails, so a failed
+   diagnosis run never leaves TLS payload tracing enabled.
    https://userapps.support.sap.com/sap/support/knowledge/en/2547679.
    Without `icm/trace_secured_data`, the trace shows `BINDUMP of content denied`
    instead of payload (SAP Help parameter page for `icm/trace_secured_data`,
@@ -306,7 +310,8 @@ acceptance criteria unchanged:
 
 - A refreshed discovery capture containing any ICM/client-log collection (an href
   under `/sap/bc/adt` serving ICM trace or outbound client log entries) — the CLI
-  boundary test fails on such an href and forces re-evaluation of this document.
+  boundary test fails on icm/clientlog/HTTP-log/WebSocket/handshake href patterns
+  and forces re-evaluation of this document.
 - SAP shipping an ADT record API for ST05 traces (replacing the TMC deep-link with
   readable records), or documenting one publicly.
 - An in-repo live capture of `st05/trace/state` (and, if it ever appears, a
@@ -321,14 +326,19 @@ acceptance criteria unchanged:
 - `packages/adt-cli/tests/commands/diagnose-boundary.test.ts` — pins that the
   diagnose command family exposes exactly `dumps` + `traces` (no ICM/HTTP-log/
   WebSocket subcommand may be registered without re-evaluating this boundary), and
-  pins the discovery-fixture evidence: zero ICM hrefs, plus the exact st05/crosstrace/
-  runtime-trace hrefs this document cites.
+  pins the discovery-fixture evidence: zero hrefs matching the
+  icm/clientlog/HTTP-log/WebSocket/handshake patterns (the review-cited
+  `/sap/bc/adt/clientlog` appears in no public SAP ADT URI-prefix documentation or
+  in this fixture — the pattern is a defensive catch), plus the exact
+  st05/crosstrace/runtime-trace hrefs this document cites.
 - `packages/adt-mcp/tests/diagnose-icm-boundary.test.ts` — pins the MCP scope
-  catalogue: `get_short_dumps` + `get_traces` stay registered as reads, and the
-  runtime-diagnostics family (every catalogue key carrying a dump/trace/log/http/
-  websocket/icm/handshake/diagnose/outbound noun at a word boundary) must be
-  exactly these two keys — only the exact unrelated key `gcts_log` is excluded,
-  not the whole `gcts_` prefix, so a bogus `gcts_outbound_http_trace` still fails
-  the pin (a bare negative regex is evadable, e.g. a bogus `get_http_client_log`
-  matches none of the nouns). Any new family key forces re-evaluation of this
-  boundary.
+  catalogue on BOTH levels: top-level keys AND nested facade `actionClasses` ids
+  (dynamic scopes such as `sap_admin` expose actions there, so a nested
+  outbound-diagnostics action fails the pin too). Every name carrying a dump/
+  trace/log/http/websocket/icm/handshake/diagnose/outbound noun at a word boundary
+  must be exactly the two implemented keys, `get_short_dumps` + `get_traces` —
+  exclusions are surgical (the exact `gcts_log` name — the gCTS repository log,
+  as a top-level key and as the same-named action id wherever facades nest it,
+  e.g. `gcts_config` and `sap_admin` — never a prefix), so a bogus
+  `gcts_outbound_http_trace` or `sap_admin.outbound_http_trace` still fails. Any
+  new family name forces re-evaluation of this boundary.
