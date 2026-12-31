@@ -6,7 +6,7 @@
  */
 
 import { Command } from 'commander';
-import { resolve, dirname } from 'node:path';
+import { isAbsolute, resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type {
@@ -202,7 +202,13 @@ async function loadCommandPlugin(
       ? resolve(cwd, modulePath)
       : modulePath;
 
-    const module = await import(pathToFileURL(resolvedPath).href);
+    // Absolute file paths must become file:// URLs for dynamic import() on
+    // Windows (ERR_UNSUPPORTED_ESM_URL_SCHEME); package specifiers and bare
+    // module names must stay as-is so Node resolves them from node_modules.
+    const importTarget = isAbsolute(resolvedPath)
+      ? pathToFileURL(resolvedPath).href
+      : resolvedPath;
+    const module = await import(importTarget);
     const plugin = module.default ?? module;
 
     if (!plugin?.name || !plugin?.description) {
