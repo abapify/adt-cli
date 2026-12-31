@@ -91,17 +91,17 @@ export default {
       all: {
         element: [
           {
-            name: "OBJ_NAME",
+            name: "NAME",
             type: "xs:string",
             minOccurs: "0",
           },
           {
-            name: "OBJ_TYPE",
+            name: "OBJECT",
             type: "xs:string",
             minOccurs: "0",
           },
           {
-            name: "ACTIVE",
+            name: "ACTMODE",
             type: "xs:string",
             minOccurs: "0",
           },
