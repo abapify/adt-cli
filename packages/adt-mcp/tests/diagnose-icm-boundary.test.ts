@@ -37,11 +37,23 @@ describe('outbound HTTP/WS diagnostics MCP boundary (issue #230)', () => {
     assert.equal(staticOperationClass('get_traces'), 'read');
   });
 
-  it('registers no ICM/HTTP-log/WebSocket diagnostics tool', () => {
-    const forbidden = /icm|http.?log|websocket|handshake/i;
-    const offending = Object.keys(MCP_TOOL_SCOPE_CATALOGUE).filter((key) =>
-      forbidden.test(key),
-    );
-    assert.deepEqual(offending, []);
+  it('registers the runtime-diagnostics family as exactly the two implemented tools', () => {
+    // A bare negative regex is evadable: a bogus `get_http_client_log` matches
+    // none of icm|http.?log|websocket|handshake. The pin is the exact set:
+    // every catalogue key whose name carries a runtime-diagnostics noun (dump,
+    // trace, log, http, websocket, icm, handshake, diagnose at a word boundary)
+    // must be one of the two keys the implementation registers for the
+    // `adt diagnose` family — anything else fails here and forces a
+    // re-evaluation of packages/adk/docs/diagnose-boundaries/
+    // outbound-http-ws-failures.md. `gcts_log` is excluded explicitly: gCTS
+    // repository logs are a different family (/sap/bc/cts_abapvcs), not runtime
+    // diagnostics.
+    const familyPattern =
+      /(^|_)(dumps?|traces?|log|http|websocket|icm|handshake|diagnos)/i;
+    const family = Object.keys(MCP_TOOL_SCOPE_CATALOGUE)
+      .filter((key) => !key.startsWith('gcts_'))
+      .filter((key) => familyPattern.test(key))
+      .sort();
+    assert.deepEqual(family, ['get_short_dumps', 'get_traces']);
   });
 });

@@ -32,17 +32,29 @@ are already shipped: `adt diagnose dumps` (`/sap/bc/adt/runtime/dumps`) and
 `adt diagnose traces` (`/sap/bc/adt/runtime/traces`), mirrored by the MCP tools
 `get_short_dumps` and `get_traces`.
 
-## What the failure class actually is — VERIFIED
+## What the failure class actually is
 
 An ABAP program calls an external HTTP(S) endpoint through the ICF client stack
-(`cl_http_client`, SM59 RFC/HTTP destinations — RFC-type `G` destinations for external
-servers, type `H` for ABAP systems) or opens a WebSocket connection (APC client
-side). When the connection fails — proxy rejection, TLS failure, 4xx/5xx during
-handshake — the ABAP caller typically receives an ICF-client exception
-(`http_communication_failure` with `http_reason`/`http_status_code`, or a class-based
-wrapper) and may produce a short dump. The wire-level evidence of _why_ the connection
-was rejected (request target, response status, response headers, correlation
-identifier) is retained **ICM-side**, not in the ABAP work process.
+(`cl_http_client`, optionally against an SM59 RFC/HTTP destination) or opens a
+WebSocket connection (APC client side).
+
+- Client-side failure surface — **VERIFIED** (SAP Help "Example program: Executing
+  an HTTP Request",
+  https://help.sap.com/docs/ABAP_PLATFORM_2021/753088fc00704d0a80e7fbd6803c8adb/48c7c53bda5e31ebe10000000a42189b.html):
+  `send( )` and `receive( )` raise the classic exception `http_communication_failure`
+  when the network leg fails; the caller then queries `get_last_error` for an error
+  code and message, and — when a response did arrive — reads
+  `IF_HTTP_RESPONSE->GET_STATUS` (code/reason,
+  https://help.sap.com/docs/ABAP_PLATFORM_NEW/753088fc00704d0a80e7fbd6803c8adb/48d5d9e2982b424be10000000a421937.html,
+  https://abapedia.org/open-abap-core/if_http_response.intf.html). Destination-based
+  clients (`create_by_destination`) and the STRUST trust-store prerequisite for
+  HTTPS are public third-party documentation — **HYPOTHESIS** for exact release
+  behavior: https://sapfixhub.com/classes/cl-http-client/.
+- When the failure terminates the caller it can produce a short dump (surface 5 in
+  the table below, already shipped).
+- The wire-level evidence of _why_ the connection was rejected (request target,
+  response status, response headers, correlation identifier) is retained
+  **ICM-side**, not in the ABAP work process — the surfaces below enumerate where.
 
 Issue #230's motivating example: an ABAP MQTT-over-WebSocket destination fails during
 connection setup with a proxy-generated HTTP 4xx and a diagnostic response header, and
@@ -72,10 +84,8 @@ Details and sources per surface:
    instead of payload (SAP Help parameter page for `icm/trace_secured_data`,
    https://help.sap.com/docs/ABAP_PLATFORM_2020/bd78479f4da741a59f5e2a418bd37908/82970f76ee2548a090101a921b205d78.html;
    SAP KBA 3373066, https://userapps.support.sap.com/sap/support/knowledge/en/3373066).
-   **Correction to the issue text:** the issue names the parameter
-   `icm/trace_secured_http_data`; the SAP Help parameter page we could find is
-   `icm/trace_secured_data` — the longer name appears in no public SAP source we
-   checked (HYPOTHESIS that the issue text simply carries a typo).
+   Note: issue #230 refers to the ICM/client trace generically and names no profile
+   parameter; the parameter names above come from SAP Help, not from the issue text.
 2. **ICM outbound client log.** SAP Help "Setting Up Logging for Outbound Requests":
    `icm/HTTP/logging_client_<xx> = PREFIX=<...>, LOGFILE=<...> [, LOGFORMAT=...]
 [, FILTER=...] [, MAXSIZEKB=...] ...` — an access-log for ICM **as HTTP client**,
@@ -222,9 +232,41 @@ Retrieving the outbound HTTP/WS failure evidence requires exactly one of:
   in the captured discovery).
 
 Client-side alternatives that need no server access: the calling ABAP program's own
-ICF-client exception data (`http_reason`, `http_status_code`) and, when the failure
-terminates the caller, the resulting short dump through the already-shipped
-`adt diagnose dumps`.
+ICF-client error surface (`get_last_error` code/message, and
+`IF_HTTP_RESPONSE->GET_STATUS` code/reason when a response arrived — see the
+failure-class section above) and, when the failure terminates the caller, the
+resulting short dump through the already-shipped `adt diagnose dumps`.
+
+## Authorization requirements — VERIFIED (public sources) + explicit unknowns
+
+Issue #230's acceptance criteria require documenting authorization requirements.
+What public sources verify, and what remains unknown:
+
+- **ST05 trace recording/analysis** — **VERIFIED**: transaction ST05 is protected by
+  authorization object `S_ADMI_FCD`; `ST0M` authorizes activating/deactivating trace
+  recording, `ST0R` authorizes analyzing traces, and there are no further checks —
+  in particular any `ST0R` holder sees all trace records regardless of who activated
+  the recording (SAP Community "ST05: Technical Background of Trace Recording and
+  Analysis",
+  https://community.sap.com/t5/technology-blog-posts-by-sap/st05-technical-background-of-trace-recording-and-analysis/ba-p/13551465;
+  classic SAP Library "Performance Trace Overview",
+  https://help.sap.com/saphelp_snc70/helpdata/en/5a/ace273ca0211d194b500a0c94260a5/content.htm).
+- **SMICM / ICM administration** — SMICM is listed among the security-critical
+  transactions gated by `S_ADMI_FCD` in SAP's Security Optimization Guide
+  (**VERIFIED**,
+  https://help.sap.com/doc/d8da69fe121747ae9c641beba04681ba/7.2.21/en-US/SecOptGuide.pdf);
+  public object-definition listings map the `PADM` value (process administration,
+  incl. displaying/deleting trace files) to SMICM — third-party mirrors only,
+  **HYPOTHESIS** for the exact value.
+- **RZ11 / `icm/HTTP/logging_client_<xx>` configuration** — profile-parameter
+  administration, administrator-level; the exact authorization object for changing
+  these parameters is **unknown** (not identified in the sources checked).
+- **ICM trace/client-log file access** (`DIR_HOME` via AL11 or OS) — governed by OS
+  file permissions on the app-server host; no SAP authorization object identified in
+  the sources checked — **unknown / NEEDS-ACCESS**.
+- **ADT `GET /sap/bc/adt/st05/trace/state`** — whether SAP re-checks `ST0M`/`ST0R`
+  behind the ADT endpoint is not documented publicly; **HYPOTHESIS** that it does,
+  **unknown** until verified against a live system.
 
 ## Dispositions considered and rejected
 
@@ -237,8 +279,28 @@ terminates the caller, the resulting short dump through the already-shipped
 - **IMPLEMENT an ST05 state/deep-link reader under the issue's banner:** rejected
   for this issue — right surface, wrong question, zero requested fields (kept as
   possible follow-up material, explicitly not part of this boundary).
-- **Doc-only without tests:** rejected — the six merged boundary documents each pin
-  their verdict with discriminating tests; this one follows the same pattern.
+- **Doc-only without tests:** rejected — the merged boundary documents in
+  [`../cts-boundaries/`](../cts-boundaries/) each pin their verdict with
+  discriminating tests; this one follows the same pattern.
+
+## Future-work contract (what IMPLEMENT must satisfy if the boundary lifts)
+
+Any future implementation that re-opens this boundary inherits issue #230's
+acceptance criteria unchanged:
+
+- A read-only CLI command and corresponding MCP tool querying the supported
+  SAP-side client/ICM diagnostics, with CLI + MCP parity
+  (`packages/adt-cli/AGENTS.md`, service-layer rule).
+- Queries bounded by time and narrowable by destination/target where the SAP API
+  permits it.
+- Output distinguishing missing log/endpoint, empty result, and insufficient
+  authorization — never silently conflated.
+- Sensitive request/response headers redacted by default.
+- Documentation of SAP release and authorization requirements, including the cases
+  that require host-level access outside ADT (this document's NEEDS-ACCESS and
+  authorization sections).
+- No enabling of tracing or other SAP configuration changes as part of a read
+  operation.
 
 ## What evidence would change the verdict
 
@@ -261,6 +323,10 @@ terminates the caller, the resulting short dump through the already-shipped
   WebSocket subcommand may be registered without re-evaluating this boundary), and
   pins the discovery-fixture evidence: zero ICM hrefs, plus the exact st05/crosstrace/
   runtime-trace hrefs this document cites.
-- `packages/adt-mcp/tests/diagnose-icm-boundary.test.ts` — pins the MCP read catalogue:
-  `get_short_dumps` + `get_traces` stay registered as reads, and no ICM/HTTP-log/
-  WebSocket tool key may be added without re-evaluating this boundary.
+- `packages/adt-mcp/tests/diagnose-icm-boundary.test.ts` — pins the MCP scope
+  catalogue: `get_short_dumps` + `get_traces` stay registered as reads, and the
+  runtime-diagnostics family (every catalogue key carrying a dump/trace/log/http/
+  websocket/icm/handshake/diagnose noun at a word boundary, with the unrelated
+  `gcts_log` excluded explicitly) must be exactly these two keys — a bare negative
+  regex is evadable (e.g. a bogus `get_http_client_log` matches none), so any new
+  family key fails the exact-set pin and forces re-evaluation of this boundary.
