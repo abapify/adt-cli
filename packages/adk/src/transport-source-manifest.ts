@@ -2999,8 +2999,10 @@ function resolveDocuReference(
  * Fail closed: SAP S/4HANA migration cockpit (DMC) rows have no evidenced
  * source boundary. Neither SAP ADT nor `SAP/abap-file-formats` exposes a REST
  * resource or serialization for migration-object rules, translation objects,
- * variables, sender/recipient containers, or the CNV_MC_TPM master entry, so
- * they must never fall through to the generic object model.
+ * variables, sender/recipient containers, the CNV_MC_TPM master entry, or the
+ * family's "migration settings" rows (rule, translation-object, fixed-value,
+ * and control-parameter settings), so they must never fall through to the
+ * generic object model.
  *
  * Verified semantics (see docs/cts-boundaries/r3tr-rule-dmc.md): R3TR RULE is
  * "DMC: Definition and Implementation of a Rule" — an LTMOM migration-cockpit
@@ -3009,6 +3011,17 @@ function resolveDocuReference(
  * discovery category druldrl), even though discovery searches for "rule" hit
  * only the drul area; aliasing RULE rows to the DRUL handler would resolve DMC
  * rows to the wrong object family.
+ *
+ * The family's transport-settings siblings are verified with the same two
+ * independent public TADIR compilations used for RULE (SAP/project-kernseife
+ * `btp/db/data/kernseife.db-ObjectTypes.csv` and
+ * https://sap-tips.fjourneau.net/2025/01/11/sap-technical-object-types/ —
+ * identical short texts): RULC "DMC: Migration Settings of a Rule", TROC
+ * "DMC: Migration Settings of a Translation Object", FVAC "DMC: Migration
+ * Settings of a Fixed Value", FVAL "DMC: Definition and Standard Variant of a
+ * Fixed Value", CNPC "DMC: Migration Settings of a Control Parameter". CNPA
+ * ("DMC: Definition of a control parameter") and CNPC are distinct types —
+ * the definition vs the migration settings of the same control parameter.
  */
 const DMC_MIGRATION_OBJECT_TYPES = new Set([
   'RULE',
@@ -3023,6 +3036,11 @@ const DMC_MIGRATION_OBJECT_TYPES = new Set([
   'MC01',
   'PROJ',
   'SPRJ',
+  'RULC',
+  'TROC',
+  'FVAC',
+  'FVAL',
+  'CNPC',
 ]);
 
 function resolveDmcMigrationReference(
@@ -3036,7 +3054,7 @@ function resolveDmcMigrationReference(
   return unresolvedRepsReference(reference, {
     code: 'DMC_MIGRATION_OBJECT_UNSUPPORTED',
     message:
-      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, runtime/calibration object, package or project container, or CNV_MC_TPM master entry) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
+      'The R3TR migration cockpit row (DMC rule, translation object, variable, container, runtime/calibration object, package or project container, CNV_MC_TPM master entry, or the family rule/translation-object/fixed-value/control-parameter migration-settings rows) has no evidenced source boundary: SAP ADT exposes no REST resource and abapGit has no serializer for DMC/LTMOM migration objects, so it cannot be materialized from source history.',
   });
 }
 

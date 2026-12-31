@@ -11,10 +11,10 @@ export type AvarSchema = {
             values: {
                 DESCRIPTION?: string | undefined;
                 IDS?: undefined | {
-                    item?: undefined | {
-                        OBJ_NAME?: string | undefined;
-                        OBJ_TYPE?: string | undefined;
-                        ACTIVE?: string | undefined;
+                    AAB_VAR_OBJ_ACT?: undefined | {
+                        NAME?: string | undefined;
+                        OBJECT?: string | undefined;
+                        ACTMODE?: string | undefined;
                     }[];
                 };
             };
@@ -28,10 +28,10 @@ export type AvarSchema = {
     values: {
         DESCRIPTION?: string | undefined;
         IDS?: undefined | {
-            item?: undefined | {
-                OBJ_NAME?: string | undefined;
-                OBJ_TYPE?: string | undefined;
-                ACTIVE?: string | undefined;
+            AAB_VAR_OBJ_ACT?: undefined | {
+                NAME?: string | undefined;
+                OBJECT?: string | undefined;
+                ACTMODE?: string | undefined;
             }[];
         };
     };
@@ -40,10 +40,10 @@ export type AvarSchema = {
         values: {
             DESCRIPTION?: string | undefined;
             IDS?: undefined | {
-                item?: undefined | {
-                    OBJ_NAME?: string | undefined;
-                    OBJ_TYPE?: string | undefined;
-                    ACTIVE?: string | undefined;
+                AAB_VAR_OBJ_ACT?: undefined | {
+                    NAME?: string | undefined;
+                    OBJECT?: string | undefined;
+                    ACTMODE?: string | undefined;
                 }[];
             };
         };

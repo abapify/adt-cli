@@ -1,5 +1,27 @@
 /**
  * AVAR (Activation Variant) handler for abapGit format
+ *
+ * File format aligned with upstream abapGit's zcl_abapgit_object_avar
+ * (verified from the public sources, 2026-12-31): the XML carries a
+ * `DESCRIPTION` element (aab_var_descript) plus an `IDS` table of
+ * `aab_var_obj_act` rows. The upstream renderer (zcl_abapgit_xml_output)
+ * serializes with plain `CALL TRANSFORMATION id`, which names internal-table
+ * row elements after the DDIC line type — so the rows are
+ * `<AAB_VAR_OBJ_ACT>` elements (NOT `<item>`), each carrying `NAME`
+ * (PROGNAME program name), `OBJECT` (TROBJTYPE object type) and `ACTMODE`
+ * (AAB_ID_MODE, an INT1 numeric owned by the AAB runtime; upstream passes
+ * `initial_components = 'suppress'`, so initial components are absent).
+ * That is the complete upstream structure — the DDIC structure has exactly
+ * these three components and upstream touches no other XML element — so
+ * files produced here round-trip with upstream abapGit AVAR files.
+ *
+ * INTENTIONAL FILE-FORMAT BREAK: the former repo-local shape (`<item>` rows
+ * with OBJ_NAME/OBJ_TYPE/ACTIVE) shipped in upstream #205 and was released
+ * through 0.4.225. Files written by those released versions are
+ * intentionally NOT read after this change — their field names are
+ * upstream-incompatible and their activation IDs are not imported; only
+ * the upstream `<AAB_VAR_OBJ_ACT>` shape is read. Pinned by
+ * tests/handlers/avar-cross-compat.test.ts.
  */
 
 import { avar } from '../../../schemas/generated';
@@ -8,7 +30,7 @@ import { createHandler, normalizeItems, mapItems } from '../base';
 type ActivationVariantLike = {
   name: string;
   description?: string;
-  ids?: Array<{ objName?: string; objType?: string; active?: boolean }>;
+  ids?: Array<{ name?: string; object?: string; actmode?: string }>;
 };
 
 export const activationVariantHandler = createHandler<
@@ -24,24 +46,26 @@ export const activationVariantHandler = createHandler<
     DESCRIPTION: (obj as any).description,
     IDS: obj.ids?.length
       ? {
-          item: obj.ids.map((i: any) => ({
-            OBJ_NAME: i.objName,
-            OBJ_TYPE: i.objType,
-            ACTIVE: i.active ? 'X' : undefined,
+          AAB_VAR_OBJ_ACT: obj.ids.map((i) => ({
+            NAME: i.name,
+            OBJECT: i.object,
+            ACTMODE: i.actmode,
           })),
         }
       : undefined,
   }),
 
   fromAbapGit: ({ DESCRIPTION, IDS }) => {
-    const ids = normalizeItems(IDS?.item);
+    // Upstream files carry the rows as <AAB_VAR_OBJ_ACT> elements (named
+    // after the DDIC line type by the id transformation).
+    const ids = normalizeItems(IDS?.AAB_VAR_OBJ_ACT);
     return {
       name: '',
       description: DESCRIPTION,
       ids: mapItems(ids, (i) => ({
-        objName: i.OBJ_NAME,
-        objType: i.OBJ_TYPE,
-        active: i.ACTIVE === 'X',
+        name: i.NAME,
+        object: i.OBJECT,
+        actmode: i.ACTMODE,
       })),
     };
   },

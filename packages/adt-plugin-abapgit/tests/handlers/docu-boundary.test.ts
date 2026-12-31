@@ -18,12 +18,12 @@
  * These tests pin the plugin side of the boundary: NO handler may be
  * registered under the composite `DOCU` key (including any UENO/UENOS
  * docu-class subtype fallback). The docu-family handlers that DO exist
- * (DOCT/DOCV/DSYS, plus the reported data-orphaned UENO wildcard) must never
- * gain a `DOCU` alias: the Git-file flows discover metadata files by
- * supported-type extension and would feed any registered handler. Every
- * assertion below is a strict, non-optional comparison so an unexpected
- * registration fails loudly instead of silently satisfying a capability
- * check.
+ * (DOCT/DOCV/DSYS) must never gain a `DOCU` alias: the Git-file flows
+ * discover metadata files by supported-type extension and would feed any
+ * registered handler. (The former data-orphaned UENO wildcard registration
+ * was removed and is pinned by ueno-boundary.test.ts.) Every assertion
+ * below is a strict, non-optional comparison so an unexpected registration
+ * fails loudly instead of silently satisfying a capability check.
  */
 
 import { describe, it } from 'node:test';

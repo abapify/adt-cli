@@ -2,9 +2,9 @@
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:complexType name="AvarIdItemType">
     <xs:all>
-      <xs:element name="OBJ_NAME" type="xs:string" minOccurs="0"/>
-      <xs:element name="OBJ_TYPE" type="xs:string" minOccurs="0"/>
-      <xs:element name="ACTIVE" type="xs:string" minOccurs="0"/>
+      <xs:element name="NAME" type="xs:string" minOccurs="0"/>
+      <xs:element name="OBJECT" type="xs:string" minOccurs="0"/>
+      <xs:element name="ACTMODE" type="xs:string" minOccurs="0"/>
     </xs:all>
   </xs:complexType>
 

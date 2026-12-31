@@ -16,7 +16,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getHandler, isSupported } from '../../src/lib/handlers/registry.ts';
+import {
+  getHandler,
+  getSupportedTypes,
+  isSupported,
+} from '../../src/lib/handlers/registry.ts';
 
 describe('R3TR VRBL abapGit boundary', () => {
   it('has no registered handler', () => {
@@ -31,16 +35,35 @@ describe('R3TR VRBL abapGit boundary', () => {
     // VRBL rows into the AVAR handler would materialize DMC variables as AAB
     // activation variants. The near-identical names make this the
     // discriminating risk.
-    const avarHandler = getHandler('AVAR');
-    assert.ok(avarHandler, 'AVAR handler must stay registered');
-    assert.strictEqual(avarHandler?.type, 'AVAR');
-    assert.notStrictEqual(getHandler('VRBL')?.type, 'AVAR');
+    //
+    // Non-vacuous shape (CNTN review-fix pattern, PR #624): the pin is the
+    // REGISTRY SURFACE, not a lookup of the unregistered key. What these
+    // assertions actually pin: no handler may be registered under the VRBL
+    // key — including a VRBL registration that copies the AVAR definition —
+    // and AVAR must stay registered under its own key. The supported-types
+    // list makes any VRBL-keyed registration fail loudly. The earlier
+    // `notStrictEqual(getHandler('VRBL')?.type, 'AVAR')` form was vacuous:
+    // with the handler pinned undefined, the optional-chained lookup is
+    // always undefined and the comparison could never fail. Limitation,
+    // stated explicitly: replacing the AVAR registration under its own key
+    // CANNOT be detected by these registry-surface pins — a handler's type
+    // field derives from its registration key, so such a change is an edit
+    // to AVAR itself, not a VRBL alias; the AVAR cross-compat suite guards
+    // that mapping.
+    assert.strictEqual(isSupported('VRBL'), false);
+    const supported = getSupportedTypes();
+    assert.ok(!supported.includes('VRBL'));
+    assert.ok(supported.includes('AVAR'), 'AVAR handler must stay registered');
+    assert.strictEqual(getHandler('AVAR')?.type, 'AVAR');
   });
 
   it('reports the registry without any VRBL-ish main-type fallback', () => {
-    // getHandler falls back from 'TABL/DS' to 'TABL'; 'VRBL' has no subtype,
-    // so both lookups must agree that VRBL is unsupported.
-    assert.strictEqual(getHandler('VRBL'), getHandler('VRBL/SUB'));
+    // getHandler falls back from 'TABL/DS' to 'TABL'; a hypothetical VRBL
+    // subtype lookup ('VRBL/SUB') must not resolve to any handler — the
+    // main-type fallback must not resurrect a VRBL registration. Strict
+    // equality against undefined: an equality-between-lookups form would
+    // pass in both the registered and unregistered worlds.
+    assert.strictEqual(getHandler('VRBL/SUB'), undefined);
   });
 });
 

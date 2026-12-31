@@ -6883,6 +6883,31 @@ describe('buildTransportSourceManifest', () => {
       name: 'Z_MIG_SUBPROJECT',
       description: 'DMC migration subproject container',
     },
+    {
+      type: 'RULC',
+      name: 'Z_MIG_RULE_SETTINGS',
+      description: 'DMC: Migration Settings of a Rule',
+    },
+    {
+      type: 'TROC',
+      name: 'Z_MIG_TROB_SETTINGS',
+      description: 'DMC: Migration Settings of a Translation Object',
+    },
+    {
+      type: 'FVAC',
+      name: 'Z_MIG_FVAC_SETTINGS',
+      description: 'DMC: Migration Settings of a Fixed Value',
+    },
+    {
+      type: 'FVAL',
+      name: 'Z_MIG_FVAL_DEF',
+      description: 'DMC: Definition and Standard Variant of a Fixed Value',
+    },
+    {
+      type: 'CNPC',
+      name: 'Z_MIG_CNPC_SETTINGS',
+      description: 'DMC: Migration Settings of a Control Parameter',
+    },
   ] as const)(
     'reports R3TR $type migration cockpit rows with the dedicated DMC diagnostic without discovery',
     async ({ type, name }) => {

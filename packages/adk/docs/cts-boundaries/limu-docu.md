@@ -156,9 +156,11 @@ format and file I/O — and false for the SAP-side data source:
   `z.nrob.docu.json` deserialize → serialize preservation test).
 - The abapGit plugin registers docu-family mapping handlers:
   `doct.ts` (DOCT, id `TX`, LONGTEXTS structure), `docv.ts` (DOCV, `DOC`
-  node), `dsys.ts` (DSYS, id `HY`, LONGTEXTS), and a generic OBJSL wildcard
-  `uenoHandler` in `objsl.ts`. No ADK object model exists for any of these
-  types (`packages/adk/src` has no Doct/Dsys/Docv/Ueno classes); they are
+  node), and `dsys.ts` (DSYS, id `HY`, LONGTEXTS). A fourth registration —
+  the generic OBJSL wildcard `uenoHandler` in `objsl.ts` — existed when this
+  audit ran but was removed by bead `adt-t0gn` (see the follow-up note
+  below). No ADK object model exists for any of these types
+  (`packages/adk/src` has no Doct/Dsys/Docv/Ueno classes); they are
   `createHandler(Type, ...)` mapping-only registrations.
 
 **Data source — ABSENT, the actual boundary:**
@@ -178,17 +180,25 @@ source-history retrieval (pinned by
 `packages/adk/tests/transport-source-manifest.test.ts`, both the LIMU and
 the R3TR DOCU cases).
 
-## Reported, not changed in this slice
+## Reported in the DOCU slice, removed since
 
-`packages/adt-plugin-abapgit/src/lib/handlers/objects/objsl.ts` still
-registers `uenoHandler = createGenericObjslHandler('UENO', ueno)` — a
+`packages/adt-plugin-abapgit/src/lib/handlers/objects/objsl.ts` registered
+`uenoHandler = createGenericObjslHandler('UENO', ueno)` — a
 registered-but-unfed wildcard handler. Upstream UENO is not a generic OBJSL
 object but a dedicated typed class (DM* tables plus DOCU_* docu blocks), so
-the registration both lacks a data source and mis-models the upstream
+the registration both lacked a data source and mis-modeled the upstream
 serializer. The WAPA precedent removed such a data-orphaned registration in
 the same slice that pinned its boundary; doing so here was judged outside
-this bead's brief (pin the DOCU boundary, change nothing else) and is
-therefore reported for a follow-up instead of removed silently.
+that slice's brief (pin the DOCU boundary, change nothing else), so it was
+reported for a follow-up instead of removed silently.
+
+**The follow-up has since been executed (bead `adt-t0gn`, 2026-12-31):** the
+data-orphaned `uenoHandler` registration was removed from `objsl.ts` —
+nothing depended on it (no callers, no tests, no ADK model) and it
+mis-modeled the upstream serializer. The boundary is now pinned by
+`packages/adt-plugin-abapgit/tests/handlers/ueno-boundary.test.ts` (no
+handler under the `UENO` key, no import/export surface, no main-type
+fallback).
 
 ## What evidence would change the verdict
 
@@ -208,8 +218,8 @@ therefore reported for a follow-up instead of removed silently.
   non-optional assertions that fail loudly on any registration), that the
   registry exposes no import/export surface for it, and that the
   subtype-fallback lookup cannot resurrect a registration for the
-  UENO/UENOS docu-class subtypes. The existing data-orphaned `UENO` wildcard
-  registration is intentionally NOT pinned here (it exists and is reported,
-  not removed).
+  UENO/UENOS docu-class subtypes. The removed data-orphaned `UENO` wildcard
+  registration is pinned separately (its absence, by
+  `ueno-boundary.test.ts` — see the follow-up note above).
 - `packages/adk/tests/transport-source-manifest.test.ts` — pins the
   fail-closed `DOCU_SUBOBJECT_UNSUPPORTED` diagnostics (existing).

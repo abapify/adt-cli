@@ -26,7 +26,7 @@
 
 <xs:complexType name="IdsType">
                       <xs:sequence>
-                        <xs:element name="item" type="asx:AvarIdItemType" minOccurs="0" maxOccurs="unbounded" />
+                        <xs:element name="AAB_VAR_OBJ_ACT" type="asx:AvarIdItemType" minOccurs="0" maxOccurs="unbounded" />
                       </xs:sequence>
                     </xs:complexType>
                   </xs:schema>
