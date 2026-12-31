@@ -19,6 +19,21 @@
         "command": "bun build.ts",
         "cwd": "packages/adt"
       }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run",
+        "cwd": "packages/adt"
+      },
+      "dependsOn": ["build"],
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -e \"process.stdout.write(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync('bun.lock')).digest('hex'))\""
+        }
+      ]
     }
   }
 }
