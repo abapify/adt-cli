@@ -163,7 +163,6 @@ export {
   slddHandler,
   sobjHandler,
   sppfHandler,
-  uenoHandler,
   wdynHandler,
 } from './objsl';
 export {

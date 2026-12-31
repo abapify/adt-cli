@@ -28,7 +28,6 @@ import {
   sldd,
   sobj,
   sppf,
-  ueno,
   wdyn,
 } from '../../../schemas/generated';
 
@@ -76,8 +75,17 @@ export const iwvbHandler = createGenericObjslHandler('IWVB', iwvb);
 export const slddHandler = createGenericObjslHandler('SLDD', sldd);
 export const sobjHandler = createGenericObjslHandler('SOBJ', sobj);
 export const sppfHandler = createGenericObjslHandler('SPPF', sppf);
-export const uenoHandler = createGenericObjslHandler('UENO', ueno);
 
+// UENO deliberately has NO handler either: upstream UENO is a data-modeler
+// entity type serialized by a dedicated upstream class (DM* tables plus
+// DOCU_* docu blocks via LXE_OBJ_DOKU_GET_XSTRING), not a generic OBJSL
+// object, and no ADT resource can produce its data — the former generic
+// wildcard registration was data-orphaned AND mis-modeled the upstream
+// serializer (see packages/adk/docs/cts-boundaries/limu-docu.md). Removed
+// with the same discipline as WAPA; the boundary tests in
+// tests/handlers/ueno-boundary.test.ts pin that no handler is registered
+// for UENO.
+//
 // WDYN (Web Dynpro component) serializes arbitrary SAP structures (WDY_*
 // DDIC types not available at compile time), so it uses the wildcard payload.
 //
