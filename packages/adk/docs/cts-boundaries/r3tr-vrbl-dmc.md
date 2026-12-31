@@ -78,8 +78,12 @@ neither field- nor shape-compatible with upstream abapGit AVAR files (**VERIFIED
 the upstream renderer and serializer sources plus the public DDIC structure). The
 handler had no external consumers, so the mapping was aligned with upstream (handler
 `avar.ts`, schema `xsd/types/avar.xsd`; ACTMODE passed through verbatim as its INT1
-text form, and the repo's former `<item>` rows are still accepted on read); the
-cross-compatible format is pinned by
+text form). This is an **intentional FILE-FORMAT BREAK**: the former `<item>` rows
+(OBJ_NAME/OBJ_TYPE/ACTIVE) shipped in upstream #205 and were released through 0.4.225,
+and files written by those released versions are intentionally NOT read after this
+change (upstream-incompatible field names; their activation IDs are not imported) —
+the import reads only the upstream `<AAB_VAR_OBJ_ACT>` rows. The cross-compatible
+format is pinned by
 `packages/adt-plugin-abapgit/tests/handlers/avar-cross-compat.test.ts`.
 
 ### Report variants ride inside PROG in abapGit — VERIFIED

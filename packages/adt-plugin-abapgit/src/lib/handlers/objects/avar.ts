@@ -13,11 +13,15 @@
  * `initial_components = 'suppress'`, so initial components are absent).
  * That is the complete upstream structure — the DDIC structure has exactly
  * these three components and upstream touches no other XML element — so
- * files produced here round-trip with upstream abapGit AVAR files. The
- * former repo-local shape (`<item>` rows with OBJ_NAME/OBJ_TYPE/ACTIVE)
- * had no external consumers; `<item>` rows are still accepted on read so
- * files written by this repo's former drifted format keep loading. Pinned
- * by tests/handlers/avar-cross-compat.test.ts.
+ * files produced here round-trip with upstream abapGit AVAR files.
+ *
+ * INTENTIONAL FILE-FORMAT BREAK: the former repo-local shape (`<item>` rows
+ * with OBJ_NAME/OBJ_TYPE/ACTIVE) shipped in upstream #205 and was released
+ * through 0.4.225. Files written by those released versions are
+ * intentionally NOT read after this change — their field names are
+ * upstream-incompatible and their activation IDs are not imported; only
+ * the upstream `<AAB_VAR_OBJ_ACT>` shape is read. Pinned by
+ * tests/handlers/avar-cross-compat.test.ts.
  */
 
 import { avar } from '../../../schemas/generated';
@@ -53,12 +57,8 @@ export const activationVariantHandler = createHandler<
 
   fromAbapGit: ({ DESCRIPTION, IDS }) => {
     // Upstream files carry the rows as <AAB_VAR_OBJ_ACT> elements (named
-    // after the DDIC line type by the id transformation). The <item>
-    // fallback reads files written by this repo's former drifted format.
-    const upstreamRows = IDS?.AAB_VAR_OBJ_ACT;
-    const legacyRows = (IDS as typeof IDS & { item?: typeof upstreamRows })
-      ?.item;
-    const ids = normalizeItems(upstreamRows ?? legacyRows);
+    // after the DDIC line type by the id transformation).
+    const ids = normalizeItems(IDS?.AAB_VAR_OBJ_ACT);
     return {
       name: '',
       description: DESCRIPTION,
