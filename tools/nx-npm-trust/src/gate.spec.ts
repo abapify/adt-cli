@@ -319,14 +319,16 @@ describe('cascadeSkips', () => {
 });
 
 describe('buildInternalDependents', () => {
-  it('maps only the required (shipped) dependency sections: dependencies and peerDependencies', () => {
-    // devDependencies never ship (the published manifest omits them) and
-    // npm tolerates optionalDependencies it cannot resolve (warning, not
-    // error) — edges through those sections must not feed the skip
+  it('maps one deduplicated edge per dependent for required sections only', () => {
+    // devDependencies are packed into the published manifest but
+    // consumers never install a dependency's transitive devDependencies,
+    // and npm tolerates optionalDependencies it cannot resolve (warning,
+    // not error) — edges through those sections must not feed the skip
     // cascade. dependencies ship and npm must resolve every pin;
     // peerDependencies ship too and npm >= 7 auto-installs unsatisfied
     // peers, so an exact pin on a version that never reaches the registry
-    // breaks the install exactly like a dependencies pin.
+    // breaks the install exactly like a dependencies pin — EXCEPT for
+    // peers declared optional via peerDependenciesMeta.
     const dependents = buildInternalDependents([
       {
         project: 'proj-dep',
@@ -348,8 +350,22 @@ describe('buildInternalDependents', () => {
           optionalDependencies: { 'pkg-dep': '1.0.0' },
         },
       },
+      {
+        project: 'proj-opt-peer',
+        packageName: 'pkg-opt-peer',
+        root: '',
+        pkgPath: '',
+        pkg: {
+          name: 'pkg-opt-peer',
+          peerDependencies: { 'pkg-dep': '1.0.0' },
+          peerDependenciesMeta: { 'pkg-dep': { optional: true } },
+        },
+      },
     ]);
-    expect(dependents.get('proj-dep')).toEqual(['proj-app', 'proj-app']);
+    // Exactly ONE proj-app edge despite four sections declaring pkg-dep —
+    // duplicates are deduplicated, and the optional peer creates no edge.
+    expect(dependents.get('proj-dep')).toEqual(['proj-app']);
+    expect(dependents.has('proj-opt-peer')).toBe(false);
   });
 });
 
@@ -615,13 +631,42 @@ describe('runGate', () => {
     expect(byId.get('app')).toMatchObject({ blockedBy: ['dep'] });
   });
 
+  it('does not cascade a skip through an OPTIONAL peer (peerDependenciesMeta.optional)', async () => {
+    // npm need not auto-install optional peers and tolerates their
+    // absence, so an unresolvable optional peer cannot make the
+    // dependent's install fail — the dependent must still publish.
+    writePkg('dep');
+    writePkg('app', {
+      peerDependencies: { dep: '1.0.0' },
+      peerDependenciesMeta: { dep: { optional: true } },
+    });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          dep: reportLine([NOT_ON_NPM]),
+          app: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['app', 'unrelated']);
+    expect(result.skipped.map((s) => s.project)).toEqual(['dep']);
+    expect(
+      // codacy-disable-next-line
+      JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private', true);
+  });
+
   it('does not cascade a skip through a devDependencies-only edge (devDeps never ship)', async () => {
-    // The published manifest omits devDependencies entirely, so a skipped
-    // devDependency can never make the dependent's tarball uninstallable —
-    // skipping it would withhold a perfectly publishable package (and,
-    // through its own dependents, cascade further for nothing). This is
-    // the live shape of @abapify/adt (the bundle): ALL of its internal
-    // deps are devDependencies.
+    // npm packs devDependencies into the published manifest, but
+    // consumers never install a dependency's transitive devDependencies,
+    // so a skipped devDependency can never make the dependent's tarball
+    // uninstallable — skipping it would withhold a perfectly publishable
+    // package (and, through its own dependents, cascade further for
+    // nothing). This is the live shape of @abapify/adt (the bundle): ALL
+    // of its internal deps are devDependencies.
     writePkg('dep');
     writePkg('app', { devDependencies: { dep: '1.0.0' } });
     writePkg('unrelated');

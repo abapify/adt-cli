@@ -14,13 +14,14 @@
 //     packages with a warning (and exits successfully), so `nx release
 //     publish` stays green while everything that CAN publish DOES publish.
 //   - Internal dependents of such a package are skipped too — through
-//     the dependency edges that ship (`dependencies` and
-//     `peerDependencies`; devDependencies never ship and npm tolerates
-//     unresolvable optionalDependencies, so edges through those must not
-//     withhold a package): they would otherwise pin a dependency version
-//     that never reaches the registry and ship a broken install tree
-//     (see the v0.4.18 incident described in publish.yml;
-//     abapify/adt-cli#631 prompted this hardening).
+//     the dependency edges whose absence can break a consumer's install
+//     (`dependencies` and non-optional `peerDependencies`; consumers
+//     never install a dependency's transitive devDependencies, and npm
+//     tolerates unresolvable optionalDependencies and optional peers, so
+//     edges through those must not withhold a package): they would
+//     otherwise pin a dependency version that never reaches the registry
+//     and ship a broken install tree (see the v0.4.18 incident described
+//     in publish.yml; abapify/adt-cli#631 prompted this hardening).
 //   - EVERY other problem — empty tarball, manifest hygiene, registry
 //     timeout, crashed check, or `not on npm` combined with anything
 //     else — BLOCKS the release (exit 1). With 40+ packages, "at least
@@ -69,6 +70,7 @@ interface PkgJson {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
 }
 
@@ -349,18 +351,20 @@ export function applySkipMarker(pkgPath: string): void {
 
 /**
  * Internal package names a project REQUIRES for installability — the
- * dependency sections whose edges ship in the published manifest and can
- * make an install fail when the pinned version never reaches the
- * registry:
+ * dependency sections whose edges make a consumer's install fail when
+ * the pinned version never reaches the registry:
  *   - `dependencies`: shipped; npm must resolve every pin (an absent
  *     version fails the install with ETARGET).
  *   - `peerDependencies`: shipped too, and npm >= 7 auto-installs
  *     unsatisfied peers, so an exact peer pin on an unpublished version
- *     breaks the install exactly like a dependencies pin.
+ *     breaks the install exactly like a dependencies pin — EXCEPT for
+ *     peers declared optional via `peerDependenciesMeta` (npm need not
+ *     auto-install those and tolerates their absence).
  * Deliberately NOT included:
- *   - `devDependencies` never ship (the published manifest omits them) —
- *     a skipped devDependency cannot make the dependent's tarball
- *     uninstallable, and cascading through it would withhold perfectly
+ *   - `devDependencies`: npm packs them into the published manifest, but
+ *     CONSUMERS never install a dependency's transitive devDependencies,
+ *     so a skipped devDependency cannot make the dependent's tarball
+ *     uninstallable — cascading through it would withhold perfectly
  *     publishable packages (the live shape of @abapify/adt, the bundle,
  *     whose internal deps are ALL devDependencies).
  *   - `optionalDependencies` ship, but npm tolerates resolution failures
@@ -371,14 +375,21 @@ export function applySkipMarker(pkgPath: string): void {
  * all) can never satisfy a required edge's pin — which is why the
  * dependent is skipped instead of shipping a broken install tree (the
  * v0.4.18 class; abapify/adt-cli#631 prompted this hardening).
- * Explicit property access keeps the security linters happy — no
- * computed member access on the manifest record.
+ * Object.entries/destructuring below (no computed member access on the
+ * manifest record) keeps the security linters happy.
  */
 function internalDeps(project: GateProject, known: Set<string>): string[] {
   const pkg = project.pkg;
+  const optionalPeers = new Set(
+    Object.entries(pkg.peerDependenciesMeta ?? {})
+      .filter(([, meta]) => meta?.optional === true)
+      .map(([name]) => name),
+  );
   const candidates = [
     ...Object.keys(pkg.dependencies ?? {}),
-    ...Object.keys(pkg.peerDependencies ?? {}),
+    ...Object.keys(pkg.peerDependencies ?? {}).filter(
+      (dep) => !optionalPeers.has(dep),
+    ),
   ];
   return candidates.filter((dep) => known.has(dep));
 }
@@ -398,17 +409,20 @@ export function buildInternalDependents(
     projects.map((p) => [p.packageName, p.project]),
   );
   const knownPackages = new Set(projectOfPackage.keys());
-  const dependents = new Map<string, string[]>();
+  // Per-dependency sets dedupe dependents required through several
+  // sections of one manifest (e.g. the same package listed in BOTH
+  // dependencies and peerDependencies) — each dependent is emitted
+  // exactly once.
+  const dependents = new Map<string, Set<string>>();
   for (const project of projects) {
     for (const dep of internalDeps(project, knownPackages)) {
       const depProject = projectOfPackage.get(dep) as string;
-      dependents.set(depProject, [
-        ...(dependents.get(depProject) ?? []),
-        project.project,
-      ]);
+      const set = dependents.get(depProject) ?? new Set<string>();
+      set.add(project.project);
+      dependents.set(depProject, set);
     }
   }
-  return dependents;
+  return new Map([...dependents].map(([dep, set]) => [dep, [...set]]));
 }
 
 /**
