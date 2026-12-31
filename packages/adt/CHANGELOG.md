@@ -1,3 +1,13 @@
+## 0.4.227 (2026-12-31)
+
+### 🩹 Fixes
+
+- **adt:** bundle jsonc-parser from its ESM build so dist loads ([#633](https://github.com/abapify/adt-cli/pull/633))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.226 (2026-12-31)
 
 This was a version bump only for adt to align it with other projects, there were no code changes.

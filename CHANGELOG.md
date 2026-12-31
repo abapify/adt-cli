@@ -1,3 +1,14 @@
+## 0.4.227 (2026-12-31)
+
+### 🩹 Fixes
+
+- **adt:** bundle jsonc-parser from its ESM build so dist loads ([#633](https://github.com/abapify/adt-cli/pull/633))
+- **npm-trust:** cascade dependent skips through required dependency edges only ([#632](https://github.com/abapify/adt-cli/pull/632))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.226 (2026-12-31)
 
 ### 🩹 Fixes
