@@ -318,6 +318,57 @@ describe('cascadeSkips', () => {
   });
 });
 
+describe('buildInternalDependents', () => {
+  it('maps one deduplicated edge per dependent for required sections only', () => {
+    // devDependencies are packed into the published manifest but
+    // consumers never install a dependency's transitive devDependencies,
+    // and npm tolerates optionalDependencies it cannot resolve (warning,
+    // not error) — edges through those sections must not feed the skip
+    // cascade. dependencies ship and npm must resolve every pin;
+    // peerDependencies ship too and npm >= 7 auto-installs unsatisfied
+    // peers, so an exact pin on a version that never reaches the registry
+    // breaks the install exactly like a dependencies pin — EXCEPT for
+    // peers declared optional via peerDependenciesMeta.
+    const dependents = buildInternalDependents([
+      {
+        project: 'proj-dep',
+        packageName: 'pkg-dep',
+        root: '',
+        pkgPath: '',
+        pkg: { name: 'pkg-dep' },
+      },
+      {
+        project: 'proj-app',
+        packageName: 'pkg-app',
+        root: '',
+        pkgPath: '',
+        pkg: {
+          name: 'pkg-app',
+          dependencies: { 'pkg-dep': '1.0.0' },
+          devDependencies: { 'pkg-dep': '1.0.0' },
+          peerDependencies: { 'pkg-dep': '1.0.0' },
+          optionalDependencies: { 'pkg-dep': '1.0.0' },
+        },
+      },
+      {
+        project: 'proj-opt-peer',
+        packageName: 'pkg-opt-peer',
+        root: '',
+        pkgPath: '',
+        pkg: {
+          name: 'pkg-opt-peer',
+          peerDependencies: { 'pkg-dep': '1.0.0' },
+          peerDependenciesMeta: { 'pkg-dep': { optional: true } },
+        },
+      },
+    ]);
+    // Exactly ONE proj-app edge despite four sections declaring pkg-dep —
+    // duplicates are deduplicated, and the optional peer creates no edge.
+    expect(dependents.get('proj-dep')).toEqual(['proj-app']);
+    expect(dependents.has('proj-opt-peer')).toBe(false);
+  });
+});
+
 describe('discovery failures', () => {
   // Root ignores permission bits, so an unreadable-dir fixture only fails
   // reliably when running unprivileged (as CI does).
@@ -554,6 +605,187 @@ describe('runGate', () => {
       // codacy-disable-next-line
       JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
     ).toMatchObject({ private: true });
+  });
+
+  it('cascades the skip through peerDependencies (shipped; npm auto-installs peers)', async () => {
+    // peerDependencies ship in the published manifest and npm >= 7
+    // auto-installs unsatisfied peers — an exact peer pin on a version
+    // that never reaches the registry fails the install (ETARGET), so
+    // the dependent must be skipped.
+    writePkg('dep');
+    writePkg('app', { peerDependencies: { dep: '1.0.0' } });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          dep: reportLine([NOT_ON_NPM]),
+          app: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['unrelated']);
+    const byId = new Map(result.skipped.map((s) => [s.project, s]));
+    expect(byId.get('dep')).toMatchObject({ blockedBy: [] });
+    expect(byId.get('app')).toMatchObject({ blockedBy: ['dep'] });
+  });
+
+  it('does not cascade a skip through an OPTIONAL peer (peerDependenciesMeta.optional)', async () => {
+    // npm need not auto-install optional peers and tolerates their
+    // absence, so an unresolvable optional peer cannot make the
+    // dependent's install fail — the dependent must still publish.
+    writePkg('dep');
+    writePkg('app', {
+      peerDependencies: { dep: '1.0.0' },
+      peerDependenciesMeta: { dep: { optional: true } },
+    });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          dep: reportLine([NOT_ON_NPM]),
+          app: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['app', 'unrelated']);
+    expect(result.skipped.map((s) => s.project)).toEqual(['dep']);
+    expect(
+      // codacy-disable-next-line
+      JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private', true);
+  });
+
+  it('does not cascade a skip through a devDependencies-only edge (devDeps never ship)', async () => {
+    // npm packs devDependencies into the published manifest, but
+    // consumers never install a dependency's transitive devDependencies,
+    // so a skipped devDependency can never make the dependent's tarball
+    // uninstallable — skipping it would withhold a perfectly publishable
+    // package (and, through its own dependents, cascade further for
+    // nothing). This is the live shape of @abapify/adt (the bundle): ALL
+    // of its internal deps are devDependencies.
+    writePkg('dep');
+    writePkg('app', { devDependencies: { dep: '1.0.0' } });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          dep: reportLine([NOT_ON_NPM]),
+          app: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['app', 'unrelated']);
+    expect(result.skipped.map((s) => s.project)).toEqual(['dep']);
+    expect(result.mutated).toHaveLength(1);
+    expect(
+      // codacy-disable-next-line
+      JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private', true);
+  });
+
+  it('does not cascade a skip through an optionalDependencies-only edge (npm tolerates optional resolution failures)', async () => {
+    // npm installs a package whose optionalDependency cannot be resolved
+    // (ETARGET is a warning, not an error), so the published artifact is
+    // still installable — the skip must not cascade.
+    writePkg('dep');
+    writePkg('app', { optionalDependencies: { dep: '1.0.0' } });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          dep: reportLine([NOT_ON_NPM]),
+          app: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['app', 'unrelated']);
+    expect(result.skipped.map((s) => s.project)).toEqual(['dep']);
+    expect(
+      // codacy-disable-next-line
+      JSON.parse(readFileSync(join(pkgDir('app'), 'package.json'), 'utf-8')),
+    ).not.toHaveProperty('private', true);
+  });
+
+  it('skips the npm-absent package and every transitive internal dependent, listing them all in the skip file (graph described by issue #631)', async () => {
+    // The graph DESCRIBED by abapify/adt-cli#631 — not the live
+    // manifests, where adt-cli does not depend on adt and adt-ui does
+    // not exist: @abapify/adt is confirmed absent from npm;
+    // @abapify/adt-cli depends on @abapify/adt at the bumped run
+    // version; @abapify/adt-ui depends on @abapify/adt-cli. Kept as a
+    // pin of the transitive-chain behaviour the issue asks for: the
+    // cascade must walk the FULL dependents graph (not one hop) and
+    // the skip list file must name every skipped package so the publish
+    // workflow's smoke test resolves latest-published for the whole chain.
+    writePkg('adt', { name: '@abapify/adt' });
+    writePkg(
+      'adt-cli',
+      { name: '@abapify/adt-cli' },
+      { '@abapify/adt': '0.4.226' },
+    );
+    writePkg(
+      'adt-ui',
+      { name: '@abapify/adt-ui' },
+      { '@abapify/adt-cli': '0.4.226' },
+    );
+    writePkg('unrelated', { name: '@abapify/unrelated' });
+    const skipFile = join(workspace, 'npm-trust-skips.json');
+    const result = await runGate(
+      base({
+        skipListFile: skipFile,
+        runCheck: async (project) =>
+          project.project === 'adt' ? reportLine([NOT_ON_NPM]) : reportLine([]),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['unrelated']);
+    const byId = new Map(result.skipped.map((s) => [s.project, s]));
+    expect(byId.get('adt')).toMatchObject({ blockedBy: [] });
+    expect(byId.get('adt-cli')).toMatchObject({ blockedBy: ['adt'] });
+    expect(byId.get('adt-ui')).toMatchObject({ blockedBy: ['adt-cli'] });
+    // The whole chain lands in the skip list file (one project per line).
+    expect(
+      readFileSync(skipFile, 'utf-8').split('\n').filter(Boolean).sort(),
+    ).toEqual(['adt', 'adt-cli', 'adt-ui']);
+    // Every skipped package is marked private so nx release publish skips it.
+    for (const project of ['adt', 'adt-cli', 'adt-ui']) {
+      expect(
+        // codacy-disable-next-line
+        JSON.parse(
+          readFileSync(join(pkgDir(project), 'package.json'), 'utf-8'),
+        ),
+      ).toMatchObject({ private: true });
+    }
+  });
+
+  it('terminates on cyclic internal dependency graphs (inverse safety)', async () => {
+    // a depends on b and b depends on a: the cascade must skip both from
+    // the single seed without looping forever (vitest's timeout fails the
+    // test if the traversal spins).
+    writePkg('a', {}, { b: '1.0.0' });
+    writePkg('b', {}, { a: '1.0.0' });
+    writePkg('unrelated');
+    const result = await runGate(
+      base({
+        runCheck: stubRunCheck({
+          a: reportLine([NOT_ON_NPM]),
+          b: reportLine([]),
+          unrelated: reportLine([]),
+        }),
+      }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.ready.map((p) => p.project)).toEqual(['unrelated']);
+    const byId = new Map(result.skipped.map((s) => [s.project, s]));
+    expect(byId.get('a')).toMatchObject({ blockedBy: [] });
+    expect(byId.get('b')).toMatchObject({ blockedBy: ['a'] });
   });
 
   it('fails with exit 1 when every package has blocking problems', async () => {
