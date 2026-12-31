@@ -1,3 +1,13 @@
+## 0.4.225 (2026-12-31)
+
+### 🩹 Fixes
+
+- **adt-proxy:** wire AdtProxyConfig.maxBodySize through readBody ([#629](https://github.com/abapify/adt-cli/pull/629))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.224 (2026-12-31)
 
 ### 🩹 Fixes
