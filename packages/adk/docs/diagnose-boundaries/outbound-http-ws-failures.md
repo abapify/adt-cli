@@ -326,7 +326,9 @@ acceptance criteria unchanged:
 - `packages/adt-mcp/tests/diagnose-icm-boundary.test.ts` — pins the MCP scope
   catalogue: `get_short_dumps` + `get_traces` stay registered as reads, and the
   runtime-diagnostics family (every catalogue key carrying a dump/trace/log/http/
-  websocket/icm/handshake/diagnose noun at a word boundary, with the unrelated
-  `gcts_log` excluded explicitly) must be exactly these two keys — a bare negative
-  regex is evadable (e.g. a bogus `get_http_client_log` matches none), so any new
-  family key fails the exact-set pin and forces re-evaluation of this boundary.
+  websocket/icm/handshake/diagnose/outbound noun at a word boundary) must be
+  exactly these two keys — only the exact unrelated key `gcts_log` is excluded,
+  not the whole `gcts_` prefix, so a bogus `gcts_outbound_http_trace` still fails
+  the pin (a bare negative regex is evadable, e.g. a bogus `get_http_client_log`
+  matches none of the nouns). Any new family key forces re-evaluation of this
+  boundary.
