@@ -13,7 +13,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getHandler, isSupported } from '../../src/lib/handlers/registry.ts';
+import {
+  getHandler,
+  getSupportedTypes,
+  isSupported,
+} from '../../src/lib/handlers/registry.ts';
 
 describe('R3TR RULE abapGit boundary', () => {
   it('has no registered handler', () => {
@@ -25,16 +29,35 @@ describe('R3TR RULE abapGit boundary', () => {
     // DRUL is a registered handler (DDIC Dependency Rule, discovery category
     // druldrl) from a different object family. A RULE row resolving to it
     // would materialize DMC migration objects as DDIC dependency rules.
-    const drulHandler = getHandler('DRUL');
-    assert.ok(drulHandler, 'DRUL handler must stay registered');
-    assert.strictEqual(drulHandler?.type, 'DRUL');
-    assert.notStrictEqual(getHandler('RULE')?.type, 'DRUL');
+    //
+    // Non-vacuous shape (CNTN review-fix pattern, PR #624): the pin is the
+    // REGISTRY SURFACE, not a lookup of the unregistered key. What these
+    // assertions actually pin: no handler may be registered under the RULE
+    // key — including a RULE registration that copies the DRUL definition —
+    // and DRUL must stay registered under its own key. The supported-types
+    // list makes any RULE-keyed registration fail loudly. The earlier
+    // `notStrictEqual(getHandler('RULE')?.type, 'DRUL')` form was vacuous:
+    // with the handler pinned undefined, the optional-chained lookup is
+    // always undefined and the comparison could never fail. Limitation,
+    // stated explicitly: replacing the DRUL registration under its own key
+    // CANNOT be detected by these registry-surface pins — a handler's type
+    // field derives from its registration key, so such a change is an edit
+    // to DRUL itself, not a RULE alias; DRUL's own serializer suite guards
+    // that mapping.
+    assert.strictEqual(isSupported('RULE'), false);
+    const supported = getSupportedTypes();
+    assert.ok(!supported.includes('RULE'));
+    assert.ok(supported.includes('DRUL'), 'DRUL handler must stay registered');
+    assert.strictEqual(getHandler('DRUL')?.type, 'DRUL');
   });
 
   it('reports the registry without any RULE-ish main-type fallback', () => {
-    // getHandler falls back from 'TABL/DS' to 'TABL'; 'RULE' has no subtype,
-    // so both lookups must agree that RULE is unsupported.
-    assert.strictEqual(getHandler('RULE'), getHandler('RULE/SUB'));
+    // getHandler falls back from 'TABL/DS' to 'TABL'; a hypothetical RULE
+    // subtype lookup ('RULE/SUB') must not resolve to any handler — the
+    // main-type fallback must not resurrect a RULE registration. Strict
+    // equality against undefined: an equality-between-lookups form would
+    // pass in both the registered and unregistered worlds.
+    assert.strictEqual(getHandler('RULE/SUB'), undefined);
   });
 });
 
