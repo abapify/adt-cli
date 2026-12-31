@@ -158,7 +158,9 @@ documentation and test markers produced here.
 
 `MC02` is covered by `DMC_MIGRATION_OBJECT_TYPES` in `transport-source-manifest.ts`
 together with `RULE`, `TROB`, `VRBL`, `CNTN`, `MC01`, `RCAL`, `COBJ`, `SREL`, `CNPA`,
-`PROJ`, `SPRJ` — see the family map in [r3tr-rule-dmc.md](r3tr-rule-dmc.md). The
+`PROJ`, `SPRJ`, and — since bead `adt-c6k9` — the transport-settings siblings `RULC`,
+`TROC`, `FVAC`, `FVAL`, `CNPC` — see the family map in
+[r3tr-rule-dmc.md](r3tr-rule-dmc.md). The
 `RULE`, `TROB`, `VRBL`, and `CNTN` members have their own evidence tables and verdicts
 ([r3tr-rule-dmc.md](r3tr-rule-dmc.md), [r3tr-trob-dmc.md](r3tr-trob-dmc.md),
 [r3tr-vrbl-dmc.md](r3tr-vrbl-dmc.md), [r3tr-cntn-dmc.md](r3tr-cntn-dmc.md)).

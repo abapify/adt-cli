@@ -90,13 +90,43 @@ test markers produced here.
 Covered by `DMC_MIGRATION_OBJECT_TYPES` in `transport-source-manifest.ts`: `RULE`,
 `TROB` (definition of a translation object), `VRBL` (variable), `CNTN` (container),
 `MC01`/`MC02` (CNV_MC_TPM master entries), `RCAL` (rule calls), `COBJ` (connector object),
-`SREL` (sender/recipient relation), `CNPA`, `PROJ` (project container), `SPRJ`
-(subproject container).
+`SREL` (sender/recipient relation), `CNPA` (definition of a control parameter), `PROJ`
+(project container), `SPRJ` (subproject container) — and, since bead `adt-c6k9`, the five
+transport-settings siblings below.
 
-Verified DMC-family types **not** yet covered there (follow-up bead `adt-c6k9`): `RULC`
-(migration settings of a rule), `TROC` (migration settings of a translation object),
-`FVAC` (migration settings of a fixed value), `FVAL` (definition and standard variant of a
-fixed value), `CNPC` (migration settings of a control parameter).
+### Transport-settings siblings — VERIFIED (bead `adt-c6k9`)
+
+Each row below is verified from the same two independent public TADIR compilations used
+for `RULE` — SAP's own object-type catalog shipped in the open-source
+[SAP/project-kernseife](https://github.com/SAP/project-kernseife) repository
+(`btp/db/data/kernseife.db-ObjectTypes.csv`) and
+https://sap-tips.fjourneau.net/2025/01/11/sap-technical-object-types/ — with identical
+short texts in both. All five are members of `DMC_MIGRATION_OBJECT_TYPES` since bead
+`adt-c6k9` and resolve to the dedicated `DMC_MIGRATION_OBJECT_UNSUPPORTED` diagnostic
+instead of the generic fallback.
+
+| Type   | SAP short text (identical in both sources)            | Reading (from the short texts)                                                   |
+| ------ | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `RULC` | DMC: Migration Settings of a Rule                     | the migration-settings row companion to the `RULE` definition                    |
+| `TROC` | DMC: Migration Settings of a Translation Object       | the migration-settings row companion to the `TROB` translation-object definition |
+| `FVAC` | DMC: Migration Settings of a Fixed Value              | the migration-settings row of a DMC fixed value                                  |
+| `FVAL` | DMC: Definition and Standard Variant of a Fixed Value | a DMC fixed value definition plus its standard variant                           |
+| `CNPC` | DMC: Migration Settings of a Control Parameter        | the migration-settings row of a DMC control parameter                            |
+
+**CNPA vs CNPC — VERIFIED distinct:** `CNPA` is "DMC: Definition of a control parameter"
+(the definition, already covered) while `CNPC` is "DMC: Migration Settings of a Control
+Parameter" (the settings row) — definition vs migration settings of the same control
+parameter, not a spelling variant of one type. Both short texts appear verbatim in both
+compilations.
+
+**HYPOTHESIS (labeled):** the table-level split between each definition type and its
+settings companion (`RULE`/`RULC`, `TROB`/`TROC`, `CNPA`/`CNPC`, and where `FVAC`/`FVAL`
+fit) is not documented in any public source consulted; the "definition vs migration
+settings" reading comes from the short texts alone. A real LTMOM transport-container
+export would be needed to prove what an individual settings row packs. The three-surface
+verdict is identical either way: no ADT resource, no upstream abapGit serializer, and no
+ABAP File Format exists for any of the five (the family-wide absence is documented
+above, including the December 2026 fresh discovery capture).
 
 The `TROB` member of this family has its own evidence table and verdict — the
 "transport object entries" dashboard framing is a mislabel; the type is
@@ -108,5 +138,10 @@ The `TROB` member of this family has its own evidence table and verdict — the
 - `packages/adt-plugin-abapgit/tests/handlers/rule-dmc-boundary.test.ts` — pins that no
   abapGit handler exists for `RULE` and that the DRUL handler must not alias it; includes
   skipped blocks marking the unknowns above.
+- `packages/adt-plugin-abapgit/tests/handlers/dmc-family-boundary.test.ts` — pins that no
+  abapGit handler exists for the five transport-settings siblings (`RULC`, `TROC`,
+  `FVAC`, `FVAL`, `CNPC`) on the registry surface (lookup, capability flag, supported
+  types list, main-type fallback).
 - `packages/adk/tests/transport-source-manifest.test.ts` — pins the fail-closed
-  `DMC_MIGRATION_OBJECT_UNSUPPORTED` diagnostic for the covered set.
+  `DMC_MIGRATION_OBJECT_UNSUPPORTED` diagnostic for the covered set, including the
+  transport-settings siblings since bead `adt-c6k9`.
