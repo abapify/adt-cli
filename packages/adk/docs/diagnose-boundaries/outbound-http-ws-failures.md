@@ -334,11 +334,14 @@ acceptance criteria unchanged:
 - `packages/adt-mcp/tests/diagnose-icm-boundary.test.ts` — pins the MCP scope
   catalogue on BOTH levels: top-level keys AND nested facade `actionClasses` ids
   (dynamic scopes such as `sap_admin` expose actions there, so a nested
-  outbound-diagnostics action fails the pin too). Every name carrying a dump/
-  trace/log/http/websocket/icm/handshake/diagnose/outbound noun at a word boundary
+  outbound-diagnostics action fails the pin too). Every name carrying a
+  runtime-diagnostics noun — dump/trace, log/logs, http,
+  websocket/websockets, icm, handshake/handshakes, the `diagnos\w*` family
+  (diagnostics, diagnose), clientlog/clientlogs, outbound — at a word boundary
   must be exactly the two implemented keys, `get_short_dumps` + `get_traces` —
   exclusions are surgical (the exact `gcts_log` name — the gCTS repository log,
   as a top-level key and as the same-named action id wherever facades nest it,
   e.g. `gcts_config` and `sap_admin` — never a prefix), so a bogus
-  `gcts_outbound_http_trace` or `sap_admin.outbound_http_trace` still fails. Any
+  `get_diagnostics`, `get_client_logs`, `get_clientlog`, `get_websockets`,
+  `gcts_outbound_http_trace`, or `sap_admin.outbound_http_trace` still fails. Any
   new family name forces re-evaluation of this boundary.

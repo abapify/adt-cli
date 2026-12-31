@@ -43,10 +43,12 @@ describe('outbound HTTP/WS diagnostics MCP boundary (issue #230)', () => {
     // walked on BOTH catalogue levels: top-level keys AND nested facade
     // actionClasses ids (a dynamic scope like sap_admin exposes actions through
     // actionClasses, so a nested outbound-diagnostics action must fail here
-    // too). Every name carrying a runtime-diagnostics noun (dump, trace, log,
-    // http, websocket, icm, handshake, diagnose, outbound at a word boundary)
-    // must be one of the two keys the implementation registers for the
-    // `adt diagnose` family — anything else fails and forces a re-evaluation of
+    // too). Every name carrying a runtime-diagnostics noun (dump, trace,
+    // log/logs, http, websocket/websockets, icm, handshake/handshakes, the
+    // diagnos* family — diagnostics, diagnose — clientlog/clientlogs, and
+    // outbound at a word boundary) must be one of the two keys the
+    // implementation registers for the `adt diagnose` family — anything else
+    // fails and forces a re-evaluation of
     // packages/adk/docs/diagnose-boundaries/outbound-http-ws-failures.md.
     // Exclusions are surgical — the exact name `gcts_log` (the gCTS repository
     // log: top-level key, and the same-named action id wherever facades nest
@@ -55,7 +57,7 @@ describe('outbound HTTP/WS diagnostics MCP boundary (issue #230)', () => {
     // `gcts_outbound_http_trace` or `sap_admin.outbound_http_trace` must still
     // hit this pin.
     const familyPattern =
-      /(^|_)(dumps?|traces?|log|http|websocket|icm|handshake|diagnos|outbound)($|_)/i;
+      /(^|_)(dumps?|traces?|logs?|http|websockets?|icm|handshakes?|diagnos\w*|outbound|clientlogs?)($|_)/i;
     const familyNames = new Set<string>();
     for (const [key, scope] of Object.entries(MCP_TOOL_SCOPE_CATALOGUE)) {
       if (key === 'gcts_log') continue;
