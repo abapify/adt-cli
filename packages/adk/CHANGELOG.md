@@ -1,3 +1,13 @@
+## 0.4.226 (2026-12-31)
+
+### 🩹 Fixes
+
+- **adk,adt-plugin-abapgit:** DMC family boundaries + AVAR alignment + boundary-test hardening ([#630](https://github.com/abapify/adt-cli/pull/630))
+
+### ❤️ Thank You
+
+- Petr Plenkov @ThePlenkov
+
 ## 0.4.225 (2026-12-31)
 
 This was a version bump only for adk to align it with other projects, there were no code changes.

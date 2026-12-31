@@ -1,6 +1,6 @@
 {
   "name": "@abapify/asjson-parser",
-  "version": "0.4.225",
+  "version": "0.4.226",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
