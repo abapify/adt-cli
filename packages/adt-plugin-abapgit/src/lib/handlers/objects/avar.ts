@@ -2,19 +2,22 @@
  * AVAR (Activation Variant) handler for abapGit format
  *
  * File format aligned with upstream abapGit's zcl_abapgit_object_avar
- * (verified from the public source, 2026-12-31): the XML carries a
- * `DESCRIPTION` element (aab_var_descript) plus an `IDS` table whose items
- * mirror the AAB framework structure `aab_var_obj_act` — `NAME`, `OBJECT`,
- * `ACTMODE` — passed verbatim to `cl_aab_variant->set_id`. The item fields
- * are serialized exactly as the AAB structure carries them: NAME is the
- * PROGNAME program name, OBJECT the TROBJTYPE object type, and ACTMODE the
- * AAB_ID_MODE activation mode (an INT1 numeric owned by the AAB runtime,
- * serialized as its text form and never interpreted here). That is the
- * complete upstream structure — the DDIC structure has exactly these three
- * components and upstream touches no other XML element — so files produced
- * here round-trip with upstream abapGit AVAR files. The former
- * OBJ_NAME/OBJ_TYPE/ACTIVE field names were a repo-local drift with no
- * external consumers; pinned by tests/handlers/avar-cross-compat.test.ts.
+ * (verified from the public sources, 2026-12-31): the XML carries a
+ * `DESCRIPTION` element (aab_var_descript) plus an `IDS` table of
+ * `aab_var_obj_act` rows. The upstream renderer (zcl_abapgit_xml_output)
+ * serializes with plain `CALL TRANSFORMATION id`, which names internal-table
+ * row elements after the DDIC line type — so the rows are
+ * `<AAB_VAR_OBJ_ACT>` elements (NOT `<item>`), each carrying `NAME`
+ * (PROGNAME program name), `OBJECT` (TROBJTYPE object type) and `ACTMODE`
+ * (AAB_ID_MODE, an INT1 numeric owned by the AAB runtime; upstream passes
+ * `initial_components = 'suppress'`, so initial components are absent).
+ * That is the complete upstream structure — the DDIC structure has exactly
+ * these three components and upstream touches no other XML element — so
+ * files produced here round-trip with upstream abapGit AVAR files. The
+ * former repo-local shape (`<item>` rows with OBJ_NAME/OBJ_TYPE/ACTIVE)
+ * had no external consumers; `<item>` rows are still accepted on read so
+ * files written by this repo's former drifted format keep loading. Pinned
+ * by tests/handlers/avar-cross-compat.test.ts.
  */
 
 import { avar } from '../../../schemas/generated';
@@ -39,7 +42,7 @@ export const activationVariantHandler = createHandler<
     DESCRIPTION: (obj as any).description,
     IDS: obj.ids?.length
       ? {
-          item: obj.ids.map((i) => ({
+          AAB_VAR_OBJ_ACT: obj.ids.map((i) => ({
             NAME: i.name,
             OBJECT: i.object,
             ACTMODE: i.actmode,
@@ -49,7 +52,13 @@ export const activationVariantHandler = createHandler<
   }),
 
   fromAbapGit: ({ DESCRIPTION, IDS }) => {
-    const ids = normalizeItems(IDS?.item);
+    // Upstream files carry the rows as <AAB_VAR_OBJ_ACT> elements (named
+    // after the DDIC line type by the id transformation). The <item>
+    // fallback reads files written by this repo's former drifted format.
+    const upstreamRows = IDS?.AAB_VAR_OBJ_ACT;
+    const legacyRows = (IDS as typeof IDS & { item?: typeof upstreamRows })
+      ?.item;
+    const ids = normalizeItems(upstreamRows ?? legacyRows);
     return {
       name: '',
       description: DESCRIPTION,

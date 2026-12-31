@@ -67,14 +67,20 @@ exactly the alias risk the issue creates: routing VRBL rows through the AVAR han
 would materialize DMC variables as AAB activation variants. Pinned by
 `vrbl-dmc-boundary.test.ts`.
 
-Pre-existing drift, fixed since this audit (bead `adt-eczu`, 2026-12-31): the in-repo
-AVAR schema used to map `IDS.item` fields as `OBJ_NAME`/`OBJ_TYPE`/`ACTIVE`, while
-upstream `aab_var_obj_act` serializes `NAME`/`OBJECT`/`ACTMODE` — the in-repo AVAR XML
-was not field-compatible with upstream abapGit AVAR files (**VERIFIED** from both
-sources). The handler had no external consumers, so the mapping was aligned with
-upstream (handler `avar.ts`, schema `xsd/types/avar.xsd`, ACTMODE passed through
-verbatim as the AAB_ID_MODE INT1 activation mode); the cross-compatible format is pinned
-by `packages/adt-plugin-abapgit/tests/handlers/avar-cross-compat.test.ts`.
+Pre-existing drift, fixed since this audit (bead `adt-eczu` + review round 3,
+2026-12-31): the in-repo AVAR schema used to map `IDS.item` fields as `OBJ_NAME`/
+`OBJ_TYPE`/`ACTIVE`, while upstream serializes the `IDS` table of `aab_var_obj_act`
+rows as `<AAB_VAR_OBJ_ACT>` elements — the upstream renderer
+(`zcl_abapgit_xml_output`) serializes with plain `CALL TRANSFORMATION id`, which names
+internal-table rows after the DDIC line type — carrying `NAME` (PROGNAME),
+`OBJECT` (TROBJTYPE), and `ACTMODE` (AAB_ID_MODE, INT1). The in-repo AVAR XML was
+neither field- nor shape-compatible with upstream abapGit AVAR files (**VERIFIED** from
+the upstream renderer and serializer sources plus the public DDIC structure). The
+handler had no external consumers, so the mapping was aligned with upstream (handler
+`avar.ts`, schema `xsd/types/avar.xsd`; ACTMODE passed through verbatim as its INT1
+text form, and the repo's former `<item>` rows are still accepted on read); the
+cross-compatible format is pinned by
+`packages/adt-plugin-abapgit/tests/handlers/avar-cross-compat.test.ts`.
 
 ### Report variants ride inside PROG in abapGit — VERIFIED
 

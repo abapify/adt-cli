@@ -61,7 +61,7 @@ export default {
       sequence: {
         element: [
           {
-            name: "item",
+            name: "AAB_VAR_OBJ_ACT",
             type: "asx:AvarIdItemType",
             minOccurs: "0",
             maxOccurs: "unbounded",
