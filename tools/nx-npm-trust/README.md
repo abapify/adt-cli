@@ -66,9 +66,18 @@ package, then:
   ephemeral (runner workspace only, never committed) and self-healing:
   once `nx run <pkg>:prepare-for-publish` has bootstrapped the package on
   npm, the gate leaves it untouched.
-- **Internal dependents** of such a package are skipped too — they would
-  otherwise pin a dependency version that never reaches the registry and
-  ship a broken install tree.
+- **Internal dependents** of such a package are skipped too — through the
+  dependency edges that ship (`dependencies` and `peerDependencies`;
+  `devDependencies` never ship and npm tolerates unresolvable
+  `optionalDependencies`, so edges through those must not withhold a
+  package) — they would otherwise pin a dependency version that never
+  reaches the registry and ship a broken install tree. The cascade walks
+  the full dependents graph transitively (cycle-safe), and every skipped
+  package lands in the `--skip-list-file` output the publish workflow's
+  smoke test consumes. Registry/CDN lag is out of scope: a dependency
+  that is already on npm but whose new version has not propagated yet is
+  invisible to this preflight — that case is caught by the publish
+  workflow's post-publish propagation retry, not by this cascade.
 - **Everything else BLOCKS the release** (exit 1): pack-check failures,
   manifest-hygiene problems, registry timeouts, crashed checks, or
   `not on npm` combined with any other problem. With 40+ packages, "at

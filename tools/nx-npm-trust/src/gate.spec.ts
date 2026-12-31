@@ -669,11 +669,14 @@ describe('runGate', () => {
     ).not.toHaveProperty('private', true);
   });
 
-  it('skips the npm-absent package and every transitive internal dependent, listing them all in the skip file (issue #631 contract)', async () => {
-    // The exact graph from abapify/adt-cli#631: @abapify/adt is confirmed
-    // absent from npm; @abapify/adt-cli depends on @abapify/adt at the
-    // bumped run version; @abapify/adt-ui depends on @abapify/adt-cli.
-    // The cascade must walk the FULL dependents graph (not one hop) and
+  it('skips the npm-absent package and every transitive internal dependent, listing them all in the skip file (graph described by issue #631)', async () => {
+    // The graph DESCRIBED by abapify/adt-cli#631 — not the live
+    // manifests, where adt-cli does not depend on adt and adt-ui does
+    // not exist: @abapify/adt is confirmed absent from npm;
+    // @abapify/adt-cli depends on @abapify/adt at the bumped run
+    // version; @abapify/adt-ui depends on @abapify/adt-cli. Kept as a
+    // pin of the transitive-chain behaviour the issue asks for: the
+    // cascade must walk the FULL dependents graph (not one hop) and
     // the skip list file must name every skipped package so the publish
     // workflow's smoke test resolves latest-published for the whole chain.
     writePkg('adt', { name: '@abapify/adt' });
