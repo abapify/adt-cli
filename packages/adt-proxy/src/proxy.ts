@@ -304,6 +304,12 @@ export function createAdtProxy(config: AdtProxyConfig) {
     logger = DEFAULT_LOGGER,
   } = config;
 
+  if (!Number.isFinite(maxBodySize) || maxBodySize <= 0) {
+    throw new Error(
+      `Invalid maxBodySize: ${maxBodySize} (must be a positive number of bytes)`,
+    );
+  }
+
   const contractRoutes = createServer(adtContract as AdtContract);
   let server: Server | undefined;
 
